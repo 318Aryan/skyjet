@@ -1,0 +1,96 @@
+use crate::{Action, Permit};
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rect { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
+
+impl Rect {
+    pub fn center(&self) -> (i32, i32) { (self.x + self.w / 2, self.y + self.h / 2) }
+    pub fn contains(&self, x: i32, y: i32) -> bool {
+        x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct WindowInfo {
+    pub hwnd: i64,
+    pub title: String,
+    /// Lower-case executable file name without extension, e.g. `chrome`.
+    pub app: String,
+    pub pid: u32,
+    pub rect: Rect,
+    pub minimized: bool,
+    pub foreground: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AppEntry {
+    /// Shell-launchable id (AppUserModelID or shortcut path).
+    pub id: String,
+    pub name: String,
+    pub aliases: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct DesktopContext {
+    /// Z-order, front first. Skyfall's own windows are excluded.
+    pub windows: Vec<WindowInfo>,
+}
+
+impl DesktopContext {
+    pub fn foreground(&self) -> Option<&WindowInfo> { self.windows.iter().find(|w| w.foreground) }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct UiElement {
+    pub id: u32,
+    pub depth: u8,
+    pub role: String,
+    pub name: String,
+    pub value: Option<String>,
+    pub rect: Rect,
+    pub enabled: bool,
+    pub focused: bool,
+    pub is_password: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Monitor { pub index: u32, pub rect: Rect, pub scale: f32, pub primary: bool }
+
+/// `screen = origin + image_px * scale`
+#[derive(Clone, Debug)]
+pub struct Screenshot { pub jpeg: Vec<u8>, pub width: u32, pub height: u32, pub origin: (i32, i32), pub scale: f32 }
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ShotTarget { Monitor { index: u32 }, Window { hwnd: i64 } }
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Outcome {
+    /// True only when the expected state change was observed, not merely dispatched.
+    pub verified: bool,
+    pub detail: String,
+    /// Structured payload, e.g. file-search hits.
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub data: serde_json::Value,
+}
+
+/// The computer. Implemented by `skyfall-win`; faked in runtime tests.
+/// Every method is synchronous and is called from a worker thread.
+pub trait Desktop: Send + Sync {
+    fn context(&self) -> DesktopContext;
+    fn apps(&self) -> Arc<Vec<AppEntry>>;
+    /// Must call `permit.check()` immediately before every input event or state change.
+    fn execute(&self, action: &Action, permit: &Permit) -> Result<Outcome>;
+    fn inspect(&self, hwnd: i64) -> Result<Vec<UiElement>>;
+    fn element_at(&self, x: i32, y: i32) -> Result<Option<UiElement>>;
+    fn focused_element(&self) -> Result<Option<UiElement>>;
+    fn selected_text(&self) -> Result<Option<String>>;
+    fn monitors(&self) -> Vec<Monitor>;
+    /// `excluded` are lower-case app names whose windows must be blacked out.
+    fn screenshot(&self, target: ShotTarget, max_edge: u32, excluded: &[String]) -> Result<Screenshot>;
+    /// Release every mouse button and key Skyfall is holding. Must never block.
+    fn release_inputs(&self);
+}

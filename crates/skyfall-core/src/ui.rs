@@ -1,0 +1,67 @@
+//! The message contract between the Rust runtime and the React frontend. `ui/src/ipc.ts` mirrors it.
+use crate::{Mode, Rect, TaskState, VoiceConfig};
+use serde::{Deserialize, Serialize};
+
+/// Emitted on the single Tauri event channel `skyfall`.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum UiEvent {
+    State { state: TaskState, task: Option<String>, listening: bool, speaking: bool },
+    Partial { text: String },
+    /// `role` is `user`, `assistant` or `notice`. `delta` appends to the message with the same id.
+    Message { id: u64, role: &'static str, text: String, delta: bool },
+    /// Same `id` again means the step changed status.
+    Step { id: u64, label: String, status: StepStatus, detail: Option<String>, ms: Option<f64>, tier: u8 },
+    Approval { id: u64, reason: String, detail: String },
+    ApprovalClosed { id: u64 },
+    Clarify { question: String, options: Vec<String> },
+    Level { rms: f32 },
+    /// Replaces the overlay's contents. Empty clears it. Physical virtual-desktop pixels.
+    Overlay { marks: Vec<Mark> },
+    Settings { settings: Settings },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepStatus { Running, Done, Unverified, Failed, Denied, Cancelled }
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Mark {
+    pub rect: Rect,
+    /// `box` or `arrow` (points at the rect).
+    pub shape: String,
+    pub label: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub theme: String,
+    pub mode: Mode,
+    /// Alias or full id passed to Claude Code, or used with the API.
+    pub model: String,
+    /// `claude_code` or `api`. The API key itself lives in Windows Credential Manager.
+    pub provider: String,
+    pub shortcut: String,
+    pub stop_shortcut: String,
+    pub voice_enabled: bool,
+    pub speak_replies: bool,
+    pub screen_capture: bool,
+    pub listen_on_open: bool,
+    pub voice: VoiceConfig,
+    pub blocked_apps: Vec<String>,
+    /// Blacked out of every screenshot.
+    pub private_apps: Vec<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let private = ["1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "protonpass"].map(String::from).to_vec();
+        Self {
+            theme: "system".into(), mode: Mode::Execute, model: "claude-opus-5-6".into(), provider: "claude_code".into(),
+            shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(),
+            voice_enabled: true, speak_replies: true, screen_capture: true, listen_on_open: true,
+            voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private,
+        }
+    }
+}

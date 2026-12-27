@@ -1,0 +1,42 @@
+use serde::{Deserialize, Serialize};
+
+/// What the voice engine tells the runtime. `utterance` increases by one per spoken utterance.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum VoiceEvent {
+    Ready,
+    /// Neural VAD opened. Not yet proof that the user is talking to us.
+    SpeechStart { utterance: u64 },
+    /// Streaming hypothesis. `audio_lag_ms` = now minus capture time of the newest sample decoded.
+    Partial { utterance: u64, text: String, audio_lag_ms: f32 },
+    /// Real user speech passed every barge-in test while Skyfall was busy or speaking.
+    Interruption { utterance: u64, latency_ms: f32 },
+    Final { utterance: u64, text: String, confidence: f32, alternatives: Vec<String>, since_speech_end_ms: f32, secondary: bool },
+    /// Sound that was judged not to be a command (noise, echo, other speaker).
+    Rejected { utterance: u64, reason: String },
+    /// 0..1 microphone level for the waveform, about 30 per second.
+    Level { rms: f32 },
+    SpeakingStarted,
+    SpeakingFinished,
+    Error { message: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VoiceConfig {
+    pub model_dir: String,
+    /// Endpoint id; `None` follows the Windows default.
+    pub input_device: Option<String>,
+    /// 0 = hard to interrupt, 1 = interrupts eagerly.
+    pub sensitivity: f32,
+    pub secondary_enabled: bool,
+    /// Only accept the enrolled speaker. Ignored until a voice profile exists.
+    pub verify_speaker: bool,
+    pub voice_rate: f32,
+}
+
+impl Default for VoiceConfig {
+    fn default() -> Self {
+        Self { model_dir: String::new(), input_device: None, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, voice_rate: 1.1 }
+    }
+}

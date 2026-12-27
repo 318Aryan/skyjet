@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.95"
+
+[workspace.dependencies]
+skyfall-core = { path = "crates/skyfall-core" }
+skyfall-win = { path = "crates/skyfall-win" }
+skyfall-voice = { path = "crates/skyfall-voice" }
+skyfall-brain = { path = "crates/skyfall-brain" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

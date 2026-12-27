@@ -1,0 +1,6 @@
+/target
+/models
+node_modules
+dist
+/bench/audio
+*.log
