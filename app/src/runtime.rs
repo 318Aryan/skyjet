@@ -15,6 +15,13 @@ const MAX_AGENT_ACTIONS: u32 = 150;
 const STALL: Duration = Duration::from_secs(120);
 /// Resume a task paused by speech that never became a command.
 const HOLD: Duration = Duration::from_secs(5);
+/// How long doubtful words wait for the larger speech model.
+const SECOND_OPINION: Duration = Duration::from_secs(4);
+/// Longest silent freeze on a voice that has not said anything yet.
+const FLINCH: Duration = Duration::from_millis(1500);
+/// After this many needless freezes close together (a television, a crowded room) Skyfall waits for words first.
+const JUMPY: u8 = 3;
+const CALM: Duration = Duration::from_secs(20);
 
 /// What the runtime needs from the voice engine, so tests can run without audio.
 pub trait Voice: Send + Sync {
@@ -56,8 +63,16 @@ struct Inner {
     shot: Option<Shot>,
     elements: Option<(i64, Vec<UiElement>)>,
     held_by: Option<(u64, Instant)>,
+    /// The task froze when a voice started, before it was known whether anyone is talking to Skyfall. Not shown.
+    flinch: Option<(u64, Instant)>,
+    needless: Option<(u8, Instant)>,
     clarify: Option<(String, Vec<String>)>,
+    /// Words the recogniser doubted and that are not a local command. Its second opinion follows, so Claude is not asked yet.
+    unsure: Option<Unsure>,
+    /// Latest utterance that was dealt with; a second opinion about it comes too late.
+    dealt_with: Option<u64>,
 }
+struct Unsure { utterance: u64, text: String, confidence: f32, alternatives: Vec<String>, since: Instant }
 
 /// One Claude turn. Tool calls run under this permit, so calls from a stopped turn can never act.
 struct Turn { permit: Permit, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, retried: bool }
@@ -244,7 +259,7 @@ impl Runtime {
         self.close_approval(false);
         let turn = lock(&self.inner).turn.is_some();
         if turn && let Some(s) = lock(&self.session).clone() && s.interrupt().is_err() { self.drop_session(); }
-        { let mut i = lock(&self.inner); i.held_by = None; i.clarify = None; }
+        { let mut i = lock(&self.inner); i.held_by = None; i.flinch = None; i.clarify = None; i.unsure = None; }
         self.emit(UiEvent::Overlay { marks: vec![] });
         self.set_state(TaskState::Cancelled);
     }
@@ -256,17 +271,20 @@ impl Runtime {
         self.say("notice", "Emergency stop. Everything was halted.");
     }
     pub fn pause(&self) {
+        lock(&self.inner).flinch = None;
         self.agent_gate.set_paused(true);
         self.set_state(TaskState::Paused);
     }
     pub fn resume(&self) {
-        lock(&self.inner).held_by = None;
+        { let mut i = lock(&self.inner); i.held_by = None; i.flinch = None; }
         self.agent_gate.set_paused(false);
         let next = if lock(&self.approvals).waiting.is_some() { TaskState::AwaitingApproval } else { TaskState::Executing };
         if lock(&self.inner).state == TaskState::Paused { self.set_state(next); }
     }
 
-    fn watchdog(&self) {
+    fn watchdog(self: &Arc<Self>) {
+        if lock(&self.inner).flinch.is_some_and(|(_, t)| t.elapsed() > FLINCH) { self.unflinch(None); }
+        if lock(&self.inner).unsure.as_ref().is_some_and(|u| u.since.elapsed() > SECOND_OPINION) { self.settle_unsure(); }
         let (hold, stalled, idle) = {
             let i = lock(&self.inner);
             (i.held_by.is_some_and(|(_, t)| t.elapsed() > HOLD),
@@ -292,7 +310,9 @@ impl Runtime {
     pub fn on_voice(self: &Arc<Self>, e: VoiceEvent) {
         match e {
             VoiceEvent::Level { rms } => self.emit(UiEvent::Level { rms }),
-            VoiceEvent::Ready | VoiceEvent::SpeechStart { .. } => {}
+            VoiceEvent::Ready => {}
+            // The second opinion is dropped once the user talks again, so the first reading has to do.
+            VoiceEvent::SpeechStart { utterance } => { self.settle_unsure(); self.flinch(utterance); }
             VoiceEvent::SpeakingStarted | VoiceEvent::SpeakingFinished => {
                 let ev = { let mut i = lock(&self.inner); i.speaking = matches!(e, VoiceEvent::SpeakingStarted); Self::state_event(&i) };
                 self.emit(ev);
@@ -306,6 +326,7 @@ impl Runtime {
                 self.metrics.record("interruption.recognised", Duration::from_secs_f32(latency_ms.max(0.0) / 1e3));
                 let t = Instant::now();
                 if let Some(v) = self.voice() { v.stop_speaking(); }
+                lock(&self.inner).needless = None;
                 if lock(&self.inner).turn.is_some() {
                     self.pause();
                     lock(&self.inner).held_by = Some((utterance, Instant::now()));
@@ -315,15 +336,55 @@ impl Runtime {
             VoiceEvent::Rejected { utterance, reason } => {
                 tracing::debug!(utterance, reason, "speech rejected");
                 self.emit(UiEvent::Partial { text: String::new() });
+                self.unflinch(Some(utterance));
                 self.release_hold(utterance);
             }
-            VoiceEvent::Final { utterance, text, confidence, alternatives, since_speech_end_ms, .. } => {
-                self.metrics.record("final.after_speech", Duration::from_secs_f32(since_speech_end_ms.max(0.0) / 1e3));
-                self.emit(UiEvent::Partial { text: String::new() });
-                self.handle(&text, &alternatives, confidence, Some(utterance));
-                self.release_hold(utterance);
+            VoiceEvent::Final { utterance, text, confidence, alternatives, since_speech_end_ms, secondary } => {
+                self.metrics.record(if secondary { "final.second_opinion" } else { "final.after_speech" }, Duration::from_secs_f32(since_speech_end_ms.max(0.0) / 1e3));
+                self.unflinch(Some(utterance));
+                if secondary && lock(&self.inner).dealt_with == Some(utterance) { return; }
+                let doubtful = !secondary && confidence < skyfall_voice::UNCERTAIN && self.settings().voice.secondary_enabled
+                    && !matches!(self.resolve(&text, &alternatives, confidence, false), Resolution::Act { .. } | Resolution::Control { .. });
+                if doubtful {
+                    self.emit(UiEvent::Partial { text: text.clone() });
+                    let mut i = lock(&self.inner);
+                    if let Some((_, t)) = &mut i.held_by { *t = Instant::now(); }
+                    i.unsure = Some(Unsure { utterance, text, confidence, alternatives, since: Instant::now() });
+                    return;
+                }
+                self.finished(utterance, &text, &alternatives, confidence);
             }
         }
+    }
+    /// Freezes the task the moment a voice starts. Words turn this into an interruption; anything else lets the task go on.
+    fn flinch(&self, utterance: u64) {
+        let mut i = lock(&self.inner);
+        let jumpy = i.needless.is_some_and(|(n, t)| n >= JUMPY && t.elapsed() < CALM);
+        if i.turn.is_none() || jumpy || self.agent_gate.is_paused() { return; }
+        i.flinch = Some((utterance, Instant::now()));
+        self.agent_gate.set_paused(true);
+    }
+    /// `None` for whichever utterance it was. Does nothing once the freeze became an interruption or the user's own pause.
+    fn unflinch(&self, utterance: Option<u64>) {
+        let mut i = lock(&self.inner);
+        let Some((u, since)) = i.flinch else { return };
+        if utterance.is_some_and(|x| x != u) { return; }
+        i.flinch = None;
+        i.needless = Some((i.needless.filter(|(_, t)| t.elapsed() < CALM).map_or(1, |(n, _)| n.saturating_add(1)), Instant::now()));
+        self.agent_gate.set_paused(false);
+        drop(i);
+        self.metrics.record("interruption.false_freeze", since.elapsed());
+    }
+
+    fn finished(self: &Arc<Self>, utterance: u64, text: &str, alternatives: &[String], confidence: f32) {
+        { let mut i = lock(&self.inner); i.unsure = None; i.dealt_with = Some(utterance); }
+        self.emit(UiEvent::Partial { text: String::new() });
+        self.handle(text, alternatives, confidence, Some(utterance));
+        self.release_hold(utterance);
+    }
+    fn settle_unsure(self: &Arc<Self>) {
+        let u = lock(&self.inner).unsure.take();
+        if let Some(u) = u { self.finished(u.utterance, &u.text, &u.alternatives, u.confidence); }
     }
     fn release_hold(&self, utterance: u64) {
         if lock(&self.inner).held_by.is_some_and(|(u, _)| u == utterance) { self.resume(); }
@@ -332,6 +393,8 @@ impl Runtime {
     fn partial(self: &Arc<Self>, utterance: u64, text: &str) {
         self.emit(UiEvent::Partial { text: text.to_owned() });
         let received = Instant::now();
+        // Still talking, so the task stays held.
+        if let Some((u, t)) = &mut lock(&self.inner).held_by && *u == utterance { *t = received; }
         let r = self.resolve(text, &[], 1.0, true);
         if let Some(v) = self.voice() { v.set_endpoint_hint(self.brain.read().unwrap_or_else(|e| e.into_inner()).is_complete(text)); }
         // The one word that must not wait for the end of the sentence.

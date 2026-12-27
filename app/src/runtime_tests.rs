@@ -7,7 +7,7 @@ struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>
 
 impl Desktop for Fake {
     fn context(&self) -> DesktopContext { DesktopContext { windows: lock(&self.windows).clone() } }
-    fn apps(&self) -> Arc<Vec<AppEntry>> { Arc::new(vec![AppEntry { id: "np".into(), name: "Notepad".into(), aliases: vec![] }]) }
+    fn apps(&self) -> Arc<Vec<AppEntry>> { Arc::new(["Notepad", "Google Chrome", "Spotify", "Visual Studio Code"].map(|n| AppEntry { id: n.into(), name: n.into(), aliases: vec![] }).into()) }
     fn execute(&self, a: &Action, p: &Permit) -> Result<Outcome> {
         if self.slow.load(SeqCst) { for _ in 0..200 { p.check()?; std::thread::sleep(Duration::from_millis(5)); } }
         p.check()?;
@@ -91,6 +91,30 @@ fn early_action_is_not_repeated_by_the_final_transcript() {
     // A new utterance is a new request.
     r.rt.on_voice(VoiceEvent::Final { utterance: 2, text: "open gmail".into(), confidence: 0.9, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
     until("second open", || r.acts() == 2);
+}
+
+#[test]
+fn doubtful_words_wait_for_the_second_opinion_and_run_once() {
+    let r = rig();
+    let hear = |utterance, text: &str, confidence, secondary| r.rt.on_voice(VoiceEvent::Final { utterance, text: text.into(), confidence, alternatives: vec![], since_speech_end_ms: 1.0, secondary });
+    let said = || lock(&r.rt.inner).messages.iter().filter(|m| m.role == "user").map(|m| m.text.clone()).collect::<Vec<_>>();
+    hear(1, "opaque gee male", 0.5, false);
+    assert_eq!(said(), Vec::<String>::new());
+    hear(1, "open gmail", 0.9, true);
+    until("the better reading", || r.acts() == 1);
+    // A command that was already carried out is not repeated by its second opinion.
+    hear(2, "open gmail", 0.9, false);
+    until("the first reading", || r.acts() == 2);
+    hear(2, "open gmail", 0.95, true);
+    std::thread::sleep(Duration::from_millis(60));
+    assert_eq!(r.acts(), 2);
+    // The first model may hear nothing at all; then the second reading is the only one.
+    hear(3, "open gmail", 0.9, true);
+    until("only the second heard it", || r.acts() == 3);
+    // Stopping also forgets words that were still in doubt.
+    hear(4, "opaque gee male", 0.5, false);
+    r.rt.stop();
+    assert!(lock(&r.rt.inner).unsure.is_none());
 }
 
 #[test]
@@ -179,6 +203,37 @@ fn interruption_holds_the_task_and_noise_lets_it_continue() {
 }
 
 #[test]
+fn a_voice_freezes_the_task_at_once_and_a_cough_lets_it_go_on() {
+    let r = rig();
+    r.turn();
+    *lock(&r.fake.element) = button("Next");
+    let frozen = || r.rt.agent_gate.is_paused();
+    let cough = |u| { r.rt.on_voice(VoiceEvent::SpeechStart { utterance: u }); let f = frozen(); r.rt.on_voice(VoiceEvent::Rejected { utterance: u, reason: "no words".into() }); f };
+    r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 1 });
+    let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
+    std::thread::sleep(Duration::from_millis(60));
+    assert_eq!(r.acts(), 0);
+    assert_ne!(lock(&r.rt.inner).state, TaskState::Paused, "a possible cough is not shown as a pause");
+    r.rt.on_voice(VoiceEvent::Rejected { utterance: 1, reason: "no words".into() });
+    h.join().unwrap().unwrap();
+    assert_eq!(r.acts(), 1);
+    // Real words turn the freeze into a pause that the end of another utterance does not lift.
+    r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 2 });
+    r.rt.on_voice(VoiceEvent::Interruption { utterance: 2, latency_ms: 200.0 });
+    r.rt.on_voice(VoiceEvent::Rejected { utterance: 1, reason: "late".into() });
+    assert!(frozen() && lock(&r.rt.inner).state == TaskState::Paused);
+    r.rt.resume();
+    // The user's own pause is never lifted by a noise.
+    r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 3 });
+    r.rt.pause();
+    r.rt.on_voice(VoiceEvent::Rejected { utterance: 3, reason: "no words".into() });
+    assert!(frozen());
+    r.rt.resume();
+    // Constant chatter stops slowing the task down.
+    assert_eq!((4..8).map(cough).collect::<Vec<_>>(), [true, true, true, false]);
+}
+
+#[test]
 fn a_command_typed_into_the_bar_goes_to_the_app_behind_it() {
     let r = rig();
     r.own_focused.store(true, SeqCst);
@@ -218,4 +273,66 @@ fn screen_bound_tasks_are_not_saved_as_workflows() {
     r.rt.save_workflow("quiet").unwrap();
     r.rt.run_workflow("quiet").unwrap();
     until("replayed", || r.acts() == 1);
+}
+
+/// Speech to action through the real recogniser, command engine and runtime; only the desktop is a stand-in, so nothing opens.
+/// `cargo test --release -p skyfall -- --ignored --nocapture speech_to_action`. Clips: bench/voice/synth.ps1 (synthetic voices).
+#[test]
+#[ignore = "needs the speech models and bench/audio; takes a few minutes in real time"]
+fn speech_to_action() {
+    use skyfall_voice::{VoiceEngine, asr::read_wav};
+    struct Link(VoiceEngine);
+    impl Voice for Link {
+        fn set_listening(&self, _: bool) {}
+        fn set_busy(&self, on: bool) { self.0.set_busy(on) }
+        fn set_vocabulary(&self, w: Vec<String>) { self.0.set_vocabulary(w) }
+        fn set_endpoint_hint(&self, c: bool) { self.0.set_endpoint_hint(c) }
+        fn speak(&self, _: &str) {}
+        fn stop_speaking(&self) {}
+        fn verifies_speaker(&self) -> bool { false }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let clips: Vec<Value> = serde_json::from_slice(&std::fs::read(root.join("bench/voice/manifest_synthetic.json")).unwrap()).unwrap();
+    let r = rig();
+    let (tx, rx) = mpsc::channel();
+    let cfg = VoiceConfig { model_dir: root.join("models").to_string_lossy().into_owned(), ..Default::default() };
+    let link = Arc::new(Link(VoiceEngine::start(cfg, move |e| { let _ = tx.send((Instant::now(), e)); }).unwrap()));
+    assert!(matches!(rx.recv_timeout(Duration::from_secs(120)).unwrap().1, VoiceEvent::Ready));
+    // Nothing here may reach Claude: finals meant for it are held back below, and without a key it is not started early either.
+    r.rt.save_settings(Settings { provider: "api".into(), ..r.rt.settings() }).unwrap();
+    let _ = r.rt.voice.set(link.clone());
+    r.rt.refresh_brain();
+    let acted: Arc<Mutex<Vec<f64>>> = Arc::default();
+    println!("{:<44} {:<44} {:>9}  result", "said", "heard", "ms");
+    for c in &clips {
+        let said = c["text"].as_str().unwrap();
+        let pcm = read_wav(&root.join("bench/audio").join(c["file"].as_str().unwrap())).unwrap();
+        let end = pcm.chunks(160).rposition(|f| (f.iter().map(|x| x * x).sum::<f32>() / 160.0).sqrt() > 0.01).unwrap() as u64 * 10 + 10;
+        let tail = vec![0.0; 16 * 1800];
+        lock(&r.fake.log).clear();
+        let (engine, start) = (link.clone(), Instant::now());
+        let feeding = std::thread::spawn(move || { engine.0.feed(&pcm, None, true); engine.0.feed(&tail, None, true); });
+        let (mut heard, mut result) = (String::new(), "nothing".to_owned());
+        let mut when = None;
+        while !feeding.is_finished() {
+            if let Ok((_, e)) = rx.recv_timeout(Duration::from_millis(2)) {
+                if let VoiceEvent::Final { text, confidence, .. } = &e {
+                    heard = text.clone();
+                    match r.rt.resolve(text, &[], *confidence, false) {
+                        Resolution::Escalate { .. } => { result = "to Claude".into(); when.get_or_insert(start.elapsed()); continue }
+                        x => result = format!("{x:?}").chars().take(60).collect(),
+                    }
+                }
+                r.rt.on_voice(e);
+            }
+            if when.is_none() && r.acts() > 0 { when = Some(start.elapsed()); }
+        }
+        feeding.join().unwrap();
+        let ms = when.map(|w| w.as_secs_f64() * 1e3 - end as f64);
+        if r.acts() > 0 { lock(&acted).extend(ms); }
+        let actions = lock(&r.fake.log).iter().map(describe).collect::<Vec<_>>().join("; ");
+        println!("{said:<44} {heard:<44} {:>9}  {}", ms.map_or("-".into(), |m| format!("{m:.0}")), if actions.is_empty() { result } else { format!("DID {actions}") });
+    }
+    println!("\nend of speech to action: {:?}", skyfall_core::metrics::summarize("speech_to_action", lock(&acted).iter().copied()));
+    for m in r.rt.metrics.summary() { println!("{:<26} n={:<4} p50={:<8.2} p95={:<8.2} max={:.2}", m.name, m.count, m.p50_ms, m.p95_ms, m.max_ms); }
 }
