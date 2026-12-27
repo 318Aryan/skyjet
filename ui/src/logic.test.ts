@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { accelerator, armed, initial, reduce, target, toCss, visible } from './logic'
+import { accelerator, armed, initial, reduce, summary, swell, target, toCss, visible } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null, tier: 1 } as const
@@ -58,4 +58,18 @@ test('shortcut capture', () => {
 
 test('metric targets', () => {
   expect(['shortcut_to_bar', 'first_partial', 'intent', 'dispatch', 'stop', 'other'].map(target)).toEqual([50, 300, 100, 100, 100, null])
+})
+
+test('the folded activity row never hides a problem', () => {
+  const s = (id: number, status: 'done' | 'failed' | 'unverified') => ({ id, label: '', status, detail: null, ms: null, tier: 1 })
+  expect(summary([s(1, 'done')])).toBe('1 step')
+  expect(summary([s(1, 'done'), s(2, 'failed'), s(3, 'unverified')])).toBe('3 steps, 1 failed, 1 not confirmed')
+})
+
+test('the voice line rises faster than it falls and settles', () => {
+  expect(swell(0, 1, 33)).toBeGreaterThan(0.5)
+  expect(swell(1, 0, 33)).toBeGreaterThan(0.8)
+  let v = 1
+  for (let i = 0; i < 60; i++) v = swell(v, 0, 33)
+  expect(v).toBeLessThan(0.004)
 })

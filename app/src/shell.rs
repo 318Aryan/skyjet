@@ -3,13 +3,13 @@ use crate::App;
 use anyhow::{Context, Result};
 use skyfall_core::{Rect, TaskState, ui::{Settings, UiEvent}};
 use std::time::Instant;
-use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri::{menu::{Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-const WIDTH: f64 = 720.0;
-const BAR: f64 = 72.0;
-const PANEL: f64 = 560.0;
+/// Until the page reports its real size. Mirrors `ui/src/bar.tsx`.
+const WIDTH: f64 = 592.0;
+const BAR: f64 = 88.0;
 
 pub fn build(app: &AppHandle) -> Result<()> {
     WebviewWindowBuilder::new(app, "bar", WebviewUrl::App("index.html?w=bar".into()))
@@ -98,16 +98,18 @@ pub fn hide_bar(app: &AppHandle) {
     std::thread::spawn(move || if rt.voice.get().is_some() { rt.set_listening(false) });
 }
 
-/// Top centre of the monitor the pointer is on.
+/// Top centre of the monitor the pointer is on, unless the bar is already somewhere on that monitor.
 fn place(app: &AppHandle, b: &WebviewWindow) {
-    let m = app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten()).or_else(|| app.primary_monitor().ok().flatten());
-    let Some(m) = m else { return };
+    let Some(m) = app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten()).or_else(|| app.primary_monitor().ok().flatten()) else { return };
+    let placed = &app.state::<App>().placed;
+    if placed.swap(true, std::sync::atomic::Ordering::Relaxed) && b.current_monitor().ok().flatten().is_some_and(|now| now.position() == m.position()) { return; }
     let (p, s, k) = (m.position(), m.size(), m.scale_factor());
-    let _ = b.set_position(PhysicalPosition::new(p.x + ((f64::from(s.width) - WIDTH * k) / 2.0) as i32, p.y + (f64::from(s.height) * 0.12) as i32));
+    let w = b.outer_size().map_or(WIDTH * k, |s| f64::from(s.width));
+    let _ = b.set_position(PhysicalPosition::new(p.x + ((f64::from(s.width) - w) / 2.0) as i32, p.y + (f64::from(s.height) * 0.1) as i32));
 }
 
-pub fn set_panel(app: &AppHandle, open: bool) -> Result<()> {
-    bar(app).context("no bar")?.set_size(LogicalSize::new(WIDTH, if open { PANEL } else { BAR }))?;
+pub fn set_bar_size(app: &AppHandle, width: u32, height: u32) -> Result<()> {
+    bar(app).context("no bar")?.set_size(PhysicalSize::new(width.clamp(200, 3000), height.clamp(40, 4000)))?;
     Ok(())
 }
 

@@ -20,6 +20,8 @@ pub struct App {
     pub voice: Arc<OnceLock<Arc<VoiceEngine>>>,
     pub voice_status: Arc<Mutex<serde_json::Value>>,
     pub stop: Mutex<Option<StopThread>>,
+    /// The bar has been given its first position; after that the user's own placement is kept.
+    pub placed: std::sync::atomic::AtomicBool,
 }
 
 struct VoiceLink(Arc<VoiceEngine>);
@@ -44,7 +46,7 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
-            commands::snapshot, commands::submit, commands::set_listening, commands::control, commands::approve, commands::set_panel, commands::hide_bar,
+            commands::snapshot, commands::submit, commands::set_listening, commands::control, commands::approve, commands::set_bar_size, commands::hide_bar,
             commands::open_settings, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
             commands::enroll_voice, commands::delete_voice, commands::voice_enrolled, commands::set_api_key, commands::has_api_key, commands::clear_api_key,
@@ -87,7 +89,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     let r2 = rt.clone();
     desktop.on_apps_changed(move || r2.refresh_brain());
 
-    let state = App { rt: rt.clone(), voice: Arc::default(), voice_status: Arc::new(Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null}))), stop: Mutex::new(None) };
+    let state = App { rt: rt.clone(), voice: Arc::default(), voice_status: Arc::new(Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null}))), stop: Mutex::new(None), placed: Default::default() };
     let (slot, status) = (state.voice.clone(), state.voice_status.clone());
     app.manage(state);
     if let Some(n) = rt.store.notice() { rt.say("notice", &n); }

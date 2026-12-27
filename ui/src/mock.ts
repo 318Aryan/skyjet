@@ -55,7 +55,7 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   set_listening: ({ on }) => emit({ type: 'state', state: on ? 'listening' : 'idle', task: null, listening: on, speaking: false }),
   control: ({ op }) => state(op === 'stop' ? 'cancelled' : op === 'pause' ? 'paused' : 'executing', task),
   approve: ({ id, allow }) => { document.title = `approve:${allow}`; emit({ type: 'approval_closed', id }); state(allow ? 'executing' : 'cancelled', task) },
-  set_panel: () => {}, hide_bar: () => { document.title = 'hidden' }, open_settings: () => {},
+  set_bar_size: () => {}, hide_bar: () => { document.title = 'hidden' }, open_settings: () => {},
   save_settings: ({ settings }) => emit({ type: 'settings', settings }),
   memory_list: ({ kind }) => memory.filter((x) => x.kind === kind),
   memory_put: ({ kind, key, value }) => { const id = nextId++; memory.push({ kind, id, key, value }); return id },

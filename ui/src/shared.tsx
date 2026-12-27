@@ -52,7 +52,7 @@ export type Run = ReturnType<typeof useSkyfall>['run']
 
 /** Glyphs from Segoe Fluent Icons, which ships with Windows 11. */
 const GLYPHS = {
-  mic: '\ue720', pause: '\ue769', play: '\ue768', stop: '\ue71a', down: '\ue70d', up: '\ue70e', settings: '\ue713', close: '\ue711', remove: '\ue74d',
+  mic: '\ue720', pause: '\ue769', play: '\ue768', stop: '\ue71a', down: '\ue70d', check: '\ue73e', settings: '\ue713', close: '\ue711', remove: '\ue74d',
 }
 export const Icon = ({ name }: { name: keyof typeof GLYPHS }) => <span className="icon" aria-hidden="true">{GLYPHS[name]}</span>
 

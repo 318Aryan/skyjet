@@ -83,7 +83,8 @@ export type Commands = {
   set_listening(a: { on: boolean }): void
   control(a: { op: 'pause' | 'resume' | 'stop' }): void
   approve(a: { id: number; allow: boolean }): void
-  set_panel(a: { open: boolean }): void
+  /** Physical pixels. */
+  set_bar_size(a: { width: number; height: number }): void
   hide_bar(): void
   open_settings(): void
   save_settings(a: { settings: Settings }): void

@@ -16,7 +16,7 @@ pub fn control(a: State<App>, op: String) {
     match op.as_str() { "pause" => a.rt.pause(), "resume" => a.rt.resume(), _ => a.rt.stop() }
 }
 #[tauri::command] pub fn approve(a: State<App>, id: u64, allow: bool) { a.rt.answer(id, allow) }
-#[tauri::command] pub fn set_panel(app: AppHandle, open: bool) -> R<()> { shell::set_panel(&app, open).map_err(e) }
+#[tauri::command] pub fn set_bar_size(app: AppHandle, width: u32, height: u32) -> R<()> { shell::set_bar_size(&app, width, height).map_err(e) }
 #[tauri::command] pub fn hide_bar(app: AppHandle) { shell::hide_bar(&app) }
 #[tauri::command(async)] pub fn open_settings(app: AppHandle) -> R<()> { shell::open_settings(&app).map_err(e) }
 

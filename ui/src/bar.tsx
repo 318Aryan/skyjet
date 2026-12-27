@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { call, onUiEvent, type Approval, type Step, type TaskState } from './ipc'
-import { armed, ms } from './logic'
-import { Icon, ModelPicker, MODES, Segment, STATUS, useSkyfall } from './shared'
+import { call, type Approval, type Step, type TaskState } from './ipc'
+import { Horizon } from './horizon'
+import { armed, ms, summary } from './logic'
+import { Icon, ModelPicker, MODES, Segment, STATUS, useSkyfall, type Run } from './shared'
 
 const LABEL: Record<TaskState, string> = {
   idle: 'Ready', listening: 'Listening', interpreting: 'Understanding', preparing: 'Preparing', executing: 'Working', paused: 'Paused',
   awaiting_approval: 'Needs your approval', recovering: 'Trying another way', completed: 'Done', failed: 'Did not finish', cancelled: 'Stopped',
 }
 const RESTING: TaskState[] = ['idle', 'listening', 'completed', 'failed', 'cancelled']
+const EXAMPLES = ['Open Calculator', 'What is on my screen?', 'Turn the volume down']
+const WIDTH = 592, BAR = 56, MARGIN = 16, MOVE_MS = 260
 
 export function Bar() {
   const [open, setOpen] = useState(false)
@@ -16,10 +19,12 @@ export function Bar() {
   })
   const [text, setText] = useState('')
   const input = useRef<HTMLInputElement>(null)
+  const sheet = useRef<HTMLDivElement>(null)
   const busy = !RESTING.includes(s.state)
   const { approval, clarify, settings } = s
+  const tall = useSheet(sheet, open, run)
+  const ended = useBriefly(s.state)
 
-  useEffect(() => { run(call('set_panel', { open })) }, [open])
   useEffect(() => { if (error) setOpen(true) }, [error])
   useEffect(() => {
     if (approval) return
@@ -50,62 +55,111 @@ export function Bar() {
   }
   const control = (op: 'pause' | 'resume' | 'stop') => run(call('control', { op }))
 
+  const step = s.steps.at(-1)
+  const status = s.speaking ? 'Speaking' : LABEL[s.state]
+  const doing = busy ? (s.state === 'executing' && step?.status === 'running' ? step.label : status) : ended ? (s.state === 'completed' && step ? step.label : status) : ''
+  const micOff = settings?.voice_enabled === false
+
   return (
-    <main className="shell">
+    <main className="shell" style={{ height: tall }} data-open={open}>
       <header className="bar" data-tauri-drag-region>
         <span className="grip" data-tauri-drag-region aria-hidden="true" />
+        <button className="round mic" aria-pressed={s.listening} disabled={micOff} aria-label="Microphone"
+          title={micOff ? 'Voice is off in Settings' : s.listening ? 'Stop listening' : 'Start listening'}
+          onClick={() => run(call('set_listening', { on: !s.listening }))}><Icon name="mic" /></button>
         <form className="command" onSubmit={(e) => { e.preventDefault(); submit(text) }}>
           <input ref={input} type="text" value={text} aria-label="Tell Skyfall what to do" autoComplete="off" maxLength={8000}
-            placeholder={s.partial ? '' : 'Tell Skyfall what to do'} onChange={(e) => setText(e.target.value)} />
-          <div className="partial" role="status" hidden={!!text}><span>{s.partial}</span></div>
-          <div className="now" data-state={s.state} title={s.task ?? undefined} data-tauri-drag-region>
-            <strong role="status">{s.speaking ? 'Speaking' : LABEL[s.state]}</strong>
-            {s.task && <span>{s.task}</span>}
+            placeholder={s.partial || doing ? '' : s.listening ? 'Listening' : 'Tell Skyfall what to do'} onChange={(e) => setText(e.target.value)} />
+          <div className="live" hidden={!!text}>
+            {s.partial ? <Words text={s.partial} /> : doing && <span key={doing} className="doing" data-state={s.state}>{!busy && s.state === 'completed' && <Icon name="check" />}{doing}</span>}
           </div>
         </form>
-        <Meter listening={s.listening} theme={settings?.theme} />
-        <button className="tool mic" aria-pressed={s.listening} disabled={settings?.voice_enabled === false}
-          aria-label="Microphone" title={settings?.voice_enabled === false ? 'Voice is off in Settings' : s.listening ? 'Stop listening' : 'Start listening'}
-          onClick={() => run(call('set_listening', { on: !s.listening }))}><Icon name="mic" /></button>
+        <span className="sr" role="status">{status}</span>
         {busy && (s.state === 'paused'
           ? <button className="tool" aria-label="Resume" title="Resume" onClick={() => control('resume')}><Icon name="play" /></button>
           : <button className="tool" aria-label="Pause" title="Pause" onClick={() => control('pause')}><Icon name="pause" /></button>)}
-        {(busy || s.speaking) && <button className="tool stop" aria-label="Stop" title={`Stop (${settings?.stop_shortcut ?? ''})`} onClick={() => control('stop')}><Icon name="stop" /></button>}
-        <button className="tool" aria-expanded={open} aria-controls="panel" aria-label="Panel" title={open ? 'Close panel' : 'Open panel'} onClick={() => setOpen(!open)}><Icon name={open ? 'up' : 'down'} /></button>
+        {(busy || s.speaking) && <button className="round stop" aria-label="Stop" title={`Stop (${settings?.stop_shortcut ?? ''})`} onClick={() => control('stop')}><i /></button>}
+        <button className="tool more" aria-expanded={open} aria-controls="sheet" aria-label="Details" title={open ? 'Close details' : 'Open details'} onClick={() => setOpen(!open)}><Icon name="down" /></button>
+        <Horizon state={s.state} listening={s.listening} theme={settings?.theme} />
       </header>
 
-      {open && (
-        <div id="panel" className="panel">
-          <div className="controls">
-            {settings && <Segment label="Mode" value={settings.mode} options={MODES} onChange={(mode) => save({ mode })} />}
-            {settings && <ModelPicker value={settings.model} onChange={(model) => save({ model })} />}
-            <span className="spacer" />
-            <button className="tool" aria-label="Settings" title="Settings" onClick={() => run(call('open_settings'))}><Icon name="settings" /></button>
-            <button className="tool" aria-label="Hide Skyfall" title="Hide Skyfall" onClick={() => run(call('hide_bar'))}><Icon name="close" /></button>
-          </div>
-          {error && <p className="error" role="alert"><span>{error}</span><button className="quiet" aria-label="Dismiss" onClick={() => setError('')}><Icon name="close" /></button></p>}
-          {approval && <ApprovalCard key={approval.id} approval={approval} answer={answer} />}
-          <div className="columns">
-            <Scroll className="talk" label="Conversation" dep={[s.messages, clarify]} busy={busy}>
-              {!s.messages.length && !clarify && <p className="empty">Say or type a task, such as “open Gmail and turn the volume down”.</p>}
-              {s.messages.map((m) => <p key={m.id} className={m.role}><span className="sr">{m.role === 'user' ? 'You: ' : m.role === 'notice' ? 'Notice: ' : 'Skyfall: '}</span>{m.text}</p>)}
-              {clarify && (
-                <div className="clarify" role="group" aria-label={clarify.question}>
-                  <p>{clarify.question}</p>
-                  {clarify.options.map((o, i) => <button key={i} onClick={() => submit(o)}>{o}</button>)}
-                </div>
-              )}
-            </Scroll>
-            <section className="work" aria-label="Actions">
-              <Scroll className="steps" label="Action timeline" dep={[s.steps]}>
-                {s.steps.length ? <ol>{s.steps.map((x) => <StepRow key={x.id} step={x} />)}</ol> : <p className="empty">Each action appears here as it happens.</p>}
-              </Scroll>
-              {s.state === 'completed' && s.steps.length > 0 && <SaveWorkflow save={(name) => run(call('save_workflow', { name }))} />}
-            </section>
-          </div>
-        </div>
-      )}
+      <div id="sheet" ref={sheet} className="sheet" inert={!open}>
+        {error && <p className="error" role="alert"><span>{error}</span><button className="quiet" aria-label="Dismiss" onClick={() => setError('')}><Icon name="close" /></button></p>}
+        {approval && <ApprovalCard key={approval.id} approval={approval} answer={answer} />}
+        <Scroll className="talk" label="Conversation" dep={[s.messages, clarify, open]} busy={busy}>
+          {!s.messages.length && !clarify && !approval && (
+            <div className="start">
+              <p>Say it, or type it. For example:</p>
+              {EXAMPLES.map((x) => <button key={x} onClick={() => submit(x)}>{x}</button>)}
+            </div>
+          )}
+          {s.messages.map((m) => <p key={m.id} className={m.role}><span className="sr">{m.role === 'user' ? 'You: ' : m.role === 'notice' ? 'Notice: ' : 'Skyfall: '}</span>{m.text}</p>)}
+          {clarify && (
+            <div className="clarify" role="group" aria-label={clarify.question}>
+              <p>{clarify.question}</p>
+              {clarify.options.map((o, i) => <button key={i} onClick={() => submit(o)}>{o}</button>)}
+            </div>
+          )}
+        </Scroll>
+        {s.steps.length > 0 && <Activity steps={s.steps} save={s.state === 'completed' ? (name) => run(call('save_workflow', { name })) : undefined} />}
+        <footer className="foot">
+          {settings && <Segment label="Mode" value={settings.mode} options={MODES} onChange={(mode) => save({ mode })} />}
+          {settings && <ModelPicker value={settings.model} onChange={(model) => save({ model })} />}
+          <span className="spacer" />
+          <button className="tool" aria-label="Settings" title="Settings" onClick={() => run(call('open_settings'))}><Icon name="settings" /></button>
+          <button className="tool" aria-label="Hide Skyfall" title="Hide Skyfall" onClick={() => run(call('hide_bar'))}><Icon name="close" /></button>
+        </footer>
+      </div>
     </main>
+  )
+}
+
+/** The shell's height, with the native window kept around it: grown before the movement, shrunk after it. */
+function useSheet(sheet: React.RefObject<HTMLDivElement | null>, open: boolean, run: Run) {
+  const [content, setContent] = useState(0)
+  useEffect(() => {
+    const watch = new ResizeObserver(() => setContent(sheet.current!.offsetHeight))
+    watch.observe(sheet.current!)
+    return () => watch.disconnect()
+  }, [])
+  const tall = BAR + (open ? content : 0)
+  const was = useRef(0)
+  useEffect(() => {
+    // devicePixelRatio also carries the Windows text-size setting, which the native scale does not.
+    const fit = () => { was.current = tall; run(call('set_bar_size', { width: Math.ceil(WIDTH * devicePixelRatio), height: Math.ceil((tall + 2 * MARGIN) * devicePixelRatio) })) }
+    if (tall >= was.current) return fit()
+    const t = setTimeout(fit, MOVE_MS + 20)
+    return () => clearTimeout(t)
+  }, [tall])
+  return tall
+}
+
+/** True for a moment after a task ends, so the bar can say so and then go quiet. */
+function useBriefly(state: TaskState) {
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    const over = state === 'completed' || state === 'failed' || state === 'cancelled'
+    setOn(over)
+    if (!over) return
+    const t = setTimeout(() => setOn(false), 2600)
+    return () => clearTimeout(t)
+  }, [state])
+  return on
+}
+
+/** Words keep their place as the transcript is revised, so only new ones fade in. */
+const Words = ({ text }: { text: string }) => <span className="words">{text.split(/\s+/).map((w, i) => <span key={i}>{w} </span>)}</span>
+
+function Activity({ steps, save }: { steps: Step[]; save?: (name: string) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <section className="work" aria-label="Actions">
+      <button className="fold" aria-expanded={open} aria-controls="steps" onClick={() => setOpen(!open)}><span>{summary(steps)}</span><Icon name="down" /></button>
+      {open && <div id="steps">
+        <Scroll className="steps" label="Action timeline" dep={[steps]}><ol>{steps.map((x) => <StepRow key={x.id} step={x} />)}</ol></Scroll>
+        {save && <SaveWorkflow save={save} />}
+      </div>}
+    </section>
   )
 }
 
@@ -164,43 +218,4 @@ function ApprovalCard({ approval, answer }: { approval: Approval; answer: (allow
       </div>
     </div>
   )
-}
-
-const TICKS = 32
-
-/** Microphone level as a strip of gauge ticks. Drawn once per level event, so it is still when not listening. */
-function Meter({ listening, theme }: { listening: boolean; theme?: string }) {
-  const canvas = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const c = canvas.current!
-    const g = c.getContext('2d')!
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
-    let levels: number[] = Array(TICKS).fill(0)
-    const draw = () => {
-      const { clientWidth: w, clientHeight: h } = c
-      c.width = w * devicePixelRatio
-      c.height = h * devicePixelRatio
-      g.scale(devicePixelRatio, devicePixelRatio)
-      g.fillStyle = getComputedStyle(c).color
-      levels.forEach((v, i) => {
-        const rest = i % 8 === 0 ? 8 : 4
-        const t = Math.max(rest, v * h)
-        g.fillRect(i * (w / TICKS), (h - t) / 2, 1.5, t)
-      })
-    }
-    draw()
-    const scheme = matchMedia('(prefers-color-scheme: dark)')
-    scheme.addEventListener('change', draw)
-    let off = () => {}
-    let dead = false
-    if (listening) onUiEvent((e) => {
-      if (e.type !== 'level') return
-      const v = Math.sqrt(Math.min(1, Math.max(0, e.rms)))
-      // Reduced motion: a level bar that fills in place instead of a scrolling trace.
-      levels = still ? levels.map((_, i) => (i / TICKS < v ? 0.6 : 0)) : [...levels.slice(1), v]
-      draw()
-    }).then((un) => (dead ? un() : (off = un)))
-    return () => { dead = true; off(); scheme.removeEventListener('change', draw) }
-  }, [listening, theme])
-  return <canvas ref={canvas} className="meter" data-on={listening} aria-hidden="true" />
 }

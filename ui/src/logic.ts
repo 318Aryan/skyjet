@@ -83,3 +83,16 @@ export const ms = (n: number) => (n < 1000 ? `${Math.round(n)} ms` : `${(n / 100
 
 const TARGETS: [RegExp, number][] = [[/partial/, 300], [/shortcut|hotkey/, 50], [/intent/, 100], [/dispatch/, 100], [/stop/, 100]]
 export const target = (metric: string) => TARGETS.find(([re]) => re.test(metric))?.[1] ?? null
+
+/** Follows the voice: up within a couple of frames, down slowly enough to look like one movement. */
+export const swell = (now: number, heard: number, dt: number) => now + (Math.min(1, heard) - now) * (1 - Math.exp(-dt / (heard > now ? 35 : 180)))
+
+/** One line for the folded activity row. */
+export function summary(steps: Step[]): string {
+  const count = (...of: Step['status'][]) => steps.filter((s) => of.includes(s.status)).length
+  const parts = [`${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`]
+  if (count('failed')) parts.push(`${count('failed')} failed`)
+  if (count('denied')) parts.push(`${count('denied')} denied`)
+  if (count('unverified')) parts.push(`${count('unverified')} not confirmed`)
+  return parts.join(', ')
+}
