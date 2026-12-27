@@ -1,0 +1,999 @@
+{
+  "asr": [
+    {
+      "confidence_when_right": {
+        "count": 27,
+        "max_ms": 0.7765610218048096,
+        "name": "p",
+        "p50_ms": 0.6934438347816467,
+        "p95_ms": 0.7734887599945068,
+        "p99_ms": 0.7765610218048096
+      },
+      "confidence_when_wrong": {
+        "count": 83,
+        "max_ms": 0.8642745018005371,
+        "name": "p",
+        "p50_ms": 0.6545975804328918,
+        "p95_ms": 0.7508606910705566,
+        "p99_ms": 0.8642745018005371
+      },
+      "final_flush": {
+        "count": 110,
+        "max_ms": 71.96560000000001,
+        "name": "ms",
+        "p50_ms": 0.6858,
+        "p95_ms": 44.6165,
+        "p99_ms": 67.9665
+      },
+      "first_partial_after_speech_onset": {
+        "count": 106,
+        "max_ms": 2759.8729000000003,
+        "name": "ms",
+        "p50_ms": 1376.7306999999998,
+        "p95_ms": 1496.4568,
+        "p99_ms": 2617.6671
+      },
+      "hotwords": 0,
+      "language": null,
+      "load_ms": 2786.0064,
+      "mode": "greedy",
+      "model": "sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06",
+      "peak_ram_mb": 192.1953125,
+      "rtf": 0.028970589145817342,
+      "sets": {
+        "arctic_indian_english": {
+          "clips": 20,
+          "english_word_recall": 0.7857142857142857,
+          "exact": 0.2,
+          "wer": 0.2307692307692308
+        },
+        "arctic_indian_english+pink_10dB": {
+          "clips": 20,
+          "english_word_recall": 0.7637362637362637,
+          "exact": 0.15,
+          "wer": 0.25274725274725274
+        },
+        "arctic_indian_english+pink_5dB": {
+          "clips": 20,
+          "english_word_recall": 0.7472527472527473,
+          "exact": 0.15,
+          "wer": 0.27472527472527475
+        },
+        "arctic_indian_english_quiet_-30dB": {
+          "clips": 20,
+          "english_word_recall": 0.7967032967032966,
+          "exact": 0.25,
+          "wer": 0.21428571428571427
+        },
+        "slr104_hinglish": {
+          "clips": 10,
+          "english_word_recall": 0.6578947368421053,
+          "exact": 0.0,
+          "wer": 0.8321167883211679
+        },
+        "synthetic_commands": {
+          "clips": 20,
+          "english_word_recall": 0.8732394366197183,
+          "exact": 0.6,
+          "wer": 0.1267605633802817
+        }
+      },
+      "threads": 2
+    },
+    {
+      "confidence_when_right": {
+        "count": 27,
+        "max_ms": 0.7604976296424866,
+        "name": "p",
+        "p50_ms": 0.678175151348114,
+        "p95_ms": 0.7560906410217285,
+        "p99_ms": 0.7604976296424866
+      },
+      "confidence_when_wrong": {
+        "count": 83,
+        "max_ms": 0.7749425172805786,
+        "name": "p",
+        "p50_ms": 0.6151014566421509,
+        "p95_ms": 0.7497705221176147,
+        "p99_ms": 0.7749425172805786
+      },
+      "final_flush": {
+        "count": 110,
+        "max_ms": 83.78670000000001,
+        "name": "ms",
+        "p50_ms": 0.7453,
+        "p95_ms": 63.4218,
+        "p99_ms": 78.3527
+      },
+      "first_partial_after_speech_onset": {
+        "count": 106,
+        "max_ms": 2766.6278,
+        "name": "ms",
+        "p50_ms": 1386.637,
+        "p95_ms": 1505.6453,
+        "p99_ms": 1865.6238000000003
+      },
+      "hotwords": 0,
+      "language": null,
+      "load_ms": 2627.2021,
+      "mode": "beam",
+      "model": "sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06",
+      "peak_ram_mb": 192.48828125,
+      "rtf": 0.03554465947454951,
+      "sets": {
+        "arctic_indian_english": {
+          "clips": 20,
+          "english_word_recall": 0.7912087912087912,
+          "exact": 0.2,
+          "wer": 0.22527472527472528
+        },
+        "arctic_indian_english+pink_10dB": {
+          "clips": 20,
+          "english_word_recall": 0.7857142857142857,
+          "exact": 0.2,
+          "wer": 0.2307692307692308
+        },
+        "arctic_indian_english+pink_5dB": {
+          "clips": 20,
+          "english_word_recall": 0.7527472527472527,
+          "exact": 0.1,
+          "wer": 0.2692307692307692
+        },
+        "arctic_indian_english_quiet_-30dB": {
+          "clips": 20,
+          "english_word_recall": 0.7912087912087912,
+          "exact": 0.2,
+          "wer": 0.22527472527472528
+        },
+        "slr104_hinglish": {
+          "clips": 10,
+          "english_word_recall": 0.6842105263157895,
+          "exact": 0.0,
+          "wer": 0.8394160583941606
+        },
+        "synthetic_commands": {
+          "clips": 20,
+          "english_word_recall": 0.8873239436619719,
+          "exact": 0.65,
+          "wer": 0.11267605633802816
+        }
+      },
+      "threads": 2
+    },
+    {
+      "confidence_when_right": {
+        "count": 28,
+        "max_ms": 0.7604976296424866,
+        "name": "p",
+        "p50_ms": 0.5630274415016174,
+        "p95_ms": 0.7560906410217285,
+        "p99_ms": 0.7604976296424866
+      },
+      "confidence_when_wrong": {
+        "count": 82,
+        "max_ms": 0.7685900330543518,
+        "name": "p",
+        "p50_ms": 0.6057760119438171,
+        "p95_ms": 0.741754412651062,
+        "p99_ms": 0.7685900330543518
+      },
+      "final_flush": {
+        "count": 110,
+        "max_ms": 72.4294,
+        "name": "ms",
+        "p50_ms": 0.9702,
+        "p95_ms": 49.5853,
+        "p99_ms": 52.0745
+      },
+      "first_partial_after_speech_onset": {
+        "count": 106,
+        "max_ms": 2761.2431,
+        "name": "ms",
+        "p50_ms": 1364.2118,
+        "p95_ms": 1488.2852,
+        "p99_ms": 1496.2485
+      },
+      "hotwords": 194,
+      "language": null,
+      "load_ms": 2912.9255000000003,
+      "mode": "hotwords",
+      "model": "sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06",
+      "peak_ram_mb": 192.12109375,
+      "rtf": 0.03303830351316329,
+      "sets": {
+        "arctic_indian_english": {
+          "clips": 20,
+          "english_word_recall": 0.7912087912087912,
+          "exact": 0.2,
+          "wer": 0.22527472527472528
+        },
+        "arctic_indian_english+pink_10dB": {
+          "clips": 20,
+          "english_word_recall": 0.7857142857142857,
+          "exact": 0.2,
+          "wer": 0.2307692307692308
+        },
+        "arctic_indian_english+pink_5dB": {
+          "clips": 20,
+          "english_word_recall": 0.7582417582417582,
+          "exact": 0.15,
+          "wer": 0.26373626373626374
+        },
+        "arctic_indian_english_quiet_-30dB": {
+          "clips": 20,
+          "english_word_recall": 0.7912087912087912,
+          "exact": 0.2,
+          "wer": 0.22527472527472528
+        },
+        "slr104_hinglish": {
+          "clips": 10,
+          "english_word_recall": 0.6842105263157895,
+          "exact": 0.0,
+          "wer": 0.8394160583941606
+        },
+        "synthetic_commands": {
+          "clips": 20,
+          "english_word_recall": 0.9014084507042254,
+          "exact": 0.65,
+          "wer": 0.09859154929577464
+        }
+      },
+      "threads": 2
+    },
+    {
+      "confidence_when_right": {
+        "count": 62,
+        "max_ms": 0.9974811673164368,
+        "name": "p",
+        "p50_ms": 0.8946940898895264,
+        "p95_ms": 0.970681130886078,
+        "p99_ms": 0.9974811673164368
+      },
+      "confidence_when_wrong": {
+        "count": 48,
+        "max_ms": 0.9508501887321472,
+        "name": "p",
+        "p50_ms": 0.7785415649414062,
+        "p95_ms": 0.9436782002449036,
+        "p99_ms": 0.9508501887321472
+      },
+      "final_flush": {
+        "count": 110,
+        "max_ms": 136.4882,
+        "name": "ms",
+        "p50_ms": 98.4624,
+        "p95_ms": 120.0799,
+        "p99_ms": 130.4072
+      },
+      "first_partial_after_speech_onset": {
+        "count": 110,
+        "max_ms": 1760.8192,
+        "name": "ms",
+        "p50_ms": 799.2339000000001,
+        "p95_ms": 1121.9404000000002,
+        "p99_ms": 1302.0074999999997
+      },
+      "hotwords": 0,
+      "language": null,
+      "load_ms": 1424.4587,
+      "mode": "greedy",
+      "model": "sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8",
+      "peak_ram_mb": 228.30078125,
+      "rtf": 0.2406247546390655,
+      "sets": {
+        "arctic_indian_english": {
+          "clips": 20,
+          "english_word_recall": 0.9615384615384616,
+          "exact": 0.7,
+          "wer": 0.038461538461538464
+        },
+        "arctic_indian_english+pink_10dB": {
+          "clips": 20,
+          "english_word_recall": 0.956043956043956,
+          "exact": 0.75,
+          "wer": 0.04395604395604396
+        },
+        "arctic_indian_english+pink_5dB": {
+          "clips": 20,
+          "english_word_recall": 0.9175824175824177,
+          "exact": 0.4,
+          "wer": 0.08791208791208792
+        },
+        "arctic_indian_english_quiet_-30dB": {
+          "clips": 20,
+          "english_word_recall": 0.9615384615384616,
+          "exact": 0.65,
+          "wer": 0.04395604395604396
+        },
+        "slr104_hinglish": {
+          "clips": 10,
+          "english_word_recall": 0.6052631578947368,
+          "exact": 0.0,
+          "wer": 0.9051094890510948
+        },
+        "synthetic_commands": {
+          "clips": 20,
+          "english_word_recall": 0.8591549295774648,
+          "exact": 0.65,
+          "wer": 0.16901408450704225
+        }
+      },
+      "threads": 2
+    },
+    {
+      "confidence_when_right": {
+        "count": 64,
+        "max_ms": 0.9974811673164368,
+        "name": "p",
+        "p50_ms": 0.8874130249023438,
+        "p95_ms": 0.9608374834060668,
+        "p99_ms": 0.9974811673164368
+      },
+      "confidence_when_wrong": {
+        "count": 46,
+        "max_ms": 0.9508501887321472,
+        "name": "p",
+        "p50_ms": 0.773940920829773,
+        "p95_ms": 0.9436782002449036,
+        "p99_ms": 0.9508501887321472
+      },
+      "final_flush": {
+        "count": 110,
+        "max_ms": 148.59900000000002,
+        "name": "ms",
+        "p50_ms": 103.2647,
+        "p95_ms": 125.6608,
+        "p99_ms": 131.71079999999998
+      },
+      "first_partial_after_speech_onset": {
+        "count": 110,
+        "max_ms": 1763.175,
+        "name": "ms",
+        "p50_ms": 801.9515,
+        "p95_ms": 1126.0153000000005,
+        "p99_ms": 1303.3571
+      },
+      "hotwords": 8,
+      "language": null,
+      "load_ms": 1289.2531,
+      "mode": "hotwords",
+      "model": "sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8",
+      "peak_ram_mb": 228.25,
+      "rtf": 0.2532766337563999,
+      "sets": {
+        "arctic_indian_english": {
+          "clips": 20,
+          "english_word_recall": 0.967032967032967,
+          "exact": 0.75,
+          "wer": 0.03296703296703297
+        },
+        "arctic_indian_english+pink_10dB": {
+          "clips": 20,
+          "english_word_recall": 0.9505494505494504,
+          "exact": 0.7,
+          "wer": 0.04945054945054945
+        },
+        "arctic_indian_english+pink_5dB": {
+          "clips": 20,
+          "english_word_recall": 0.9175824175824177,
+          "exact": 0.4,
+          "wer": 0.08791208791208792
+        },
+        "arctic_indian_english_quiet_-30dB": {
+          "clips": 20,
+          "english_word_recall": 0.9615384615384616,
+          "exact": 0.7,
+          "wer": 0.038461538461538464
+        },
+        "slr104_hinglish": {
+          "clips": 10,
+          "english_word_recall": 0.6842105263157895,
+          "exact": 0.0,
+          "wer": 0.8686131386861314
+        },
+        "synthetic_commands": {
+          "clips": 20,
+          "english_word_recall": 0.8873239436619719,
+          "exact": 0.7,
+          "wer": 0.14084507042253522
+        }
+      },
+      "threads": 2
+    },
+    {
+      "confidence_when_right": {
+        "count": 67,
+        "max_ms": 0.9782242178916932,
+        "name": "p",
+        "p50_ms": 0.8882105350494385,
+        "p95_ms": 0.9650686383247375,
+        "p99_ms": 0.9782242178916932
+      },
+      "confidence_when_wrong": {
+        "count": 43,
+        "max_ms": 0.9345263242721558,
+        "name": "p",
+        "p50_ms": 0.8046006560325623,
+        "p95_ms": 0.8975005149841309,
+        "p99_ms": 0.9345263242721558
+      },
+      "final_flush": {
+        "count": 110,
+        "max_ms": 1038.2116,
+        "name": "ms",
+        "p50_ms": 392.1722999999999,
+        "p95_ms": 537.6858,
+        "p99_ms": 691.0105
+      },
+      "first_partial_after_speech_onset": {
+        "count": 106,
+        "max_ms": 2823.5737000000004,
+        "name": "ms",
+        "p50_ms": 1008.4386,
+        "p95_ms": 1527.3846,
+        "p99_ms": 2328.0195000000003
+      },
+      "hotwords": 0,
+      "language": null,
+      "load_ms": 3060.5975,
+      "mode": "greedy",
+      "model": "sherpa-onnx-nemotron-speech-streaming-en-0.6b-160ms-int8-2026-04-25",
+      "peak_ram_mb": 771.44140625,
+      "rtf": 1.003037867103803,
+      "sets": {
+        "arctic_indian_english": {
+          "clips": 20,
+          "english_word_recall": 0.9725274725274724,
+          "exact": 0.8,
+          "wer": 0.03296703296703297
+        },
+        "arctic_indian_english+pink_10dB": {
+          "clips": 20,
+          "english_word_recall": 0.945054945054945,
+          "exact": 0.7,
+          "wer": 0.06593406593406594
+        },
+        "arctic_indian_english+pink_5dB": {
+          "clips": 20,
+          "english_word_recall": 0.9065934065934066,
+          "exact": 0.45,
+          "wer": 0.10989010989010987
+        },
+        "arctic_indian_english_quiet_-30dB": {
+          "clips": 20,
+          "english_word_recall": 0.9615384615384616,
+          "exact": 0.75,
+          "wer": 0.04395604395604396
+        },
+        "slr104_hinglish": {
+          "clips": 10,
+          "english_word_recall": 0.6578947368421053,
+          "exact": 0.0,
+          "wer": 0.8321167883211679
+        },
+        "synthetic_commands": {
+          "clips": 20,
+          "english_word_recall": 0.8732394366197183,
+          "exact": 0.75,
+          "wer": 0.1267605633802817
+        }
+      },
+      "threads": 2
+    }
+  ],
+  "barge_in": {
+    "commands": {
+      "after_onset": {
+        "count": 12,
+        "max_ms": 1170.362,
+        "name": "ms",
+        "p50_ms": 774.9768,
+        "p95_ms": 1170.362,
+        "p99_ms": 1170.362
+      },
+      "clips": 12,
+      "missed": []
+    },
+    "nonspeech": {
+      "by_label": {
+        "click": {
+          "clips": 8,
+          "false_finals_when_idle": 0,
+          "false_interruptions": 0,
+          "vad_opened": 0
+        },
+        "cough": {
+          "clips": 8,
+          "false_finals_when_idle": 0,
+          "false_interruptions": 0,
+          "vad_opened": 3
+        },
+        "generated_fan": {
+          "clips": 1,
+          "false_finals_when_idle": 0,
+          "false_interruptions": 0,
+          "vad_opened": 0
+        },
+        "generated_music": {
+          "clips": 1,
+          "false_finals_when_idle": 0,
+          "false_interruptions": 0,
+          "vad_opened": 0
+        },
+        "knock": {
+          "clips": 8,
+          "false_finals_when_idle": 0,
+          "false_interruptions": 0,
+          "vad_opened": 0
+        },
+        "laugh": {
+          "clips": 8,
+          "false_finals_when_idle": 0,
+          "false_interruptions": 1,
+          "vad_opened": 5
+        },
+        "sneeze": {
+          "clips": 8,
+          "false_finals_when_idle": 1,
+          "false_interruptions": 0,
+          "vad_opened": 3
+        },
+        "typing": {
+          "clips": 8,
+          "false_finals_when_idle": 0,
+          "false_interruptions": 0,
+          "vad_opened": 0
+        },
+        "vacuum": {
+          "clips": 8,
+          "false_finals_when_idle": 0,
+          "false_interruptions": 0,
+          "vad_opened": 0
+        }
+      },
+      "clips": 58,
+      "false_finals_when_idle": 1,
+      "false_interruptions": 1,
+      "seconds": 320.0,
+      "vad_opened": 11
+    },
+    "stop_words": {
+      "after_onset": {
+        "count": 12,
+        "max_ms": 1617.0582,
+        "name": "ms",
+        "p50_ms": 421.8296,
+        "p95_ms": 1617.0582,
+        "p99_ms": 1617.0582
+      },
+      "clips": 12,
+      "missed": []
+    }
+  },
+  "cpu_percent_used_by_other_programs": {
+    "barge_in": 32.0,
+    "pipeline_realtime": 13.0
+  },
+  "hinglish_pipeline": {
+    "clips": 15,
+    "clips_without_final": 0,
+    "finals": 22,
+    "nonspeech_clips": 28,
+    "nonspeech_finals": 2,
+    "peak_ram_mb_both_models": 1605.36328125,
+    "second_final_after_speech_end": {
+      "count": 12,
+      "max_ms": 4483.0888671875,
+      "name": "ms",
+      "p50_ms": 3270.60888671875,
+      "p95_ms": 4483.0888671875,
+      "p99_ms": 4483.0888671875
+    }
+  },
+  "kinds": {
+    "arctic_indian_english": "real read speech, 5 Indian-English speakers (CMU ARCTIC)",
+    "slr104_hinglish": "real Hindi-English lecture speech (OpenSLR 104)",
+    "synthetic_commands": "SYNTHETIC Windows voices Heera/Ravi (en-IN) and Mark (en-US); not real-user accuracy"
+  },
+  "machine": "one laptop, CPU only",
+  "pipeline_realtime": {
+    "arctic_indian_english": {
+      "clips": 10,
+      "exact": 0.8,
+      "final_after_speech_end": {
+        "count": 10,
+        "max_ms": 2012.0357666015625,
+        "name": "ms",
+        "p50_ms": 811.1655883789062,
+        "p95_ms": 2012.0357666015625,
+        "p99_ms": 2012.0357666015625
+      },
+      "first_partial_after_onset": {
+        "count": 10,
+        "max_ms": 855.1908999999999,
+        "name": "ms",
+        "p50_ms": 496.5441,
+        "p95_ms": 855.1908999999999,
+        "p99_ms": 855.1908999999999
+      },
+      "no_final": 0,
+      "wer": 0.021739130434782608
+    },
+    "peak_ram_mb": 859.15234375,
+    "synthetic_commands": {
+      "clips": 20,
+      "exact": 0.85,
+      "final_after_speech_end": {
+        "count": 19,
+        "max_ms": 966.8027954101562,
+        "name": "ms",
+        "p50_ms": 808.61181640625,
+        "p95_ms": 966.8027954101562,
+        "p99_ms": 966.8027954101562
+      },
+      "first_partial_after_onset": {
+        "count": 20,
+        "max_ms": 1146.6592,
+        "name": "ms",
+        "p50_ms": 331.6665,
+        "p95_ms": 606.5077,
+        "p99_ms": 1146.6592
+      },
+      "no_final": 1,
+      "wer": 0.07042253521126761
+    },
+    "synthetic_commands_with_complete_hint": {
+      "clips": 20,
+      "exact": 0.85,
+      "final_after_speech_end": {
+        "count": 20,
+        "max_ms": 1153.388916015625,
+        "name": "ms",
+        "p50_ms": 587.744873046875,
+        "p95_ms": 813.8502807617188,
+        "p99_ms": 1153.388916015625
+      },
+      "first_partial_after_onset": {
+        "count": 20,
+        "max_ms": 799.4128000000001,
+        "name": "ms",
+        "p50_ms": 340.48400000000004,
+        "p95_ms": 696.7472,
+        "p99_ms": 799.4128000000001
+      },
+      "no_final": 0,
+      "wer": 0.07042253521126761
+    }
+  },
+  "second_opinion": {
+    "asked": 39,
+    "decode": {
+      "count": 39,
+      "max_ms": 3283.6739,
+      "name": "ms",
+      "p50_ms": 2218.1866,
+      "p95_ms": 3109.7653,
+      "p99_ms": 3283.6739
+    },
+    "sets": {
+      "arctic_indian_english": {
+        "asked": 0,
+        "clips": 60,
+        "confident_but_wrong": 11,
+        "errors_first": 0,
+        "errors_second": 0,
+        "second_empty": 0,
+        "words": 0
+      },
+      "slr104_hinglish": {
+        "asked": 28,
+        "clips": 30,
+        "confident_but_wrong": 2,
+        "errors_first": 329,
+        "errors_second": 195,
+        "second_empty": 0,
+        "words": 361
+      },
+      "synthetic_commands": {
+        "asked": 11,
+        "clips": 60,
+        "confident_but_wrong": 2,
+        "errors_first": 10,
+        "errors_second": 17,
+        "second_empty": 5,
+        "words": 21
+      }
+    },
+    "threshold": 0.800000011920929
+  },
+  "speaker_check": [
+    {
+      "first_0.6_s": {
+        "embed": {
+          "count": 225,
+          "max_ms": 19.8119,
+          "name": "ms",
+          "p50_ms": 11.0887,
+          "p95_ms": 12.6163,
+          "p99_ms": 16.1193
+        },
+        "own": 45,
+        "strangers": 180,
+        "thresholds": {
+          "0.30": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.05
+          },
+          "0.35": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.027777777777777776
+          },
+          "0.40": {
+            "owner_refused": 0.044444444444444446,
+            "stranger_accepted": 0.011111111111111112
+          },
+          "0.45": {
+            "owner_refused": 0.28888888888888886,
+            "stranger_accepted": 0.005555555555555556
+          },
+          "0.50": {
+            "owner_refused": 0.4444444444444444,
+            "stranger_accepted": 0.0
+          },
+          "0.55": {
+            "owner_refused": 0.5555555555555556,
+            "stranger_accepted": 0.0
+          },
+          "0.60": {
+            "owner_refused": 0.8,
+            "stranger_accepted": 0.0
+          },
+          "0.70": {
+            "owner_refused": 0.9555555555555556,
+            "stranger_accepted": 0.0
+          }
+        }
+      },
+      "first_1.0_s": {
+        "embed": {
+          "count": 225,
+          "max_ms": 39.1532,
+          "name": "ms",
+          "p50_ms": 17.0141,
+          "p95_ms": 22.6589,
+          "p99_ms": 31.6254
+        },
+        "own": 45,
+        "strangers": 180,
+        "thresholds": {
+          "0.30": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.10555555555555556
+          },
+          "0.35": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.06666666666666667
+          },
+          "0.40": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.016666666666666666
+          },
+          "0.45": {
+            "owner_refused": 0.022222222222222223,
+            "stranger_accepted": 0.005555555555555556
+          },
+          "0.50": {
+            "owner_refused": 0.06666666666666667,
+            "stranger_accepted": 0.0
+          },
+          "0.55": {
+            "owner_refused": 0.1111111111111111,
+            "stranger_accepted": 0.0
+          },
+          "0.60": {
+            "owner_refused": 0.26666666666666666,
+            "stranger_accepted": 0.0
+          },
+          "0.70": {
+            "owner_refused": 0.7333333333333333,
+            "stranger_accepted": 0.0
+          }
+        }
+      },
+      "full_clip": {
+        "embed": {
+          "count": 225,
+          "max_ms": 82.5929,
+          "name": "ms",
+          "p50_ms": 37.4354,
+          "p95_ms": 56.4552,
+          "p99_ms": 64.7673
+        },
+        "own": 45,
+        "strangers": 180,
+        "thresholds": {
+          "0.30": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.18333333333333332
+          },
+          "0.35": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.10555555555555556
+          },
+          "0.40": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.08333333333333333
+          },
+          "0.45": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.03333333333333333
+          },
+          "0.50": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.005555555555555556
+          },
+          "0.55": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.0
+          },
+          "0.60": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.0
+          },
+          "0.70": {
+            "owner_refused": 0.08888888888888889,
+            "stranger_accepted": 0.0
+          }
+        }
+      },
+      "model": "campplus.onnx"
+    },
+    {
+      "first_0.6_s": {
+        "embed": {
+          "count": 225,
+          "max_ms": 41.3828,
+          "name": "ms",
+          "p50_ms": 22.0272,
+          "p95_ms": 29.3948,
+          "p99_ms": 33.025999999999996
+        },
+        "own": 45,
+        "strangers": 180,
+        "thresholds": {
+          "0.30": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.027777777777777776
+          },
+          "0.35": {
+            "owner_refused": 0.022222222222222223,
+            "stranger_accepted": 0.011111111111111112
+          },
+          "0.40": {
+            "owner_refused": 0.022222222222222223,
+            "stranger_accepted": 0.005555555555555556
+          },
+          "0.45": {
+            "owner_refused": 0.044444444444444446,
+            "stranger_accepted": 0.0
+          },
+          "0.50": {
+            "owner_refused": 0.2,
+            "stranger_accepted": 0.0
+          },
+          "0.55": {
+            "owner_refused": 0.4888888888888889,
+            "stranger_accepted": 0.0
+          },
+          "0.60": {
+            "owner_refused": 0.6444444444444445,
+            "stranger_accepted": 0.0
+          },
+          "0.70": {
+            "owner_refused": 0.9333333333333332,
+            "stranger_accepted": 0.0
+          }
+        }
+      },
+      "first_1.0_s": {
+        "embed": {
+          "count": 225,
+          "max_ms": 57.670100000000005,
+          "name": "ms",
+          "p50_ms": 32.9105,
+          "p95_ms": 42.7314,
+          "p99_ms": 52.7668
+        },
+        "own": 45,
+        "strangers": 180,
+        "thresholds": {
+          "0.30": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.1111111111111111
+          },
+          "0.35": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.03333333333333333
+          },
+          "0.40": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.0
+          },
+          "0.45": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.0
+          },
+          "0.50": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.0
+          },
+          "0.55": {
+            "owner_refused": 0.022222222222222223,
+            "stranger_accepted": 0.0
+          },
+          "0.60": {
+            "owner_refused": 0.15555555555555556,
+            "stranger_accepted": 0.0
+          },
+          "0.70": {
+            "owner_refused": 0.6,
+            "stranger_accepted": 0.0
+          }
+        }
+      },
+      "full_clip": {
+        "embed": {
+          "count": 225,
+          "max_ms": 216.9783,
+          "name": "ms",
+          "p50_ms": 91.8089,
+          "p95_ms": 151.6868,
+          "p99_ms": 189.363
+        },
+        "own": 45,
+        "strangers": 180,
+        "thresholds": {
+          "0.30": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.16666666666666666
+          },
+          "0.35": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.10555555555555556
+          },
+          "0.40": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.022222222222222223
+          },
+          "0.45": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.0
+          },
+          "0.50": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.0
+          },
+          "0.55": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.0
+          },
+          "0.60": {
+            "owner_refused": 0.0,
+            "stranger_accepted": 0.0
+          },
+          "0.70": {
+            "owner_refused": 0.044444444444444446,
+            "stranger_accepted": 0.0
+          }
+        }
+      },
+      "model": "wespeaker_en_voxceleb_resnet34_LM.onnx"
+    }
+  ],
+  "video_on_speakers_simulated": {
+    "clips": 12,
+    "false_interruptions": 0,
+    "user_heard": 5,
+    "user_talking_over_it": 12
+  }
+}

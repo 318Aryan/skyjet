@@ -1,0 +1,422 @@
+[
+    {
+        "file":  "synthetic/Heera_0.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "stop",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_1.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "wait",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_2.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "ruko",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_3.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "cancel that",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_4.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "open chrome",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_5.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "open gmail",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_6.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "open notepad and turn the volume down",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_7.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "turn the volume up",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_8.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "mute the sound",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_9.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "close this window",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_10.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "scroll down",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_11.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "go back",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_12.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "take a screenshot",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_13.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "search for flights from delhi to mumbai",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_14.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "play some music on spotify",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_15.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "switch to visual studio code",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_16.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "send a message to rahul saying i will be late",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_17.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "create a new folder called invoices",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_18.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "chrome kholo",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Heera_19.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "volume kam karo",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/Ravi_0.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "stop",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_1.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "wait",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_2.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "ruko",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_3.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "cancel that",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_4.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "open chrome",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_5.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "open gmail",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_6.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "open notepad and turn the volume down",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_7.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "turn the volume up",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_8.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "mute the sound",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_9.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "close this window",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_10.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "scroll down",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_11.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "go back",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_12.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "take a screenshot",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_13.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "search for flights from delhi to mumbai",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_14.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "play some music on spotify",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_15.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "switch to visual studio code",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_16.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "send a message to rahul saying i will be late",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_17.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "create a new folder called invoices",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_18.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "chrome kholo",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Ravi_19.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "volume kam karo",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/Mark_0.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "stop",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_1.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "wait",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_2.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "ruko",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_3.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "cancel that",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_4.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "open chrome",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_5.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "open gmail",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_6.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "open notepad and turn the volume down",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_7.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "turn the volume up",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_8.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "mute the sound",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_9.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "close this window",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_10.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "scroll down",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_11.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "go back",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_12.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "take a screenshot",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_13.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "search for flights from delhi to mumbai",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_14.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "play some music on spotify",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_15.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "switch to visual studio code",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_16.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "send a message to rahul saying i will be late",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_17.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "create a new folder called invoices",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_18.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "chrome kholo",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/Mark_19.wav",
+        "set":  "synthetic_commands",
+        "kind":  "synthetic",
+        "text":  "volume kam karo",
+        "speaker":  "Mark"
+    }
+]
