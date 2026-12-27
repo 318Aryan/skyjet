@@ -20,9 +20,53 @@ pub fn decapitalize(text: &str) -> String {
     if shouting { text.to_lowercase() } else { text.to_owned() }
 }
 
+pub fn devanagari(s: &str) -> bool { s.contains(|c| matches!(c, '\u{900}'..='\u{97f}')) }
+
+/// Roman spelling of a Devanagari word, close enough for `fold` and `Key`: "क्रोम" is "krom", "थोड़ा" is "thoda".
+fn romanise(word: &str) -> String {
+    const LETTERS: &[(&str, &str)] = &[("क", "k"), ("ख", "kh"), ("ग", "g"), ("घ", "gh"), ("ङ", "n"), ("च", "ch"), ("छ", "chh"), ("ज", "j"), ("झ", "jh"), ("ञ", "n"), ("ट", "t"), ("ठ", "th"),
+        ("ड", "d"), ("ढ", "dh"), ("ण", "n"), ("त", "t"), ("थ", "th"), ("द", "d"), ("ध", "dh"), ("न", "n"), ("प", "p"), ("फ", "f"), ("ब", "b"), ("भ", "bh"), ("म", "m"), ("य", "y"), ("र", "r"),
+        ("ल", "l"), ("ळ", "l"), ("व", "v"), ("श", "sh"), ("ष", "sh"), ("स", "s"), ("ह", "h"), ("\u{958}", "k"), ("\u{959}", "kh"), ("\u{95a}", "g"), ("\u{95b}", "z"), ("\u{95c}", "d"), ("\u{95d}", "dh"), ("\u{95e}", "f")];
+    const VOWELS: &[(&str, &str)] = &[("अआाऑॉ", "a"), ("इईिी", "i"), ("उऊुू", "u"), ("एऍॅे", "e"), ("ऐै", "ai"), ("ओो", "o"), ("औौ", "au"), ("ऋृ", "ri")];
+    // Each piece: roman letters, and whether an unwritten "a" may follow.
+    let mut out: Vec<(String, bool)> = Vec::new();
+    for c in word.replace("ज\u{93c}", "\u{95b}").chars() {
+        let s = c.to_string();
+        if let Some((_, r)) = LETTERS.iter().find(|l| l.0 == s) { out.push(((*r).into(), true)); }
+        else if let Some((_, r)) = VOWELS.iter().find(|v| v.0.contains(c)) {
+            if let Some(l) = out.last_mut() { l.1 = false; }
+            out.push(((*r).into(), false));
+        }
+        else if c == '\u{94d}' { if let Some(l) = out.last_mut() { l.1 = false; } }
+        else if matches!(c, '\u{901}' | '\u{902}') {
+            if let Some(l) = out.last_mut().filter(|l| l.1) { l.0.push('a'); l.1 = false; }
+            out.push(("n".into(), false));
+        }
+        else if let '\u{966}'..='\u{96f}' = c { out.push(((c as u32 - 0x966).to_string(), false)); }
+        else if c.is_ascii_alphanumeric() { out.push((s, false)); }
+    }
+    let vowel = |s: &str| s.ends_with(['a', 'e', 'i', 'o', 'u']);
+    let mut roman = String::new();
+    for i in 0..out.len() {
+        roman.push_str(&out[i].0);
+        // The unwritten vowel is silent at the end of a word, and between a vowel and a syllable with a written vowel ("agla").
+        let silent = i + 1 == out.len() || vowel(&roman[..roman.len() - out[i].0.len()]) && !out[i + 1].1 && out.get(i + 2).is_some_and(|n| vowel(&n.0));
+        if out[i].1 && (!silent || i == 0 && out.len() == 1) { roman.push('a'); }
+    }
+    roman
+}
+
 pub fn tokenize(text: &str) -> Vec<Tok> {
     let mut out = Vec::new();
     for (src, word) in text.split_whitespace().enumerate() {
+        if devanagari(word) {
+            for part in word.split(|c: char| c.is_ascii_punctuation() && c != '%' || "\u{964}\u{965}\u{2026}".contains(c)).filter(|p| !p.is_empty()) {
+                let n = romanise(part);
+                if !n.is_empty() { out.push(Tok { norm: n, raw: part.trim_end_matches('%').into(), src }); }
+                if part.ends_with('%') { out.push(Tok { norm: "percent".into(), raw: "%".into(), src }); }
+            }
+            continue;
+        }
         let edge = |c: char| !c.is_alphanumeric() && !"%+#&".contains(c);
         let raw = word.trim_matches(edge);
         let low = raw.to_lowercase().replace(['\'', '\u{2019}'], "");
@@ -56,7 +100,7 @@ const UNITS: &[&str] = &["zero", "one", "two", "three", "four", "five", "six", "
     "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
 const TENS: &[&str] = &["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
 const OTHER: &[(&str, u32)] = &[("half", 50), ("quarter", 25), ("max", 100), ("maximum", 100), ("full", 100), ("hundred", 100), ("minimum", 0), ("min", 0),
-    ("fourty", 40), ("das", 10), ("bees", 20), ("tees", 30), ("chalis", 40), ("pachas", 50), ("pachaas", 50), ("saath", 60), ("sattar", 70),
+    ("fourty", 40), ("das", 10), ("bees", 20), ("tees", 30), ("tis", 30), ("bis", 20), ("chalis", 40), ("pachas", 50), ("pachaas", 50), ("saath", 60), ("sath", 60), ("sattar", 70),
     ("assi", 80), ("nabbe", 90), ("sau", 100), ("aadha", 50), ("aadhi", 50)];
 
 /// Reads a number at the start of `t`. Returns it with the number of words used.
@@ -106,9 +150,36 @@ fn sound(s: &str) -> String {
     out
 }
 
+/// Spelling variants of a romanised Hindi word share this: long vowels, aspiration, v/w and j/z are written many ways.
+pub fn fold(w: &str) -> String {
+    let w = w.replace("chh", "C").replace("ch", "C").replace("ee", "i").replace("oo", "u").replace("zy", "z").replace("jy", "z");
+    let mut c: Vec<char> = w.chars().filter(|c| *c != 'h').map(|c| match c { 'w' => 'v', 'j' => 'z', 'e' | 'y' => 'i', c => c }).collect();
+    c.dedup();
+    c.into_iter().collect()
+}
+
+/// Sounds that recognisers and accents mix up: p/b, m/n, an r or w that only colours a vowel, and the t of "next".
+fn blurred(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let vowel = |i: usize| c.get(i).is_some_and(|c| "aeiouy".contains(*c));
+    let mut kept: String = c.iter().enumerate().filter(|(i, c)| **c != 'r' || vowel(i + 1)).map(|(i, c)| match c { 'b' => 'p', 'm' if i > 0 => 'n', c => *c }).collect();
+    if kept.ends_with("xt") || kept.ends_with("kst") { kept.pop(); }
+    let bare: Vec<char> = kept.chars().collect();
+    let silent_w = |i: usize| bare[i] == 'w' && !bare.get(i + 1).is_some_and(|c| "aeiouy".contains(*c));
+    let mut out = sound(&(0..bare.len()).filter(|i| !silent_w(*i)).map(|i| bare[i]).collect::<String>());
+    // The mark `sound` leaves for a final vowel is not for one before a dropped r.
+    if s.ends_with('r') && out.ends_with(char::is_uppercase) { out.pop(); }
+    // With two consonants or fewer the vowel has to agree too: "moot" is "mute", "made" is not.
+    if out.len() <= 2 && let Some(at) = kept.find(|c| "aeiou".contains(c)) {
+        let v = &kept[at..];
+        out.push(if v.starts_with("oo") || v.starts_with('u') { 'u' } else if v.starts_with('o') || v.starts_with("au") || v.starts_with("aw") { 'o' } else { v.as_bytes()[0] as char });
+    }
+    out
+}
+
 /// A name prepared for comparison.
 #[derive(Clone, Debug)]
-pub struct Key { pub text: String, pub compact: String, squeezed: Vec<char>, sound: Vec<char>, grams: Vec<(char, char)> }
+pub struct Key { pub text: String, pub compact: String, blur: String, squeezed: Vec<char>, sound: Vec<char>, grams: Vec<(char, char)> }
 
 impl Key {
     pub fn new(text: &str) -> Self {
@@ -118,8 +189,11 @@ impl Key {
         squeezed.dedup();
         let mut grams: Vec<_> = squeezed.windows(2).map(|w| (w[0], w[1])).collect();
         grams.sort_unstable();
-        Self { sound: sound(&compact).chars().collect(), text, compact, squeezed, grams }
+        Self { blur: blurred(&compact), sound: sound(&compact).chars().collect(), text, compact, squeezed, grams }
     }
+    /// Looser than `same_sound`. Only for matching against a short closed list.
+    /// `least` is the share of letters that must agree as well: "under" and "unmute" also blur together.
+    pub fn blurs_with(&self, o: &Key, least: f32) -> bool { self.blur == o.blur && closeness(&self.squeezed, &o.squeezed) >= least }
     pub fn same_sound(&self, o: &Key) -> bool { self.sound == o.sound }
 
     /// 1.0 only when equal apart from spacing.
@@ -129,14 +203,15 @@ impl Key {
         if a == 0 || b == 0 || a > b * 2 || b > a * 2 { return 0.0; }
         // The best this pair could reach. Callers ignore anything below 0.6, and this skips most of the work.
         let dice = dice(&self.grams, &o.grams);
-        if 0.5 * a.min(b) as f32 / a.max(b) as f32 + 0.25 * dice + 0.33 < 0.6 { return 0.0; }
+        // Recognisers rarely get the first sound wrong.
+        let first = if self.sound.first() == o.sound.first() { 0.0 } else { 0.12 };
+        let sounds = if first > 0.0 { 0.25 - first } else { 0.33 };
+        if 0.5 * a.min(b) as f32 / a.max(b) as f32 + 0.25 * dice + sounds < 0.6 { return 0.0; }
         let s = 0.5 * closeness(&self.squeezed, &o.squeezed) + 0.25 * dice + 0.25 * closeness(&self.sound, &o.sound);
         let same = self.same_sound(o);
         if same && self.sound.len() >= 3 { return (s + 0.08).min(0.97); }
         // One wrong letter in "word" is a different word; in "photoshop" it is a typo.
         let short = if !same && a.min(b) <= 4 { 0.08 } else { 0.0 };
-        // Recognisers rarely get the first sound wrong.
-        let first = if self.sound.first() == o.sound.first() { 0.0 } else { 0.12 };
         (s - first - short).clamp(0.0, 0.97)
     }
 }
@@ -175,6 +250,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hindi_spellings_fold_together() {
+        for (a, b) in [("awaaj", "awaz"), ("pichhla", "pichla"), ("jyada", "zyada"), ("niche", "neeche"), ("oopar", "upar")] { assert_eq!(fold(a), fold(b)); }
+        for (a, b) in [("nice", "neeche"), ("roko", "ruko"), ("today", "thoda")] { assert_ne!(fold(a), fold(b)); }
+    }
+
+    #[test]
+    fn devanagari_reads_as_roman() {
+        for (d, r) in [("क्रोम", "krom"), ("खोलो।", "kholo"), ("थोड़ा", "thoda"), ("बंद", "band"), ("अगला", "agla"), ("मत", "mat"), ("नहीं", "nahin"), ("कितना", "kitna"), ("३०", "30"), ("ज़्यादा", "zyada"), ("आवाज़", "avaz")] {
+            assert_eq!(norm(d), r, "{d}");
+        }
+    }
+
+    #[test]
     fn numbers() {
         assert_eq!(number(&["fifty", "five"]), Some((55, 2)));
         assert_eq!(number(&["50"]), Some((50, 1)));
@@ -188,6 +276,9 @@ mod tests {
         assert_eq!(s("note pad", "Notepad"), 1.0);
         assert!(s("crome", "chrome") > 0.8 && s("slak", "slack") > 0.75);
         assert!(s("slate", "slack") < 0.7 && s("door", "word") < 0.6);
+        let blurs = |a, b| Key::new(a).blurs_with(&Key::new(b), 0.39);
+        for (a, b) in [("paws", "pause"), ("necks", "next"), ("moot", "mute"), ("oben", "open"), ("wolume", "volume"), ("scrawl", "scroll")] { assert!(blurs(a, b), "{a} {b}"); }
+        for (a, b) in [("made", "mute"), ("pass", "pause"), ("need", "next"), ("door", "down"), ("under", "unmute")] { assert!(!blurs(a, b), "{a} {b}"); }
         assert!(Key::new("flip pee").same_sound(&Key::new("Flipi")) && !Key::new("flip").same_sound(&Key::new("Flipi")));
     }
 

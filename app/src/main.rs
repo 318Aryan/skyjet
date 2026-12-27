@@ -94,7 +94,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     app.manage(state);
     if let Some(n) = rt.store.notice() { rt.say("notice", &n); }
     shell::build(app)?;
-    if rt.settings().voice_enabled { std::thread::spawn(move || start_voice(rt, data, slot, status)); }
+    if rt.settings().voice_enabled { let app = app.clone(); std::thread::spawn(move || start_voice(app, rt, data, slot, status)); }
     Ok(())
 }
 
@@ -104,7 +104,7 @@ pub fn model_dir(configured: &str, data: &std::path::Path) -> Option<PathBuf> {
         .into_iter().flatten().find(|p: &PathBuf| p.is_dir())
 }
 
-fn start_voice(rt: Arc<Runtime>, data: PathBuf, slot: Arc<OnceLock<Arc<VoiceEngine>>>, status: Arc<Mutex<serde_json::Value>>) {
+fn start_voice(app: tauri::AppHandle, rt: Arc<Runtime>, data: PathBuf, slot: Arc<OnceLock<Arc<VoiceEngine>>>, status: Arc<Mutex<serde_json::Value>>) {
     let set = |v| *status.lock().unwrap_or_else(|e| e.into_inner()) = v;
     let mut cfg = rt.settings().voice;
     let Some(dir) = model_dir(&cfg.model_dir, &data) else {
@@ -121,6 +121,8 @@ fn start_voice(rt: Arc<Runtime>, data: PathBuf, slot: Arc<OnceLock<Arc<VoiceEngi
             let _ = slot.set(v.clone());
             let _ = rt.voice.set(Arc::new(VoiceLink(v)));
             rt.refresh_brain();
+            // The bar opened before the models were loaded, so it could not start listening then.
+            if rt.settings().listen_on_open && shell::bar_visible(&app) { rt.set_listening(true); }
             set(serde_json::json!({"ready": true, "model": skyfall_voice::MODEL_NAME, "error": null}));
             for e in rx { rt.on_voice(e); }
         }

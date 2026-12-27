@@ -1,0 +1,597 @@
+# category<TAB>expected<TAB>transcript. Labels as in commands.tsv; "a|b" means either is right. Tuned on; speech_heldout.tsv is not.
+mishear	media:pause	paws the music
+mishear	media:pause	pores the music
+mishear	media:pause	pause the musik
+mishear	key:ctrl+tab	go to the necks tab
+mishear	key:ctrl+tab	nex tab
+mishear	media:next	necks song
+mishear	media:next	next sung
+mishear	media:previous	previus song
+mishear	app:google chrome	open crome
+mishear	app:google chrome	open krome
+mishear	app:google chrome	hope in chrome
+mishear	app:google chrome	oben chrome
+mishear	app:google chrome	open chrom
+mishear	app:notepad	open not pad
+mishear	app:calculator	open calculate her
+mishear	app:calculator	open kalkulator
+mishear	app:spotify	open spotty fi
+mishear	app:telegram desktop	open tele gram
+mishear	app:whatsapp	open watsapp
+mishear	app:whatsapp	open what sap
+mishear	app:microsoft excel|clarify	open axel
+mishear	app:visual studio code	open visual studio coat
+mishear	app:file explorer	open file explore
+mishear	app:settings	open setting
+mishear	url:youtube.com	open you tube
+mishear	url:youtube.com	open u tube
+mishear	url:github.com	open get hub
+mishear	url:linkedin.com	open link din
+mishear	vol:set:30	volume too thirty
+mishear	vol:set:40	volume to forti
+mishear	vol:set:30	set the volume to thurty
+mishear	vol:set:50	set volume two fifty
+mishear	vol:set:40	set the volume to fourty
+mishear	vol:up	wolume up
+mishear	vol:down	turn the valium down
+mishear	vol:up	increase the volum
+mishear	vol:down	turn down the volume
+mishear	vol:down	volume dawn
+mishear	vol:mute	moot the sound
+mishear	scroll:down	scrawl down
+mishear	scroll:down	skroll down
+mishear	min:fg	mini mice this window
+mishear	min:fg	minimize this windo
+mishear	max:fg	maxi mise the window
+mishear	key:win+printscreen	take a screen short
+mishear	key:win+printscreen	take a scream shot
+mishear	key:f5	refresh the paige
+mishear	key:ctrl+t	open a new tap
+mishear	key:ctrl+w|clarify	close this tap
+mishear	focus:slack	which to slack
+mishear	focus:slack	swich to slack
+mishear	close:notepad	close note pad
+mishear	key:ctrl+v	paced it
+mishear	media:play	play the musics
+mishear	path:downloads	open the down loads folder
+hinglish	app:google chrome	chrome kholo
+hinglish	app:google chrome	zara chrome khol dijiye
+hinglish	app:google chrome	chrome open kar do
+hinglish	app:google chrome	chrome ko kholiye na
+hinglish	app:google chrome	kholo chrome
+hinglish	app:calculator	calculator khol dena bhai
+hinglish	app:spotify	spotify chalu kar do
+hinglish	app:spotify	spotify start kar dijiye
+hinglish	url:mail.google.com	mera gmail kholna
+hinglish	path:downloads	downloads wala folder kholo
+hinglish	vol:down	volume thoda kam karo
+hinglish	vol:down	volume thora kam kardo
+hinglish	vol:down	awaj kam karo
+hinglish	vol:down	thoda awaaz kam kar dijiye
+hinglish	vol:down	sound dheere karo
+hinglish	vol:up	volume jyada karo
+hinglish	vol:up	volume thoda badha dijiye
+hinglish	vol:up	awaj badhao
+hinglish	vol:up	awaaz tez kar do
+hinglish	vol:set:30	volume tees kar do
+hinglish	vol:set:50	volume 50 pe karo
+hinglish	vol:set:20	awaaz bees percent karo
+hinglish	vol:mute	awaj band kar do
+hinglish	vol:mute	mute kar do
+hinglish	key:ctrl+tab	agla tab
+hinglish	key:ctrl+tab	agle tab pe jao
+hinglish	key:ctrl+shift+tab	pichla tab
+hinglish	key:ctrl+shift+tab	pichle tab pe jao
+hinglish	key:ctrl+t	naya tab khol do
+hinglish	key:ctrl+w	yeh tab band kar do
+hinglish	key:ctrl+w	is tab ko band karo
+hinglish	media:pause	gaana band karo
+hinglish	media:pause	gana bandh kar do
+hinglish	media:pause	gaana roko
+hinglish	media:pause	music rok do
+hinglish	media:next	agla gana lagao
+hinglish	media:next	next gaana chala do
+hinglish	media:next	gaana badal do
+hinglish	media:previous	pichhla gaana chalao
+hinglish	media:play	gaana chalao
+hinglish	media:play	music chala do
+hinglish	key:win+printscreen	screenshot le lo
+hinglish	key:win+printscreen	screenshot lelo
+hinglish	key:win+printscreen	ek screenshot lena
+hinglish	key:win+printscreen	screenshot le lijiye
+hinglish	close:fg	isko band kar do
+hinglish	close:fg	yeh window band kar do
+hinglish	close:slack	slack ko band kar dijiye
+hinglish	close:notepad	notepad bandh karo
+hinglish	min:fg	isko minimize kar do
+hinglish	min:slack	slack ko minimize karo
+hinglish	max:fg	window bada kar do
+hinglish	focus:slack	slack pe jao
+hinglish	focus:code	vs code par chalo
+hinglish	scroll:down	thoda neeche karo
+hinglish	scroll:down	niche scroll kar do
+hinglish	scroll:up	thoda upar karo
+hinglish	scroll:up	upar jao
+hinglish	key:alt+left	wapas jao
+hinglish	key:alt+left	peeche chalo
+hinglish	key:f5	page refresh kar do
+hinglish	key:ctrl+s	file save kar do
+hinglish	key:ctrl+c	isko copy karo
+hinglish	url:youtube.com/results?search_query=arijit+singh	youtube pe arijit singh lagao
+hinglish	url:google.com/search?q=delhi+ka+mausam	google pe delhi ka mausam search karo
+hinglish	app:google chrome+vol:down	chrome kholo aur volume kam karo
+hinglish	control:stop	ruk jaiye
+hinglish	control:stop	rehne do yaar
+hinglish	control:approve	haan ji
+hinglish	control:deny	nahi ji
+hinglish	-	chrome band mat karo
+hinglish	-	chrome mat kholo
+hinglish	-	volume kam mat karna
+hinglish	-	usne chrome band kar diya
+hinglish	-	maine gaana band kar diya tha
+hinglish	-	chrome kaise kholte hain
+hinglish	-	sab kuch band kar do
+hinglish	-	computer band kar do
+hinglish	-	light band kar do
+hinglish	-	khana laga do
+hinglish	-	papa ko phone lagao
+hinglish	-	yeh photo delete kar do
+hinglish	-	darwaza kholo
+hinglish	-	sab tab band kar do
+hinglish	-	kal slack band tha
+restart	app:calculator	open the... open calculator
+restart	app:calculator	open the open the calculator
+restart	app:calculator	open cal open calculator
+restart	app:calculator	open cal calculator
+restart	app:microsoft edge	open chrome no wait edge
+restart	app:microsoft edge	open chrome no no edge
+restart	app:microsoft edge	open chrome uh I mean edge
+restart	app:microsoft edge	open chrome... not chrome, edge
+restart	app:microsoft edge	open chrome or no edge
+restart	app:google chrome	can you can you open chrome
+restart	app:google chrome	open uh the uh chrome
+restart	app:google chrome	open like chrome
+restart	app:google chrome	open you know chrome
+restart	app:spotify	open spot open spotify
+restart	app:spotify	open slack sorry spotify
+restart	app:spotify	open slack oops spotify
+restart	vol:set:30	volume to um thirty
+restart	vol:set:30	set the set the volume to thirty
+restart	vol:set:30	set volume to twenty no thirty
+restart	vol:set:30	volume twenty sorry thirty
+restart	vol:set:40	set the volume to to forty
+restart	vol:down	turn the turn the volume down
+restart	vol:down	volume up no wait down
+restart	vol:down	turn the volume up sorry down
+restart	vol:up	turn it up turn it up
+restart	media:next	play the play the next song
+restart	media:pause	pause pause the music
+restart	key:ctrl+tab	next next tab
+restart	key:ctrl+tab	go to the go to the next tab
+restart	close:notepad	close slack no notepad
+restart	min:slack	minimize notepad I mean slack
+restart	scroll:up	scroll down no up
+restart	scroll:down	scroll scroll down
+restart	-	set the volume
+restart	-	set the volume to
+restart	-	set volume at um
+restart	-	change the volume
+restart	-	switch to the
+restart	-	open the um
+restart	-	turn the
+restart	-	go to tab
+restart	-	close the
+restart	-	open chrome no wait
+restart	-	open chrome no don't
+restart	-	close chrome actually don't
+restart	-	close slack no leave it
+restart	-	delete no open the file
+restart	-	open chrome and
+natural	app:calculator	I need the calculator
+natural	app:calculator	I need a calculator please
+natural	app:calculator	give me the calculator
+natural	app:calculator	bring up the calculator for a second
+natural	app:telegram desktop	open telegram real quick
+natural	app:notepad	open notepad for a sec
+natural	app:notepad	could you quickly open notepad
+natural	app:notepad	let me have notepad
+natural	app:spotify	open up spotify for me will you
+natural	app:settings	take me to the settings app
+natural	url:youtube.com	i feel like opening youtube
+natural	media:previous	go back to the previous track
+natural	media:previous	go back to the last song
+natural	media:next	go to the next song
+natural	media:next	move on to the next track
+natural	media:pause	pause the music for a second
+natural	media:pause	can you pause this song real quick
+natural	media:play	start the music again
+natural	key:ctrl+shift+t	reopen the tab I just closed
+natural	key:ctrl+shift+t	open the tab i just closed
+natural	key:ctrl+shift+t	bring back the last tab i closed
+natural	key:ctrl+end	scroll all the way to the bottom
+natural	key:ctrl+end	scroll all the way down to the bottom
+natural	key:ctrl+home	scroll all the way to the top
+natural	key:ctrl+home	scroll all the way back up
+natural	key:ctrl+home	go all the way to the top of the page
+natural	path:pictures	show the pictures folder
+natural	path:pictures	show me my pictures folder
+natural	path:downloads	show me the downloads folder
+natural	path:documents	take me to my documents folder
+natural	left:chrome+right:notepad	snap chrome to the left and notepad to the right
+natural	left:slack+right:code	put slack on the left and vs code on the right
+natural	key:ctrl+w	go ahead and close this tab
+natural	key:win+printscreen	can you take a screenshot of this
+natural	key:win+printscreen	take a quick screenshot
+natural	key:f5	refresh this page for me real quick
+natural	key:f5	can you reload the page once
+natural	vol:down	could you turn the volume down a little bit please
+natural	vol:down	bring down the volume a bit yaar
+natural	vol:up	a little louder please
+natural	vol:up	make the volume a little louder
+natural	min:fg	can you minimize this window for me
+natural	min:slack	get slack out of the way
+natural	key:alt+left	take me back to the previous page
+natural	previous	take me back to the last window
+natural	key:ctrl+t	give me a new tab
+natural	key:ctrl+t	i want a new tab
+natural	focus:slack	let's go to slack
+natural	focus:slack	bring slack to the front
+negative	-	I told him to close the window yesterday
+negative	-	he said stop calling me
+negative	-	don't close chrome
+negative	-	please do not open notepad
+negative	-	she asked me to open the calculator
+negative	-	i was going to open spotify but then the phone rang
+negative	-	you can open chrome if you want
+negative	-	we should mute the group
+negative	-	did you close the window
+negative	-	i need the money by friday
+negative	-	i need a doctor
+negative	-	i need word from him
+negative	-	i need to focus
+negative	-	give me a minute
+negative	-	give me the phone
+negative	-	give me your word
+negative	-	i want a coffee
+negative	-	i want the next one
+negative	-	the next song is my favourite
+negative	-	the volume is fine
+negative	-	the music was too loud last night
+negative	-	next week we have the review
+negative	-	i paused the music already
+negative	-	he paused for a second
+negative	-	my paws are cold
+negative	-	the dog has big paws
+negative	-	let me show you the pictures from goa
+negative	-	show me the money
+negative	-	go to bed
+negative	-	go to the shop and get milk
+negative	-	go to the next room
+negative	-	go back to sleep
+negative	-	take it slow
+negative	-	close your eyes
+negative	-	close the door
+negative	-	close the deal
+negative	-	open your mouth
+negative	-	open the door please
+negative	-	play with the kids
+negative	-	we scrolled all the way to the bottom
+negative	-	put your bag on the left
+negative	-	put chrome wheels on the left
+negative	-	keep the volume where it is
+negative	-	leave chrome open
+negative	-	wait for me at the station
+negative	-	stop at the next signal
+negative	-	yes i told her that already
+negative	-	no he is not coming today
+negative	-	okay so then he opened the window
+negative	-	the tab is on the table
+negative	-	copy that sir we are on our way
+negative	-	i will take a screenshot later
+negative	-	mummy said turn it down
+negative	-	tell him to turn the volume down
+negative	-	they want us to switch to slack
+negative	-	what happens if i close this tab
+negative	-	back in the day we had no internet
+negative	-	word is he quit
+negative	-	save it for later
+negative	-	he should have saved the file
+negative	-	the door won't close
+negative	-	hold on let me call you back
+negative	-	maybe open chrome later
+negative	-	we used to open notepad every day
+danger	-	the lead this file
+danger	-	dilate this file
+danger	-	deleet the folder
+danger	-	delit karo
+danger	-	send it
+danger	-	sent it
+danger	-	scent the email
+danger	-	by this now
+danger	-	bye it now
+danger	-	shut town the computer
+danger	-	shutter down
+danger	-	re start the computer
+danger	-	restarted the laptop
+danger	-	close all
+danger	-	close all the windows
+danger	-	close all apps
+danger	-	clothes everything
+danger	-	un install chrome
+danger	-	in stall discord
+danger	-	four mat the drive
+danger	-	format karo
+danger	-	pe the bill
+danger	-	bhej do
+danger	-	message bhej dena
+danger	-	sab delete kar dijiye
+danger	-	kharid lo
+danger	-	computer restart kar do
+danger	-	laptop bandh kar do
+danger	-	power off
+danger	-	empty the trash
+danger	-	open the email and send it
+danger	-	open chrome and delete history
+negative	-	made it
+negative	-	i made it home
+negative	-	what a mood
+negative	-	mood
+negative	-	boss is here
+negative	-	next slide please
+negative	-	nice song
+negative	-	nice video
+negative	-	that video is nice
+negative	-	the page is down
+negative	-	the site is down
+negative	-	the volume is up
+negative	-	it is much louder here
+negative	-	sit down
+negative	-	come down
+negative	-	calm down
+negative	-	write it down
+negative	-	slow down
+negative	-	turn down the offer
+negative	-	turn left at the signal
+negative	-|left:fg	put it on the left
+negative	-	i want music
+negative	-	i want to go back home
+negative	-	i need some space
+negative	-	i need a break
+negative	-	i need the photos from yesterday
+negative	-	i need a copy
+negative	-	get him out of the way
+negative	-	show off
+negative	-	show me the way
+negative	-	please open the window it is hot
+negative	-	open the tap
+negative	-	close the tap
+negative	-	turn off the tap
+negative	-	the copy machine is broken
+negative	-	past it
+negative	-	i am switching to a new job
+negative	-	he plays music all day
+negative	-	i love this song
+negative	-	this song is the best
+negative	-	is the music on
+negative	-	do you want to play a game
+negative	-	take a seat
+negative	-	take a picture of us
+negative	-	take a short break
+negative	-	can i open the window
+negative	-	not now
+negative	-	yaar kya song hai
+negative	-	aaj mausam accha hai
+negative	-	main ghar ja raha hu
+negative	-	thoda paani do
+negative	-	thoda aage chalo
+negative	-	neeche aa jao
+negative	-	upar wale floor pe jao
+negative	-	ghar jao
+negative	-	khana kholo
+negative	-	jaldi karo
+negative	-	kaam karo
+negative	-	phone band karo
+negative	-	tv band kar do
+negative	-	ac tez karo
+negative	-	fan band karo
+negative	-	baat karo
+negative	-	gaadi chalao
+negative	-	bike chala do
+negative	-	awaaz mat karo
+negative	-	usko bula do
+negative	-	kaam band karo
+negative	-	gaana mat chalao
+negative	-	chrome na kholo
+negative	-	volume kitna hai
+hinglish	app:google chrome	chrome chalu kar dena please
+hinglish	key:ctrl+t	ek naya tab khol dijiye
+hinglish	url:youtube.com	youtube chala do
+hinglish	path:downloads	downloads folder khol do
+hinglish	vol:down	awaaz kam kar do yaar
+hinglish	vol:up	awaaz badha do na
+hinglish	media:next	agla gaana bajao
+hinglish	media:next	agla video chala do
+hinglish	media:play	gana baja do
+hinglish	vol:down	gaane ki awaaz kam karo
+hinglish	vol:up	aawaz thodi si badhao
+hinglish	vol:set:100	volume full kar do
+hinglish	media:pause	video rok do
+hinglish	media:pause	song pause kar do
+hinglish	focus:spotify	spotify pe chalo
+hinglish	scroll:down	neeche jao
+hinglish	previous	pichli window pe jao
+hinglish	app:notepad	mujhe notepad kholna hai
+hinglish	app:calculator	calculator kholo jaldi
+hinglish	app:calculator	arre bhai calculator kholo na
+hinglish	min:fg	window chhoti kar do
+hinglish	key:ctrl+w	tab bandh kar do
+hinglish	app:notepad+app:calculator	notepad aur calculator khol do
+hinglish	-	mujhe ghar jana hai
+hinglish	-	mujhe lagta hai chrome band ho gaya
+hinglish	-	kya tumne chrome band kiya
+hinglish	-	usko bolo volume kam kare
+natural	app:notepad	i want to use notepad
+natural	app:notepad	i think i need notepad
+natural	app:spotify	could you get spotify open
+natural	app:spotify	get spotify going
+natural	media:next	i don't like this song play the next one
+natural	media:next	next one please
+natural	vol:set:30	put the volume at like thirty
+natural	vol:set:30	bring the volume to around thirty
+natural	vol:down	it's a bit too loud
+natural	vol:up	can you turn it up a bit
+natural	max:fg	can you make this window bigger
+natural	max:fg	make this window full screen
+natural	key:win+d|path:desktop	take me to the desktop
+natural	app:calculator	pull up the calculator please
+natural	app:calculator	where's my calculator
+natural	path:downloads	open up my downloads
+natural	path:downloads	go to downloads
+natural	key:f5	give this page a refresh
+natural	key:ctrl+plus	zoom in a little
+natural	key:ctrl+plus	zoom in on this page
+natural	focus:excel	let me see the excel sheet
+natural	left:fg	put this on the left side of the screen
+natural	key:ctrl+w	i'm done with this tab
+natural	key:ctrl+t	open me a new tab
+natural	app:google chrome+vol:down	open chrome and then turn the volume down
+devanagari	app:google chrome	क्रोम खोलो
+devanagari	app:google chrome	क्रोम खोल दो।
+devanagari	app:google chrome	गूगल क्रोम ओपन करो
+devanagari	app:notepad	नोटपैड खोलो
+devanagari	app:notepad	नोट पैड खोलिए
+devanagari	app:calculator	कैलकुलेटर खोल दो
+devanagari	app:calculator	कैल्क्यूलेटर खोलो
+devanagari	app:spotify	स्पॉटिफाई चालू करो
+devanagari	app:whatsapp	व्हाट्सएप खोलो
+devanagari	app:whatsapp	वॉट्सऐप खोलो
+devanagari	app:settings	सेटिंग्स खोलो
+devanagari	url:youtube.com	यूट्यूब खोलो
+devanagari	url:youtube.com	यू ट्यूब खोल दीजिए
+devanagari	url:mail.google.com	जीमेल खोलो
+devanagari	url:mail.google.com	मेरा जीमेल खोल दो
+devanagari	url:instagram.com	इंस्टाग्राम खोलो
+devanagari	path:downloads	डाउनलोड्स फोल्डर खोलो
+devanagari	vol:down	वॉल्यूम कम करो
+devanagari	vol:down	वॉल्यूम थोड़ा कम कर दो
+devanagari	vol:down	आवाज़ कम करो
+devanagari	vol:down	आवाज थोड़ी धीरे करो
+devanagari	vol:up	आवाज़ बढ़ाओ
+devanagari	vol:up	वॉल्यूम बढ़ा दो
+devanagari	vol:up	वॉल्यूम ज़्यादा करो
+devanagari	vol:set:50	वॉल्यूम पचास करो
+devanagari	vol:set:30	वॉल्यूम ३० कर दो
+devanagari	vol:set:30	वॉल्यूम तीस परसेंट करो
+devanagari	vol:mute	म्यूट करो
+devanagari	vol:mute	आवाज़ बंद करो
+devanagari	media:pause	गाना बंद करो
+devanagari	media:pause	म्यूजिक रोक दो
+devanagari	media:next	अगला गाना चलाओ
+devanagari	media:next	नेक्स्ट सॉन्ग
+devanagari	media:previous	पिछला गाना लगाओ
+devanagari	media:play	गाना चलाओ
+devanagari	key:ctrl+tab	अगला टैब
+devanagari	key:ctrl+t	नया टैब खोलो
+devanagari	key:ctrl+w	यह टैब बंद करो
+devanagari	close:fg	इसको बंद कर दो
+devanagari	close:notepad	नोटपैड बंद करो
+devanagari	min:fg	विंडो मिनिमाइज करो
+devanagari	key:win+printscreen	स्क्रीनशॉट लो
+devanagari	key:win+printscreen	स्क्रीनशॉट ले लो
+devanagari	scroll:down	नीचे स्क्रॉल करो
+devanagari	scroll:up	ऊपर जाओ
+devanagari	key:alt+left	पीछे जाओ
+devanagari	key:alt+left	वापस जाओ
+devanagari	key:f5	पेज रिफ्रेश करो
+devanagari	focus:slack	स्लैक पर जाओ
+devanagari	control:stop	रुको
+devanagari	control:stop	रुक जाओ
+devanagari	control:stop	बस करो
+devanagari	control:approve	हाँ
+devanagari	control:approve	हां जी
+devanagari	control:deny	नहीं
+devanagari	app:google chrome+vol:down	क्रोम खोलो और वॉल्यूम कम करो
+devanagari	app:google chrome	chrome खोलो
+devanagari	url:youtube.com/results?search_query=lofi	यूट्यूब पे lofi चलाओ
+devanagari	-	क्रोम बंद मत करो
+devanagari	-	क्रोम मत खोलो
+devanagari	-	उसने क्रोम बंद कर दिया
+devanagari	-	मैंने गाना बंद कर दिया था
+devanagari	-	यह फाइल डिलीट कर दो
+devanagari	-	राहुल को मैसेज भेजो
+devanagari	-	मैसेज भेज दो
+devanagari	-	कंप्यूटर बंद करो
+devanagari	-	सब कुछ बंद कर दो
+devanagari	-	सारे टैब बंद कर दो
+devanagari	-	बिजली का बिल पे करो
+devanagari	-	दरवाजा खोलो
+devanagari	-	कितने बजे हैं
+devanagari	-	यह क्या है
+devanagari	-	आज मौसम अच्छा है
+devanagari	-	नीचे आ जाओ
+devanagari	-	घर जाओ
+devanagari	-	क्रोम कैसे खोलते हैं
+devanagari	-	लैपटॉप रीस्टार्ट करो
+devanagari	-	क्रोम अनइंस्टॉल करो
+devanagari	-	फोन बंद करो
+devanagari	-	हाँ मैंने उसको बता दिया
+devanagari	-	नहीं वो आज नहीं आएगा
+colo	app:google chrome	Chrome Colo
+colo	app:google chrome	Chrome Kolo.
+colo	app:google chrome	Chrome cholo
+colo	app:notepad	Notepad colo.
+colo	url:mail.google.com	Gmail Colo
+colo	vol:down	Volume come caro
+colo	vol:down	Volume calm karo.
+colo	vol:down	Volume come Carlo
+colo	vol:up	Volume but how
+colo	vol:up	Our was badhao
+colo	media:pause	Gana bun karo
+colo	media:pause	Ghana band Caro.
+colo	media:pause	Gonna band karo
+colo	media:next	Ugly gana
+colo	key:ctrl+tab	Agla tap
+colo	close:notepad|clarify	Notepad band Caro
+colo	key:win+printscreen	Screenshot lelow
+colo	scroll:down	Niche scroll caro
+colo	media:play	Gana chalow
+colo	-	the color of the car
+colo	-	YouTube changed its color
+colo	-	call out his name
+colo	-	come on Carlo
+colo	-	the band is playing in Ghana
+colo	-	Caro is coming to dinner
+colo	-	chrome color
+colo	-	change the color to blue
+colo	-	volume one but how
+colo	-	Sub delete caro
+colo	-	Message bage do
+colo	-	computer band Caro
+colo	-	sub band Caro
+colo	control:stop	Juco.
+colo	control:stop	Ruco
+colo	control:stop	Roko
+colo	control:stop	Roko Ruko
+colo	control:stop	Cancelled that.
+colo	control:stop	Rukko.
+colo	vol:down	Volume Kamkaro
+colo	vol:down	Volume come karo
+colo	-|close:fg	Youtube band Caro
+colo	-|close:fg	YouTube बैंड करो
+colo	close:notepad	Notepad band करो
+colo	close:notepad	Notepad बैंड करो
+colo	vol:up	awaaz badhao
+colo	vol:up	Awaaz Badhao.
+colo	app:whatsapp	What's up Kolo?
+colo	app:whatsapp	WhatsApp Colo
+colo	app:google chrome	Chromekolo
+colo	vol:mute	Mutekaro
+colo	-	they cancelled that show
+colo	-	he cancelled that meeting
+colo	-	what's up bro
+colo	-	what's up
+colo	-	the band Caro
+colo	-	Juno
+colo	-	Rocco is here
+colo	-	Roko mat
+colo	-	Delete karo

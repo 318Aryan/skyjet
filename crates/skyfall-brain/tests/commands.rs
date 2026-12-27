@@ -35,12 +35,44 @@ fn heldout_half() {
     if std::env::var_os("HELDOUT").is_some() { println!("{failures:#?}"); }
 }
 
+/// Imperfect speech, per category: right, wrong actions, total. Failures are only returned.
+fn speech(rows: &str) -> (Vec<(String, [usize; 3])>, Vec<String>) {
+    let b = brain();
+    let (mut by, mut out): (Vec<(String, [usize; 3])>, _) = (Vec::new(), Vec::new());
+    for line in rows.lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
+        let [cat, want, text] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("bad row {line:?}") };
+        let got = signature(&say(&b, text));
+        let ok = want.replace(":chrome", ":fg").split('|').any(|w| w == got.replace(":chrome", ":fg") || w == "-" && !acts(&got));
+        let at = by.iter().position(|c| c.0 == cat).unwrap_or_else(|| { by.push((cat.into(), [0; 3])); by.len() - 1 });
+        let n = &mut by[at].1;
+        n[0] += ok as usize; n[1] += (!ok && acts(&got)) as usize; n[2] += 1;
+        if !ok { out.push(format!("{} [{cat}] {text:?}: want {want}, got {got}", if acts(&got) { "WRONG" } else { "miss " })); }
+    }
+    for (cat, [right, wrong, n]) in &by { println!("  {cat:9} {right:3}/{n:3} right, {wrong} wrong actions"); }
+    (by, out)
+}
+
+#[test]
+fn speech_dev() {
+    let (by, failures) = speech(include_str!("speech_dev.tsv"));
+    if std::env::var_os("DEV").is_some() { println!("{failures:#?}"); }
+    let sum = |i: usize| by.iter().map(|c| c.1[i]).sum::<usize>();
+    assert!(sum(0) * 100 >= sum(2) * 95 && sum(1) == 0, "{failures:#?}");
+}
+
+/// Written blind by someone who had not seen the resolver. Reports only: HELDOUT=1 lists the failures, after tuning is over.
+#[test]
+fn speech_heldout() {
+    let (_, failures) = speech(include_str!("speech_heldout.tsv"));
+    if std::env::var_os("HELDOUT").is_some() { println!("{failures:#?}"); }
+}
+
 fn early(text: &str) -> bool { matches!(hear(&brain(), text, true, &Recent::default()), Resolution::Act { early: true, .. }) }
 
 #[test]
 fn early_only_when_nothing_can_contradict_it() {
     for t in ["open gmail", "open spotify", "next song", "pause the music"] { assert!(early(t), "{t}"); }
-    for t in ["open", "open google", "open youtube", "volume to fifty", "close notepad", "close", "type hello", "open github dot co", "search for cats", "open gmail and", "mute", "scroll down"] {
+    for t in ["open", "open google", "open youtube", "volume to fifty", "close notepad", "close", "type hello", "open github dot co", "open gmail and open spotify", "search for cats", "open gmail and", "mute", "scroll down"] {
         assert!(!early(t), "{t}");
     }
     let b = brain();
@@ -52,8 +84,10 @@ fn early_only_when_nothing_can_contradict_it() {
 #[test]
 fn completeness() {
     let b = brain();
-    for t in ["open gmail", "scroll down", "mute", "stop", "volume to fifty percent", "next tab", "close notepad", "undo"] { assert!(b.is_complete(t), "{t}"); }
-    for t in ["", "open", "open google", "type hello", "search for", "search for cats", "volume to fifty", "open gmail and", "close", "write a mail to rahul"] { assert!(!b.is_complete(t), "{t}"); }
+    for t in ["open gmail", "scroll down", "mute", "stop", "volume to fifty percent", "next tab", "close notepad", "undo",
+        "open notepad and turn the volume down", "close this window", "take a screenshot", "go to the next tab", "chrome kholo", "ruko"] { assert!(b.is_complete(t), "{t}"); }
+    for t in ["", "open", "open google", "type hello", "search for", "search for cats", "volume to fifty", "open gmail and", "close", "write a mail to rahul",
+        "open notepad and search for cats", "open notepad and turn the volume to fifty", "open notepad and open google", "youtube pe lofi chalao"] { assert!(!b.is_complete(t), "{t}"); }
 }
 
 #[test]
@@ -118,6 +152,20 @@ fn alternatives_help_only_when_safe() {
     assert_eq!(with("flows no pad", &["close notepad"]), "escalate");
     assert_eq!(with("open blah", &["open slack", "open steam"]), "escalate");
     assert_eq!(with("delete the file", &["open notion"]), "escalate");
+    // The Hindi model's reading, with the English-only model's as the alternative.
+    assert_eq!(with("फलाना खोलो", &["Chrome Colo"]), "app:google chrome");
+    for hindi in ["उसने क्रोम खोला", "क्रोम मत खोलो", "क्रोम डिलीट करो", "क्रोम कैसे खोलो"] { assert_eq!(with(hindi, &["Chrome Colo"]), "escalate", "{hindi}"); }
+}
+
+/// A guessed word may never close something, run before the sentence ends, or pass for ordinary talk.
+#[test]
+fn guesses_stay_harmless() {
+    let b = brain();
+    for t in ["close this windo", "close this tap", "Notepad band Caro"] { assert_eq!(signature(&say(&b, t)), "clarify", "{t}"); }
+    assert_eq!(signature(&say(&b, "paws the music")), "media:pause");
+    assert!(!early("paws the music"));
+    // Ordinary fragments that sound like commands: the first version of the matching acted on these.
+    for t in ["this means that", "that means", "be used", "passed to the", "under the", "the amount", "to python", "quite a", "skip to", "it reloads"] { assert!(!acts(&signature(&say(&b, t))), "{t}"); }
 }
 
 #[test]
@@ -125,4 +173,6 @@ fn dictation_is_literal_and_case_survives() {
     let b = brain();
     assert_eq!(signature(&say(&b, "please type Sorry, I'm late. No wait")), "type:Sorry, I'm late. No wait");
     assert_eq!(signature(&say(&b, "TYPE HELLO WORLD")), "type:hello world");
+    assert_eq!(signature(&say(&b, "type नमस्ते दोस्त")), "type:नमस्ते दोस्त");
+    assert_eq!(say(&b, "राहुल को मैसेज भेजो"), Resolution::Escalate { text: "राहुल को मैसेज भेजो".into() });
 }

@@ -1,7 +1,7 @@
 //! Words in, one decision out. The order of the stages in `whole` and `clause` is the priority order.
 use crate::memory::{MemorySnapshot, is_web_url};
 use crate::tables::{self as t, Do};
-use crate::text::{Key, Tok, decapitalize, join, join_raw, norm, number, tokenize};
+use crate::text::{Key, Tok, decapitalize, devanagari, fold, join, join_raw, norm, number, tokenize};
 use skyfall_core::{Action, AppEntry, Control, DesktopContext, MediaOp, Resolution, VolumeOp, WindowInfo, WindowOp};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -81,7 +81,7 @@ fn after<'a>(toks: &'a [Tok], list: &[&str]) -> Option<&'a [Tok]> { list.iter().
 
 /// Phrase form used by the table: small words that never change the meaning are dropped.
 fn canon(ws: &[&str]) -> String {
-    ws.iter().filter(|w| !matches!(**w, "the" | "a" | "an" | "my" | "please" | "just")).copied().collect::<Vec<_>>().join(" ")
+    ws.iter().filter(|w| !matches!(**w, "the" | "a" | "an" | "my" | "please" | "just" | "quick")).copied().collect::<Vec<_>>().join(" ")
 }
 
 struct Phrases {
@@ -139,6 +139,8 @@ impl Phrases {
         // An unfamiliar content word ("mute my mic") means the examples do not cover this request.
         let familiar = |w: &str| self.words.contains(w) || w.len() > 3 && { let k = Key::new(w); self.long_words.iter().any(|l| k.similarity(l) >= ACT) };
         if !phrase.split(' ').all(familiar) { return None; }
+        // One word, or a piece of a sentence ("skip to", "in a new tab"), is not enough to guess from.
+        if !phrase.contains(' ') || has(&["to", "in", "of"], phrase.split(' ').next()?) || has(&["to", "in", "of", "for", "with", "by"], phrase.rsplit(' ').next()?) { return None; }
         let mut score = vec![0f32; self.all.len()];
         for (f, w) in vector(phrase, &self.idf, self.all.len() as f32) {
             for (i, x) in self.index.get(&f).into_iter().flatten() { score[*i] += w * x; }
@@ -178,7 +180,7 @@ fn replace_all(toks: &mut Vec<Tok>, from: &str, to: &str) {
     }
 }
 
-/// "open open", "open the open the", "o open"
+/// "open open", "go to the go to the", "o open", "open cal open calculator", "open cal calculator"
 fn drop_repeats(toks: &mut Vec<Tok>) {
     let mut i = 0;
     while i + 1 < toks.len() {
@@ -187,7 +189,18 @@ fn drop_repeats(toks: &mut Vec<Tok>) {
         // Only before a verb, so that "usb c cable" survives.
         let stutter = a.len() <= 2 && b.len() > a.len() && b.starts_with(a.as_str()) && has(t::VERBS, b);
         if same || stutter { toks.remove(i); continue; }
-        if i + 3 < toks.len() && toks[i].norm == toks[i + 2].norm && toks[i + 1].norm == toks[i + 3].norm { toks.drain(i..i + 2); continue; }
+        let same_run = |n: usize| i + 2 * n <= toks.len() && (0..n).all(|k| toks[i + k].norm == toks[i + n + k].norm);
+        if let Some(n) = (2..=4).find(|n| same_run(*n)) { toks.drain(i..i + n); continue; }
+        // A restart: what was said before the repeated verb is empty or the beginning of what follows it.
+        let cut_short = |from: usize, to: usize| {
+            let said: String = toks[from..to].iter().filter(|w| !has(&["the", "a", "an", "my", "up"], &w.norm)).map(|w| w.norm.as_str()).collect();
+            let next: String = toks[to..].iter().skip_while(|w| has(t::VERBS, &w.norm) || has(&["the", "a", "an", "my"], &w.norm)).map(|w| w.norm.as_str()).collect();
+            said.is_empty() || said.len() > 2 && next.len() > said.len() && next.starts_with(&said)
+        };
+        if has(t::VERBS, &toks[i].norm) && !has(&["search", "google", "find", "look"], &toks[i].norm) {
+            if let Some(n) = (2..=4).find(|n| toks.get(i + n).is_some_and(|w| w.norm == toks[i].norm) && cut_short(i + 1, i + n)) { toks.drain(i..i + n); continue; }
+            if has(&["open", "launch", "close", "start"], &toks[i].norm) && toks.len() == i + 3 && cut_short(i + 1, i + 2) && toks[i + 1].norm.len() > 2 { toks.remove(i + 1); continue; }
+        }
         i += 1;
     }
 }
@@ -207,6 +220,13 @@ enum Repair { Same, To(Vec<Tok>), Nothing, Unclear }
 
 /// "open gmail no wait open youtube" keeps only the last thing that was meant.
 fn self_correct(toks: &[Tok]) -> Repair {
+    // "open chrome not chrome edge"
+    if let Some(at) = toks.iter().position(|w| w.norm == "not").filter(|at| *at > 1) {
+        let wrong = &toks[1..at];
+        if is_verb(toks) && toks.len() > at + 1 + wrong.len() && words(wrong) == words(&toks[at + 1..at + 1 + wrong.len()]) {
+            return Repair::To([&toks[..1], &toks[at + 1 + wrong.len()..]].concat());
+        }
+    }
     for at in (1..toks.len()).rev() {
         let Some(rest) = after(&toks[at..], t::CORRECTIONS) else { continue };
         // Queries often contain these words: "google how to say no".
@@ -225,15 +245,47 @@ fn self_correct(toks: &[Tok]) -> Repair {
         if let Some(n) = (0..hw.len()).find(|i| number(&hw[*i..]).is_some()) && number(&rw).is_some() {
             return Repair::To([&head[..n], rest].concat());
         }
+        // "volume up no down", "next tab no previous"
+        for class in [&["up", "down"][..], &["left", "right"], &["next", "previous"]] {
+            if has(class, rw[0]) && let Some(n) = hw.iter().rposition(|w| has(class, w)) {
+                let tail = if rest.len() == 1 { &head[n + 1..] } else { &[] };
+                return Repair::To([&head[..n], rest, tail].concat());
+            }
+        }
         let slot = ["switch to", "go to", "open", "launch", "start", "close", "minimize", "maximize", "search for", "google"].iter().find_map(|v| starts(head, v));
         return match slot { Some(n) if rest.len() <= 4 => Repair::To([&head[..n], rest].concat()), _ => Repair::Unclear };
     }
     Repair::Same
 }
 
+/// One spelling per Hindi word and one form per request: "thora", "khol dijiye", "kardo".
+fn spell(toks: &mut Vec<Tok>) {
+    static SPELLINGS: LazyLock<HashMap<String, &str>> = LazyLock::new(|| t::SPELLINGS.iter().map(|w| (fold(w), *w)).collect());
+    static STEMS: LazyLock<Vec<(String, &str)>> = LazyLock::new(|| t::STEMS.iter().map(|(s, w)| (fold(s), *w)).collect());
+    static AFTER: LazyLock<HashSet<String>> = LazyLock::new(|| t::REQUEST.iter().map(|w| fold(w)).collect());
+    static WITHIN: LazyLock<HashSet<String>> = LazyLock::new(|| t::REQUEST.iter().chain(t::ENDINGS).map(|w| fold(w)).collect());
+    let mut i = 0;
+    while i < toks.len() {
+        let f = fold(&toks[i].norm);
+        let next = toks.get(i + 1).is_some_and(|w| AFTER.contains(&fold(&w.norm)));
+        // The raw word stays, so that a search for it is not respelled.
+        if let Some((_, w)) = STEMS.iter().find(|(s, _)| next && f == *s) { toks[i].norm = (*w).into(); toks.remove(i + 1); }
+        else if let Some((_, w)) = STEMS.iter().find(|(s, _)| f.strip_prefix(s.as_str()).is_some_and(|r| WITHIN.contains(r))) { toks[i].norm = (*w).into(); }
+        else if let Some(w) = SPELLINGS.get(&f) { toks[i].norm = (*w).into(); }
+        i += 1;
+    }
+}
+
 /// Turns "chrome band karo" into "close chrome". English passes through unchanged.
 fn hinglish(toks: &[Tok]) -> Vec<Tok> {
     let mut v = toks.to_vec();
+    // "kholo chrome", "band karo chrome"
+    if v.len() > 1 && has(&["kholo", "chalao", "dhoondo"], &v[0].norm) { v.rotate_left(1); }
+    if v.len() > 2 && starts(&v, "band karo").is_some() { v.rotate_left(2); }
+    if v.last().is_some_and(|w| w.norm == "chalo") { v.pop(); v.push(Tok::new("jao")); }
+    if v.last().is_some_and(|w| has(&["karo", "kholo", "jao"], &w.norm)) {
+        for w in ["isko", "ise", "yeh", "ye", "is", "iss"] { replace_all(&mut v, w, "this"); }
+    }
     for (from, to) in t::HINDI { replace_all(&mut v, from, to); }
     let build = |front: &[&str], rest: &[Tok]| front.iter().map(|w| Tok::new(w)).chain(rest.iter().cloned()).collect::<Vec<_>>();
     let music = |r: &[Tok]| r.last().is_some_and(|w| has(&["song", "music", "video", "songs"], &w.norm));
@@ -264,7 +316,10 @@ fn hinglish(toks: &[Tok]) -> Vec<Tok> {
             build(&["open"], rest)
         }
         "roko" if music(rest) => build(&["pause", "music"], &[]),
+        "jao" if rest.iter().all(|w| has(&["little", "up", "down"], &w.norm)) => build(&["scroll"], rest),
         "jao" if rest.len() > 1 && is_place(&rest[rest.len() - 1].norm) => build(&["switch", "to"], &rest[..rest.len() - 1]),
+        "karo" if rest.iter().all(|w| has(&["little", "up", "down", "scroll"], &w.norm)) && rest.iter().any(|w| has(&["up", "down"], &w.norm)) =>
+            build(&["scroll"], &rest.iter().filter(|w| w.norm != "scroll").cloned().collect::<Vec<_>>()),
         "karo" => {
             let verb = &rest[rest.len() - 1];
             if has(&["minimize", "maximize", "mute", "unmute", "pause", "copy", "paste", "refresh", "save", "scroll", "delete", "send", "close", "open"], &verb.norm) {
@@ -353,7 +408,9 @@ fn volume_grammar(ws: &[&str]) -> Option<Found> {
         i += 1;
     }
     let turn_it = ws.contains(&"it") && ["turn", "crank", "bump"].iter().any(|v| ws.contains(v));
-    if !noun && !turn_it || up && down { return None; }
+    // "a little louder" can only be about sound; "it is much louder" is a remark.
+    noun |= ws.iter().any(|w| has(&["louder", "quieter", "softer"], w));
+    if ws.contains(&"is") || !noun && !turn_it || up && down { return None; }
     let to = ws.iter().any(|w| matches!(*w, "to" | "at" | "too" | "two" | "pe" | "par"));
     if let Some(n) = num {
         if n > 100 { return ask("Volume goes from 0 to 100. Which level?", vec!["Set volume to 50".into(), "Set volume to 100".into()]); }
@@ -516,12 +573,14 @@ impl Brain {
             if !matches!(*f, "music" | "home") { add(f, &title_case(f), Goal::Folder(f), 1.0); }
             for form in [format!("{f} folder"), format!("folder {f}")] { add(&form, &title_case(f), Goal::Folder(f), 1.0); }
         }
-        Self {
+        let brain = Self {
             apps: Vec::new(), app_names: Vec::new(), names,
             vocabulary: memory.vocabulary.iter().filter(|v| v.chars().count() > 3).map(|v| (Key::new(v), v.clone())).collect(),
             corrections: memory.corrections.iter().map(|(k, v)| (norm(k), v.clone())).filter(|c| !c.0.is_empty()).collect(),
             workflows: memory.workflows.iter().map(|(n, _)| (Key::new(n), n.clone())).collect(),
-        }
+        };
+        brain.is_complete("क्रोम paws the musik"); // builds the remaining tables too
+        brain
     }
 
     pub fn set_apps(&mut self, apps: &[AppEntry]) {
@@ -593,13 +652,15 @@ impl Brain {
             let label = format!("Open {}", url.trim_start_matches("https://").split(['?', '#']).next().unwrap_or_default());
             return act(vec![Action::OpenUrl { url }], 0.97, label, false);
         }
-        while let Some(rest) = after(target, &["up", "the", "my", "a", "an"]) { target = rest; }
+        while let Some(rest) = after(target, &["up", "the", "my", "a", "an", "me", "like", "you know"]) { target = rest; }
         let (mut web, mut app) = (false, false);
         while let Some(at) = ["website", "web site", "webpage", "web page", "site"].iter().find_map(|p| ends(target, p)) { target = &target[..at]; web = true; }
         while let Some(at) = ["app", "application", "program", "software"].iter().find_map(|p| ends(target, p)) { target = &target[..at]; app = true; }
         if target.is_empty() { return found(Resolution::Nothing, false); }
         if target.len() > 6 { return None; }
         let text = join(target);
+        // Not File Explorer.
+        if text == "file" { return None; }
 
         let apps = if web { Vec::new() } else { self.lookup(&self.app_names, &text) };
         let sites = if app { Vec::new() } else { self.lookup(&self.names, &text) };
@@ -630,6 +691,76 @@ impl Brain {
             Goal::Say(_) => return None,
         };
         act(vec![action], best, format!("Open {}", name.display), closed)
+    }
+
+    /// "i need the calculator". People need words, photos and teams too, so a name that is also a word is a question.
+    fn want(&self, what: &[Tok], cx: Cx) -> Option<Found> {
+        let phrase = canon(&words(what));
+        if (phrase.contains(' ') || phrase == "screenshot") && let Some(d @ (Do::Key(_) | Do::Media(_))) = PHRASES.exact.get(&phrase) { return perform(*d, 0.95, false, cx.ctx, cx.recent); }
+        let Found { res: Resolution::Act { actions, confidence, label, .. }, .. } = self.open(what, 0.97, cx)? else { return None };
+        let name = join(after(what, &["the", "my", "a", "an", "some"]).unwrap_or(what));
+        if has(t::ORDINARY, &name) { return ask(format!("{label}?"), vec![label]); }
+        act(actions, confidence, label, false)
+    }
+
+    /// Reads unknown words as the command words they sound like: "paws the music", "mini mice slack".
+    /// Used only when nothing else fits. The result must then be a complete command, and a harmless one.
+    fn misheard(&self, said: &[Tok], cx: Cx) -> Option<Found> {
+        static SOUNDS: LazyLock<Vec<Key>> = LazyLock::new(|| t::SOUNDS.iter().map(|w| Key::new(w)).collect());
+        static RISKY: LazyLock<Vec<Key>> = LazyLock::new(|| t::DANGER.iter().map(|w| Key::new(w)).collect());
+        let mut toks = strip_wrapping(said).to_vec();
+        static HALT: LazyLock<[Key; 2]> = LazyLock::new(|| ["ruko", "roko"].map(Key::new));
+        if (1..=2).contains(&toks.len()) && toks.iter().all(|w| { let k = Key::new(&w.norm); HALT.iter().any(|h| k.blurs_with(h, 0.75)) }) {
+            return found(Resolution::Control { control: Control::Stop }, false);
+        }
+        // "Volume Kamkaro", "Chromekolo"
+        if let Some((front, verb)) = toks.last().and_then(|w| ["karo", "caro", "kholo", "kolo", "colo"].iter().find_map(|v| Some((w.norm.strip_suffix(v)?.to_owned(), *v)))).filter(|s| s.0.len() > 2) {
+            toks.pop();
+            toks.extend([Tok::new(&front), Tok::new(verb)]);
+        }
+        // A lone short word ("mood") is more likely talk than a command.
+        if toks.iter().filter(|w| !has(&["the", "a", "my", "it", "this", "that"], &w.norm)).map(|w| w.norm.len()).sum::<usize>() < 5 { return None; }
+        for (from, to) in t::GARBLED { replace_all(&mut toks, from, to); }
+        static HINDI_SOUNDS: LazyLock<Vec<Key>> = LazyLock::new(|| t::HINDI_SOUNDS.iter().map(|w| Key::new(w)).collect());
+        // "Chrome Colo", not "chrome color".
+        if toks.len() > 1 && let Some(last) = toks.last_mut().filter(|w| w.norm.ends_with('o') || w.norm.ends_with("ow")) {
+            let key = Key::new(&last.norm);
+            if let Some(k) = HINDI_SOUNDS.iter().find(|k| key.blurs_with(k, 0.4)) { last.norm = k.text.clone(); }
+        }
+        let known = |w: &str| w.len() < 3 || number(&[w]).is_some() || PHRASES.words.contains(w)
+            || [t::VERBS, t::GLUE, t::VOL_UP, t::VOL_DOWN, t::SMALL, t::BIG, t::DANGER, t::DANGER_VERBS, t::QUESTION, t::NEGATION].iter().any(|l| has(l, w));
+        if toks.len() > 8 || toks.iter().any(|w| has(t::DANGER, &w.norm) || has(t::NEGATION, &w.norm)) || toks.first().is_some_and(|w| has(t::QUESTION, &w.norm) || has(t::DANGER_VERBS, &w.norm)) { return None; }
+        let (mut i, mut changed) = (0, words(&toks) != words(strip_wrapping(said)));
+        while i < toks.len() {
+            for n in [2, 1] {
+                let Some(heard) = toks.get(i..i + n) else { continue };
+                // "scream shot", but not "paws the".
+                if known(&heard[n - 1].norm) { continue; }
+                let key = Key::new(&join(heard));
+                if RISKY.iter().any(|r| key.blurs_with(r, 0.4)) { return None; }
+                let near = |k: &Key| key.similarity(k).max(if key.blurs_with(k, if n == 2 { 0.6 } else { 0.39 }) { 0.86 + 0.1 * key.similarity(k) } else { 0.0 });
+                let Some((s, best)) = SOUNDS.iter().map(|k| (near(k), k)).max_by(|a, b| a.0.total_cmp(&b.0)) else { continue };
+                if s >= if n == 2 { 0.85 } else { 0.76 } {
+                    let src = toks[i].src;
+                    toks.splice(i..i + n, [Tok { src, ..Tok::new(&best.text) }]);
+                    changed = true;
+                    break;
+                }
+            }
+            i += 1;
+        }
+        if !changed { return None; }
+        let Resolution::Act { actions, confidence, label, .. } = self.whole(toks, Cx { guessed: true, ..cx })?.res else { return None };
+        if actions.iter().any(|a| matches!(a, Action::Window { op: WindowOp::Close, .. }) || *a == key_action("ctrl+w")) {
+            // Losing work over a word we guessed is not worth it.
+            return match actions.as_slice() {
+                [Action::Window { hwnd: Some(h), .. }] => cx.ctx.windows.iter().find(|w| w.hwnd == *h).and_then(|w| ask("Close this one?", vec![format!("Close {}", w.title)])),
+                [Action::Hotkey { .. }] => ask("Close this tab?", vec!["Close this tab".into()]),
+                _ => None,
+            };
+        }
+        if actions.iter().any(|a| matches!(a, Action::TypeText { .. })) { return None; }
+        act(actions, confidence * 0.85, label, false)
     }
 
     /// Open windows matching a spoken name: (score, matched by app rather than title, window), best first, front first on ties.
@@ -824,22 +955,24 @@ impl Brain {
         if let [one] = parts.as_slice() { return self.search(one, cx).or_else(|| self.clause(one, cx)); }
         let mut all = Vec::new();
         let (mut labels, mut sure) = (Vec::new(), 1f32);
-        let slot = ["open", "launch", "start", "close", "minimize", "maximize"].iter().find(|v| parts[0][0].norm == **v);
+        let slot = ["open", "launch", "start", "close", "minimize", "maximize", "snap", "put", "dock"].iter().find(|v| parts[0][0].norm == **v);
         // What the previous step put in front is not there yet when keys would be pressed.
         let mut unsettled = false;
+        let mut complete = true;
         for (i, p) in parts.iter().enumerate() {
             let bare = i > 0 && !is_verb(p) && !PHRASES.exact.contains_key(&canon(&words(p)));
             let inherited: Vec<Tok> = match slot { Some(v) if bare => std::iter::once(Tok::new(v)).chain(p.iter().cloned()).collect(), _ => p.clone() };
-            let Some(Found { res: Resolution::Act { actions, confidence, label, .. }, .. }) = self.search(&inherited, cx).or_else(|| self.clause(&inherited, cx)) else { return None };
+            let Some(Found { res: Resolution::Act { actions, confidence, label, .. }, closed }) = self.search(&inherited, cx).or_else(|| self.clause(&inherited, cx)) else { return None };
             let on_front = actions.iter().any(|a| matches!(a, Action::Hotkey { .. } | Action::Scroll { .. } | Action::TypeText { .. }))
                 || matches!(actions.as_slice(), [Action::Window { hwnd, .. }] if *hwnd == cx.ctx.foreground().map(|w| w.hwnd) && PHRASES.exact.contains_key(&canon(&words(&inherited))));
             if on_front && unsettled { return None; }
             unsettled |= actions.iter().any(|a| matches!(a, Action::LaunchApp { .. } | Action::OpenUrl { .. } | Action::OpenPath { .. } | Action::PreviousWindow));
             all.extend(actions);
+            complete &= closed;
             labels.push(label);
             sure = sure.min(confidence);
         }
-        act(all, sure, labels.join(", then "), false)
+        act(all, sure, labels.join(", then "), complete)
     }
 
     /// One simple command. `None` means Claude.
@@ -880,15 +1013,19 @@ impl Brain {
         ] {
             if let Some(rest) = after(toks, verbs) { return self.window_op(op, rest, cx); }
         }
-        if let Some(rest) = after(toks, &["switch back to", "switch over to", "switch to", "switch", "focus on", "focus", "bring up", "bring", "jump to", "change to", "show me"]) {
+        if let Some(rest) = after(toks, &["switch back to", "switch over to", "switch to", "switch", "focus on", "focus", "bring up", "bring", "jump to", "change to", "show me", "show"]) {
             let rest = ["to the front", "to front", "up", "forward"].iter().find_map(|p| ends(rest, p)).map_or(rest, |at| &rest[..at]);
             return self.focus(rest, first != "show", cx);
         }
+        if let Some(rest) = after(toks, &["get", "move"]) && let Some(at) = ["out of the way", "out of my way"].iter().find_map(|p| ends(rest, p)) { return self.window_op(WindowOp::Minimize, &rest[..at], cx); }
+        if let Some(rest) = after(toks, &["get"]) && let Some(at) = ["open", "going", "running"].iter().find_map(|p| ends(rest, p)) { return self.want(&rest[..at], cx); }
+        if let Some(rest) = after(toks, &["i need", "i want", "give me", "get me", "let me have", "let me use", "use"]) { return self.want(rest, cx); }
         if let Some(rest) = after(toks, &["go back to", "go to", "goto", "take me to", "head to", "navigate to"]) { return self.focus(rest, false, cx); }
         if let Some(rest) = after(toks, &["open", "launch", "fire up", "pull up", "load up", "load"]) { return self.open(rest, ACT, cx); }
         if let Some(rest) = after(toks, &["run", "start up", "start", "visit"]) { return self.open(rest, 0.85, cx); }
 
-        if ws.len() <= 9 && let Some((d, s)) = PHRASES.nearest(&phrase) && !matches!(d, Do::Ctl(_) | Do::Again | Do::Noise) {
+        // One guess is enough: repaired words must fit a phrase exactly.
+        if !cx.guessed && ws.len() <= 9 && let Some((d, s)) = PHRASES.nearest(&phrase) && !matches!(d, Do::Ctl(_) | Do::Again | Do::Noise) {
             // Losing a window over a loose match is not worth it.
             if d == Do::Win(WindowOp::Close) { let w = cx.ctx.foreground()?; return ask("Close this window?", vec![format!("Close {}", w.title)]); }
             return perform(d, s, false, cx.ctx, cx.recent);
@@ -912,9 +1049,42 @@ impl Brain {
         toks
     }
 
+    /// English words and names written in Devanagari: "vindo", "kailkuletar". Hindi words are left alone.
+    fn loanwords(&self, toks: &mut Vec<Tok>) {
+        static ENGLISH: LazyLock<Vec<Key>> = LazyLock::new(|| t::SPOKEN_ENGLISH.iter().map(|w| Key::new(w)).collect());
+        static HINDI: LazyLock<HashSet<&str>> = LazyLock::new(|| t::SPELLINGS.iter().copied().chain(t::HINDI.iter().map(|h| h.0)).chain(t::STEMS.iter().flat_map(|s| [s.0, s.1]))
+            .chain([t::REQUEST, t::NEGATION, t::DANGER, t::ANYWHERE_QUESTION, t::LEAD, t::TAIL, t::CORRECTIONS].concat())
+            .chain(t::PHRASES.iter().flat_map(|p| p.0.split(['|', ' ']))).chain(["band", "pe", "par", "me", "mein", "aur", "phir", "yeh", "isko", "ise", "sab", "saare", "hai", "tha", "thi"])
+            // "नोट" is a note.
+            .filter(|w| *w != "not").collect());
+        let mut i = 0;
+        while i < toks.len() {
+            for n in (1..=3).rev() {
+                let Some(heard) = toks.get(i..i + n).filter(|h| h.iter().all(|w| devanagari(&w.raw) && !HINDI.contains(w.norm.as_str()) && number(&[&w.norm]).is_none())) else { continue };
+                let text = join(heard);
+                let to = t::LOANS.iter().find(|l| l.0 == text).map(|l| l.1.to_owned()).or_else(|| {
+                    // One consonant is no evidence.
+                    let key = Key::new(&text);
+                    if key.compact.len() < 4 { return None; }
+                    ENGLISH.iter().filter(|_| n < 3).chain(self.app_names.iter().chain(&self.names).filter(|x| x.weight != PREFIX && x.goal != Goal::Folder("home")).map(|x| &x.key))
+                        .filter(|k| key.blurs_with(k, 0.3)).max_by(|a, b| key.similarity(a).total_cmp(&key.similarity(b))).map(|k| k.text.clone())
+                });
+                let Some(to) = to else { continue };
+                let (src, raw) = (toks[i].src, join_raw(heard));
+                let new: Vec<Tok> = to.split(' ').enumerate().map(|(k, w)| Tok { norm: w.into(), raw: if k == 0 { raw.clone() } else { String::new() }, src }).collect();
+                i += new.len() - 1;
+                toks.splice(i + 1 - new.len()..i + 1 - new.len() + n, new);
+                break;
+            }
+            i += 1;
+        }
+    }
+
     /// Memory corrections and vocabulary: "flip pee dashboard" -> "Flipi dashboard".
     fn repair(&self, toks: &mut Vec<Tok>) {
         for (from, to) in &self.corrections { replace_all(toks, from, to); }
+        spell(toks);
+        if toks.iter().any(|w| devanagari(&w.raw)) { self.loanwords(toks); }
         for (from, to) in t::REWRITES { replace_all(toks, from, to); }
         if self.vocabulary.is_empty() { return; }
         let mut i = 0;
@@ -937,7 +1107,7 @@ impl Brain {
         let nothing = || Found { res: Resolution::Nothing, closed: false };
         let mut toks = self.prepare(text);
         if toks.is_empty() { return nothing(); }
-        let base = Cx { ctx, recent, said: &[], depth: 0 };
+        let base = Cx { ctx, recent, said: &[], depth: 0, guessed: false };
         if let Some(f) = self.exact_offer(text, base) { return f; }
         let body = strip_wrapping(&toks);
         // Before any repair: dictated words are the user's, stutters included. TAIL words are part of the text.
@@ -955,7 +1125,10 @@ impl Brain {
             Repair::Unclear => return Found { res: escalate(&toks), closed: false },
         }
         let said = toks.clone();
-        self.whole(toks, Cx { said: &said, ..base }).unwrap_or_else(|| Found { res: escalate(&said), closed: false })
+        let cx = Cx { said: &said, ..base };
+        let plain = self.whole(toks, cx).unwrap_or_else(|| Found { res: escalate(&said), closed: false });
+        if !matches!(plain.res, Resolution::Escalate { .. }) { return plain; }
+        self.misheard(&said, cx).unwrap_or(plain)
     }
 
     pub fn resolve(&self, input: &Input) -> Resolution {
@@ -963,7 +1136,7 @@ impl Brain {
         if input.partial {
             return match res {
                 Resolution::Act { actions, confidence, label, .. } => {
-                    let early = closed && actions.iter().all(|a| matches!(a, Action::OpenUrl { .. } | Action::LaunchApp { .. } | Action::FocusWindow { .. } | Action::PreviousWindow | Action::Media { .. }));
+                    let early = closed && actions.len() == 1 && actions.iter().all(|a| matches!(a, Action::OpenUrl { .. } | Action::LaunchApp { .. } | Action::FocusWindow { .. } | Action::PreviousWindow | Action::Media { .. }));
                     Resolution::Act { actions, confidence, label, early }
                 }
                 stop @ Resolution::Control { control: Control::Stop } => stop,
@@ -991,8 +1164,11 @@ impl Brain {
     /// A short phrase that made no sense may have been heard right in the recogniser's other guesses.
     fn second_guess(&self, input: &Input) -> Option<Resolution> {
         let risky = |text: &str| {
-            let toks = tokenize(text);
-            toks.len() > 6 || toks.iter().any(|w| has(t::DANGER, &w.norm) || has(t::NEGATION, &w.norm) || has(t::DANGER_VERBS, &w.norm))
+            let mut toks = self.prepare(text);
+            self.repair(&mut toks);
+            // A Hindi reading that is not a request ("usne chrome khola") outranks the English-only recogniser's guess.
+            let story = devanagari(text) && !toks.last().is_some_and(|w| has(&["kholo", "karo", "chalao", "roko", "badhao", "jao", "lo", "dhoondo"], &w.norm));
+            story || toks.len() > 6 || toks.iter().any(|w| has(t::ANYWHERE_QUESTION, &w.norm)) || toks.iter().any(|w| has(t::DANGER, &w.norm) || has(t::NEGATION, &w.norm) || has(t::DANGER_VERBS, &w.norm))
                 || toks.first().is_some_and(|w| has(t::QUESTION, &w.norm))
         };
         if risky(input.text) || input.alternatives.iter().any(|a| risky(a)) { return None; }
@@ -1018,5 +1194,5 @@ impl Brain {
 }
 
 #[derive(Clone, Copy)]
-struct Cx<'a> { ctx: &'a DesktopContext, recent: &'a Recent, /** The corrected sentence, for escalation. */ said: &'a [Tok], depth: u8 }
+struct Cx<'a> { ctx: &'a DesktopContext, recent: &'a Recent, /** The corrected sentence, for escalation. */ said: &'a [Tok], depth: u8, /** Some words were replaced by what they sound like. */ guessed: bool }
 impl Cx<'_> { fn deeper(self) -> Self { Self { depth: self.depth + 1, ..self } } }

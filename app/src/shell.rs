@@ -79,6 +79,8 @@ pub fn apply_shortcuts(app: &AppHandle, old: &Settings, new: &Settings) -> Resul
 
 fn bar(app: &AppHandle) -> Option<WebviewWindow> { app.get_webview_window("bar") }
 
+pub fn bar_visible(app: &AppHandle) -> bool { bar(app).is_some_and(|b| b.is_visible().unwrap_or(false)) }
+
 fn toggle_bar(app: &AppHandle) {
     match bar(app) { Some(b) if b.is_visible().unwrap_or(false) => hide_bar(app), _ => show_bar(app) }
 }

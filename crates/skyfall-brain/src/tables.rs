@@ -15,7 +15,7 @@ use Do::*;
 /// Exact phrases, and the examples the Tier 2 classifier generalises from. `|` separates phrasings.
 /// "the", "a", "an", "my" and "please" are ignored on both sides.
 pub const PHRASES: &[(&str, Do)] = &[
-    ("stop|stop it|stop that|stop now|stop everything|cancel|cancel that|cancel it|cancel this|abort|halt|never mind|nevermind|forget it|leave it|enough|no stop|wait stop|band karo|bas|bas karo|ruko|rehne do|chhodo|chodo", Ctl(Control::Stop)),
+    ("stop|stop it|stop that|stop now|stop everything|cancel|cancel that|cancel it|cancel this|abort|halt|never mind|nevermind|forget it|leave it|enough|no stop|wait stop|cancelled that|canceled that|band karo|roko|roko ruko|ruko roko|juco|bas|bas karo|ruko|rehne do|rehne dijiye|jaane do|chhodo|chodo", Ctl(Control::Stop)),
     ("pause|wait|hold on|hang on|wait a second|wait a minute|wait a moment|one second|one moment|just a second|ek minute|ek second", Ctl(Control::Pause)),
     ("continue|resume|keep going|carry on|go on|proceed|jaari rakho|chalu rakho|aage badho", Ctl(Control::Resume)),
     ("yes|yeah|yep|yup|yes please|yes do it|do it|go ahead|yes go ahead|yeah go ahead|sure|sure go ahead|confirm|approve|approved|allow it|haan|han|haan karo|haan kar do|theek hai karo", Ctl(Control::Approve)),
@@ -35,14 +35,14 @@ pub const PHRASES: &[(&str, Do)] = &[
     ("undo|undo that|undo it|undo this|undo last change|take that back", Undo),
 
     ("turn it up|louder|make it louder|sound louder|speak up|i cant hear anything|i cant hear it|i can barely hear it|i can barely hear this|its too quiet|this is too quiet|its too low|its so quiet|bump it up|sunai nahi de raha", Vol(VolumeOp::Up(10))),
-    ("turn it down|turn that down|quieter|softer|make it quieter|make it softer|its too loud|this is too loud|this is way too loud|its way too loud|thats too loud|its so loud|too loud|too noisy|its hurting my ears|bahut tez hai", Vol(VolumeOp::Down(10))),
+    ("turn it down|turn that down|quieter|softer|make it quieter|make it softer|its too loud|this is too loud|this is way too loud|its way too loud|thats too loud|its so loud|too loud|too noisy|its bit too loud|its little too loud|its hurting my ears|bahut tez hai", Vol(VolumeOp::Down(10))),
     ("mute|mute it|mute this|mute that|mute sound|mute audio|mute volume|mute everything|mute computer|silence|shut sound off|kill sound|turn off sound|turn sound off|turn off audio|cut sound|mute karo", Vol(VolumeOp::Mute)),
     ("unmute|unmute it|unmute sound|unmute audio|turn sound back on|turn sound on|turn on sound|turn audio back on|sound on|bring sound back|unmute karo", Vol(VolumeOp::Unmute)),
 
-    ("next song|next track|play next song|play next track|next video|play next video|skip|skip this|skip song|skip this song|skip track|skip this track|skip to next song|i dont like this song|change song|agla song|song badlo", Media(MediaOp::Next)),
-    ("previous song|previous track|last song|play previous song|play previous track|go back to previous song|go back song|play last song|previous video", Media(MediaOp::Previous)),
+    ("next song|next track|play next song|play next track|next video|play next video|skip|skip this|skip song|skip this song|skip track|skip this track|skip to next song|i dont like this song|change song|agla song|song badlo|go to next song|go to next track|move on to next song|move on to next track", Media(MediaOp::Next)),
+    ("previous song|previous track|last song|play previous song|play previous track|go back to previous song|go back song|play last song|previous video|go to previous song|go back to previous track|go back to last song|go back to last track", Media(MediaOp::Previous)),
     ("pause music|pause song|pause video|pause this song|pause this video|pause playback|pause audio|pause media|hold music|pause movie", Media(MediaOp::Pause)),
-    ("play|play music|play song|play video|resume music|resume song|resume video|resume playback|unpause|unpause music|unpause video|continue music|continue video|continue playing|start music|song chalao", Media(MediaOp::Play)),
+    ("play|play music|play song|play video|resume music|resume song|resume video|resume playback|unpause|unpause music|unpause video|continue music|continue video|continue playing|start music|song chalao|start music again|start song again|play music again", Media(MediaOp::Play)),
     ("play pause|toggle playback", Media(MediaOp::PlayPause)),
     ("stop music|stop song|stop video|stop playback|stop playing|stop playing music|turn off music|turn music off", Media(MediaOp::Stop)),
 
@@ -54,31 +54,31 @@ pub const PHRASES: &[(&str, Do)] = &[
     ("select all|select everything|select all text|highlight everything", Key("ctrl+a")),
     ("find on page|find in page|find on this page|search this page|open find bar", Key("ctrl+f")),
     ("take screenshot|screenshot|capture screenshot|capture screen|take screen shot|take picture of screen|screenshot lo|grab screenshot|take screenshot of screen", Key("win+printscreen")),
-    ("show desktop|show me desktop|go to desktop|minimize everything|minimize all windows|minimize all|hide all windows|hide everything|clear screen|get everything out of way", Key("win+d")),
+    ("show desktop|take me to desktop|show me desktop|go to desktop|minimize everything|minimize all windows|minimize all|hide all windows|hide everything|clear screen|get everything out of way", Key("win+d")),
     ("open task manager|show task manager", Key("ctrl+shift+escape")),
     ("task view|show all windows|show all my windows|show open windows", Key("win+tab")),
     ("new tab|open new tab|open tab|open another tab|open up new tab|naya tab kholo|ek naya tab kholo|naya tab", Key("ctrl+t")),
     ("new window|open new window|open another window", Key("ctrl+n")),
-    ("close tab|close this tab|close current tab|shut this tab|close that tab|get rid of this tab|tab band karo|close tab karo", Key("ctrl+w")),
+    ("close tab|close this tab|close current tab|shut this tab|close that tab|get rid of this tab|im done with this tab|tab band karo|close tab karo", Key("ctrl+w")),
     ("next tab|go to next tab|switch to next tab|move to next tab|one tab over|next tab karo", Key("ctrl+tab")),
     ("previous tab|go to previous tab|switch to previous tab|last tab|go back tab|move to previous tab", Key("ctrl+shift+tab")),
-    ("reopen tab|reopen closed tab|reopen last tab|reopen last closed tab|restore tab|restore closed tab|bring back tab|bring back that tab|bring back closed tab|bring back tab i closed|bring back last tab|undo close tab|open closed tab again|i closed that tab by mistake", Key("ctrl+shift+t")),
-    ("go back|back|go back page|go back one page|previous page|page back|back page|take me back|piche jao|peeche jao", Key("alt+left")),
+    ("reopen tab|reopen closed tab|reopen last tab|reopen last closed tab|restore tab|restore closed tab|bring back tab|bring back that tab|bring back closed tab|bring back tab i closed|bring back last tab|undo close tab|reopen tab i closed|open tab i closed|bring back last tab i closed|open last closed tab|open closed tab again|i closed that tab by mistake", Key("ctrl+shift+t")),
+    ("go back|back|go back page|go back one page|previous page|page back|back page|take me back|go back to previous page|go back to last page|take me back to previous page|take me back to last page|peeche jao|wapas jao", Key("alt+left")),
     ("go forward|forward|go forward page|forward page|go forward one page", Key("alt+right")),
-    ("refresh|refresh page|refresh this page|refresh this|refresh it|reload|reload page|reload this page|refresh karo", Key("f5")),
-    ("zoom in|make text bigger|make everything bigger|zoom in bit", Key("ctrl+plus")),
-    ("zoom out|make text smaller|make everything smaller|zoom out bit", Key("ctrl+minus")),
+    ("refresh|refresh page|give this page refresh|give page refresh|refresh this page|refresh this|refresh it|reload|reload page|reload this page|refresh karo", Key("f5")),
+    ("zoom in|zoom in on this page|zoom in on page|make text bigger|make everything bigger|zoom in bit|zoom in little", Key("ctrl+plus")),
+    ("zoom out|zoom out on this page|make text smaller|make everything smaller|zoom out bit|zoom out little", Key("ctrl+minus")),
     ("reset zoom|normal zoom|zoom back to normal", Key("ctrl+0")),
     ("full screen|go full screen|fullscreen|enter full screen|exit full screen|leave full screen", Key("f11")),
-    ("scroll to top|scroll to very top|go to top|go to top of page|scroll all way up|top of page|back to top", Key("ctrl+home")),
-    ("scroll to bottom|scroll to very bottom|go to bottom|go to bottom of page|scroll all way down|bottom of page|scroll to end", Key("ctrl+end")),
+    ("scroll to top|scroll to very top|go to top|go to top of page|scroll all way up|scroll all way to top|scroll all way back up|go all way to top|go all way to top of page|scroll all way to top of page|go all way up|top of page|back to top", Key("ctrl+home")),
+    ("scroll to bottom|scroll to very bottom|go to bottom|go to bottom of page|scroll all way down|scroll all way to bottom|scroll all way down to bottom|go all way to bottom|go all way to bottom of page|scroll all way to bottom of page|go all way down|bottom of page|scroll to end", Key("ctrl+end")),
 
     ("go down|go down little|move down|down karo|show me more of page|see whats below", Scroll(5)),
     ("go up|go up little|move up page|up karo|see whats above", Scroll(-5)),
 
-    ("previous window|switch to previous window|go back to previous window|go back to last window|last window|switch back|switch windows|switch window|alt tab|go to previous window|go back to previous thing|go back to last thing|go back to what i was doing|take me back to what i was doing|back to where i was|back to previous app|switch to last app", Previous),
-    ("minimize|minimize it|minimize this|minimize that|minimize window|minimize this window|minimize current window|hide this|hide this window|hide window|hide it|get this out of way|get this out of my way|get this window out of way|move this out of way|put this away|chhota karo", Win(WindowOp::Minimize)),
-    ("maximize|maximize it|maximize this|maximize window|maximize this window|make this full size|make this bigger|make window bigger|make it full size|make this window full size|fill screen with this|bada karo", Win(WindowOp::Maximize)),
+    ("previous window|switch to previous window|go back to previous window|go back to last window|last window|switch back|switch windows|switch window|alt tab|go to previous window|go back to previous thing|go back to last thing|go back to what i was doing|take me back to what i was doing|back to where i was|back to previous app|take me back to previous window|take me back to last window|switch to last app", Previous),
+    ("minimize|minimize it|minimize this|minimize that|minimize window|minimize this window|minimize current window|hide this|hide this window|hide window|hide it|get this out of way|get this out of my way|get this window out of way|move this out of way|put this away|chhota karo|chhoti karo|window chhota karo|window chhoti karo", Win(WindowOp::Minimize)),
+    ("maximize|maximize it|maximize this|maximize window|maximize this window|make this full size|make this bigger|make window bigger|make it full size|make this window full size|make this window full screen|fill screen with this|bada karo", Win(WindowOp::Maximize)),
     ("restore window|restore this window|unmaximize|unmaximize this|make window normal size", Win(WindowOp::Restore)),
     ("close window|close this|close this window|close it|close that|close current window|close this app|close this program|close app|quit this app|exit this app|im done with this window|isko band karo|ise band karo|yeh band karo|ye window band karo|window band karo", Win(WindowOp::Close)),
 
@@ -90,7 +90,7 @@ pub const PHRASES: &[(&str, Do)] = &[
 pub const SITES: &[(&str, &str, &str)] = &[
     ("Google", "https://www.google.com", "https://www.google.com/search?q="),
     ("Gmail|Google mail", "https://mail.google.com", "https://mail.google.com/mail/u/0/#search/"),
-    ("YouTube", "https://www.youtube.com", "https://www.youtube.com/results?search_query="),
+    ("YouTube|U Tube", "https://www.youtube.com", "https://www.youtube.com/results?search_query="),
     ("YouTube Music", "https://music.youtube.com", "https://music.youtube.com/search?q="),
     ("YouTube Studio", "https://studio.youtube.com", ""),
     ("Google Docs", "https://docs.google.com", ""),
@@ -209,22 +209,52 @@ pub const VENDORS: &[&str] = &["microsoft", "google", "adobe", "mozilla"];
 /// Misheard or variant spellings, applied to whole words. Longer phrases first within a group.
 pub const REWRITES: &[(&str, &str)] = &[
     ("oh pen", "open"), ("o pen", "open"), ("opun", "open"), ("opne", "open"), ("opened up", "open"), ("open up", "open"), ("vol", "volume"), ("volumes", "volume"),
-    ("minimise", "minimize"), ("minimised", "minimize"), ("maximise", "maximize"), ("scrol", "scroll"), ("scroll it", "scroll"), ("un mute", "unmute"), ("screen shot", "screenshot"),
+    ("minimise", "minimize"), ("minimised", "minimize"), ("maximise", "maximize"), ("scroll it", "scroll"), ("un mute", "unmute"), ("screen shot", "screenshot"),
     ("dot calm", "dot com"), ("dot come", "dot com"), ("w w w dot", ""), ("triple w dot", ""), ("www dot", ""),
-    ("kar do", "karo"), ("kar de", "karo"), ("kar dena", "karo"), ("kar dijiye", "karo"), ("kardo", "karo"), ("karde", "karo"), ("kardena", "karo"), ("krdo", "karo"), ("karna", "karo"), ("kijiye", "karo"),
-    ("khol do", "kholo"), ("khol de", "kholo"), ("khol dena", "kholo"), ("kholdo", "kholo"), ("khol", "kholo"), ("kholna", "kholo"), ("kholiye", "kholo"),
+    ("which to", "switch to"), ("hope in", "open"), ("new tap", "new tab"), ("next tap", "next tab"), ("previous tap", "previous tab"),
+    ("i feel like opening", "open"),
+    ("krdo", "karo"), ("kijiye", "karo"), ("khol", "kholo"), ("yah", "yeh"), ("kholo hai", "kholo"), ("karo hai", "karo"), ("kare hai", "karo"), ("gaane ki awaaz", "awaaz"), ("thodi si", "thodi"), ("bandh", "band"), ("bund karo", "band karo"), ("close karo", "band karo"),
     ("open karo", "kholo"), ("chalu karo", "kholo"), ("start karo", "kholo"), ("on karo", "kholo"),
-    ("chala do", "chalao"), ("chala de", "chalao"), ("chalado", "chalao"), ("bajao", "chalao"), ("baja do", "chalao"), ("laga do", "chalao"), ("lagao", "chalao"), ("play karo", "chalao"),
-    ("badha do", "badhao"), ("badha de", "badhao"), ("badhado", "badhao"), ("badao", "badhao"), ("barhao", "badhao"), ("badha", "badhao"),
-    ("ruk jao", "ruko"), ("ruk ja", "ruko"), ("rukja", "ruko"), ("dhundo", "dhoondo"), ("dhundho", "dhoondo"), ("search karo", "dhoondo"), ("google karo", "dhoondo"),
-    ("awaz", "awaaz"), ("aawaz", "awaaz"), ("awaaj", "awaaz"), ("avaaz", "awaaz"), ("avaz", "awaaz"), ("close karo", "band karo"), ("bandh karo", "band karo"), ("bund karo", "band karo"),
+    ("play karo", "chalao"), ("barhao", "badhao"), ("badha", "badhao"), ("thora", "thoda"), ("thori", "thodi"), ("search karo", "dhoondo"), ("google karo", "dhoondo"),
 ];
+
+/// Romanised Hindi has no fixed spelling. Any spelling that folds to the same letters (see `text::fold`) becomes this one.
+pub const SPELLINGS: &[&str] = &["awaaz", "thoda", "thodi", "badhao", "neeche", "peeche", "pichla", "pichli", "pichle", "agla", "agli", "agle", "gaana", "gaane", "zyada", "dhire", "upar", "wapas",
+    "kholo", "chalao", "karo", "roko", "ruko", "dhoondo", "dijiye", "lijiye", "jaiye", "tez"];
+/// Loanwords as Devanagari spells them, where the consonants alone do not find the English word.
+pub const LOANS: &[(&str, &str)] = &[("yutyub", "youtube"), ("jimel", "gmail"), ("jimeil", "gmail"), ("yu tyub", "youtube"), ("vard", "word"), ("ej", "edge"), ("zum", "zoom"), ("jum", "zoom"), ("yah", "yeh"), ("baind", "band"), ("bend", "band"), ("men", "mein"), ("fail", "file"),
+    ("sang", "song"), ("saung", "song"), ("myujik", "music"), ("minimaij", "minimize"), ("maiksimaij", "maximize"), ("kloz", "close"), ("kloj", "close"), ("taib", "tab"), ("teb", "tab"), ("tab", "tab"), ("bek", "back"), ("baik", "back"),
+    ("send", "send"), ("dilit", "delete"), ("pej", "page"), ("pose", "pause"), ("paz", "pause"), ("plaja", "play"), ("ap", "app"), ("aip", "app"), ("ai", "ai")];
+/// English command words that turn up inside Devanagari, matched by sound. The risky ones are here so that they are recognised and refused.
+pub const SPOKEN_ENGLISH: &[&str] = &["open", "close", "start", "stop", "play", "pause", "next", "previous", "volume", "sound", "mute", "unmute", "music", "song", "video", "tab", "window", "page", "scroll", "refresh",
+    "reload", "copy", "paste", "undo", "save", "file", "folder", "screenshot", "desktop", "minimize", "maximize", "search", "switch", "zoom", "percent", "full", "delete", "remove", "message", "email", "order", "restart",
+    "shutdown", "install", "uninstall", "format", "password", "payment", "submit", "download", "computer", "laptop", "phone"];
+
+/// English-looking spellings of Hindi command words, as an English-only recogniser writes them. Tried only when nothing else fits.
+pub const GARBLED: &[(&str, &str)] = &[("a was", "awaaz"), ("caro", "karo"), ("carlo", "karo"), ("carol", "karo"), ("cholo", "kholo"), ("come karo", "kam karo"), ("calm karo", "kam karo"), ("com karo", "kam karo"), ("cum karo", "kam karo"), ("bun karo", "band karo"),
+    ("ban karo", "band karo"), ("burn karo", "band karo"), ("bond karo", "band karo"), ("our was", "awaaz"), ("our vase", "awaaz"), ("are was", "awaaz"), ("volume but how", "volume badhao"), ("awaaz but how", "awaaz badhao"), ("volume bad how", "volume badhao"), ("awaaz bad how", "awaaz badhao"), ("gonna", "gaana"),
+    ("ghana", "gaana"), ("ugly", "agla"), ("a glass", "agla"), ("agla tap", "agla tab"), ("this tap", "this tab"), ("lelow", "lo"), ("chalow", "chalao")];
+/// Hindi command words an unknown last word may stand for.
+pub const HINDI_SOUNDS: &[&str] = &["kholo", "karo", "chalao", "roko", "badhao"];
+
+/// Verb stem, request form. "khol do", "kholdo", "kholna" and "kholiye" are all "kholo".
+pub const STEMS: &[(&str, &str)] = &[("khol", "kholo"), ("kar", "karo"), ("chala", "chalao"), ("laga", "chalao"), ("baja", "chalao"), ("badha", "badhao"), ("rok", "roko"), ("ruk", "ruko"), ("badal", "badlo"),
+    ("dhoond", "dhoondo"), ("le", "lo"), ("kheech", "lo")];
+/// What may follow a stem as its own word. Past forms ("diya", "liya") are not requests.
+pub const REQUEST: &[&str] = &["do", "de", "dena", "dijiye", "dijiyega", "lo", "lena", "lijiye", "jao", "ja", "jaiye"];
+/// What may follow a stem in the same word, besides `REQUEST`.
+pub const ENDINGS: &[&str] = &["o", "na", "iye", "iyega"];
+
+/// Words a mishearing may be turned into. Nothing here can close, delete, send or spend.
+pub const SOUNDS: &[&str] = &["open", "launch", "switch", "minimize", "maximize", "scroll", "pause", "play", "music", "song", "track", "video", "next", "previous", "skip", "volume", "mute", "unmute",
+    "increase", "decrease", "down", "bottom", "window", "page", "screen", "screenshot", "desktop", "folder", "refresh", "reload", "copy", "paste", "undo", "percent",
+    "fifteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred"];
 
 /// Hinglish words with one safe English meaning in a command.
 pub const HINDI: &[(&str, &str)] = &[
-    ("awaaz", "volume"), ("gaana", "song"), ("gana", "song"), ("gaane", "song"), ("agla", "next"), ("agli", "next"), ("pichla", "previous"), ("pichli", "previous"),
-    ("neeche", "down"), ("niche", "down"), ("upar", "up"), ("oopar", "up"), ("thoda", "little"), ("thodi", "little"), ("badhao", "up"), ("zyada", "up"), ("tez", "up"), ("kam", "down"),
-    ("dhire", "down"), ("ko", ""), ("mera", ""), ("meri", ""), ("mere", ""), ("wala", ""), ("wali", ""), ("yaar", ""), ("bhai", ""), ("zara", ""), ("jara", ""),
+    ("awaaz", "volume"), ("gaana", "song"), ("gaane", "song"), ("agla", "next"), ("agli", "next"), ("pichla", "previous"), ("pichli", "previous"),
+    ("agle", "next"), ("pichle", "previous"), ("neeche", "down"), ("upar", "up"), ("thoda", "little"), ("thodi", "little"), ("badhao", "louder"), ("zyada", "louder"), ("tez", "louder"), ("kam", "quieter"),
+    ("dhire", "quieter"), ("ko", ""), ("mera", ""), ("meri", ""), ("mere", ""), ("wala", ""), ("wali", ""), ("yaar", ""), ("bhai", ""), ("zara", ""), ("jara", ""), ("ek", ""),
 ];
 
 pub const FILLERS: &[&str] = &["um", "umm", "uh", "uhh", "uhm", "er", "erm", "hm", "hmm", "mm", "mmm", "ah", "eh"];
@@ -232,12 +262,12 @@ pub const FILLERS: &[&str] = &["um", "umm", "uh", "uhh", "uhm", "er", "erm", "hm
 /// Removed from the front, repeatedly.
 pub const LEAD: &[&str] = &["hey skyfall", "ok skyfall", "okay skyfall", "skyfall", "can you", "could you", "would you", "will you", "i want you to", "i would like you to",
     "i want to", "i wanna", "i need you to", "i need to", "id like to", "id like you to", "go ahead and", "lets", "let us", "please", "kindly", "just", "now", "ok", "okay", "hey", "so",
-    "well", "alright", "right", "and", "then", "also", "quickly", "actually", "yes", "yeah", "zara", "bhai", "yaar", "arre", "accha"];
-pub const TAIL: &[&str] = &["for me", "please", "right now", "now", "thanks", "thank you", "yaar", "bhai", "na", "plz", "quickly", "will you", "would you", "if you can"];
+    "well", "alright", "right", "and", "then", "also", "quickly", "actually", "yes", "yeah", "zara", "bhai", "yaar", "arre", "accha", "mujhe", "i think"];
+pub const TAIL: &[&str] = &["for me", "jaldi", "jaldi se", "please", "right now", "now", "thanks", "thank you", "yaar", "bhai", "na", "plz", "quickly", "will you", "would you", "if you can", "ji", "real quick", "quick", "once", "instead", "for a second", "for a sec", "for a minute", "for a moment", "for a bit"];
 
 /// "X <marker> Y" means Y. The last one wins.
 pub const CORRECTIONS: &[&str] = &["no wait", "wait no", "no sorry", "sorry no", "no i mean", "no i meant", "i mean", "i meant", "actually no", "no actually", "scratch that", "make that",
-    "or rather", "sorry", "actually", "wait", "no", "nahi nahi", "nahi", "arre nahi"];
+    "or rather", "sorry", "actually", "wait", "no", "nahi nahi", "nahi", "arre nahi", "no no", "or no", "oops"];
 
 /// Never handled locally, wherever the word appears outside a search or dictation.
 pub const DANGER: &[&str] = &["send", "buy", "pay", "purchase", "delete", "remove", "erase", "transfer", "uninstall", "install", "shutdown", "restart", "reboot", "checkout", "submit", "publish",
@@ -256,6 +286,10 @@ pub const VERBS: &[&str] = &["open", "launch", "start", "run", "close", "quit", 
     "mute", "unmute", "volume", "turn", "set", "make", "increase", "decrease", "raise", "lower", "play", "pause", "resume", "skip", "stop", "scroll", "type", "dictate", "search", "google", "look",
     "find", "copy", "paste", "undo", "redo", "save", "refresh", "reload", "take", "show", "press", "reopen", "zoom", "select", "do", "kholo", "chalao"];
 
+/// App and site names that are also everyday words.
+pub const ORDINARY: &[&str] = &["word", "paint", "photos", "camera", "steam", "code", "files", "teams", "slack", "zoom", "notion", "medium", "threads", "outlook", "settings", "discord", "linear",
+    "edge", "excel", "terminal", "explorer", "desktop", "pictures", "videos", "documents", "downloads", "music", "home", "amazon", "claude"];
+
 pub const FOLDERS: &[&str] = &["downloads", "documents", "desktop", "pictures", "videos", "music", "home"];
 pub const TLDS: &[&str] = &["com", "org", "net", "io", "in", "ai", "dev", "app", "co", "uk", "us", "edu", "gov", "me", "tv", "info", "xyz", "so", "to", "ly", "gg", "fm", "tech", "store", "online",
     "site", "cloud", "design", "news", "live", "blog", "page", "link", "ca", "au", "de", "fr", "jp", "eu", "nl", "br", "sh", "rs", "la", "cc", "biz", "pro", "club", "shop", "space", "world"];
@@ -265,4 +299,4 @@ pub const VOL_UP: &[&str] = &["up", "increase", "raise", "louder", "higher", "cr
 pub const VOL_DOWN: &[&str] = &["down", "decrease", "reduce", "lower", "quieter", "softer", "less", "drop"];
 pub const SMALL: &[&str] = &["little", "bit", "slightly", "tad", "touch", "notch"];
 pub const BIG: &[&str] = &["lot", "much", "way"];
-pub const GLUE: &[&str] = &["turn", "set", "make", "put", "the", "to", "at", "by", "it", "a", "of", "karo", "level", "percent", "system", "my", "change", "keep", "pe", "par", "please", "some", "just", "bring", "and", "too", "is", "on", "give", "me"];
+pub const GLUE: &[&str] = &["turn", "set", "make", "put", "the", "to", "at", "by", "it", "a", "of", "karo", "level", "percent", "system", "my", "change", "keep", "pe", "par", "please", "some", "just", "bring", "and", "too", "is", "on", "give", "me", "around", "about", "like"];

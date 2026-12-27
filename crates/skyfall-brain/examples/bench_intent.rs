@@ -1,4 +1,4 @@
-//! resolve() latency with 300 apps and 30 windows, over every utterance in the labelled set.
+//! resolve() latency with 300 apps and 30 windows, over every utterance in the labelled sets.
 use skyfall_brain::{Brain, Input, MemorySnapshot, Recent};
 use skyfall_core::{AppEntry, DesktopContext, Rect, WindowInfo, metrics::summarize};
 use std::{hint::black_box, time::Instant};
@@ -12,7 +12,7 @@ fn main() {
     let mut brain = Brain::new(&memory);
     brain.set_apps(&apps);
     println!("rebuild: {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
-    let texts: Vec<&str> = include_str!("../tests/commands.tsv").lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.rsplit('\t').next()).collect();
+    let texts: Vec<&str> = [include_str!("../tests/commands.tsv"), include_str!("../tests/speech_dev.tsv"), include_str!("../tests/speech_heldout.tsv")].iter().flat_map(|f| f.lines()).filter(|l| !l.starts_with('#')).filter_map(|l| l.rsplit('\t').next()).collect();
     let run = |text: &str| { let t = Instant::now(); black_box(brain.resolve(&Input { text, alternatives: &[], partial: false, asr_confidence: 0.9, ctx: &ctx, recent: &recent })); t.elapsed().as_secs_f64() * 1e3 };
     println!("first call: {:.2} ms", run("open gmail"));
     let s = summarize("resolve", (0..20).flat_map(|_| texts.iter().map(|t| run(t)).collect::<Vec<_>>()));

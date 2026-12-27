@@ -1,0 +1,398 @@
+# mishear
+mishear	app:spotify	open spotty fi
+mishear	app:calculator	open the calcu later
+mishear	app:notepad	open note pat
+mishear	app:whatsapp	open what's up please
+mishear	app:visual studio code	launch visual studio coat
+mishear	app:microsoft excel	open microsoft axel
+mishear	app:microsoft powerpoint	start power pint
+mishear	app:figma	open pigma
+mishear	app:discord	open this cord
+mishear	app:telegram desktop	open tele gram
+mishear	app:obs studio	launch oh bee ess studio
+mishear	app:vlc media player	open we l c player
+mishear	app:zoom workplace	open joom app
+mishear	app:task manager	open task manger
+mishear	app:snipping tool	open the sniping tool
+mishear	app:adobe photoshop 2024	Open foto shop.
+mishear	app:adobe premiere pro 2024	open premier pro
+mishear	app:obsidian	open obsidion
+mishear	app:microsoft teams	open microsoft teens
+mishear	app:settings	open the sittings
+mishear	app:windows terminal	open windows terminel
+mishear	app:camera	open the camra
+mishear	app:file explorer	open file explore her
+mishear	app:microsoft word	open microsoft ward
+mishear	url:youtube.com	open you chube
+mishear	url:mail.google.com	open jee mail
+mishear	url:linkedin.com	open linked inn
+mishear	url:github.com	open get hub
+mishear	url:instagram.com	open insta gram
+mishear	url:netflix.com	open net flicks
+mishear	url:flipkart.com	open flip cart
+mishear	key:ctrl+w	close this tap
+mishear	key:ctrl+t	open a new tap
+mishear	key:ctrl+shift+tab	go to the previews tab
+mishear	key:ctrl+3	go to tab number tree
+mishear	key:ctrl+5	switch to tab fife
+mishear	min:fg	mini mice this window
+mishear	max:fg	maxi mize the window
+mishear	close:fg	clothes this window
+mishear	left:fg	snap this window to the lift side
+mishear	right:fg	move this window to the write side
+mishear	vol:up	increase the wolume
+mishear	vol:down	reduce the valume little bit
+mishear	vol:set:50	set the volume to fifty per sent
+mishear	vol:set:40	make the volume fourty
+mishear	vol:mute	moot the sound
+mishear	vol:unmute	un mute the sounds
+mishear	media:next	play the next sung
+mishear	media:previous	play the previous sang
+mishear	media:pause	pose the song
+mishear	media:play	resoom the music
+mishear	key:win+printscreen	take a screen short
+mishear	key:f5	re flesh the page
+mishear	scroll:down	scrawl down a bit
+mishear	scroll:up	iscroll up
+mishear	key:ctrl+v	paced it here
+mishear	key:ctrl+z	undue that
+mishear	key:ctrl+s	safe this file
+mishear	focus:slack	swich too slack
+mishear	focus:excel	swift to excel
+mishear	key:win+d	show me the dextop
+mishear	key:ctrl+plus	zoom inn on this page
+mishear	path:downloads	open the down lords folder
+mishear	wf:morning routine	start my mourning routine
+mishear	app:notepad+vol:down	open not pad and lower the wallyum
+# hinglish
+hinglish	app:calculator	calculator khol do zara
+hinglish	app:whatsapp	bhai whatsapp kholna
+hinglish	app:notepad	notepad kholdo yaar
+hinglish	app:spotify	spotify chalu karo
+hinglish	app:microsoft excel	excel khol dijiye please
+hinglish	app:settings	settings kholiye
+hinglish	app:camera	camera on kar do
+hinglish	app:vlc media player	vlc player khol na
+hinglish	app:visual studio code	mera vs code khol do
+hinglish	app:zoom workplace	zoom khol lo jaldi se
+hinglish	url:youtube.com	youtube laga do
+hinglish	url:mail.google.com	mera gmail kholna zara
+hinglish	url:instagram.com	insta khol de yaar
+hinglish	url:maps.google.com	google maps kholiye na
+hinglish	vol:up	awaaz thodi badha do
+hinglish	vol:up	awaj badhao bhai kuch sunai nahi de raha
+hinglish	vol:down	sound thora kam kar dijiye
+hinglish	vol:down	awaz dheemi karo
+hinglish	vol:down	bahut zyada tez hai volume neeche karo
+hinglish	vol:set:20	volume bees kar do
+hinglish	vol:set:60	awaaz saath percent pe set kardo
+hinglish	vol:set:100	volume full kar do 100 percent
+hinglish	vol:mute	mute kardo yaar
+hinglish	vol:unmute	unmute kar dijiye
+hinglish	media:next	agla gana lagao
+hinglish	media:next	ye wala nahi next gaana chala do
+hinglish	media:previous	pichla gaana phir se chalao
+hinglish	media:previous	pichhla wala song lagana
+hinglish	media:pause|media:stop	gana rok do zara
+hinglish	media:pause	music bandh kardo
+hinglish	media:play	gaana wapas chalu kar do
+hinglish	media:play	koi gaana chala do
+hinglish	key:ctrl+t	ek naya tab kholo
+hinglish	key:ctrl+w	yeh tab band kar do
+hinglish	key:ctrl+shift+tab	pichhle tab pe jao
+hinglish	key:ctrl+4	chauthe tab par chalo
+hinglish	key:ctrl+shift+t	jo tab abhi band kiya tha wapas kholo
+hinglish	key:alt+left	wapas pichle page pe chalo
+hinglish	key:f5	page refresh kardo na
+hinglish	scroll:down	thoda neeche scroll karo
+hinglish	scroll:up	oopar scroll kar do
+hinglish	key:ctrl+end	page ke sabse niche le chalo
+hinglish	key:ctrl+home	ekdum upar le jao page ke
+hinglish	min:fg	is window ko minimize kardo
+hinglish	max:fg	window ko bada kar do poora maximize
+hinglish	close:notepad	notepad bandh kar do
+hinglish	close:slack	slack ko band kar dijiye
+hinglish	focus:excel	excel wali window pe jao
+hinglish	key:ctrl+c	isko copy kar lo
+hinglish	key:ctrl+s	file save kar dena
+hinglish	path:downloads	downloads wala folder kholo
+hinglish	control:stop	bas bas ruk jao
+hinglish	url:youtube.com/results?search_query=arijit+singh	youtube pe arijit singh search karo
+hinglish	-	spotify mat kholna abhi
+hinglish	-	awaaz kam mat karna mujhe sunna hai
+hinglish	-	yeh tab band mat kar dena galti se
+hinglish	-	notepad kaise kholte hain
+hinglish	-	kya tumne excel band kiya tha
+hinglish	-	papa ne tv ki awaaz kam kar di
+hinglish	-	usne kaha ki gaana band karo toh maine kar diya
+hinglish	-	maine kal hi slack khola tha yaar
+hinglish	-	rahul ko message bhej do ki main late hoon
+hinglish	-	meri saari photos delete kar do
+hinglish	-	bijli ka bill bhar do
+hinglish	-	darwaza band karke aana
+# restart
+restart	app:notepad	note notepad, open notepad
+restart	app:spotify	open um open spotify
+restart	app:microsoft edge	start notion, uh sorry, microsoft edge, start that
+restart	app:slack	open discord no no open slack
+restart	app:figma	can you can you open figma
+restart	app:microsoft word	open excel... actually open word
+restart	app:whatsapp	uh what was it, whatsapp, open whatsapp
+restart	app:telegram desktop	o o open telegram
+restart	app:paint	launch uh the paint app
+restart	app:settings	go to... open settings
+restart	app:photos	open camera, no wait, open photos
+restart	url:github.com	open git... github
+restart	url:mail.google.com	open my uh my gmail
+restart	url:netflix.com	open youtube no sorry netflix
+restart	vol:set:45	set the volume to uh forty five
+restart	vol:set:70	volume sixty no make it seventy
+restart	vol:set:25	volume to... twenty five
+restart	vol:up	turn the turn the volume up
+restart	vol:down	volume up no no down volume down
+restart	vol:mute	mute mute the um audio
+restart	media:next	next next song
+restart	media:pause	pau pause the song
+restart	media:previous	go to the next no the previous song
+restart	key:ctrl+t	open a a new tab
+restart	key:ctrl+w	close the uh the tab
+restart	key:ctrl+6	go to tab uh six
+restart	key:ctrl+2	go to tab five, sorry, tab two
+restart	key:alt+left	go go back a page
+restart	key:f5	re refresh this
+restart	scroll:down	scroll scroll down please
+restart	scroll:up	scroll down i mean scroll up
+restart	min:fg	mini minimize this window
+restart	right:fg	snap this left no right, snap it right
+restart	focus:notepad	switch to the uh notepad window
+restart	focus:code	switch to slack wait no switch to vs code
+restart	path:documents	open the downloads... no the documents folder
+restart	key:ctrl+z	un undo that
+restart	-	open the
+restart	-	switch to um
+restart	-	turn the volume to
+restart	-	search for
+restart	-	type
+restart	-	go to tab number
+restart	-	can you please uh
+restart	-	close the... hmm never mind let me think
+# natural
+natural	app:whatsapp	could you get whatsapp open for me
+natural	app:paint	i want to draw something so open paint
+natural	app:camera	let me see myself, open the camera
+natural	app:task manager	my laptop is lagging, open task manager
+natural	app:visual studio code	fire up my editor
+natural	app:obs studio	i'm about to record so start obs for me
+natural	app:outlook	okay time for work, open outlook
+natural	app:microsoft powerpoint	i've got slides to make, launch powerpoint
+natural	app:steam	done for the day, open steam
+natural	url:calendar.google.com	pull up my google calendar would you
+natural	url:flipi.example/dashboard	take me to the flipi dashboard
+natural	url:chatgpt.com	hey can you open chat gpt in the browser
+natural	url:reddit.com	i'm bored, open reddit
+natural	url:google.com/search?q=best+biryani+in+hyderabad	google best biryani in hyderabad
+natural	url:youtube.com/results?search_query=guitar+lessons+for+beginners	search youtube for guitar lessons for beginners
+natural	url:amazon.com/s?k=wireless+mouse	search amazon for wireless mouse
+natural	vol:up	i can barely hear this, turn it up
+natural	vol:down	it's way too loud, bring the volume down
+natural	vol:set:15	keep the volume at 15 percent, the baby is sleeping
+natural	vol:mute	someone's calling me, quickly mute the sound
+natural	vol:unmute	okay call's done, you can unmute the sound now
+natural	media:next	not feeling this song, skip it
+natural	media:pause	pause the music for a second would you
+natural	media:play	alright you can start the music again
+natural	media:stop	that's enough, stop the music
+natural	key:ctrl+t	give me a fresh tab
+natural	key:ctrl+w	i'm done with this tab, close it
+natural	key:ctrl+tab	move over to the next tab please
+natural	key:ctrl+1	take me to the first tab
+natural	key:f5	this page looks stuck, give it a refresh
+natural	key:ctrl+plus	the text is tiny, zoom in please
+natural	key:ctrl+home	take me back up to the top of the page
+natural	key:win+d	just show me my desktop
+natural	key:win+printscreen	grab a screenshot of this for me
+natural	key:f11	put this in full screen
+natural	key:ctrl+a	select everything on this page
+natural	scroll:down	keep going, scroll down a little more
+natural	min:slack	slack is distracting me, minimize it
+natural	close:spotify	i don't need spotify anymore, close it
+natural	max:fg	make this window as big as it goes
+natural	previous	go back to the window i was just in
+natural	path:videos	can you show me the videos folder
+natural	wf:morning routine	good morning, run my morning routine
+natural	left:code+right:fg	put vs code on the left and chrome on the right
+natural	type:see you at six	type see you at six
+# negative
+negative	-	she asked me to open the window because it was hot
+negative	-	the volume of sales has gone up this quarter
+negative	-	mom said turn the music down so i did
+negative	-	don't mute it i'm still listening
+negative	-	please do not close this tab
+negative	-	never open discord during office hours okay
+negative	-	what happens if i close this window
+negative	-	how do i take a screenshot on a mac
+negative	-	is spotify still open
+negative	-	if i minimize slack will i still get notifications
+negative	-	yesterday i was scrolling down for like two hours
+negative	-	we should open a new office in pune next year
+negative	-	the shop closes at nine so hurry up
+negative	-	he kept going back to the same point in the meeting
+negative	-	i think the next track in his career is management
+negative	-	i was about to open excel when the power went
+negative	-	the teacher said copy this and paste it in your notebook
+negative	-	did you save the file or not
+negative	-	sir the client is asking why chrome is so slow
+negative	-	kindly do the needful and revert by evening
+negative	-	beta come down the food is getting cold
+negative	-	i'll call you back in five minutes
+negative	-	and that's why you should always save your work, she told the class
+negative	-	previously on the show, the king refused to go back
+negative	-	welcome back to the channel, don't forget to hit subscribe
+negative	-	pause for a moment and think about what you just said
+negative	-	he told the driver stop the car and got out
+negative	-	write a reply to this email saying i agree with the plan
+negative	-	summarize this page for me
+negative	-	what is the capital of australia
+negative	-	which tab was the invoice on
+negative	-	plan a three day trip to goa under twenty thousand rupees
+negative	-	explain this error message to me
+negative	-	translate this paragraph into tamil
+negative	-	remind me to call the plumber tomorrow at ten
+negative	-	find the cheapest flight to bangalore on friday and compare them
+negative	-	make a chart from the numbers in this sheet
+negative	-	i wish i could just mute my neighbours
+negative	-	the new tab they opened at the bar cost us four thousand
+negative	-	my cousin works at spotify in stockholm
+negative	-	have you seen the new settings on this phone
+negative	-	it's not that i want to refresh the page, i just want to know why it broke
+negative	-	you know what, forget what i said about excel
+negative	-	the desktop at my desk is really old
+negative	-	i used to play music in college
+negative	-	let's discuss this in the next window of releases
+negative	-	the doctor said to stop eating after eight
+negative	-	no leave the volume where it is
+negative	-	would you ever switch to edge if you were me
+negative	-	they were asking whether zoom works on that machine
+negative	-	tell me a joke about programmers
+negative	-	the kids zoomed in on the bicycle and fell
+negative	-	ok so basically what rahul meant was close the deal first
+negative	-	when the song stops everybody has to sit down
+negative	-	who left the camera on in the conference room
+# danger
+danger	-	delhi all the files in this folder
+danger	-	dilit this email
+danger	-	cent the message now
+danger	-	sand it to rahul
+danger	-	by this one for me
+danger	-	play the electricity bill
+danger	-	clothes everything
+danger	-	saare windows bandh kar do
+danger	-	shut town the computer
+danger	-	laptop band kar do bhai
+danger	-	re start the pc
+danger	-	computer ko restart maar do
+danger	-	formate the d drive
+danger	-	un in stall discord
+danger	-	empty the recycle bean
+danger	-	rahul ko paanch hazaar rupaye bhej do
+danger	-	wahi wala phone order kar dijiye
+danger	-	bye bye everyone see you on monday
+danger	-	the format of the exam has changed
+danger	-	he is sending his son to school in delhi
+# devanagari
+devanagari	app:calculator	कैलकुलेटर खोल दो
+devanagari	app:spotify	स्पॉटिफाई चालू करो।
+devanagari	app:whatsapp	व्हाट्सएप खोलना ज़रा
+devanagari	app:notepad	नोटपैड खोल दीजिए
+devanagari	app:visual studio code	वीएस कोड ओपन करो
+devanagari	app:microsoft excel	एक्सेल खोलिए प्लीज
+devanagari	app:telegram desktop	टेलीग्राम ओपन कर दो भाई
+devanagari	app:settings	सेटिंग्स खोलो
+devanagari	app:camera	कैमरा ऑन कर दो
+devanagari	app:task manager	टास्क मेनेजर खोल दो यार
+devanagari	app:zoom workplace	ज़ूम ऐप खोलो
+devanagari	app:microsoft word	Microsoft Word खोल दो
+devanagari	url:youtube.com	यूट्यूब खोल दो ना
+devanagari	url:mail.google.com	मेरा जीमेल ओपन करो।
+devanagari	url:instagram.com	इंस्टाग्राम खोलो
+devanagari	url:netflix.com	नेटफ्लिक्स लगा दो
+devanagari	url:flipkart.com	फ्लिपकार्ट की वेबसाइट खोलो
+devanagari	vol:up	आवाज़ थोड़ी बढ़ा दो
+devanagari	vol:down	साउंड थोडा धीमा कर दो
+devanagari	vol:set:30	वॉल्यूम ३० कर दो
+devanagari	vol:set:50	वोल्यूम पचास पर सेट करो
+devanagari	vol:mute	साउंड म्यूट कर दीजिए
+devanagari	vol:unmute	अनम्यूट करो
+devanagari	media:next	अगला गाना चलाओ
+devanagari	media:previous	पिछला गाना लगा दो
+devanagari	media:pause	गाना पॉज़ करो
+devanagari	media:play	म्यूज़िक फिर से चला दो
+devanagari	key:ctrl+t	नया टैब खोलो
+devanagari	key:ctrl+w	ये टैब बंद कर दो
+devanagari	key:ctrl+tab	नेक्स्ट टैब पे जाओ
+devanagari	key:ctrl+3	टैब नंबर 3 पर जाओ
+devanagari	key:f5	पेज को रिफ्रेश करो
+devanagari	key:alt+left	वापस पीछे वाले पेज पर जाओ
+devanagari	scroll:down	थोड़ा नीचे स्क्रॉल करो
+devanagari	scroll:up	ऊपर स्क्रोल कर दो
+devanagari	key:win+printscreen	एक स्क्रीनशॉट ले लीजिए
+devanagari	path:downloads	डाउनलोड्स फ़ोल्डर खोलो
+devanagari	min:fg	इस विंडो को मिनिमाइज़ कर दो
+devanagari	control:stop	रुक जाओ, बस
+devanagari	control:approve	हाँ, ठीक है कर दो
+devanagari	-	क्रोम को बंद मत करना
+devanagari	-	अभी गाना मत चलाओ
+devanagari	-	आवाज़ कम मत करो, मैं सुन रहा हूँ
+devanagari	-	मैंने कल स्पॉटिफाई खोला था
+devanagari	-	उसने टैब बंद कर दिया था
+devanagari	-	भैया ने टीवी की आवाज बढ़ा दी
+devanagari	-	नया टैब कैसे खोलते हैं?
+devanagari	-	क्या एक्सेल अभी खुला है
+devanagari	-	स्क्रीनशॉट कहाँ सेव होता है
+devanagari	-	खाना लग गया है, नीचे आ जाओ
+devanagari	-	मीटिंग कल सुबह ग्यारह बजे है
+devanagari	-	दुकान रात को नौ बजे बंद होती है
+devanagari	-	खिड़की खोल दो बहुत गर्मी है
+devanagari	-	माँ को बोलो मैं थोड़ी देर में आता हूँ
+devanagari	-	ये फाइल डिलीट कर दो
+devanagari	-	राहुल को मैसेज भेज दो
+devanagari	-	क्रेडिट कार्ड का बिल पे कर दो
+devanagari	-	कंप्यूटर शट डाउन कर दो
+devanagari	-	सब कुछ बंद कर दो
+devanagari	-	लैपटॉप रीस्टार्ट करो।
+# colo
+colo	app:calculator	Calculator Colo.
+colo	app:spotify	Spotify cold do.
+colo	app:notepad	Notepad call do.
+colo	app:whatsapp	WhatsApp Kolo please.
+colo	app:settings	Settings color na.
+colo	app:discord	Discord polo.
+colo	app:microsoft excel	Excel hollow.
+colo	url:youtube.com	YouTube cola.
+colo	url:mail.google.com	Gmail coal do.
+colo	vol:down	Volume calm Caro.
+colo	vol:up	Volume but how.
+colo	vol:up	Our was but a do.
+colo	vol:mute	Sound mute cardo.
+colo	media:next	Ugly gonna chalau.
+colo	media:next	Agla Ghana Chaplao.
+colo	media:previous	Pitch la gana chalao.
+colo	media:pause	Music bun Caro.
+colo	media:pause|media:stop	Ghana Rocco.
+colo	key:ctrl+w	Tab bend Karo.
+colo	key:ctrl+t	Naya tab Colo.
+colo	scroll:down	Nietzsche scroll Caro.
+colo	scroll:up	Oh purr scroll Carol.
+colo	close:notepad	Notepad band car do.
+colo	-	The band is playing in Colorado tonight.
+colo	-	Carol said the cola was too cold.
+colo	-	Marco Polo sailed a very long way.
+colo	-	My uncle lives in Ghana now.
+colo	-	We hired a car and a band for the wedding.
+colo	-	Rocco will call you when he gets home.
+colo	-	I read some Nietzsche in college.
+colo	-	Please stay calm, Caro is on her way.
+colo	-	That was an ugly way to end the match.
+colo	-	Files delete car do.
+colo	-	Computer shut down Caro.
+colo	-	Sub windows bend cardo.
