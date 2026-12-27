@@ -85,7 +85,7 @@ export function listen(fn: (e: UiEvent) => void) {
 if (scene === 'listening') {
   setTimeout(() => emit({ type: 'partial', text: 'open the quarterly report and move it to the' }), 200)
   let t = 0
-  setInterval(() => emit({ type: 'level', rms: Math.max(0, Math.sin(t++ / 3) * Math.sin(t / 11)) ** 2 * 0.6 }), 33)
+  setInterval(() => emit({ type: 'level', rms: Math.max(0, Math.sin(t++ / 3) * Math.sin(t / 11)) ** 2 * 0.9 }), 33)
 }
 if (scene === 'clarify') setTimeout(() => emit({ type: 'clarify', question: 'Which report?', options: ['Q3 report.docx', 'Q3 report final.docx', 'Quarterly report 2025.pdf'] }), 100)
 if (scene === 'guide') setTimeout(() => {

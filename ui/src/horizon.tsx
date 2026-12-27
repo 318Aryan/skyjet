@@ -16,7 +16,8 @@ export function Horizon({ state, listening, theme }: { state: TaskState; listeni
     let off = () => {}
 
     const draw = (now: number) => {
-      const dt = Math.min(50, now - last)
+      // A frame is stamped with its start, which can be just before the wake-up.
+      const dt = Math.min(50, Math.max(0, now - last))
       last = now
       level = swell(level, heard, dt)
       heard *= 0.5 ** (dt / 120)
@@ -45,8 +46,9 @@ export function Horizon({ state, listening, theme }: { state: TaskState; listeni
     scheme.addEventListener('change', wake)
     if (listening) onUiEvent((e) => {
       if (e.type !== 'level') return
-      heard = Math.max(heard, Math.sqrt(Math.min(1, Math.max(0, e.rms))) * 1.6)
-      if (heard > 0.08) wake()
+      // The level is already in decibels: a quiet room sits below 0.3 and must not move the line.
+      heard = Math.max(heard, (e.rms - 0.35) * 2)
+      if (heard > 0.02) wake()
     }).then((un) => (dead ? un() : (off = un)))
     return () => { dead = true; cancelAnimationFrame(frame); off(); scheme.removeEventListener('change', wake) }
   }, [listening, theme, state])

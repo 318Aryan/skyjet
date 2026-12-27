@@ -27,7 +27,8 @@ struct Rig { own_focused: Arc<AtomicBool>, rt: Arc<Runtime>, fake: Arc<Fake>, ev
 struct Dir(std::path::PathBuf);
 impl Drop for Dir { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
 
-fn rig() -> Rig {
+fn rig() -> Rig { rig_on(None) }
+fn rig_on(real: Option<Arc<dyn Desktop>>) -> Rig {
     static N: AtomicU64 = AtomicU64::new(0);
     let dir = std::env::temp_dir().join(format!("skyfall-test-{}-{}", std::process::id(), N.fetch_add(1, SeqCst)));
     std::fs::create_dir_all(&dir).unwrap();
@@ -45,7 +46,7 @@ fn rig() -> Rig {
         api_key: Box::new(|| None),
     };
     let store = Arc::new(Store::open(&dir.join("t.db")).unwrap());
-    let rt = Runtime::new(fake.clone(), store, Arc::new(crate::mcp::Endpoint::random().unwrap()), hooks).unwrap();
+    let rt = Runtime::new(real.unwrap_or_else(|| fake.clone()), store, Arc::new(crate::mcp::Endpoint::random().unwrap()), hooks).unwrap();
     Rig { own_focused, rt, fake, events, _dir: Dir(dir) }
 }
 fn until(what: &str, f: impl Fn() -> bool) {
@@ -275,64 +276,99 @@ fn screen_bound_tasks_are_not_saved_as_workflows() {
     until("replayed", || r.acts() == 1);
 }
 
-/// Speech to action through the real recogniser, command engine and runtime; only the desktop is a stand-in, so nothing opens.
-/// `cargo test --release -p skyfall -- --ignored --nocapture speech_to_action`. Clips: bench/voice/synth.ps1 (synthetic voices).
-#[test]
-#[ignore = "needs the speech models and bench/audio; takes a few minutes in real time"]
-fn speech_to_action() {
-    use skyfall_voice::{VoiceEngine, asr::read_wav};
-    struct Link(VoiceEngine);
-    impl Voice for Link {
-        fn set_listening(&self, _: bool) {}
-        fn set_busy(&self, on: bool) { self.0.set_busy(on) }
-        fn set_vocabulary(&self, w: Vec<String>) { self.0.set_vocabulary(w) }
-        fn set_endpoint_hint(&self, c: bool) { self.0.set_endpoint_hint(c) }
-        fn speak(&self, _: &str) {}
-        fn stop_speaking(&self) {}
-        fn verifies_speaker(&self) -> bool { false }
-    }
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let clips: Vec<Value> = serde_json::from_slice(&std::fs::read(root.join("bench/voice/manifest_synthetic.json")).unwrap()).unwrap();
-    let r = rig();
-    let (tx, rx) = mpsc::channel();
-    let cfg = VoiceConfig { model_dir: root.join("models").to_string_lossy().into_owned(), ..Default::default() };
-    let link = Arc::new(Link(VoiceEngine::start(cfg, move |e| { let _ = tx.send((Instant::now(), e)); }).unwrap()));
-    assert!(matches!(rx.recv_timeout(Duration::from_secs(120)).unwrap().1, VoiceEvent::Ready));
-    // Nothing here may reach Claude: finals meant for it are held back below, and without a key it is not started early either.
+struct Link(skyfall_voice::VoiceEngine);
+impl Voice for Link {
+    fn set_listening(&self, _: bool) {}
+    fn set_busy(&self, on: bool) { self.0.set_busy(on) }
+    fn set_vocabulary(&self, w: Vec<String>) { self.0.set_vocabulary(w) }
+    fn set_endpoint_hint(&self, c: bool) { self.0.set_endpoint_hint(c) }
+    fn speak(&self, _: &str) {}
+    fn stop_speaking(&self) {}
+    fn verifies_speaker(&self) -> bool { false }
+}
+type Heard = mpsc::Receiver<VoiceEvent>;
+fn bench_root() -> std::path::PathBuf { std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..") }
+
+/// The real recogniser on a rig. Nothing may reach Claude: finals meant for it are held back in `say`, and without a key it is not started early either.
+fn listen(r: &Rig) -> (Arc<Link>, Heard) {
     r.rt.save_settings(Settings { provider: "api".into(), ..r.rt.settings() }).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let cfg = VoiceConfig { model_dir: bench_root().join("models").to_string_lossy().into_owned(), ..Default::default() };
+    let link = Arc::new(Link(skyfall_voice::VoiceEngine::start(cfg, move |e| { let _ = tx.send(e); }).unwrap()));
+    assert!(matches!(rx.recv_timeout(Duration::from_secs(120)).unwrap(), VoiceEvent::Ready));
     let _ = r.rt.voice.set(link.clone());
     r.rt.refresh_brain();
-    let acted: Arc<Mutex<Vec<f64>>> = Arc::default();
-    println!("{:<44} {:<44} {:>9}  result", "said", "heard", "ms");
-    for c in &clips {
-        let said = c["text"].as_str().unwrap();
-        let pcm = read_wav(&root.join("bench/audio").join(c["file"].as_str().unwrap())).unwrap();
-        let end = pcm.chunks(160).rposition(|f| (f.iter().map(|x| x * x).sum::<f32>() / 160.0).sqrt() > 0.01).unwrap() as u64 * 10 + 10;
-        let tail = vec![0.0; 16 * 1800];
-        lock(&r.fake.log).clear();
-        let (engine, start) = (link.clone(), Instant::now());
-        let feeding = std::thread::spawn(move || { engine.0.feed(&pcm, None, true); engine.0.feed(&tail, None, true); });
-        let (mut heard, mut result) = (String::new(), "nothing".to_owned());
-        let mut when = None;
-        while !feeding.is_finished() {
-            if let Ok((_, e)) = rx.recv_timeout(Duration::from_millis(2)) {
-                if let VoiceEvent::Final { text, confidence, .. } = &e {
-                    heard = text.clone();
-                    match r.rt.resolve(text, &[], *confidence, false) {
-                        Resolution::Escalate { .. } => { result = "to Claude".into(); when.get_or_insert(start.elapsed()); continue }
-                        x => result = format!("{x:?}").chars().take(60).collect(),
-                    }
-                }
-                r.rt.on_voice(e);
+    (link, rx)
+}
+fn dispatched(r: &Rig) -> usize { r.rt.metrics.summary().iter().find(|m| m.name == "dispatch").map_or(0, |m| m.count) }
+
+/// Plays one clip in real time. Returns what was heard, what came of it, and milliseconds from the end of the speech to the first action.
+fn say(r: &Rig, link: &Arc<Link>, rx: &Heard, file: &str) -> (String, String, Option<f64>) {
+    let pcm = skyfall_voice::asr::read_wav(&bench_root().join("bench/audio").join(file)).unwrap();
+    let end = pcm.chunks(160).rposition(|f| (f.iter().map(|x| x * x).sum::<f32>() / 160.0).sqrt() > 0.01).unwrap() as f64 * 10.0 + 10.0;
+    let (before, engine, start) = (dispatched(r), link.clone(), Instant::now());
+    let feeding = std::thread::spawn(move || { engine.0.feed(&pcm, None, true); engine.0.feed(&vec![0.0; 16 * 1800], None, true); });
+    let (mut heard, mut result, mut when) = (String::new(), "nothing".to_owned(), None);
+    while !feeding.is_finished() {
+        if let Ok(e) = rx.recv_timeout(Duration::from_millis(2)) {
+            if let VoiceEvent::Final { text, confidence, .. } = &e {
+                heard = text.clone();
+                let x = r.rt.resolve(text, &[], *confidence, false);
+                result = format!("{x:?}").chars().take(60).collect();
+                if matches!(x, Resolution::Escalate { .. }) { result = "to Claude".into(); continue }
             }
-            if when.is_none() && r.acts() > 0 { when = Some(start.elapsed()); }
+            r.rt.on_voice(e);
         }
-        feeding.join().unwrap();
-        let ms = when.map(|w| w.as_secs_f64() * 1e3 - end as f64);
-        if r.acts() > 0 { lock(&acted).extend(ms); }
-        let actions = lock(&r.fake.log).iter().map(describe).collect::<Vec<_>>().join("; ");
-        println!("{said:<44} {heard:<44} {:>9}  {}", ms.map_or("-".into(), |m| format!("{m:.0}")), if actions.is_empty() { result } else { format!("DID {actions}") });
+        if when.is_none() && dispatched(r) > before { when = Some(start.elapsed().as_secs_f64() * 1e3 - end); }
     }
-    println!("\nend of speech to action: {:?}", skyfall_core::metrics::summarize("speech_to_action", lock(&acted).iter().copied()));
+    feeding.join().unwrap();
+    (heard, result, when)
+}
+fn report(r: &Rig, times: Vec<f64>) {
+    println!("\n{:?}", skyfall_core::metrics::summarize("end of speech to action", times));
     for m in r.rt.metrics.summary() { println!("{:<26} n={:<4} p50={:<8.2} p95={:<8.2} max={:.2}", m.name, m.count, m.p50_ms, m.p95_ms, m.max_ms); }
+}
+
+/// Speech to action with a stand-in desktop, so nothing opens. Clips: bench/voice/synth.ps1 (synthetic voices).
+/// `cargo test --release -p skyfall -- --ignored --nocapture speech_to_action`; SKYFALL_EVERY=3 plays a third of the clips.
+#[test]
+#[ignore = "needs the speech models and bench/audio; runs in real time"]
+fn speech_to_action() {
+    let clips: Vec<Value> = serde_json::from_slice(&std::fs::read(bench_root().join("bench/voice/manifest_synthetic.json")).unwrap()).unwrap();
+    let every = std::env::var("SKYFALL_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+    let r = rig();
+    let (link, rx) = listen(&r);
+    let mut times = vec![];
+    for c in clips.iter().step_by(every) {
+        lock(&r.fake.log).clear();
+        let (heard, result, ms) = say(&r, &link, &rx, c["file"].as_str().unwrap());
+        times.extend(ms);
+        let did = lock(&r.fake.log).iter().map(describe).collect::<Vec<_>>().join("; ");
+        println!("{:<44} {heard:<44} {:>6}  {}", c["text"].as_str().unwrap(), ms.map_or("-".into(), |m| format!("{m:.0}")), if did.is_empty() { result } else { format!("DID {did}") });
+    }
+    report(&r, times);
+}
+
+/// The same with the real desktop: opens Notepad and Calculator and changes the volume, which it puts back.
+#[test]
+#[ignore = "takes over the desktop for about 30 s"]
+fn speech_to_real_apps() {
+    let clips: Vec<Value> = serde_json::from_slice(&std::fs::read(bench_root().join("bench/voice/manifest_synthetic.json")).unwrap()).unwrap();
+    let desktop = skyfall_win::WinDesktop::new().unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    let r = rig_on(Some(desktop));
+    let (link, rx) = listen(&r);
+    let mut times = vec![];
+    for want in ["open the calculator", "open notepad and turn the volume down", "mute the sound"] {
+        for c in clips.iter().filter(|c| c["text"] == want) {
+            let (heard, result, ms) = say(&r, &link, &rx, c["file"].as_str().unwrap());
+            times.extend(ms);
+            std::thread::sleep(Duration::from_millis(1200));
+            let steps: Vec<String> = lock(&r.rt.inner).steps.drain(..).map(|s| format!("{} {:?} {:.0} ms", s.label, s.status, s.ms.unwrap_or(0.0))).collect();
+            println!("{want:<40} {heard:<40} {:>6}  {result} | {}", ms.map_or("-".into(), |m| format!("{m:.0}")), steps.join("; "));
+            if want.contains("volume") { r.rt.submit("volume up"); }
+            if want.contains("mute") { r.rt.submit("unmute"); }
+        }
+    }
+    report(&r, times);
 }
