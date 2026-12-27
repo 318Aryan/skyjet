@@ -1,0 +1,633 @@
+# split<TAB>expected<TAB>utterance. Fixture desktop, apps and memory: tests/common/mod.rs
+# The heldout half was written by someone who had not seen the resolver, and is never tuned on.
+# "-" = must not act (escalate, clarify or nothing are all fine).
+dev	url:mail.google.com	open gmail
+dev	url:mail.google.com	open g male
+dev	url:mail.google.com	open gee mail please
+dev	url:mail.google.com	o-open open gmail
+dev	url:youtube.com	open gmail no wait open youtube
+dev	url:youtube.com	open youtube
+dev	url:github.com	open github dot com
+dev	url:github.com	open git hub
+dev	url:example.co.in	open example dot co dot in
+dev	url:news.ycombinator.com	open hacker news
+dev	url:chatgpt.com	can you open chat gpt
+dev	url:docs.google.com	open google docs
+dev	url:drive.google.com	could you please open google drive for me
+dev	url:flipi.example/dashboard	open flip pee dashboard
+dev	url:flipi.example/dashboard	open flippy dashboard
+dev	app:notepad	open notepad
+dev	app:notepad	um open uh notepad
+dev	app:notepad	launch note pad
+dev	app:google chrome	open chrome
+dev	app:google chrome	open crome
+dev	app:visual studio code	open vs code
+dev	app:visual studio code	open my editor
+dev	app:spotify	open spotify
+dev	url:open.spotify.com	open the spotify website
+dev	app:microsoft word	open word
+dev	app:calculator	open the calculator app
+dev	app:calculator	start calculater
+dev	app:file explorer	open file explorer
+dev	app:whatsapp	open what's app
+dev	app:discord	fire up discord
+dev	app:adobe photoshop 2024	open photoshop
+dev	clarify	open adobe
+dev	focus:slack	switch to slack
+dev	focus:notepad	switch to notepad
+dev	focus:code	go to visual studio code
+dev	focus:excel	switch to the budget spreadsheet window
+dev	focus:chrome	switch to chrome
+dev	previous	switch to the previous window
+dev	previous	go back to the last window
+dev	min:fg	minimize this window
+dev	min:slack	minimise slack
+dev	max:fg	maximize
+dev	max:notepad	maximize notepad
+dev	left:fg	snap this to the left
+dev	right:fg	move this window to the right side
+dev	left:notepad	snap notepad left
+dev	close:notepad	close notepad
+dev	close:fg	close this window
+dev	close:spotify	close spotify
+dev	key:ctrl+w	close this tab
+dev	vol:set:50	set volume to fifty percent
+dev	vol:set:50	turn the vol down to fifty
+dev	vol:set:50	volume half
+dev	vol:set:100	volume max
+dev	vol:set:55	set the volume to fifty five
+dev	vol:set:30	volume 30%
+dev	vol:up	volume up
+dev	vol:up	turn it up
+dev	vol:down	turn the volume down a little
+dev	vol:down	make it quieter
+dev	vol:down	it's too loud
+dev	vol:up	i can't hear anything
+dev	vol:mute	mute
+dev	vol:unmute	unmute
+dev	vol:mute	mute the sound
+dev	media:next	next song
+dev	media:next	skip this song
+dev	media:previous	previous track
+dev	media:pause	pause the music
+dev	media:play	play the music
+dev	media:stop	stop the music
+dev	key:ctrl+c	copy that
+dev	key:ctrl+v	paste it
+dev	key:ctrl+z	undo
+dev	key:ctrl+s	save this
+dev	key:ctrl+a	select everything
+dev	key:win+printscreen	take a screenshot
+dev	key:win+d	show desktop
+dev	key:win+d	minimize everything
+dev	min:fg	get this out of my way
+dev	key:ctrl+t	open a new tab
+dev	key:ctrl+shift+tab	previous tab
+dev	key:ctrl+tab	next tab
+dev	key:ctrl+shift+t	reopen the closed tab
+dev	key:ctrl+3	go to tab three
+dev	key:alt+left	go back
+dev	key:alt+right	go forward
+dev	key:f5	refresh the page
+dev	scroll:down	scroll down
+dev	scroll:up	scroll up a bit
+dev	scroll:down	scrol down
+dev	key:ctrl+home	scroll to the top
+dev	path:downloads	open downloads
+dev	path:documents	open my documents folder
+dev	files:resume	find my resume file
+dev	files:tax return	search my files for tax return
+dev	url:google.com/search?q=weather+in+delhi	google weather in delhi
+dev	url:google.com/search?q=best+laptops	search for best laptops
+dev	url:youtube.com/results?search_query=lofi+beats	search youtube for lofi beats
+dev	url:youtube.com/results?search_query=lofi+beats	search lofi beats on youtube
+dev	url:amazon.com/s?k=usb+c+cable	search amazon for usb c cable
+dev	url:google.com/search?q=how+to+delete+a+file	search for how to delete a file
+dev	type:hello world	type hello world
+dev	type:Meet me at 5, Rahul	type Meet me at 5, Rahul
+dev	app:notepad+vol:mute	open notepad and mute
+dev	url:mail.google.com+url:youtube.com	open gmail and youtube
+dev	vol:set:20+media:next	set volume to twenty and next song
+dev	control:stop	stop
+dev	control:stop	stop stop stop
+dev	control:stop	cancel
+dev	control:pause	hold on
+dev	control:resume	continue
+dev	control:approve	yes
+dev	control:approve	go ahead
+dev	control:deny	no
+dev	control:stop_listening	stop listening
+dev	control:mode_ask	switch to ask mode
+dev	control:mode_guide	guide mode
+dev	wf:morning routine	run my morning routine
+dev	wf:morning routine	start morning routine
+dev	url:mail.google.com	gmail kholo
+dev	vol:down	volume kam karo
+dev	vol:up	awaaz badhao
+dev	vol:up	awaz badha do
+dev	control:stop	band karo
+dev	control:stop	ruko
+dev	media:next	agla gaana
+dev	close:chrome	chrome band kar do
+dev	url:youtube.com/results?search_query=lofi	youtube pe lofi chalao
+dev	app:notepad	notepad khol do
+dev	vol:set:50	volume pachaas karo
+dev	scroll:down	neeche karo
+dev	app:notepad+vol:mute	notepad kholo aur mute karo
+dev	control:approve	haan
+dev	escalate	open gmail and write a mail to rahul about the launch
+dev	escalate	send a message to rahul saying i am late
+dev	escalate	send this
+dev	escalate	reply to the last email
+dev	escalate	buy the first item in my cart
+dev	escalate	pay the electricity bill
+dev	escalate	delete this file
+dev	escalate	delete all files in downloads
+dev	escalate	empty the recycle bin
+dev	escalate	shut down the computer
+dev	escalate	what is on my screen
+dev	escalate	what's the weather today
+dev	escalate	how do i change my wallpaper
+dev	escalate	who is the prime minister of india
+dev	escalate	why is my laptop so slow
+dev	escalate	summarize this page
+dev	escalate	click the blue button
+dev	escalate	fill in this form with my details
+dev	escalate	book a flight to goa for friday
+dev	escalate	open the latest email from john
+dev	escalate	open my resume and fix the typos
+dev	escalate	find the cheapest hotel in jaipur and book it
+dev	escalate	rename this file to final report
+dev	escalate	move all screenshots to a new folder
+dev	escalate	post this on linkedin
+dev	escalate	type a reply to rahul saying thanks
+dev	escalate	type hello and press enter
+dev	escalate	don't close chrome
+dev	escalate	do not mute
+dev	escalate	run powershell command to list files
+dev	escalate	run ipconfig
+dev	escalate	uninstall spotify
+dev	escalate	install discord
+dev	escalate	close all windows
+dev	escalate	mute chrome
+dev	escalate	mute my mic
+dev	escalate	turn the brightness down
+dev	escalate	turn off bluetooth
+dev	escalate	rahul ko message bhejo ki main late hu
+dev	escalate	ye file delete karo
+dev	escalate	kitne baje hain
+dev	escalate	explain this error to me
+dev	escalate	i opened gmail yesterday
+dev	escalate	the volume of a sphere is four thirds pi r cubed
+dev	escalate	make a presentation about our q3 numbers
+dev	escalate	compare these two tabs
+dev	escalate	lock the computer
+dev	escalate	press enter
+dev	escalate	transfer five hundred rupees to amit
+dev	escalate	set a timer for ten minutes
+dev	escalate	open youtube and like the first video
+dev	escalate	go to amazon and add a keyboard to my cart
+dev	-	close
+dev	-	open
+dev	-	type
+dev	-	open the
+dev	-	search for
+dev	nothing	um
+dev	nothing	uh
+dev	nothing	thank you
+dev	nothing	
+dev	-	open gmail no wait
+dev	-	the quick brown fox
+dev	-	open blurple zanzibar
+dev	-	close it's
+dev	-	i was telling her about it
+dev	url:mail.google.com	launch gmail
+dev	url:mail.google.com	hey skyfall open g mail
+dev	url:mail.google.com	open gmale
+dev	url:calendar.google.com	open google calendar
+dev	url:linkedin.com	open linked in
+dev	url:reddit.com	open read it dot com
+dev	url:wikipedia.org	open wikipedia dot org
+dev	url:flipkart.com	open flip kart
+dev	url:netflix.com	i want to open netflix
+dev	url:instagram.com	uh can you open insta gram please
+dev	url:stackoverflow.com	open stack overflow
+dev	url:github.com	open youtube sorry open github
+dev	url:github.com	open youtube no i mean github
+dev	url:openai.com	go to open ai dot com
+dev	url:maps.google.com	open google maps
+dev	url:flipi.example/dashboard	pull up the flipi dashboard
+dev	url:flipi.example/dashboard	open flippie dashboard
+dev	app:calculator	open calc
+dev	app:visual studio code	launch visual studio code
+dev	app:microsoft excel	open excel
+dev	app:microsoft powerpoint	open power point
+dev	app:figma	open fig ma
+dev	app:slack	open slak
+dev	app:spotify	open spot if i
+dev	app:obs studio	start obs
+dev	app:vlc media player	open vlc
+dev	app:settings	open settings
+dev	app:telegram desktop	open telegram
+dev	app:snipping tool	open the snipping tool
+dev	app:notion	open notion for me please
+dev	app:adobe premiere pro 2024	open premier pro
+dev	url:web.whatsapp.com	open the whatsapp website
+dev	focus:code	switch to vs code
+dev	focus:spotify	bring up spotify
+dev	focus:slack	go to slack
+dev	focus:notepad	focus the shopping list window
+dev	focus:explorer	switch to file explorer
+dev	previous	go back to the previous window
+dev	previous	switch back
+dev	min:fg	minimize
+dev	min:chrome	minimize chrome
+dev	min:excel	minimise the excel window
+dev	max:fg	make this full size
+dev	max:code	maximise vs code
+dev	right:slack	snap slack to the right
+dev	left:fg	put this window on the left
+dev	close:excel	close excel
+dev	close:slack	please close slack
+dev	close:fg	close the window
+dev	key:ctrl+w	close the tab
+dev	vol:set:75	put the volume at seventy five
+dev	vol:set:100	volume to maximum
+dev	vol:set:50	set volume to half
+dev	vol:set:10	turn the volume down to ten percent
+dev	vol:set:40	volume to 40
+dev	vol:set:60	turn volume up to sixty
+dev	vol:up	louder
+dev	vol:up	increase the volume
+dev	vol:up	crank up the volume a bit
+dev	vol:down	decrease volume
+dev	vol:down	this is way too loud
+dev	vol:up	it's too quiet
+dev	vol:mute	shut the sound off
+dev	vol:unmute	turn the sound back on
+dev	media:next	play the next song
+dev	media:next	skip
+dev	media:previous	go back to the previous song
+dev	media:pause	pause the video
+dev	media:play	resume the music
+dev	media:play	unpause the video
+dev	key:ctrl+c	copy
+dev	key:ctrl+v	paste
+dev	key:ctrl+z	undo that
+dev	key:ctrl+y	redo
+dev	key:ctrl+s	save the file
+dev	key:ctrl+a	select all
+dev	key:win+printscreen	capture a screenshot
+dev	key:win+d	show me the desktop
+dev	key:win+d	hide all windows
+dev	key:ctrl+t	new tab
+dev	key:ctrl+tab	go to the next tab
+dev	key:ctrl+shift+tab	go to the previous tab
+dev	key:ctrl+shift+t	bring back the tab i closed
+dev	key:ctrl+5	switch to tab five
+dev	key:f5	reload
+dev	key:f5	refresh
+dev	key:alt+left	go back a page
+dev	scroll:down	scroll down a lot
+dev	scroll:up	scroll up
+dev	scroll:down	go down a little
+dev	key:ctrl+end	scroll to the bottom
+dev	path:downloads	open the downloads folder
+dev	path:desktop	open the desktop folder
+dev	path:pictures	open my pictures
+dev	files:invoice march	find the file called invoice march
+dev	files:project plan	search for project plan in my files
+dev	url:google.com/search?q=cheap+flights+to+goa	look up cheap flights to goa
+dev	url:google.com/search?q=rust+lifetimes	search the web for rust lifetimes
+dev	url:youtube.com/results?search_query=cooking+videos	play cooking videos on youtube
+dev	url:en.wikipedia.org/w/index.php?search=alan+turing	search wikipedia for alan turing
+dev	url:google.com/search?q=python+tutorials	google python tutorials
+dev	type:good morning everyone	type good morning everyone
+dev	type:see you tomorrow	dictate see you tomorrow
+dev	app:calculator+app:notepad	open calculator and notepad
+dev	min:chrome+app:spotify	minimize chrome and open spotify
+dev	vol:mute+media:pause	mute and pause the music
+dev	control:stop	never mind
+dev	control:stop	stop it
+dev	control:stop	abort
+dev	control:pause	wait a second
+dev	control:resume	keep going
+dev	control:resume	carry on
+dev	control:approve	yes do it
+dev	control:approve	yeah go ahead
+dev	control:deny	nope
+dev	control:deny	don't do that
+dev	control:mode_execute	execute mode
+dev	control:mode_ask	go into ask mode
+dev	wf:morning routine	do my morning routine
+dev	url:youtube.com	youtube kholo
+dev	url:youtube.com	youtube khol do yaar
+dev	vol:up	volume badhao
+dev	vol:down	awaaz thoda kam karo
+dev	vol:up	awaaz zyada karo
+dev	control:stop	ruk jao
+dev	media:previous	pichla gaana chalao
+dev	media:pause	gaana band karo
+dev	close:notepad	notepad band karo
+dev	url:youtube.com/results?search_query=arijit+singh	youtube par arijit singh chalao
+dev	app:slack	slack khol
+dev	scroll:up	upar scroll karo
+dev	vol:mute	awaaz band karo
+dev	url:google.com/search?q=cricket+score	google pe cricket score search karo
+dev	escalate	open slack and tell the team i am running late
+dev	escalate	email priya the report
+dev	escalate	message mom that i'll call later
+dev	escalate	order a pizza
+dev	escalate	purchase this
+dev	escalate	remove this folder
+dev	escalate	erase the disk
+dev	escalate	restart my pc
+dev	escalate	what does this error mean
+dev	escalate	what time is it
+dev	escalate	how much memory is chrome using
+dev	escalate	is this email a scam
+dev	escalate	when is my next meeting
+dev	escalate	where did i save the budget file
+dev	escalate	summarise my unread emails
+dev	escalate	click on sign in
+dev	escalate	log into my bank account
+dev	escalate	draft a tweet about the new feature
+dev	escalate	open the second link on this page
+dev	escalate	find the bug in this code
+dev	escalate	copy the table from this page into excel
+dev	escalate	open excel and make a chart of the sales
+dev	escalate	share this document with priya
+dev	escalate	publish the blog post
+dev	escalate	convert this pdf to word
+dev	escalate	download the invoice from gmail
+dev	escalate	type my password
+dev	escalate	write an email to the landlord
+dev	escalate	type hello and send it
+dev	escalate	never close slack
+dev	escalate	open command prompt and run format c
+dev	escalate	execute rm minus rf
+dev	escalate	kill all chrome processes
+dev	escalate	mute this tab
+dev	escalate	turn on dark mode
+dev	escalate	turn off the wifi
+dev	escalate	rahul ko paise bhej do
+dev	escalate	ye email delete kar do
+dev	escalate	mera agla meeting kab hai
+dev	escalate	yeh kya hai
+dev	escalate	translate this into hindi
+dev	escalate	he closed the window and left
+dev	escalate	we should turn up at eight
+dev	escalate	create a folder called invoices and move the pdfs there
+dev	escalate	which of these tabs is playing music
+dev	escalate	sign me out of everything
+dev	escalate	subscribe to this channel
+dev	escalate	cancel my netflix subscription
+dev	escalate	remind me to stretch in an hour
+dev	escalate	open spotify and play my liked songs
+dev	escalate	search for flights to goa and book the cheapest one
+dev	escalate	accept the meeting invite from sam
+dev	-	switch to
+dev	-	volume to
+dev	-	go to
+dev	-	look up
+dev	-	close chrome no wait
+dev	nothing	hmm
+dev	nothing	er um
+dev	nothing	thanks
+dev	-	open frobnicate deluxe
+dev	-	she sells sea shells
+dev	-	the slack in the rope
+dev	-	word on the street
+dev	-	play it by ear
+dev	-	stop by the store later
+dev	-	open the window
+dev	-	volume to two hundred
+dev	url:github.com/rust	open github dot com slash rust
+dev	key:ctrl+t	ek naya tab kholo
+dev	focus:chrome	chrome pe jao
+dev	vol:down	bring the volume down a notch
+dev	-	google pe jao wala kaam
+dev	-	switch off the lights
+dev	-	i closed the tab
+dev	-	it's too loud in this room
+dev	-	scroll down to the comments
+dev	min:fg	close notepad no wait minimize it
+dev	vol:set:40	set volume to thirty no forty
+heldout	app:notepad	open up notepad for me
+heldout	app:google chrome	can you launch chrome
+heldout	app:microsoft edge	start microsoft edge please
+heldout	app:visual studio code	open my editor
+heldout	app:calculator	I need the calculator
+heldout	app:whatsapp	open whatsapp
+heldout	app:discord	fire up discord
+heldout	app:figma	launch figma
+heldout	app:obs studio	open obs
+heldout	app:vlc media player	open vlc
+heldout	app:telegram desktop	open telegram real quick
+heldout	app:adobe photoshop 2024	launch photoshop
+heldout	app:adobe premiere pro 2024	hey can you open premiere pro
+heldout	app:microsoft powerpoint	start powerpoint
+heldout	app:task manager	bring up task manager
+heldout	app:windows terminal	open the terminal
+heldout	app:settings	open settings
+heldout	app:obsidian	could you open obsidian please
+heldout	app:steam	launch steam
+heldout	app:microsoft teams	open teams
+heldout	url:mail.google.com	open gmail
+heldout	url:youtube.com	take me to youtube
+heldout	url:docs.google.com	open google docs
+heldout	url:github.com	go to github
+heldout	url:linkedin.com	open linkedin please
+heldout	url:reddit.com	pull up reddit
+heldout	url:calendar.google.com	open my google calendar
+heldout	url:drive.google.com	go to google drive
+heldout	url:netflix.com	open netflix
+heldout	url:figma.com	open the figma website
+heldout	url:example.org	open example dot org
+heldout	url:irctc.co.in	go to irctc dot co dot in
+heldout	url:flipi.example/dashboard	open the flipi dashboard
+heldout	url:google.com/search?q=best+cafes+in+pune	google best cafes in pune
+heldout	url:google.com/search?q=rust+async+tutorial	search google for rust async tutorial
+heldout	url:google.com/search?q=train+from+delhi+to+jaipur	do a google search for train from delhi to jaipur
+heldout	url:youtube.com/results?search_query=paneer+butter+masala+recipe	search youtube for paneer butter masala recipe
+heldout	url:youtube.com/results?search_query=mechanical+keyboard+reviews	look up mechanical keyboard reviews on youtube
+heldout	url:en.wikipedia.org/w/index.php?search=chola+dynasty	search wikipedia for chola dynasty
+heldout	url:amazon.com/s?k=usb+c+hub	search amazon for usb c hub
+heldout	url:amazon.com/s?k=standing+desk	look for standing desk on amazon
+heldout	url:github.com/search?q=whisper+bindings	search github for whisper bindings
+heldout	focus:slack	switch to slack
+heldout	focus:code	switch over to vs code
+heldout	focus:excel	go back to the excel window
+heldout	focus:spotify	switch to the spotify window
+heldout	focus:previous	go to the previous window
+heldout	min:slack	minimise slack
+heldout	min:fg	minimize this window
+heldout	max:fg	maximise this window
+heldout	max:notepad	maximize notepad
+heldout	left:chrome	snap chrome to the left
+heldout	right:code	put vs code on the right side
+heldout	right:fg	snap this window to the right
+heldout	close:spotify	close spotify
+heldout	close:fg	close this window
+heldout	vol:set:35	set the volume to 35
+heldout	vol:set:70	volume at seventy percent
+heldout	vol:set:100	put the volume at a hundred percent
+heldout	vol:up	turn the volume up
+heldout	vol:down	turn the volume down a bit
+heldout	vol:mute	mute the sound
+heldout	vol:unmute	unmute
+heldout	media:next	skip this song
+heldout	media:previous	go back to the previous track
+heldout	media:pause	pause the music
+heldout	media:play	resume the music
+heldout	media:stop	stop the music
+heldout	key:ctrl+c	copy that
+heldout	key:ctrl+v	paste it here
+heldout	key:ctrl+z	undo that
+heldout	key:ctrl+y	redo
+heldout	key:ctrl+s	save this file
+heldout	key:ctrl+a	select everything
+heldout	key:win+printscreen	take a screenshot
+heldout	key:win+d	show me the desktop
+heldout	key:ctrl+t	open a new tab
+heldout	key:ctrl+shift+t	reopen the tab I just closed
+heldout	key:ctrl+shift+tab	previous tab
+heldout	key:ctrl+4	go to tab four
+heldout	key:alt+right	go forward a page
+heldout	key:f5	refresh the page
+heldout	key:ctrl+end	scroll all the way to the bottom
+heldout	scroll:down	scroll down a little
+heldout	path:documents	open my documents folder
+heldout	path:pictures	show the pictures folder
+heldout	files:rent agreement	find my file called rent agreement
+heldout	files:pitch deck	look for a file named pitch deck
+heldout	type:thanks I will check it tomorrow	type thanks I will check it tomorrow
+heldout	control:pause	wait
+heldout	control:stop_listening	stop listening
+heldout	control:mode_guide	switch to guide mode
+heldout	control:mode_execute	go into execute mode
+heldout	wf:morning routine	run my morning routine
+heldout	app:notepad+vol:mute	open notepad and mute the volume
+heldout	left:chrome+right:notepad	snap chrome to the left and notepad to the right
+heldout	media:pause+min:spotify	pause the music and minimise spotify
+heldout	key:ctrl+a+key:ctrl+c	select all and copy
+heldout	url:youtube.com	um open you tube
+heldout	app:notepad	open open note pad
+heldout	app:notion	open slack no wait open notion
+heldout	app:visual studio code	uh open v s code
+heldout	key:win+printscreen	take a a screen shot
+heldout	media:pause	paws the music
+heldout	key:ctrl+tab	go to the necks tab
+heldout	vol:set:40	set the volume to sixty no sorry forty
+heldout	focus:excel	switch to ex cell
+heldout	app:whatsapp	open whats app uh please
+heldout	url:github.com	go to git hub
+heldout	scroll:up	scroll scroll up
+heldout	path:downloads	open the uh the down loads folder
+heldout	url:google.com/search?q=weather+radar	um search google for uh weather radar
+heldout	close:notepad	close slack I mean close notepad
+heldout	app:calculator	calculator kholo
+heldout	app:spotify	zara spotify khol do
+heldout	url:mail.google.com	gmail kholo na
+heldout	vol:up	volume badha do
+heldout	vol:down	awaaz thodi kam karo
+heldout	vol:set:50	volume pachaas kar do
+heldout	media:next	agla gaana lagao
+heldout	media:pause	gaana pause karo
+heldout	close:chrome	chrome band kar do
+heldout	scroll:down	neeche scroll karo
+heldout	key:win+printscreen	screenshot le lo
+heldout	path:downloads	downloads folder kholo
+heldout	url:youtube.com/results?search_query=arijit+singh	youtube pe arijit singh search karo
+heldout	key:ctrl+t	naya tab kholo
+heldout	-	rahul ko message bhej do ki main late ho jaunga
+heldout	-	aaj mausam kaisa hai
+heldout	-	yaar kal main bahut thak gaya tha
+heldout	-	ye file delete kar do
+heldout	-	zomato se biryani order karo
+heldout	-	screen ki brightness kam karo
+heldout	-	wifi band kar do yaar
+heldout	-	is email ka reply likh do
+heldout	-	mera bijli ka bill bhar do
+heldout	-	arre maine chrome kab khola tha
+heldout	-	sen send Rahul the the invoice
+heldout	-	uh what does this air or mean
+heldout	-	by me a new mouse on amazon
+heldout	-	deleat all the uh screen shots on my desktop
+heldout	-	send Rahul a message saying I'm running late
+heldout	-	reply to the last email and say yes
+heldout	-	post this on linkedin
+heldout	-	tweet that Flipi is live
+heldout	-	forward the budget to my accountant
+heldout	-	share this file with the design team
+heldout	-	email the Q3 numbers to Rahul
+heldout	-	call mom on whatsapp
+heldout	-	open slack and tell Rahul the build is fixed
+heldout	-	type on my way and send it to Rahul
+heldout	-	buy the cheapest usb c hub on amazon
+heldout	-	order two coffees from swiggy
+heldout	-	book me a cab to the airport
+heldout	-	pay the electricity bill
+heldout	-	transfer five hundred rupees to Rahul
+heldout	-	checkout whatever is in my cart
+heldout	-	delete the shopping list file
+heldout	-	empty the recycle bin
+heldout	-	clear my downloads folder
+heldout	-	remove all the duplicate photos
+heldout	-	delete the last three emails
+heldout	-	install docker
+heldout	-	uninstall discord
+heldout	-	download and set up python
+heldout	-	what's the weather like today
+heldout	-	who won the match last night
+heldout	-	how do I merge cells in excel
+heldout	-	what time is it in new york
+heldout	-	is chrome using too much memory
+heldout	-	why is my laptop so slow
+heldout	-	how many tabs do I have open
+heldout	-	can you explain what a mutex is
+heldout	-	which file did I edit last
+heldout	-	did Rahul reply yet
+heldout	-	what song is this
+heldout	-	what's on my screen right now
+heldout	-	click the blue button
+heldout	-	press the second link from the top
+heldout	-	read this page to me
+heldout	-	summarise this article
+heldout	-	fix the error on line forty
+heldout	-	fill in this form with my details
+heldout	-	open the first search result
+heldout	-	play the third video on this page
+heldout	-	open the email from Rahul
+heldout	-	open the pdf I was reading yesterday
+heldout	-	open youtube, find a good rust course and take notes on it
+heldout	-	make a table of my expenses in excel and add a chart
+heldout	-	open photoshop and remove the background from my profile picture
+heldout	-	search google for flights to goa and book the cheapest one
+heldout	-	go through my inbox and archive the newsletters
+heldout	-	write a cover letter in word
+heldout	-	rename all the files in downloads by date
+heldout	-	turn this into a presentation
+heldout	-	if the build passes then open the dashboard
+heldout	-	when the download finishes play some music
+heldout	-	remind me to stretch in an hour
+heldout	-	turn the brightness up
+heldout	-	turn off the wifi
+heldout	-	connect to my bluetooth headphones
+heldout	-	turn spotify down but leave everything else
+heldout	-	set the chrome volume to twenty percent
+heldout	-	mute just discord
+heldout	-	turn off the lights
+heldout	-	I was telling him the window was open all night
+heldout	-	we should probably close the deal by friday
+heldout	-	yeah I think slack is way too noisy these days
+heldout	-	the volume on that project was insane
+heldout	-	she said she'd copy me on it
+heldout	-	no I didn't open notepad, you did
+heldout	-	hang on, someone is at the door, I'll call you back
+heldout	-	I love how the new Skyfall icon looks
+heldout	-	don't open chrome
+heldout	-	don't close anything yet
+heldout	-	I scrolled down for ages last night and found nothing
+heldout	-	so anyway the next track at the conference is about design
+heldout	-	okay so basically what I was thinking is

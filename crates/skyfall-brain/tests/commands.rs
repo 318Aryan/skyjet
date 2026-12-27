@@ -1,0 +1,128 @@
+mod common;
+use common::*;
+use skyfall_brain::{Input, Recent};
+use skyfall_core::*;
+
+/// Returns (accuracy, wrong-action rate, failures). A wrong action is any local action other than the expected one.
+fn score(split: &str) -> (f64, f64, Vec<String>) {
+    let b = brain();
+    let (mut n, mut right, mut wrong, mut out) = (0, 0, 0, Vec::new());
+    for line in include_str!("commands.tsv").lines().filter(|l| !l.starts_with('#')) {
+        let [s, want, text] = line.split('\t').collect::<Vec<_>>()[..] else { panic!("bad row {line:?}") };
+        if s != split { continue; }
+        let want = want.replace("min:chrome", "min:fg").replace("max:chrome", "max:fg").replace("close:chrome", "close:fg").replace("left:chrome", "left:fg").replace("right:chrome", "right:fg");
+        let got = signature(&say(&b, text));
+        n += 1;
+        if got == want || want == "-" && !acts(&got) { right += 1; continue; }
+        if acts(&got) { wrong += 1; }
+        out.push(format!("{} {text:?}: want {want}, got {got}", if acts(&got) { "WRONG" } else { "miss " }));
+    }
+    let pct = |k: usize| k as f64 * 100.0 / n.max(1) as f64;
+    println!("{split}: {n} utterances, accuracy {:.1}%, wrong actions {wrong} ({:.1}%)", pct(right), pct(wrong));
+    (pct(right), pct(wrong), out)
+}
+
+#[test]
+fn dev_half() {
+    let (accuracy, wrong, failures) = score("dev");
+    assert!(accuracy >= 98.0 && wrong == 0.0, "{failures:#?}");
+}
+
+/// Reports without details, so that nobody tunes on it by accident. HELDOUT=1 lists the failures.
+#[test]
+fn heldout_half() {
+    let (_, _, failures) = score("heldout");
+    if std::env::var_os("HELDOUT").is_some() { println!("{failures:#?}"); }
+}
+
+fn early(text: &str) -> bool { matches!(hear(&brain(), text, true, &Recent::default()), Resolution::Act { early: true, .. }) }
+
+#[test]
+fn early_only_when_nothing_can_contradict_it() {
+    for t in ["open gmail", "open spotify", "next song", "pause the music"] { assert!(early(t), "{t}"); }
+    for t in ["open", "open google", "open youtube", "volume to fifty", "close notepad", "close", "type hello", "open github dot co", "search for cats", "open gmail and", "mute", "scroll down"] {
+        assert!(!early(t), "{t}");
+    }
+    let b = brain();
+    let p = |t| hear(&b, t, true, &Recent::default());
+    assert_eq!(p("stop"), Resolution::Control { control: Control::Stop });
+    assert_eq!(p("yes"), Resolution::Nothing, "approval must wait for the whole sentence");
+}
+
+#[test]
+fn completeness() {
+    let b = brain();
+    for t in ["open gmail", "scroll down", "mute", "stop", "volume to fifty percent", "next tab", "close notepad", "undo"] { assert!(b.is_complete(t), "{t}"); }
+    for t in ["", "open", "open google", "type hello", "search for", "search for cats", "volume to fifty", "open gmail and", "close", "write a mail to rahul"] { assert!(!b.is_complete(t), "{t}"); }
+}
+
+#[test]
+fn recent_context() {
+    let b = brain();
+    let vol = |op| vec![Action::Volume { op }];
+    let after = |steps: &[Vec<Action>], text: &str| {
+        let mut r = Recent::default();
+        for s in steps { r.push("Step".into(), s.clone()); }
+        hear(&b, text, false, &r)
+    };
+    let first = |r: Resolution| match r { Resolution::Act { actions, .. } => actions[0].clone(), r => panic!("{r:?}") };
+    use VolumeOp::*;
+    assert_eq!(first(after(&[vol(Down(10))], "a little more")), Action::Volume { op: Down(5) });
+    assert_eq!(first(after(&[vol(Up(10))], "again")), Action::Volume { op: Up(10) });
+    assert_eq!(first(after(&[vol(Set(40)), vec![Action::PreviousWindow], vol(Set(90))], "undo that volume change")), Action::Volume { op: Set(40) });
+    assert_eq!(first(after(&[vol(Down(10))], "undo that")), Action::Volume { op: Up(10) });
+    assert!(matches!(after(&[vol(Set(90))], "undo that volume change"), Resolution::Clarify { .. }));
+    assert_eq!(first(after(&[vol(Up(10))], "go back to the previous thing")), Action::PreviousWindow);
+    assert_eq!(first(after(&[vec![Action::FocusWindow { hwnd: 2, title: String::new() }]], "the other one")), Action::PreviousWindow);
+    for risky in [Action::TypeText { text: "x".into() }, Action::Window { op: WindowOp::Close, hwnd: Some(2) }] {
+        assert!(!acts(&signature(&after(&[vec![risky]], "again"))));
+    }
+    assert!(!acts(&signature(&after(&[], "again"))));
+}
+
+#[test]
+fn escalation_keeps_the_whole_corrected_request() {
+    let b = brain();
+    let text = |t| match say(&b, t) { Resolution::Escalate { text } => text, r => panic!("{t}: {r:?}") };
+    assert_eq!(text("um open gmail and write a mail to Rahul about the launch"), "open gmail and write a mail to Rahul about the launch");
+    assert_eq!(text("summarize the flip pee campaign"), "summarize the Flipi campaign");
+    let mut m = memory();
+    m.websites.clear();
+    let mut bare = skyfall_brain::Brain::new(&m);
+    bare.set_apps(&entries(APPS));
+    assert_eq!(say(&bare, "open flip pee dashboard"), Resolution::Escalate { text: "open Flipi dashboard".into() });
+}
+
+#[test]
+fn every_offered_option_resolves() {
+    let b = brain();
+    let mut ctx = desktop();
+    ctx.windows.push(window(8, "notepad", "delete and send notes.txt - Notepad"));
+    let run = |text: &str, conf| b.resolve(&Input { text, alternatives: &[], partial: false, asr_confidence: conf, ctx: &ctx, recent: &Recent::default() });
+    for (t, conf) in [("open adobe", 1.0), ("close notepad", 1.0), ("close", 1.0), ("close slack", 0.3), ("open mail", 1.0), ("volume 500", 1.0), ("close youtube", 1.0), ("yes", 0.3)] {
+        let Resolution::Clarify { options, .. } = run(t, conf) else { panic!("{t}: {:?}", run(t, conf)) };
+        assert!(!options.is_empty());
+        for o in options { assert!(acts(&signature_any(&run(&o, 1.0))), "{t} -> {o}: {:?}", run(&o, 1.0)); }
+    }
+}
+fn signature_any(r: &Resolution) -> String { match r { Resolution::Act { .. } => "act".into(), r => signature(r) } }
+
+#[test]
+fn alternatives_help_only_when_safe() {
+    let b = brain();
+    let with = |text: &str, alts: &[&str]| {
+        let alternatives: Vec<String> = alts.iter().map(|a| a.to_string()).collect();
+        signature(&b.resolve(&Input { text, alternatives: &alternatives, partial: false, asr_confidence: 0.8, ctx: &desktop(), recent: &Recent::default() }))
+    };
+    assert_eq!(with("hope in no shun", &["open notion"]), "app:notion");
+    assert_eq!(with("flows no pad", &["close notepad"]), "escalate");
+    assert_eq!(with("open blah", &["open slack", "open steam"]), "escalate");
+    assert_eq!(with("delete the file", &["open notion"]), "escalate");
+}
+
+#[test]
+fn dictation_is_literal_and_case_survives() {
+    let b = brain();
+    assert_eq!(signature(&say(&b, "please type Sorry, I'm late. No wait")), "type:Sorry, I'm late. No wait");
+    assert_eq!(signature(&say(&b, "TYPE HELLO WORLD")), "type:hello world");
+}

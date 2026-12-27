@@ -48,7 +48,14 @@ pub fn memory_put(a: State<App>, kind: String, key: String, value: String) -> R<
 #[tauri::command(async)]
 pub fn memory_delete(a: State<App>, id: i64) -> R<()> { a.rt.store.delete(id).map_err(e)?; a.rt.refresh_brain(); Ok(()) }
 #[tauri::command(async)]
-pub fn memory_wipe(a: State<App>) -> R<()> { a.rt.store.wipe_all().map_err(e)?; a.rt.refresh_brain(); Ok(()) }
+pub fn memory_wipe(a: State<App>) -> R<()> {
+    let settings = a.rt.settings();
+    a.rt.store.wipe_all().map_err(e)?;
+    // Losing the private and blocked app lists here would quietly weaken privacy.
+    a.rt.store.save_settings(&settings).map_err(e)?;
+    a.rt.refresh_brain();
+    Ok(())
+}
 #[tauri::command(async)] pub fn run_workflow(a: State<App>, name: String) -> R<()> { a.rt.run_workflow(&name).map_err(e) }
 #[tauri::command(async)] pub fn save_workflow(a: State<App>, name: String) -> R<()> { a.rt.save_workflow(&name).map_err(e) }
 #[tauri::command(async)]

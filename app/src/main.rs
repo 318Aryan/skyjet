@@ -89,6 +89,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     let state = App { rt: rt.clone(), voice: Arc::default(), voice_status: Arc::new(Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null}))), stop: Mutex::new(None) };
     let (slot, status) = (state.voice.clone(), state.voice_status.clone());
     app.manage(state);
+    if let Some(n) = rt.store.notice() { rt.say("notice", &n); }
     shell::build(app)?;
     if rt.settings().voice_enabled { std::thread::spawn(move || start_voice(rt, data, slot, status)); }
     Ok(())
