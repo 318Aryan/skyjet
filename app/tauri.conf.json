@@ -1,0 +1,22 @@
+{
+  "productName": "Skyfall",
+  "identifier": "app.skyfall.desktop",
+  "build": {
+    "beforeBuildCommand": "pnpm --dir ../ui build",
+    "beforeDevCommand": "pnpm --dir ../ui dev",
+    "devUrl": "http://localhost:5183",
+    "frontendDist": "../ui/dist"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}

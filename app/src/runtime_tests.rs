@@ -1,0 +1,209 @@
+use super::*;
+use std::sync::atomic::AtomicBool;
+
+/// Records what would have happened to the computer.
+#[derive(Default)]
+struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, released: AtomicU64 }
+
+impl Desktop for Fake {
+    fn context(&self) -> DesktopContext { DesktopContext { windows: lock(&self.windows).clone() } }
+    fn apps(&self) -> Arc<Vec<AppEntry>> { Arc::new(vec![AppEntry { id: "np".into(), name: "Notepad".into(), aliases: vec![] }]) }
+    fn execute(&self, a: &Action, p: &Permit) -> Result<Outcome> {
+        if self.slow.load(SeqCst) { for _ in 0..200 { p.check()?; std::thread::sleep(Duration::from_millis(5)); } }
+        p.check()?;
+        lock(&self.log).push(a.clone());
+        Ok(Outcome { verified: true, ..Default::default() })
+    }
+    fn inspect(&self, _: i64) -> Result<Vec<UiElement>> { Ok(vec![]) }
+    fn element_at(&self, _: i32, _: i32) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
+    fn focused_element(&self) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
+    fn selected_text(&self) -> Result<Option<String>> { Ok(None) }
+    fn monitors(&self) -> Vec<Monitor> { vec![] }
+    fn screenshot(&self, _: ShotTarget, _: u32, _: &[String]) -> Result<Screenshot> { bail!("no screen") }
+    fn release_inputs(&self) { self.released.fetch_add(1, SeqCst); }
+}
+
+struct Rig { rt: Arc<Runtime>, fake: Arc<Fake>, events: Arc<Mutex<Vec<UiEvent>>>, _dir: Dir }
+struct Dir(std::path::PathBuf);
+impl Drop for Dir { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+
+fn rig() -> Rig {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!("skyfall-test-{}-{}", std::process::id(), N.fetch_add(1, SeqCst)));
+    std::fs::create_dir_all(&dir).unwrap();
+    let fake = Arc::new(Fake::default());
+    *lock(&fake.windows) = vec![WindowInfo { hwnd: 7, app: "chrome".into(), title: "Shop".into(), rect: Rect { x: 0, y: 0, w: 1000, h: 1000 }, foreground: true, pid: 1, minimized: false }];
+    let events = Arc::new(Mutex::new(vec![]));
+    let sink = events.clone();
+    let hooks = Hooks {
+        emit: Box::new(move |e| lock(&sink).push(e)),
+        own_rects: Box::new(|| vec![Rect { x: 900, y: 900, w: 100, h: 100 }]),
+        since_user_input: Box::new(|| None),
+        api_key: Box::new(|| None),
+    };
+    let store = Arc::new(Store::open(&dir.join("t.db")).unwrap());
+    let rt = Runtime::new(fake.clone(), store, Arc::new(crate::mcp::Endpoint::random().unwrap()), hooks).unwrap();
+    Rig { rt, fake, events, _dir: Dir(dir) }
+}
+fn until(what: &str, f: impl Fn() -> bool) {
+    let t = Instant::now();
+    while !f() { assert!(t.elapsed() < Duration::from_secs(5), "timed out: {what}"); std::thread::sleep(Duration::from_millis(2)); }
+}
+fn button(name: &str) -> Option<UiElement> { Some(UiElement { role: "button".into(), name: name.into(), ..Default::default() }) }
+fn click(x: i32) -> Action { Action::Click { x, y: x, button: MouseButton::Left, count: 1 } }
+impl Rig {
+    /// A Claude turn without Claude.
+    fn turn(&self) {
+        lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
+            last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, retried: false });
+        self.rt.begin("t");
+        lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000) });
+    }
+    fn acts(&self) -> usize { lock(&self.fake.log).len() }
+    fn approval(&self) -> Option<u64> { lock(&self.rt.approvals).waiting.as_ref().map(|w| w.0.id) }
+    fn act(&self, v: Value) -> std::thread::JoinHandle<Result<Vec<Value>>> {
+        let rt = self.rt.clone();
+        std::thread::spawn(move || rt.tool("act", json!({"actions": [v]})))
+    }
+}
+fn text(v: &[Value]) -> String { v[0]["text"].as_str().unwrap().to_owned() }
+
+#[test]
+fn typed_command_acts_locally_without_claude() {
+    let r = rig();
+    r.rt.submit("open gmail");
+    until("gmail opens", || r.acts() == 1);
+    assert!(matches!(&lock(&r.fake.log)[0], Action::OpenUrl { url } if url.contains("mail.google.com")));
+    assert!(lock(&r.rt.session).is_none());
+}
+
+#[test]
+fn early_action_is_not_repeated_by_the_final_transcript() {
+    let r = rig();
+    for t in ["open", "open gmail", "open gmail"] { r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: t.into(), audio_lag_ms: 0.0 }); }
+    until("early open", || r.acts() == 1);
+    r.rt.on_voice(VoiceEvent::Final { utterance: 1, text: "open gmail".into(), confidence: 0.9, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
+    std::thread::sleep(Duration::from_millis(60));
+    assert_eq!(r.acts(), 1);
+    // A new utterance is a new request.
+    r.rt.on_voice(VoiceEvent::Final { utterance: 2, text: "open gmail".into(), confidence: 0.9, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
+    until("second open", || r.acts() == 2);
+}
+
+#[test]
+fn a_purchase_waits_for_the_user_and_only_the_right_answer_counts() {
+    let r = rig();
+    r.turn();
+    *lock(&r.fake.element) = button("Buy now");
+    let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
+    until("approval", || r.approval().is_some());
+    let id = r.approval().unwrap();
+    r.rt.answer(id + 999, true);
+    // Someone on a video saying "yes" is not approval either.
+    r.rt.control(Control::Approve, true);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(r.acts(), 0);
+    r.rt.answer(id, true);
+    h.join().unwrap().unwrap();
+    assert_eq!(r.acts(), 1);
+}
+
+#[test]
+fn refusing_stops_the_step() {
+    let r = rig();
+    r.turn();
+    *lock(&r.fake.element) = button("Send");
+    let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
+    until("approval", || r.approval().is_some());
+    r.rt.answer(r.approval().unwrap(), false);
+    assert!(text(&h.join().unwrap().unwrap()).contains("the user said no"));
+    assert_eq!(r.acts(), 0);
+}
+
+#[test]
+fn a_button_that_changes_during_approval_is_not_pressed() {
+    let r = rig();
+    r.turn();
+    *lock(&r.fake.element) = button("Send");
+    let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
+    until("approval", || r.approval().is_some());
+    *lock(&r.fake.element) = button("Delete account");
+    r.rt.answer(r.approval().unwrap(), true);
+    assert!(text(&h.join().unwrap().unwrap()).contains("changed"));
+    assert_eq!(r.acts(), 0);
+}
+
+#[test]
+fn a_task_cannot_click_skyfalls_own_approval_button() {
+    let r = rig();
+    r.turn();
+    assert!(text(&r.act(json!({"kind": "click", "x": 950, "y": 950})).join().unwrap().unwrap()).contains("own window"));
+    assert_eq!(r.acts(), 0);
+}
+
+#[test]
+fn stop_cuts_a_running_action_and_late_calls_from_that_turn_fail() {
+    let r = rig();
+    r.turn();
+    *lock(&r.fake.element) = button("Next");
+    r.fake.slow.store(true, SeqCst);
+    let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
+    until("executing", || lock(&r.events).iter().any(|e| matches!(e, UiEvent::Step { status: StepStatus::Running, .. })));
+    let t = Instant::now();
+    r.rt.stop();
+    assert!(h.join().unwrap().unwrap_err().to_string().contains("stopped"));
+    assert!(t.elapsed() < Duration::from_millis(100), "{:?}", t.elapsed());
+    assert!(r.act(json!({"kind": "click", "x": 5, "y": 5})).join().unwrap().is_err());
+    assert_eq!(r.acts(), 0);
+    assert!(r.fake.released.load(SeqCst) >= 1);
+}
+
+#[test]
+fn interruption_holds_the_task_and_noise_lets_it_continue() {
+    let r = rig();
+    r.turn();
+    *lock(&r.fake.element) = button("Next");
+    r.rt.on_voice(VoiceEvent::Interruption { utterance: 3, latency_ms: 200.0 });
+    let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
+    std::thread::sleep(Duration::from_millis(80));
+    assert_eq!(r.acts(), 0, "nothing may act while the user is talking");
+    // A quick local command still works while the task is held.
+    r.rt.submit("open gmail");
+    until("local command", || r.acts() == 1);
+    r.rt.on_voice(VoiceEvent::Rejected { utterance: 3, reason: "cough".into() });
+    h.join().unwrap().unwrap();
+    assert_eq!(r.acts(), 2);
+}
+
+#[test]
+fn ask_mode_never_acts() {
+    let r = rig();
+    r.rt.set_mode(Mode::Ask);
+    r.rt.submit("open gmail");
+    until("denied", || lock(&r.events).iter().any(|e| matches!(e, UiEvent::Step { status: StepStatus::Denied, .. })));
+    assert_eq!(r.acts(), 0);
+}
+
+#[test]
+fn tools_need_a_running_task_and_screenshot_coordinates_are_mapped() {
+    let r = rig();
+    assert!(r.rt.tool("windows", json!({})).is_err());
+    let shot = Some(Shot { origin: (-1920, 100), scale: 2.0, size: (960, 540) });
+    let mut a = click(10);
+    to_screen(&mut a, shot).unwrap();
+    assert!(matches!(a, Action::Click { x: -1900, y: 120, .. }));
+    assert!(to_screen(&mut click(960), shot).is_err());
+    assert!(to_screen(&mut click(1), None).is_err());
+}
+
+#[test]
+fn screen_bound_tasks_are_not_saved_as_workflows() {
+    let r = rig();
+    assert!(r.rt.save_workflow("x").is_err());
+    lock(&r.rt.inner).done = vec![click(1)];
+    assert!(r.rt.save_workflow("x").is_err());
+    lock(&r.rt.inner).done = vec![Action::Volume { op: VolumeOp::Mute }];
+    r.rt.save_workflow("quiet").unwrap();
+    r.rt.run_workflow("quiet").unwrap();
+    until("replayed", || r.acts() == 1);
+}

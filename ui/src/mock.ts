@@ -1,0 +1,99 @@
+// Development only: stands in for the Rust side in a plain browser. `?s=running|approval|clarify|done|guide&theme=dark`
+import type { Commands, Settings, Snapshot, Step, UiEvent } from './ipc'
+
+const q = new URLSearchParams(location.search)
+const scene = q.get('s')
+const on = new Set<(e: UiEvent) => void>()
+const emit = (e: UiEvent) => on.forEach((f) => f(e))
+
+const settings: Settings = {
+  theme: q.get('theme') ?? 'system', mode: 'execute', model: q.get('model') ?? 'claude-opus-5-6', provider: q.get('provider') ?? 'claude_code',
+  shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', voice_enabled: true, speak_replies: true, screen_capture: true, listen_on_open: true,
+  voice: { model_dir: '', input_device: null, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, voice_rate: 1.1 },
+  blocked_apps: ['1password', 'bitwarden', 'keepass'], private_apps: ['1password', 'bitwarden', 'keepass', 'protonpass'],
+}
+const steps: Step[] = [
+  { id: 1, label: 'Open Downloads', status: 'done', detail: null, ms: 84, tier: 1 },
+  { id: 2, label: 'Search for invoice files', status: 'done', detail: '14 files', ms: 212, tier: 2 },
+  { id: 3, label: 'Create folder Invoices 2026', status: 'unverified', detail: 'The folder did not appear in time', ms: 1530, tier: 3 },
+  { id: 4, label: 'Move acme-1042.pdf', status: scene === 'done' ? 'done' : 'running', detail: null, ms: scene === 'done' ? 61 : null, tier: 3 },
+]
+const task = 'Move this year’s invoices from Downloads into one folder'
+const live = scene === 'running' || scene === 'approval'
+const snapshot: Snapshot = {
+  state: scene === 'running' ? 'executing' : scene === 'approval' ? 'awaiting_approval' : scene === 'done' ? 'completed' : scene === 'listening' ? 'listening' : 'idle',
+  task: live || scene === 'done' ? task : null, listening: scene === 'listening', speaking: false, settings,
+  messages: live || scene === 'done' ? [
+    { id: 1, role: 'user', text: task },
+    { id: 2, role: 'assistant', text: 'I found 14 invoices dated 2026. I am putting them in Downloads\\Invoices 2026.' },
+    { id: 3, role: 'notice', text: 'Windows was slow to show the new folder, so that step is not confirmed.' },
+  ] : [],
+  steps: live || scene === 'done' ? steps : [],
+  approval: scene === 'approval' ? { id: 9, reason: 'This replaces 2 files that already exist', detail: 'Move acme-1042.pdf and acme-1043.pdf to\nC:\\Users\\Sam\\Downloads\\Invoices 2026' } : null,
+}
+let memory = [
+  { kind: 'alias', id: 1, key: 'the deck', value: 'C:\\Work\\Q3 review.pptx' }, { kind: 'alias', id: 2, key: 'music', value: 'Spotify' },
+  { kind: 'workflow', id: 3, key: 'Morning setup', value: '[]' },
+]
+let enrolled = false, hasKey = false, nextId = 100
+const m = (name: string, p50_ms: number, p95_ms: number, p99_ms: number) => ({ name, count: 412, p50_ms, p95_ms, p99_ms, max_ms: p99_ms * 1.4 })
+const wait = (t: number) => new Promise((r) => setTimeout(r, t))
+const state = (s: Snapshot['state'], t: string | null) => emit({ type: 'state', state: s, task: t, listening: false, speaking: false })
+
+const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promise<ReturnType<Commands[K]>> } = {
+  snapshot: () => snapshot,
+  submit: async ({ text }) => {
+    const id = nextId++
+    emit({ type: 'message', id, role: 'user', text, delta: false })
+    state('executing', text)
+    const step = { type: 'step', id, label: text, detail: null, tier: 1 } as const
+    emit({ ...step, status: 'running', ms: null })
+    await wait(300)
+    emit({ ...step, status: 'done', ms: 300 })
+    state('completed', text)
+  },
+  set_listening: ({ on }) => emit({ type: 'state', state: on ? 'listening' : 'idle', task: null, listening: on, speaking: false }),
+  control: ({ op }) => state(op === 'stop' ? 'cancelled' : op === 'pause' ? 'paused' : 'executing', task),
+  approve: ({ id, allow }) => { document.title = `approve:${allow}`; emit({ type: 'approval_closed', id }); state(allow ? 'executing' : 'cancelled', task) },
+  set_panel: () => {}, hide_bar: () => { document.title = 'hidden' }, open_settings: () => {},
+  save_settings: ({ settings }) => emit({ type: 'settings', settings }),
+  memory_list: ({ kind }) => memory.filter((x) => x.kind === kind),
+  memory_put: ({ kind, key, value }) => { const id = nextId++; memory.push({ kind, id, key, value }); return id },
+  memory_delete: ({ id }) => { memory = memory.filter((x) => x.id !== id) },
+  memory_wipe: () => { memory = [] },
+  run_workflow: () => {}, save_workflow: () => {},
+  actions_log: () => steps.map((s, i) => ({ at: Date.UTC(2026, 11, 27, 9, 30, i * 4), label: s.label, status: s.status, origin: i ? 'claude' : 'voice' })),
+  clear_log: () => {},
+  diagnostics: () => ({
+    metrics: [m('dispatch', 12, 38, 71), m('first_partial', 188, 274, 341), m('intent', 0.6, 2.1, 4.8), m('interruption', 96, 160, 204), m('shortcut', 21, 44, 63), m('stop', 3, 9, 14)],
+    cpu_percent: 0.4, memory_mb: 212, voice: { ready: false, model: null, error: 'The speech model is missing. Reinstall Skyfall or set the model folder.' },
+    claude: { found: true, version: '3.0.4', error: null }, stop_shortcut_ok: true,
+    monitors: [{ index: 0, rect: { x: 0, y: 0, w: 2560, h: 1440 }, scale: 1.5, primary: true }, { index: 1, rect: { x: -1920, y: 120, w: 1920, h: 1080 }, scale: 1, primary: false }],
+  }),
+  input_devices: () => [{ id: 'a', name: 'Headset (Jabra Evolve2)' }, { id: 'b', name: 'Microphone Array' }],
+  enroll_voice: async () => { await wait(1500); enrolled = true }, delete_voice: () => { enrolled = false }, voice_enrolled: () => enrolled,
+  set_api_key: () => { hasKey = true }, has_api_key: () => hasKey, clear_api_key: () => { hasKey = false },
+}
+
+export const call = async (cmd: keyof Commands, args: unknown): Promise<any> => api[cmd](args)
+
+export function listen(fn: (e: UiEvent) => void) {
+  on.add(fn)
+  return () => { on.delete(fn) }
+}
+
+if (scene === 'listening') {
+  setTimeout(() => emit({ type: 'partial', text: 'open the quarterly report and move it to the' }), 200)
+  let t = 0
+  setInterval(() => emit({ type: 'level', rms: Math.max(0, Math.sin(t++ / 3) * Math.sin(t / 11)) ** 2 * 0.6 }), 33)
+}
+if (scene === 'clarify') setTimeout(() => emit({ type: 'clarify', question: 'Which report?', options: ['Q3 report.docx', 'Q3 report final.docx', 'Quarterly report 2025.pdf'] }), 100)
+if (scene === 'guide') setTimeout(() => {
+  state('executing', task)
+  emit({ type: 'overlay', marks: [
+    { rect: { x: 80, y: 200, w: 260, h: 90 }, shape: 'box', label: 'Open this menu' },
+    { rect: { x: 1010, y: 300, w: 120, h: 40 }, shape: 'box', label: 'Then choose a printer from the list' },
+    { rect: { x: 560, y: 380, w: 120, h: 40 }, shape: 'arrow', label: 'Click Print' },
+    { rect: { x: 600, y: 4, w: 30, h: 30 }, shape: 'arrow', label: null },
+  ] })
+}, 100)

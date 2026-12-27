@@ -1,0 +1,61 @@
+import { expect, test } from 'vitest'
+import type { Settings, UiEvent } from './ipc'
+import { accelerator, armed, initial, reduce, target, toCss, visible } from './logic'
+
+const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
+const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null, tier: 1 } as const
+
+test('messages stream by id and full text replaces', () => {
+  const a = { type: 'message', id: 7, role: 'assistant' } as const
+  const s = run({ ...a, text: 'Hel', delta: true }, { ...a, text: 'lo', delta: true })
+  expect(s.messages).toEqual([{ id: 7, role: 'assistant', text: 'Hello' }])
+  expect(reduce(s, { ...a, text: 'Hi', delta: false }).messages[0]!.text).toBe('Hi')
+})
+
+test('a step with the same id changes in place', () => {
+  const s = run({ ...step, status: 'running', ms: null }, { ...step, id: 2, status: 'running', ms: null }, { ...step, status: 'unverified', ms: 40 })
+  expect(s.steps.map((x) => [x.id, x.status])).toEqual([[1, 'unverified'], [2, 'running']])
+})
+
+test('only the matching approval closes', () => {
+  const s = run({ type: 'approval', id: 2, reason: 'Deletes a file', detail: 'a.txt' })
+  expect(reduce(s, { type: 'approval_closed', id: 1 }).approval?.id).toBe(2)
+  expect(reduce(s, { type: 'approval_closed', id: 2 }).approval).toBeNull()
+})
+
+test('a user message ends the transcript and the question', () => {
+  const s = run({ type: 'partial', text: 'open' }, { type: 'clarify', question: 'Which?', options: ['A'] }, { type: 'message', id: 1, role: 'user', text: 'open A', delta: false })
+  expect([s.partial, s.clarify]).toEqual(['', null])
+})
+
+test('transcript survives state changes only while listening; level changes nothing', () => {
+  const s = run({ type: 'partial', text: 'open' }, { type: 'state', state: 'listening', task: null, listening: true, speaking: false })
+  expect(s.partial).toBe('open')
+  expect(reduce(s, { type: 'level', rms: 0.4 })).toBe(s)
+  expect(reduce(s, { type: 'state', state: 'idle', task: null, listening: false, speaking: false }).partial).toBe('')
+  expect(reduce(s, { type: 'settings', settings: { theme: 'dark' } as Settings }).settings?.theme).toBe('dark')
+})
+
+test('overlay coordinates: negative origin and mixed scale', () => {
+  expect(toCss({ x: -1800, y: -90, w: 300, h: 150 }, { x: -2560, y: -240 }, 1.5)).toEqual({ x: 760 / 1.5, y: 100, w: 200, h: 100 })
+  expect(toCss({ x: 1930, y: 20, w: 50, h: 50 }, { x: 1920, y: 0 }, 1)).toEqual({ x: 10, y: 20, w: 50, h: 50 })
+  expect(visible(toCss({ x: -100, y: 0, w: 50, h: 50 }, { x: 0, y: 0 }, 1), 1920, 1080)).toBe(false)
+  expect(visible(toCss({ x: -20, y: 0, w: 50, h: 50 }, { x: 0, y: 0 }, 1), 1920, 1080)).toBe(true)
+})
+
+test('approval ignores clicks for the first 400 ms', () => {
+  expect([armed(1000, 1000), armed(1000, 1399), armed(1000, 1400)]).toEqual([false, false, true])
+})
+
+test('shortcut capture', () => {
+  const k = { ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }
+  expect(accelerator({ ...k, ctrlKey: true, altKey: true, code: 'Space' })).toBe('Ctrl+Alt+Space')
+  expect(accelerator({ ...k, metaKey: true, shiftKey: true, code: 'KeyK' })).toBe('Shift+Super+K')
+  expect(accelerator({ ...k, code: 'F9' })).toBe('F9')
+  expect(accelerator({ ...k, shiftKey: true, code: 'KeyA' })).toBeNull()
+  expect(accelerator({ ...k, ctrlKey: true, code: 'ControlLeft' })).toBeNull()
+})
+
+test('metric targets', () => {
+  expect(['shortcut_to_bar', 'first_partial', 'intent', 'dispatch', 'stop', 'other'].map(target)).toEqual([50, 300, 100, 100, 100, null])
+})

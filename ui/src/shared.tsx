@@ -1,0 +1,112 @@
+import { useEffect, useId, useReducer, useRef, useState, type InputHTMLAttributes } from 'react'
+import { call, onUiEvent, type Mode, type Settings, type StepStatus, type UiEvent } from './ipc'
+import { initial, reduce } from './logic'
+
+/** Skyfall's live state. `onEvent` also sees every event except the 30-per-second level. */
+export function useSkyfall(onEvent?: (e: UiEvent) => void) {
+  const [s, dispatch] = useReducer(reduce, initial)
+  const [error, setError] = useState('')
+  const settings = useRef(s.settings)
+  settings.current = s.settings
+  const cb = useRef(onEvent)
+  cb.current = onEvent
+
+  const run = (p: Promise<unknown>) => p.then(() => (setError(''), true), (e) => (setError(String(e)), false))
+
+  useEffect(() => {
+    let off = () => {}
+    let dead = false
+    // shortcut: a message delta sent while the snapshot loads may show twice; add a sequence number if that is ever seen.
+    let queue: UiEvent[] | null = []
+    const apply = (e: UiEvent) => { dispatch(e); cb.current?.(e) }
+    run((async () => {
+      const un = await onUiEvent((e) => { if (e.type !== 'level') queue ? queue.push(e) : apply(e) })
+      if (dead) return un()
+      off = un
+      try {
+        const snapshot = await call('snapshot')
+        dispatch({ type: 'snapshot', snapshot })
+        if (snapshot.approval) cb.current?.({ type: 'approval', ...snapshot.approval })
+      } finally {
+        queue.forEach(apply)
+        queue = null
+      }
+    })())
+    return () => { dead = true; off() }
+  }, [])
+
+  useEffect(() => { if (s.settings) document.documentElement.dataset.theme = s.settings.theme }, [s.settings?.theme])
+
+  async function save(patch: Partial<Settings>) {
+    const old = settings.current
+    if (!old) return
+    const next = { ...old, ...patch }
+    settings.current = next
+    dispatch({ type: 'settings', settings: next })
+    if (!(await run(call('save_settings', { settings: next })))) dispatch({ type: 'settings', settings: old })
+  }
+  return { s, save, run, error, setError }
+}
+
+export type Run = ReturnType<typeof useSkyfall>['run']
+
+/** Glyphs from Segoe Fluent Icons, which ships with Windows 11. */
+const GLYPHS = {
+  mic: '\ue720', pause: '\ue769', play: '\ue768', stop: '\ue71a', down: '\ue70d', up: '\ue70e', settings: '\ue713', close: '\ue711', remove: '\ue74d',
+}
+export const Icon = ({ name }: { name: keyof typeof GLYPHS }) => <span className="icon" aria-hidden="true">{GLYPHS[name]}</span>
+
+export const STATUS: Record<StepStatus, string> = {
+  running: 'Running', done: 'Done', unverified: 'Not confirmed', failed: 'Failed', denied: 'Denied', cancelled: 'Stopped',
+}
+export const MODES: [Mode, string][] = [['ask', 'Ask'], ['guide', 'Guide'], ['execute', 'Execute'], ['workflow', 'Workflow']]
+
+export function Segment<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  const name = useId()
+  return (
+    <div className="segment" role="radiogroup" aria-label={label}>
+      {options.map(([v, text]) => (
+        <label key={v}><input type="radio" name={name} checked={v === value} onChange={() => onChange(v)} /><span>{text}</span></label>
+      ))}
+    </div>
+  )
+}
+
+/** Text input that saves on Enter or when focus leaves, not on every key. */
+export function Text({ value, onCommit, ...rest }: { value: string; onCommit: (v: string) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value'>) {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => setDraft(value), [value])
+  const commit = () => (draft.trim() ? draft.trim() !== value && onCommit(draft.trim()) : setDraft(value))
+  return <input type="text" spellCheck={false} {...rest} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />
+}
+
+const MODELS = [['claude-opus-5-6', 'Opus 5.6'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']]
+
+export function ModelPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [editing, setEditing] = useState(false)
+  const custom = editing || !MODELS.some(([id]) => id === value)
+  return (
+    <span className="row">
+      <select aria-label="Model" value={custom ? '' : value} onChange={(e) => { setEditing(!e.target.value); if (e.target.value) onChange(e.target.value) }}>
+        {MODELS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        <option value="">Custom</option>
+      </select>
+      {custom && <Text aria-label="Custom model name" size={18} value={value} autoFocus={editing} onCommit={(v) => { setEditing(false); onChange(v) }} />}
+    </span>
+  )
+}
+
+/** A destructive action that asks once, in place. */
+export function Confirm({ label, ask, action, onConfirm, children }: { label: string; ask: string; action: string; onConfirm: () => void; children?: React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const close = () => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus()) }
+  if (!open) return <button ref={trigger} type="button" className={children ? 'quiet' : ''} aria-label={label} title={children ? label : undefined} onClick={() => setOpen(true)}>{children ?? label}</button>
+  return (
+    <span className="row confirm" role="group" aria-label={ask} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close() } }}>
+      <span>{ask}</span>
+      <button type="button" autoFocus onClick={close}>Cancel</button>
+      <button type="button" className="danger" onClick={() => { close(); onConfirm() }}>{action}</button>
+    </span>
+  )
+}

@@ -1,0 +1,129 @@
+// Mirrors crates/skyfall-core/src/ui.rs and the Tauri commands in app/.
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+
+export type TaskState =
+  | 'idle' | 'listening' | 'interpreting' | 'preparing' | 'executing' | 'paused'
+  | 'awaiting_approval' | 'recovering' | 'completed' | 'failed' | 'cancelled'
+export type Mode = 'ask' | 'guide' | 'execute' | 'workflow'
+export type StepStatus = 'running' | 'done' | 'unverified' | 'failed' | 'denied' | 'cancelled'
+export type Rect = { x: number; y: number; w: number; h: number }
+export type Mark = { rect: Rect; shape: string; label: string | null }
+export type Monitor = { index: number; rect: Rect; scale: number; primary: boolean }
+
+export type VoiceConfig = {
+  model_dir: string
+  input_device: string | null
+  sensitivity: number
+  secondary_enabled: boolean
+  verify_speaker: boolean
+  voice_rate: number
+}
+export type Settings = {
+  theme: string
+  mode: Mode
+  model: string
+  provider: string
+  shortcut: string
+  stop_shortcut: string
+  voice_enabled: boolean
+  speak_replies: boolean
+  screen_capture: boolean
+  listen_on_open: boolean
+  voice: VoiceConfig
+  blocked_apps: string[]
+  private_apps: string[]
+}
+
+export type Message = { id: number; role: 'user' | 'assistant' | 'notice'; text: string }
+export type Step = { id: number; label: string; status: StepStatus; detail: string | null; ms: number | null; tier: number }
+export type Approval = { id: number; reason: string; detail: string }
+export type Clarify = { question: string; options: string[] }
+
+export type UiEvent =
+  | { type: 'state'; state: TaskState; task: string | null; listening: boolean; speaking: boolean }
+  | { type: 'partial'; text: string }
+  | ({ type: 'message'; delta: boolean } & Message)
+  | ({ type: 'step' } & Step)
+  | ({ type: 'approval' } & Approval)
+  | { type: 'approval_closed'; id: number }
+  | ({ type: 'clarify' } & Clarify)
+  | { type: 'level'; rms: number }
+  | { type: 'overlay'; marks: Mark[] }
+  | { type: 'settings'; settings: Settings }
+
+export type Snapshot = {
+  state: TaskState
+  task: string | null
+  listening: boolean
+  speaking: boolean
+  settings: Settings
+  messages: Message[]
+  steps: Step[]
+  approval: Approval | null
+}
+export type MemoryItem = { id: number; key: string; value: string }
+/** `at` is Unix milliseconds. */
+export type LogEntry = { at: number; label: string; status: StepStatus; origin: string }
+export type Summary = { name: string; count: number; p50_ms: number; p95_ms: number; p99_ms: number; max_ms: number }
+export type Diagnostics = {
+  metrics: Summary[]
+  cpu_percent: number
+  memory_mb: number
+  voice: { ready: boolean; model: string | null; error: string | null }
+  claude: { found: boolean; version: string | null; error: string | null }
+  stop_shortcut_ok: boolean
+  monitors: Monitor[]
+}
+
+export type Commands = {
+  snapshot(): Snapshot
+  submit(a: { text: string }): void
+  set_listening(a: { on: boolean }): void
+  control(a: { op: 'pause' | 'resume' | 'stop' }): void
+  approve(a: { id: number; allow: boolean }): void
+  set_panel(a: { open: boolean }): void
+  hide_bar(): void
+  open_settings(): void
+  save_settings(a: { settings: Settings }): void
+  memory_list(a: { kind: string }): MemoryItem[]
+  memory_put(a: { kind: string; key: string; value: string }): number
+  memory_delete(a: { id: number }): void
+  memory_wipe(): void
+  run_workflow(a: { name: string }): void
+  save_workflow(a: { name: string }): void
+  actions_log(a: { limit: number }): LogEntry[]
+  clear_log(): void
+  diagnostics(): Diagnostics
+  input_devices(): { id: string; name: string }[]
+  enroll_voice(): void
+  delete_voice(): void
+  voice_enrolled(): boolean
+  set_api_key(a: { key: string }): void
+  has_api_key(): boolean
+  clear_api_key(): void
+}
+
+const mock = import.meta.env.DEV && !('__TAURI_INTERNALS__' in globalThis) ? import('./mock') : null
+
+export async function call<K extends keyof Commands>(cmd: K, ...[args]: Parameters<Commands[K]>): Promise<ReturnType<Commands[K]>> {
+  if (import.meta.env.DEV && mock) return (await mock).call(cmd, args)
+  return invoke(cmd, args)
+}
+
+export async function onUiEvent(fn: (e: UiEvent) => void): Promise<() => void> {
+  if (import.meta.env.DEV && mock) return (await mock).listen(fn)
+  return listen<UiEvent>('skyfall', (e) => fn(e.payload))
+}
+
+export type Point = { x: number; y: number }
+
+/** Physical virtual-desktop position of this window, re-reported when it moves. */
+export async function watchOrigin(fn: (p: Point) => void): Promise<() => void> {
+  if (import.meta.env.DEV && mock) return fn({ x: 0, y: 0 }), () => {}
+  const w = getCurrentWindow()
+  const off = await w.onMoved((e) => fn(e.payload))
+  fn(await w.innerPosition())
+  return off
+}

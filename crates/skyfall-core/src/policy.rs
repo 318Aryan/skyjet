@@ -62,8 +62,8 @@ pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permiss
     let deny = |r: &str| Verdict::Deny { reason: r.into() };
     let ask = |r: String| Verdict::Approve { reason: r };
 
-    if matches!(mode, Mode::Ask | Mode::Guide) && origin != Origin::User {
-        return deny("this mode only looks and explains; it does not act");
+    if matches!(mode, Mode::Ask | Mode::Guide) {
+        return deny("Ask and Guide modes only look and explain. Switch to Execute mode to act");
     }
     if let OpenUrl { url } = a && !web_url(url) { return deny("only http and https links can be opened"); }
     if let Some(w) = &t.window && origin != Origin::User && perms.blocked_apps.contains(&w.app) {
@@ -88,6 +88,8 @@ pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permiss
         if t.element.as_ref().is_some_and(|e| e.is_password) { return deny("Skyfall never types into or operates password fields"); }
     }
     match a {
+        // A hijacked model could leak what it read by putting it in a link.
+        OpenUrl { url } if url.len() > 200 || url.split('/').nth(2).is_some_and(|h| h.contains('@')) => ask(format!("Open this unusual link: {url}")),
         DeletePath { path, .. } => ask(format!("Move {path} to the Recycle Bin")),
         MovePath { from, to } => ask(format!("Move {from} to {to}")),
         Window { op: WindowOp::Close, .. } => ask(format!("Close the window{}", on(&t.window))),
@@ -185,6 +187,14 @@ mod tests {
         let perms = Permissions { blocked_apps: vec!["keepass".into()] };
         assert!(denies(judge(&click(), Origin::Agent, Mode::Execute, &at("keepass", "db", "button", "ok"), &perms)));
         assert!(denies(judge(&Action::PreviousWindow, Origin::Agent, Mode::Ask, &Target::default(), &perms)));
+    }
+
+    #[test]
+    fn long_links_from_a_model_need_approval() {
+        let u = |url: String| agent(Action::OpenUrl { url }, &Target::default());
+        assert_eq!(u("https://github.com/tauri-apps/tauri".into()), Verdict::Allow);
+        assert!(asks(u(format!("https://evil.example/?d={}", "x".repeat(300)))));
+        assert!(asks(u("https://google.com@evil.example/".into())));
     }
 
     #[test]

@@ -1,0 +1,128 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// The MCP tool schema is one large json! literal.
+#![recursion_limit = "256"]
+mod claude;
+mod commands;
+mod mcp;
+mod runtime;
+mod shell;
+
+use runtime::{Hooks, Runtime, Voice};
+use skyfall_core::{Desktop, VoiceEvent};
+use skyfall_voice::VoiceEngine;
+use skyfall_win::{WinDesktop, hotkeys::StopThread};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use tauri::{Emitter, Manager};
+
+pub struct App {
+    pub rt: Arc<Runtime>,
+    pub voice: Arc<OnceLock<Arc<VoiceEngine>>>,
+    pub voice_status: Arc<Mutex<serde_json::Value>>,
+    pub stop: Mutex<Option<StopThread>>,
+}
+
+struct VoiceLink(Arc<VoiceEngine>);
+impl Voice for VoiceLink {
+    fn set_listening(&self, on: bool) { self.0.set_listening(on) }
+    fn set_busy(&self, on: bool) { self.0.set_busy(on) }
+    fn set_vocabulary(&self, words: Vec<String>) { self.0.set_vocabulary(words) }
+    fn set_endpoint_hint(&self, complete: bool) { self.0.set_endpoint_hint(complete) }
+    fn speak(&self, text: &str) { self.0.speak(text) }
+    fn stop_speaking(&self) { self.0.stop_speaking() }
+    fn verifies_speaker(&self) -> bool { self.0.verifies_speaker() }
+}
+
+fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--mcp") {
+        if let Err(e) = mcp::bridge() { eprintln!("{e:#}"); std::process::exit(1); }
+        return;
+    }
+    skyfall_win::set_dpi_aware();
+    let r = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| shell::show_bar(app)))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .setup(|app| Ok(setup(app.handle())?))
+        .invoke_handler(tauri::generate_handler![
+            commands::snapshot, commands::submit, commands::set_listening, commands::control, commands::approve, commands::set_panel, commands::hide_bar,
+            commands::open_settings, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
+            commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
+            commands::enroll_voice, commands::delete_voice, commands::voice_enrolled, commands::set_api_key, commands::has_api_key, commands::clear_api_key,
+            commands::claude_sign_in,
+        ])
+        .on_window_event(|w, e| {
+            // Closing the bar hides it; the tray keeps Skyfall running.
+            if w.label() == "bar" && let tauri::WindowEvent::CloseRequested { api, .. } = e { api.prevent_close(); shell::hide_bar(w.app_handle()); }
+        })
+        .build(tauri::generate_context!())
+        .map(|app| app.run(|_, e| if let tauri::RunEvent::ExitRequested { api, code: None, .. } = e { api.prevent_exit() }));
+    if let Err(e) = r { tracing::error!("fatal: {e}"); std::process::exit(1); }
+}
+
+fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
+    let data = app.path().app_local_data_dir()?;
+    std::fs::create_dir_all(&data)?;
+    let log = std::fs::File::create(data.join("skyfall.log"))?;
+    tracing_subscriber::fmt().with_ansi(false).with_writer(Mutex::new(log))
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("SKYFALL_LOG").unwrap_or_else(|_| "info".into())).init();
+
+    let store = Arc::new(skyfall_brain::Store::open(&data.join("skyfall.db"))?);
+    let desktop = WinDesktop::new()?;
+    let (h1, h2, d2) = (app.clone(), app.clone(), desktop.clone());
+    let hooks = Hooks {
+        emit: Box::new(move |e| { shell::on_event(&h1, &e); let _ = h1.emit("skyfall", e); }),
+        own_rects: Box::new(move || shell::own_rects(&h2)),
+        since_user_input: Box::new(move || d2.since_user_input()),
+        api_key: Box::new(commands::read_key),
+    };
+    let endpoint = Arc::new(mcp::Endpoint::random()?);
+    let rt = Runtime::new(desktop.clone() as Arc<dyn Desktop>, store, endpoint.clone(), hooks)?;
+
+    let serve = rt.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = mcp::serve(endpoint, serve.clone()).await { serve.say("notice", &format!("Claude tools are unavailable: {e:#}")); }
+    });
+    // App discovery finishes in the background.
+    let r2 = rt.clone();
+    desktop.on_apps_changed(move || r2.refresh_brain());
+
+    let state = App { rt: rt.clone(), voice: Arc::default(), voice_status: Arc::new(Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null}))), stop: Mutex::new(None) };
+    let (slot, status) = (state.voice.clone(), state.voice_status.clone());
+    app.manage(state);
+    shell::build(app)?;
+    if rt.settings().voice_enabled { std::thread::spawn(move || start_voice(rt, data, slot, status)); }
+    Ok(())
+}
+
+pub fn model_dir(configured: &str, data: &std::path::Path) -> Option<PathBuf> {
+    let beside = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("models")));
+    [(!configured.is_empty()).then(|| configured.into()), Some(data.join("models")), beside, option_env!("SKYFALL_DEV_MODELS").map(Into::into)]
+        .into_iter().flatten().find(|p: &PathBuf| p.is_dir())
+}
+
+fn start_voice(rt: Arc<Runtime>, data: PathBuf, slot: Arc<OnceLock<Arc<VoiceEngine>>>, status: Arc<Mutex<serde_json::Value>>) {
+    let set = |v| *status.lock().unwrap_or_else(|e| e.into_inner()) = v;
+    let mut cfg = rt.settings().voice;
+    let Some(dir) = model_dir(&cfg.model_dir, &data) else {
+        let m = format!("speech models are not installed. Run scripts\\get-models.ps1, which puts them in {}", data.join("models").display());
+        set(serde_json::json!({"ready": false, "model": null, "error": m}));
+        rt.say("notice", &format!("Voice is off: {m}. Typing works."));
+        return;
+    };
+    cfg.model_dir = dir.to_string_lossy().into_owned();
+    let (tx, rx) = mpsc::channel::<VoiceEvent>();
+    match VoiceEngine::start(cfg, move |e| { let _ = tx.send(e); }) {
+        Ok(v) => {
+            let v = Arc::new(v);
+            let _ = slot.set(v.clone());
+            let _ = rt.voice.set(Arc::new(VoiceLink(v)));
+            rt.refresh_brain();
+            set(serde_json::json!({"ready": true, "model": skyfall_voice::MODEL_NAME, "error": null}));
+            for e in rx { rt.on_voice(e); }
+        }
+        Err(e) => {
+            set(serde_json::json!({"ready": false, "model": null, "error": format!("{e:#}")}));
+            rt.say("notice", &format!("Voice is off: {e:#}. Typing works."));
+        }
+    }
+}
