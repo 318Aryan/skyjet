@@ -23,7 +23,7 @@ impl Desktop for Fake {
     fn release_inputs(&self) { self.released.fetch_add(1, SeqCst); }
 }
 
-struct Rig { rt: Arc<Runtime>, fake: Arc<Fake>, events: Arc<Mutex<Vec<UiEvent>>>, _dir: Dir }
+struct Rig { own_focused: Arc<AtomicBool>, rt: Arc<Runtime>, fake: Arc<Fake>, events: Arc<Mutex<Vec<UiEvent>>>, _dir: Dir }
 struct Dir(std::path::PathBuf);
 impl Drop for Dir { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
 
@@ -35,15 +35,18 @@ fn rig() -> Rig {
     *lock(&fake.windows) = vec![WindowInfo { hwnd: 7, app: "chrome".into(), title: "Shop".into(), rect: Rect { x: 0, y: 0, w: 1000, h: 1000 }, foreground: true, pid: 1, minimized: false }];
     let events = Arc::new(Mutex::new(vec![]));
     let sink = events.clone();
+    let own_focused = Arc::new(AtomicBool::new(false));
+    let own = own_focused.clone();
     let hooks = Hooks {
         emit: Box::new(move |e| lock(&sink).push(e)),
         own_rects: Box::new(|| vec![Rect { x: 900, y: 900, w: 100, h: 100 }]),
+        own_focused: Box::new(move || own.load(SeqCst)),
         since_user_input: Box::new(|| None),
         api_key: Box::new(|| None),
     };
     let store = Arc::new(Store::open(&dir.join("t.db")).unwrap());
     let rt = Runtime::new(fake.clone(), store, Arc::new(crate::mcp::Endpoint::random().unwrap()), hooks).unwrap();
-    Rig { rt, fake, events, _dir: Dir(dir) }
+    Rig { own_focused, rt, fake, events, _dir: Dir(dir) }
 }
 fn until(what: &str, f: impl Fn() -> bool) {
     let t = Instant::now();
@@ -173,6 +176,15 @@ fn interruption_holds_the_task_and_noise_lets_it_continue() {
     r.rt.on_voice(VoiceEvent::Rejected { utterance: 3, reason: "cough".into() });
     h.join().unwrap().unwrap();
     assert_eq!(r.acts(), 2);
+}
+
+#[test]
+fn a_command_typed_into_the_bar_goes_to_the_app_behind_it() {
+    let r = rig();
+    r.own_focused.store(true, SeqCst);
+    let copy = Action::Hotkey { keys: vec!["ctrl".into(), "c".into()] };
+    r.rt.perform(&copy, Origin::User, &r.rt.user_gate.permit(), "Copy".into(), 1, None).unwrap();
+    assert!(matches!(lock(&r.fake.log).as_slice(), [Action::FocusWindow { hwnd: 7, .. }, Action::Hotkey { .. }]));
 }
 
 #[test]

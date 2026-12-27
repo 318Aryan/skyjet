@@ -1,0 +1,157 @@
+//! Screenshots. GDI rather than Windows.Graphics.Capture: no capture border, no per-shot GPU session.
+use crate::win;
+use anyhow::{Result, anyhow, ensure};
+use jpeg_encoder::{ColorType, Encoder};
+use skyfall_core::{Monitor, Rect, Screenshot, ShotTarget};
+use std::time::Duration;
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, RECT},
+    Graphics::Gdi::*,
+    Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow},
+    UI::{HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI}, WindowsAndMessaging::{IsHungAppWindow, IsWindow, MONITORINFOF_PRIMARY, PW_RENDERFULLCONTENT}},
+};
+use windows::core::BOOL;
+
+unsafe extern "system" fn collect(m: HMONITOR, _: HDC, _: *mut RECT, out: LPARAM) -> BOOL {
+    unsafe { (*(out.0 as *mut Vec<HMONITOR>)).push(m) };
+    true.into()
+}
+
+pub fn monitors() -> Vec<Monitor> {
+    let mut found: Vec<HMONITOR> = vec![];
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(collect), LPARAM(&raw mut found as isize)) };
+    found.into_iter().filter_map(|m| {
+        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let (mut dx, mut dy) = (96, 96);
+        unsafe {
+            if !GetMonitorInfoW(m, &mut mi).as_bool() { return None; }
+            let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+        }
+        Some((win::rect(mi.rcMonitor), dx as f32 / 96.0, mi.dwFlags & MONITORINFOF_PRIMARY != 0))
+    }).enumerate().map(|(i, (rect, scale, primary))| Monitor { index: i as u32, rect, scale, primary }).collect()
+}
+
+struct ScreenDc(HDC);
+impl Drop for ScreenDc { fn drop(&mut self) { unsafe { ReleaseDC(None, self.0) }; } }
+
+/// A top-down 32-bit bitmap that GDI can draw into.
+struct Canvas { dc: HDC, bitmap: HBITMAP, old: HGDIOBJ, bits: *const u8, w: i32, h: i32 }
+impl Canvas {
+    fn new(w: i32, h: i32) -> Result<Self> {
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        unsafe {
+            let bitmap = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
+            let dc = CreateCompatibleDC(None);
+            Ok(Self { dc, bitmap, old: SelectObject(dc, bitmap.into()), bits: bits.cast(), w, h })
+        }
+    }
+    fn black(&self, r: Rect) { let _ = unsafe { PatBlt(self.dc, r.x, r.y, r.w, r.h, BLACKNESS) }; }
+    fn pixels(&self) -> &[u8] {
+        unsafe { let _ = GdiFlush(); std::slice::from_raw_parts(self.bits, (self.w * self.h * 4) as usize) }
+    }
+}
+impl Drop for Canvas {
+    fn drop(&mut self) { unsafe { SelectObject(self.dc, self.old); let _ = DeleteDC(self.dc); let _ = DeleteObject(self.bitmap.into()); } }
+}
+
+/// "Proton Pass" and "protonpass" are the same app.
+fn key(app: &str) -> String { app.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() }
+
+/// A window whose app cannot be determined counts as private.
+fn is_private(h: HWND, excluded: &[String]) -> bool {
+    win::owner(h).1.is_none_or(|a| excluded.iter().any(|e| key(e) == key(&a)))
+}
+
+/// Areas of private windows, ignoring that something may cover them. Includes their menus and pop-ups.
+fn private_areas(excluded: &[String]) -> Vec<Rect> {
+    if excluded.is_empty() { return vec![]; }
+    win::top_level().into_iter().filter(|h| win::shown(*h) && !win::minimized(*h) && is_private(*h, excluded)).map(win::raw_rect).collect()
+}
+
+fn fit(w: i32, h: i32, max_edge: u32) -> (i32, i32) {
+    let max = max_edge.clamp(1, 32_000) as i32;
+    let edge = w.max(h);
+    if edge <= max { return (w, h); }
+    let s = |v: i32| ((v as i64 * max as i64 + edge as i64 / 2) / edge as i64).max(1) as i32;
+    (s(w), s(h))
+}
+
+/// Encodes the part of `from` starting at (x, y) that covers `area` on screen.
+fn finish(from: &Canvas, x: i32, y: i32, area: Rect, max_edge: u32) -> Result<Screenshot> {
+    let (w, h) = fit(area.w, area.h, max_edge);
+    let small = Canvas::new(w, h)?;
+    unsafe {
+        SetStretchBltMode(small.dc, HALFTONE);
+        ensure!(StretchBlt(small.dc, 0, 0, w, h, Some(from.dc), x, y, area.w, area.h, SRCCOPY).as_bool(), "could not scale the screenshot");
+    }
+    let mut jpeg = Vec::with_capacity((w * h / 4) as usize);
+    Encoder::new(&mut jpeg, 80).encode(small.pixels(), w as u16, h as u16, ColorType::Bgra)?;
+    Ok(Screenshot { jpeg, width: w as u32, height: h as u32, origin: (area.x, area.y), scale: area.w as f32 / w as f32 })
+}
+
+fn monitor(index: u32, max_edge: u32, excluded: &[String]) -> Result<Screenshot> {
+    let area = monitors().into_iter().find(|m| m.index == index).ok_or_else(|| anyhow!("there is no monitor {index}"))?.rect;
+    let full = Canvas::new(area.w, area.h)?;
+    let mut private = private_areas(excluded);
+    {
+        let screen = ScreenDc(unsafe { GetDC(None) });
+        unsafe { BitBlt(full.dc, 0, 0, area.w, area.h, Some(screen.0), area.x, area.y, SRCCOPY) }.map_err(|_| anyhow!("Windows refused the screenshot; the screen may be locked"))?;
+    }
+    // Looked up on both sides of the copy, in case a private window moved meanwhile.
+    private.extend(private_areas(excluded));
+    for r in private { full.black(Rect { x: r.x - area.x, y: r.y - area.y, ..r }); }
+    finish(&full, 0, 0, area, max_edge)
+}
+
+fn window(h: HWND, max_edge: u32, excluded: &[String]) -> Result<Screenshot> {
+    ensure!(unsafe { IsWindow(Some(h)) }.as_bool(), "that window no longer exists");
+    ensure!(!win::minimized(h), "that window is minimized");
+    ensure!(!unsafe { IsHungAppWindow(h) }.as_bool(), "that window is not responding");
+    let (outer, area) = (win::raw_rect(h), win::frame(h));
+    ensure!(area.w > 0 && area.h > 0, "that window has no visible area");
+    let full = Canvas::new(outer.w, outer.h)?;
+    if excluded.is_empty() || !is_private(h, excluded) {
+        ensure!(unsafe { PrintWindow(h, full.dc, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)) }.as_bool(), "that window could not be captured");
+    }
+    finish(&full, area.x - outer.x, area.y - outer.y, area, max_edge)
+}
+
+pub fn take(target: ShotTarget, max_edge: u32, excluded: &[String]) -> Result<Screenshot> {
+    let excluded = excluded.to_vec();
+    crate::timed(Duration::from_secs(4), "the screenshot took too long", move || match target {
+        ShotTarget::Monitor { index } => monitor(index, max_edge, &excluded),
+        ShotTarget::Window { hwnd } => window(win::hwnd(hwnd), max_edge, &excluded),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fit_keeps_shape_and_never_enlarges() {
+        assert_eq!(fit(1920, 1080, 1568), (1568, 882));
+        assert_eq!(fit(1080, 1920, 960), (540, 960));
+        assert_eq!(fit(800, 600, 1568), (800, 600));
+        assert_eq!(fit(4000, 1, 100), (100, 1));
+    }
+
+    #[test]
+    fn private_app_names_match_loosely() {
+        assert_eq!(key("Proton Pass"), key("protonpass"));
+        assert_ne!(key("keepass"), key("keepassxc"));
+    }
+
+    #[test]
+    fn canvas_blackout_uses_offsets() {
+        let c = Canvas::new(4, 2).unwrap();
+        let _ = unsafe { PatBlt(c.dc, 0, 0, 4, 2, WHITENESS) };
+        c.black(Rect { x: 2, y: -5, w: 10, h: 6 });
+        let lit: Vec<bool> = c.pixels().chunks(4).map(|p| p[0] != 0).collect();
+        assert_eq!(lit, [true, true, false, false, true, true, true, true]);
+    }
+}

@@ -1,0 +1,412 @@
+//! UI Automation on a worker thread that is abandoned and replaced when an app hangs it.
+use crate::win;
+use anyhow::{Result, anyhow, bail, ensure};
+use skyfall_core::{Permit, Rect, UiElement};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, PoisonError, atomic::{AtomicBool, Ordering::SeqCst}, mpsc::{RecvTimeoutError, Sender, channel}},
+    time::{Duration, Instant},
+};
+use windows::Win32::{
+    Foundation::POINT,
+    System::{
+        Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
+        Ole::{SafeArrayDestroy, SafeArrayGetElement, SafeArrayGetLBound, SafeArrayGetUBound},
+        Variant::VARIANT,
+    },
+    UI::Accessibility::*,
+};
+use windows::core::{BSTR, Interface};
+
+const MAX_ELEMENTS: usize = 400;
+/// Stops very large pages; what was found so far is still returned.
+const INSPECT_BUDGET: Duration = Duration::from_millis(1500);
+const MAX_VALUE: usize = 500;
+const MAX_TEXT: i32 = 100_000;
+
+type Job = Box<dyn FnOnce(&mut State) + Send>;
+struct Worker { jobs: Sender<Job>, generation: u64 }
+pub struct Uia(Mutex<Worker>);
+
+struct Seen { element: IUIAutomationElement, runtime_id: Vec<i32>, name: String }
+struct State { auto: IUIAutomation, cache: IUIAutomationCacheRequest, visible: IUIAutomationCondition, walker: IUIAutomationTreeWalker, seen: HashMap<i64, Vec<Seen>> }
+
+/// Set once the caller stopped waiting, so that a late worker does not act behind its back.
+#[derive(Clone)]
+struct Live { permit: Permit, abandoned: Arc<AtomicBool> }
+impl Live {
+    fn check(&self) -> Result<()> {
+        self.permit.check()?;
+        ensure!(!self.abandoned.load(SeqCst), "too late");
+        Ok(())
+    }
+}
+
+/// How an element was operated.
+pub enum Acted {
+    Done { verified: bool, detail: String },
+    /// No usable pattern: do it with the mouse or keyboard at this point.
+    ByHand { at: (i32, i32), name: String },
+}
+
+fn spawn(generation: u64) -> Worker {
+    let (jobs, rx) = channel::<Job>();
+    std::thread::spawn(move || {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        match State::new() {
+            // Ends when the sender is replaced, or when the process does.
+            Ok(mut s) => while let Ok(job) = rx.recv() { job(&mut s); },
+            Err(e) => tracing::error!("UI Automation is unavailable: {e:#}"),
+        }
+    });
+    Worker { jobs, generation }
+}
+
+impl Uia {
+    pub fn new() -> Self { Self(Mutex::new(spawn(0))) }
+
+    fn call<T: Send + 'static>(&self, limit: Duration, f: impl FnOnce(&mut State) -> Result<T> + Send + 'static) -> Result<T> {
+        let (tx, rx) = channel();
+        let generation = {
+            let w = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let _ = w.jobs.send(Box::new(move |s| { let _ = tx.send(f(s)); }));
+            w.generation
+        };
+        rx.recv_timeout(limit).unwrap_or_else(|e| {
+            let mut w = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if w.generation == generation { *w = spawn(generation + 1); }
+            bail!(match e {
+                RecvTimeoutError::Timeout => "the app did not answer UI Automation in time",
+                RecvTimeoutError::Disconnected => "UI Automation failed; try again",
+            })
+        })
+    }
+
+    fn act<T: Send + 'static>(&self, permit: &Permit, f: impl FnOnce(&mut State, &Live) -> Result<T> + Send + 'static) -> Result<T> {
+        let live = Live { permit: permit.clone(), abandoned: Arc::default() };
+        let theirs = live.clone();
+        let r = self.call(Duration::from_secs(5), move |s| f(s, &theirs));
+        live.abandoned.store(true, SeqCst);
+        r
+    }
+
+    pub fn inspect(&self, hwnd: i64) -> Result<Vec<UiElement>> { self.call(Duration::from_secs(5), move |s| s.inspect(hwnd)) }
+
+    pub fn at(&self, x: i32, y: i32) -> Result<Option<UiElement>> {
+        self.call(Duration::from_secs(2), move |s| unsafe {
+            let e = s.auto.ElementFromPointBuildCache(POINT { x, y }, &s.cache)?;
+            Ok(Some(describe(&s.actionable(e), 0, 0)))
+        })
+    }
+
+    pub fn focused(&self) -> Result<Option<UiElement>> {
+        self.call(Duration::from_secs(2), |s| Ok(unsafe { s.auto.GetFocusedElementBuildCache(&s.cache) }.ok().map(|e| describe(&e, 0, 0))))
+    }
+
+    pub fn selected_text(&self) -> Result<Option<String>> {
+        self.call(Duration::from_secs(2), |s| unsafe {
+            let Some((_, pattern)) = s.focused_text_pattern() else { return Ok(None) };
+            let ranges = pattern.GetSelection()?;
+            let mut out = vec![];
+            for i in 0..ranges.Length()? { out.push(ranges.GetElement(i)?.GetText(MAX_TEXT)?.to_string()); }
+            Ok(Some(out.join("\n")).filter(|t| !t.is_empty()))
+        })
+    }
+
+    /// Text of the focused field, to confirm that typing arrived. None when it cannot or must not be read.
+    pub fn focused_text(&self) -> Option<String> {
+        self.call(Duration::from_secs(1), |s| unsafe {
+            if let Some((_, p)) = s.focused_text_pattern() { return Ok(Some(p.DocumentRange()?.GetText(MAX_TEXT)?.to_string())); }
+            let e = s.auto.GetFocusedElement()?;
+            if e.CurrentIsPassword()?.as_bool() { return Ok(None); }
+            Ok(e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|v| v.CurrentValue()).ok().map(|v| v.to_string()))
+        }).ok().flatten()
+    }
+
+    pub fn is_focused(&self, hwnd: i64, id: u32) -> bool {
+        self.call(Duration::from_secs(1), move |s| unsafe {
+            let (e, _) = s.recheck(hwnd, id)?;
+            Ok(s.auto.CompareElements(&e, &s.auto.GetFocusedElement()?)?.as_bool())
+        }).unwrap_or(false)
+    }
+
+    pub fn invoke(&self, hwnd: i64, id: u32, permit: &Permit) -> Result<Acted> { self.act(permit, move |s, live| s.invoke(hwnd, id, live)) }
+    pub fn set_text(&self, hwnd: i64, id: u32, text: String, permit: &Permit) -> Result<Acted> { self.act(permit, move |s, live| s.set_text(hwnd, id, &text, live)) }
+}
+
+fn runtime_id(e: &IUIAutomationElement) -> Result<Vec<i32>> {
+    unsafe {
+        let a = e.GetRuntimeId()?;
+        ensure!(!a.is_null(), "the element has no identity");
+        let read = || -> windows::core::Result<Vec<i32>> {
+            (SafeArrayGetLBound(a, 1)?..=SafeArrayGetUBound(a, 1)?).map(|i| {
+                let mut v = 0i32;
+                SafeArrayGetElement(a, &i, (&raw mut v).cast())?;
+                Ok(v)
+            }).collect()
+        };
+        let r = read();
+        let _ = SafeArrayDestroy(a);
+        Ok(r?)
+    }
+}
+
+const ROLES: [&str; 41] = [
+    "button", "calendar", "checkbox", "combobox", "edit", "hyperlink", "image", "listitem", "list", "menu", "menubar", "menuitem", "progressbar",
+    "radiobutton", "scrollbar", "slider", "spinner", "statusbar", "tab", "tabitem", "text", "toolbar", "tooltip", "tree", "treeitem", "custom",
+    "group", "thumb", "datagrid", "dataitem", "document", "splitbutton", "window", "pane", "header", "headeritem", "table", "titlebar", "separator",
+    "semanticzoom", "appbar",
+];
+fn role(t: UIA_CONTROLTYPE_ID) -> &'static str { ROLES.get((t.0 - UIA_ButtonControlTypeId.0) as usize).copied().unwrap_or("custom") }
+
+fn control(role: &str) -> bool {
+    matches!(role, "button" | "checkbox" | "combobox" | "edit" | "hyperlink" | "listitem" | "menuitem" | "radiobutton" | "slider" | "spinner" | "tabitem"
+        | "treeitem" | "dataitem" | "document" | "splitbutton")
+}
+
+fn clip(s: String, max: usize) -> String {
+    match s.char_indices().nth(max) { Some((i, _)) => format!("{}…", &s[..i]), None => s }
+}
+
+/// Reads only cached properties, so it costs no call into the other app.
+fn describe(e: &IUIAutomationElement, id: u32, depth: u8) -> UiElement {
+    unsafe {
+        let role = e.CachedControlType().map_or("custom", role);
+        // A field that will not say counts as a password.
+        let is_password = e.CachedIsPassword().map_or(true, |b| b.as_bool());
+        let text = |p| e.GetCachedPropertyValue(p).ok().and_then(|v| BSTR::try_from(&v).ok()).map(|b| b.to_string()).filter(|s| !s.is_empty());
+        let value = match role {
+            _ if is_password => None,
+            "checkbox" => e.GetCachedPropertyValue(UIA_ToggleToggleStatePropertyId).ok().and_then(|v| i32::try_from(&v).ok())
+                .map(|t| if t == ToggleState_On.0 { "on" } else { "off" }.to_string()),
+            _ => text(UIA_ValueValuePropertyId).map(|v| clip(v, MAX_VALUE)),
+        };
+        UiElement {
+            id, depth, role: role.into(), value, is_password,
+            name: clip(e.CachedName().unwrap_or_default().to_string(), MAX_VALUE),
+            rect: e.CachedBoundingRectangle().map(win::rect).unwrap_or_default(),
+            enabled: e.CachedIsEnabled().is_ok_and(|b| b.as_bool()),
+            focused: e.CachedHasKeyboardFocus().is_ok_and(|b| b.as_bool()),
+        }
+    }
+}
+
+fn useful(e: &UiElement, parent: &str) -> bool {
+    if e.rect.w <= 0 || e.rect.h <= 0 { return false; }
+    let named = !e.name.trim().is_empty();
+    match e.role.as_str() {
+        // A button's own label would only repeat the button.
+        "text" | "image" => named && e.name != parent,
+        r => named || control(r),
+    }
+}
+
+impl State {
+    fn new() -> Result<Self> {
+        unsafe {
+            let auto: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
+            let limits: IUIAutomation2 = auto.cast()?;
+            limits.SetConnectionTimeout(2000)?;
+            limits.SetTransactionTimeout(2000)?;
+            let cache = auto.CreateCacheRequest()?;
+            for p in [
+                UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId, UIA_HasKeyboardFocusPropertyId,
+                UIA_IsPasswordPropertyId, UIA_ValueValuePropertyId, UIA_ToggleToggleStatePropertyId, UIA_RuntimeIdPropertyId,
+            ] { cache.AddProperty(p)?; }
+            let visible = auto.CreateAndCondition(&auto.ControlViewCondition()?, &auto.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))?)?;
+            let walker = auto.ControlViewWalker()?;
+            Ok(Self { auto, cache, visible, walker, seen: HashMap::new() })
+        }
+    }
+
+    fn inspect(&mut self, hwnd: i64) -> Result<Vec<UiElement>> {
+        let end = Instant::now() + INSPECT_BUDGET;
+        let mut r = self.walk(hwnd, end)?;
+        // Browsers and Electron apps build their page tree only after the first question.
+        let web = win::class(win::hwnd(hwnd)).starts_with("Chrome_WidgetWin");
+        let page = |v: &[UiElement]| v.iter().position(|e| e.role == "document").is_some_and(|i| v.get(i + 1).is_some_and(|n| n.depth > v[i].depth));
+        while web && !page(&r.0) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(100));
+            r = self.walk(hwnd, end)?;
+        }
+        self.seen.retain(|h, _| unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(win::hwnd(*h))) }.as_bool());
+        self.seen.insert(hwnd, r.1);
+        Ok(r.0)
+    }
+
+    /// Depth-first, so that the order matches how the window reads.
+    fn walk(&self, hwnd: i64, end: Instant) -> Result<(Vec<UiElement>, Vec<Seen>)> {
+        let (mut out, mut seen) = (vec![], vec![]);
+        let root = unsafe { self.auto.ElementFromHandleBuildCache(win::hwnd(hwnd), &self.cache) }?;
+        let mut stack = vec![(root, 0u8, String::new())];
+        while let Some((e, depth, parent)) = stack.pop() {
+            let d = describe(&e, out.len() as u32 + 1, depth);
+            let keep = useful(&d, &parent);
+            let (next, name) = if keep { (depth.saturating_add(1), d.name.clone()) } else { (depth, parent) };
+            if let Ok(kids) = unsafe { e.FindAllBuildCache(TreeScope_Children, &self.visible, &self.cache) } {
+                for i in (0..unsafe { kids.Length() }.unwrap_or(0)).rev() {
+                    if let Ok(k) = unsafe { kids.GetElement(i) } { stack.push((k, next, name.clone())); }
+                }
+            }
+            if keep && let Ok(runtime_id) = runtime_id(&e) {
+                seen.push(Seen { element: e, runtime_id, name: d.name.clone() });
+                out.push(d);
+            }
+            if out.len() >= MAX_ELEMENTS || Instant::now() > end { break; }
+        }
+        Ok((out, seen))
+    }
+
+    /// A click on a label or icon really lands on the control around it, and that is what must be judged.
+    fn actionable(&self, e: IUIAutomationElement) -> IUIAutomationElement {
+        let mut cur = e.clone();
+        for _ in 0..6 {
+            if unsafe { cur.CachedControlType() }.is_ok_and(|t| { let r = role(t); control(r) && r != "document" }) { return cur; }
+            match unsafe { self.walker.GetParentElementBuildCache(&cur, &self.cache) } { Ok(p) => cur = p, Err(_) => break }
+        }
+        e
+    }
+
+    /// In browsers the text pattern sits on the document above the focused node.
+    fn focused_text_pattern(&self) -> Option<(IUIAutomationElement, IUIAutomationTextPattern)> {
+        unsafe {
+            let mut e = self.auto.GetFocusedElement().ok()?;
+            if e.CurrentIsPassword().ok()?.as_bool() { return None; }
+            for _ in 0..8 {
+                if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) { return Some((e, p)); }
+                e = self.walker.GetParentElement(&e).ok()?;
+            }
+            None
+        }
+    }
+
+    /// The element from the last `inspect`, only if it is still the same one.
+    fn recheck(&self, hwnd: i64, id: u32) -> Result<(IUIAutomationElement, String)> {
+        let s = self.seen.get(&hwnd).and_then(|v| v.get((id as usize).checked_sub(1)?)).ok_or_else(|| anyhow!("unknown element {id}; inspect the window again"))?;
+        let now = unsafe { s.element.CurrentName() }.map(|n| clip(n.to_string(), MAX_VALUE));
+        let same = runtime_id(&s.element).is_ok_and(|r| r == s.runtime_id) && now.is_ok_and(|n| n == s.name);
+        ensure!(same, "\"{}\" has changed or is gone; inspect the window again", s.name);
+        ensure!(unsafe { s.element.CurrentIsEnabled() }?.as_bool(), "\"{}\" is disabled", s.name);
+        Ok((s.element.clone(), s.name.clone()))
+    }
+
+    fn by_hand(e: &IUIAutomationElement, name: String) -> Result<Acted> {
+        unsafe {
+            let mut p = POINT::default();
+            let at = if e.GetClickablePoint(&mut p).is_ok_and(|b| b.as_bool()) { (p.x, p.y) } else {
+                let r: Rect = win::rect(e.CurrentBoundingRectangle()?);
+                ensure!(r.w > 0 && r.h > 0, "\"{name}\" is not on screen");
+                r.center()
+            };
+            Ok(Acted::ByHand { at, name })
+        }
+    }
+
+    fn invoke(&mut self, hwnd: i64, id: u32, live: &Live) -> Result<Acted> {
+        let (e, name) = self.recheck(hwnd, id)?;
+        let wait = Duration::from_millis(500);
+        // An app that opens a modal dialog may not answer until it closes, so a timeout is not a failure.
+        let sent = |r: windows::core::Result<()>, seen: Option<&dyn Fn() -> bool>, verb: &str| -> Result<Acted> {
+            match r {
+                Ok(()) => Ok(Acted::Done { verified: seen.is_some_and(|f| crate::poll(wait, f)), detail: format!("{verb} \"{name}\"") }),
+                Err(x) if x.code().0 as u32 == UIA_E_TIMEOUT => Ok(Acted::Done { verified: false, detail: format!("{verb} \"{name}\"; the app has not answered yet") }),
+                Err(x) => Err(x.into()),
+            }
+        };
+        unsafe {
+            let kind = role(e.CurrentControlType()?);
+            let order: &[u8] = match kind {
+                "listitem" | "tabitem" | "radiobutton" | "treeitem" | "dataitem" => b"site",
+                "combobox" => b"ei",
+                _ => b"ites",
+            };
+            for p in order {
+                match p {
+                    b'i' => if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) {
+                        live.check()?;
+                        // Nothing generic to observe after a press, so it is never reported as verified.
+                        return sent(p.Invoke(), None, "Pressed");
+                    },
+                    b't' => if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId) {
+                        let before = p.CurrentToggleState()?;
+                        live.check()?;
+                        return sent(p.Toggle(), Some(&|| p.CurrentToggleState().is_ok_and(|s| s != before)), "Toggled");
+                    },
+                    b's' => if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) {
+                        live.check()?;
+                        return sent(p.Select(), Some(&|| p.CurrentIsSelected().is_ok_and(|b| b.as_bool())), "Selected");
+                    },
+                    _ => if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId) {
+                        let before = p.CurrentExpandCollapseState()?;
+                        if before != ExpandCollapseState_LeafNode {
+                            live.check()?;
+                            let r = if before == ExpandCollapseState_Expanded { p.Collapse() } else { p.Expand() };
+                            return sent(r, Some(&|| p.CurrentExpandCollapseState().is_ok_and(|s| s != before)), "Opened or closed");
+                        }
+                    },
+                }
+            }
+        }
+        live.check()?;
+        Self::by_hand(&e, name)
+    }
+
+    fn set_text(&mut self, hwnd: i64, id: u32, text: &str, live: &Live) -> Result<Acted> {
+        let (e, name) = self.recheck(hwnd, id)?;
+        unsafe {
+            if let Ok(v) = e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
+                ensure!(!v.CurrentIsReadOnly()?.as_bool(), "\"{name}\" is read-only");
+                live.check()?;
+                if v.SetValue(&BSTR::from(text)).is_ok() {
+                    if e.CurrentIsPassword()?.as_bool() { return Ok(Acted::Done { verified: false, detail: format!("Set \"{name}\"") }); }
+                    if crate::poll(Duration::from_millis(500), || v.CurrentValue().is_ok_and(|now| same_text(&now.to_string(), text))) {
+                        return Ok(Acted::Done { verified: true, detail: format!("Set \"{name}\"") });
+                    }
+                }
+            }
+            live.check()?;
+            e.SetFocus()?;
+        }
+        Self::by_hand(&e, name)
+    }
+}
+
+/// Fields differ in newline style and may add a final one.
+pub fn same_text(a: &str, b: &str) -> bool { plain(a).trim_end_matches('\n') == plain(b).trim_end_matches('\n') }
+pub fn plain(s: &str) -> String { s.replace("\r\n", "\n").replace('\r', "\n") }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn el(role: &str, name: &str) -> UiElement { UiElement { role: role.into(), name: name.into(), rect: Rect { x: 0, y: 0, w: 9, h: 9 }, ..Default::default() } }
+
+    #[test]
+    fn roles_line_up_with_the_control_type_ids() {
+        for (id, r) in [(UIA_ButtonControlTypeId, "button"), (UIA_CheckBoxControlTypeId, "checkbox"), (UIA_EditControlTypeId, "edit"), (UIA_HyperlinkControlTypeId, "hyperlink"),
+            (UIA_ListItemControlTypeId, "listitem"), (UIA_MenuItemControlTypeId, "menuitem"), (UIA_TabItemControlTypeId, "tabitem"), (UIA_TextControlTypeId, "text"),
+            (UIA_DocumentControlTypeId, "document"), (UIA_SplitButtonControlTypeId, "splitbutton"), (UIA_AppBarControlTypeId, "appbar")] { assert_eq!(role(id), r); }
+        assert_eq!(role(UIA_CONTROLTYPE_ID(7)), "custom");
+    }
+
+    #[test]
+    fn only_useful_elements_are_listed() {
+        assert!(useful(&el("button", ""), "") && useful(&el("text", "Hi"), "") && useful(&el("group", "Toolbar"), ""));
+        assert!(!useful(&el("pane", " "), "") && !useful(&el("text", "OK"), "OK") && !useful(&UiElement { rect: Rect::default(), ..el("button", "x") }, ""));
+    }
+
+    #[test]
+    fn text_helpers() {
+        assert_eq!(clip("héllo".into(), 2), "hé…");
+        assert!(same_text("a\r\nb\r", "a\nb") && !same_text("aa", "a"));
+    }
+
+    #[test]
+    fn a_hung_worker_is_replaced() {
+        let u = Uia::new();
+        assert!(u.call(Duration::from_millis(80), |_| { std::thread::sleep(Duration::from_secs(1)); Ok(()) }).is_err());
+        assert_eq!(u.call(Duration::from_secs(5), |_| Ok(7)).unwrap(), 7);
+        assert!(u.call(Duration::from_secs(5), |_| -> Result<()> { panic!("test") }).is_err());
+        assert_eq!(u.call(Duration::from_secs(5), |_| Ok(8)).unwrap(), 8);
+    }
+}

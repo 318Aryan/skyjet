@@ -24,6 +24,7 @@ pub enum Action {
     SetElementText { hwnd: i64, element: u32, text: String },
     Click { x: i32, y: i32, button: MouseButton, count: u8 },
     MoveCursor { x: i32, y: i32 },
+    /// Wheel notches; positive `dy` scrolls down.
     Scroll { x: i32, y: i32, dx: i32, dy: i32 },
     Drag { from: (i32, i32), to: (i32, i32) },
     CreateFolder { path: String },

@@ -68,10 +68,11 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
 
     let store = Arc::new(skyfall_brain::Store::open(&data.join("skyfall.db"))?);
     let desktop = WinDesktop::new()?;
-    let (h1, h2, d2) = (app.clone(), app.clone(), desktop.clone());
+    let (h1, h2, h3, d2) = (app.clone(), app.clone(), app.clone(), desktop.clone());
     let hooks = Hooks {
         emit: Box::new(move |e| { shell::on_event(&h1, &e); let _ = h1.emit("skyfall", e); }),
         own_rects: Box::new(move || shell::own_rects(&h2)),
+        own_focused: Box::new(move || shell::own_focused(&h3)),
         since_user_input: Box::new(move || d2.since_user_input()),
         api_key: Box::new(commands::read_key),
     };

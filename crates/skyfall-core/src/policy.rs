@@ -100,6 +100,8 @@ pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permiss
             None => ask(format!("Click a spot Skyfall could not identify{}", on(&t.window))),
             _ => Verdict::Allow,
         },
+        // A tab moves to the next field, which may be a password field nobody checked.
+        TypeText { text } if text.contains('\t') => deny("typed text cannot contain tabs; fill one field at a time"),
         // A newline submits in most chat boxes, so typed text can send a message by itself.
         TypeText { text } if text.contains(['\n', '\r']) && t.window.as_ref().is_some_and(messaging) =>
             ask(format!("Type text that may send{}", on(&t.window))),
@@ -165,6 +167,11 @@ mod tests {
         assert_eq!(agent(key("enter"), &at("notepad", "Untitled", "document", "Text editor")), Verdict::Allow);
         assert!(asks(agent(key("ctrl+enter"), &at("chrome", "Docs", "edit", "Comment"))));
         assert!(asks(agent(Action::TypeText { text: "hi\n".into() }, &at("slack", "Slack", "edit", "Message"))));
+    }
+
+    #[test]
+    fn typed_text_cannot_tab_into_another_field() {
+        assert!(denies(agent(Action::TypeText { text: "me\tsecret".into() }, &at("chrome", "Sign in", "edit", "Email"))));
     }
 
     #[test]

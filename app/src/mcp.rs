@@ -113,7 +113,7 @@ open_url{url}; launch_app{app_id,name}; open_path{path}; search_files{query}; fo
 window{op: minimize|maximize|restore|close|snap_left|snap_right, hwnd}; volume{op: {set|up|down: 0-100} or mute|unmute|toggle_mute}; \
 media{op: play|pause|play_pause|next|previous|stop}; hotkey{keys: [\"ctrl\",\"t\"]}; type_text{text} into the focused control; \
 invoke_element{hwnd,element} (press a control, best way to click); set_element_text{hwnd,element,text} (replace a field's text); \
-click{x,y,button: left|right|middle,count}; move_cursor{x,y}; scroll{x,y,dx,dy} in wheel notches, dy negative scrolls down; drag{from:[x,y],to:[x,y]}; \
+click{x,y,button: left|right|middle,count}; move_cursor{x,y}; scroll{x,y,dx,dy} in wheel notches, dy positive scrolls down; drag{from:[x,y],to:[x,y]}; \
 create_folder{path}; move_path{from,to}; copy_path{from,to}; delete_path{path,permanent}.",
          "inputSchema": {"type": "object", "properties": {"actions": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "object",
             "properties": {

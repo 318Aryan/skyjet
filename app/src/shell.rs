@@ -162,3 +162,7 @@ pub fn own_rects(app: &AppHandle) -> Vec<Rect> {
         Some(Rect { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32 })
     }).collect()
 }
+
+pub fn own_focused(app: &AppHandle) -> bool {
+    app.webview_windows().values().any(|w| w.is_focused().unwrap_or(false))
+}

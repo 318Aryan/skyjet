@@ -1,0 +1,376 @@
+//! Tests against real apps on the real desktop. They only touch windows they opened themselves.
+//! Run with: cargo test -p skyfall-win live -- --ignored --test-threads=1
+use super::*;
+use std::{path::PathBuf, process::{Child, Command}};
+
+const S: Duration = Duration::from_secs(1);
+
+fn scratch(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("skyfall-live-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// A window this test opened; closed on every exit path.
+struct Mine(i64, Option<Child>);
+impl Drop for Mine {
+    fn drop(&mut self) {
+        // Notepad brings unclosed tabs back in the user's next session, so close ours even after a failure.
+        let (h, p) = (win::hwnd(self.0), Gate::new().permit());
+        if win::owner(h).1.as_deref() == Some("notepad") && win::title(h).trim_start_matches('*').starts_with("skyfall-") && win::focus(h, &p).unwrap_or(false) {
+            for k in ["s", "w"] { let _ = input::hotkey(&["ctrl".into(), k.into()], &p); std::thread::sleep(S / 2); }
+        }
+        let _ = win::operate(WindowOp::Close, Some(self.0), &Gate::new().permit());
+        if let Some(c) = &mut self.1 { let _ = c.kill(); }
+    }
+}
+
+fn wait_new(before: &[WindowInfo], ok: impl Fn(&WindowInfo) -> bool) -> WindowInfo {
+    let find = || win::list().into_iter().find(|w| ok(w) && !before.iter().any(|b| b.hwnd == w.hwnd));
+    assert!(poll(15 * S, || find().is_some()), "the test window did not open: {:#?}", win::list());
+    find().unwrap()
+}
+
+/// Notepad keeps tabs and sessions, so refuse to run next to one the user has open.
+fn notepad(file: &std::path::Path) -> Mine {
+    let before = win::list();
+    assert!(!before.iter().any(|w| w.app == "notepad"), "close Notepad first");
+    let child = Command::new("notepad.exe").arg(file).spawn().unwrap();
+    let name = file.file_stem().unwrap().to_string_lossy().into_owned();
+    Mine(wait_new(&before, |w| w.app == "notepad" && w.title.contains(&name)).hwnd, Some(child))
+}
+
+fn keys(k: &str) -> Action { Action::Hotkey { keys: k.split('+').map(str::to_owned).collect() } }
+
+struct Rig { d: Arc<WinDesktop>, gate: Arc<Gate> }
+impl Rig {
+    fn new() -> Self { Self { d: WinDesktop::new().unwrap(), gate: Gate::new() } }
+    fn run(&self, a: Action) -> Outcome {
+        let t = Instant::now();
+        let o = self.d.execute(&a, &self.gate.permit()).unwrap_or_else(|e| panic!("{a:?}: {e:#}"));
+        println!("{:>6} ms  verified={}  {}", t.elapsed().as_millis(), o.verified, o.detail);
+        o
+    }
+    fn sure(&self, a: Action) { assert!(self.run(a.clone()).verified, "{a:?} was not verified"); }
+    fn focus(&self, h: i64) { self.sure(Action::FocusWindow { hwnd: h, title: "test window".into() }); }
+    fn find(&self, h: i64, what: &str, ok: impl Fn(&UiElement) -> bool) -> UiElement {
+        let end = Instant::now() + 6 * S;
+        loop {
+            let all = self.d.inspect(h).unwrap();
+            if let Some(e) = all.iter().find(|e| ok(e)) { return e.clone(); }
+            assert!(Instant::now() < end, "no {what} in {all:#?}");
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+}
+
+#[test]
+#[ignore = "types into Notepad"]
+fn notepad_end_to_end() {
+    let r = Rig::new();
+    let dir = scratch("notepad");
+    let file = dir.join("skyfall-typing.txt");
+    std::fs::write(&file, "").unwrap();
+    let n = notepad(&file);
+    let saved = |want: &str| {
+        r.run(keys("ctrl+s"));
+        let read = || uia::plain(&std::fs::read_to_string(&file).unwrap_or_default());
+        assert!(poll(3 * S, || read() == want), "saved {:?}\nwanted {want:?}", read());
+    };
+
+    r.focus(n.0);
+    let text = "Hello bookkeeper, aaaa  1122 -- नमस्ते café 😀!\nsecond line\twith a tab. The quick brown fox jumps over the lazy dog.";
+    r.sure(Action::TypeText { text: text.into() });
+    saved(text);
+
+    r.run(keys("ctrl+a"));
+    assert_eq!(uia::plain(&r.d.selected_text().unwrap().unwrap()).trim_end(), text);
+
+    let long = "all work and no play makes jack a dull boy; ".repeat(12);
+    r.sure(Action::TypeText { text: long.clone() });
+    saved(&long);
+
+    let doc = r.find(n.0, "document", |e| e.role == "document" || e.role == "edit");
+    println!("{doc:?}");
+    r.sure(Action::SetElementText { hwnd: n.0, element: doc.id, text: "drag over this line\nand this".into() });
+    saved("drag over this line\nand this");
+
+    let (x, y) = (doc.rect.x + 14, doc.rect.y + 22);
+    r.sure(Action::MoveCursor { x: x + 60, y });
+    r.run(Action::Drag { from: (x, y), to: (x + 120, y) });
+    let sel = r.d.selected_text().unwrap();
+    println!("drag selected {sel:?}");
+    assert!(sel.is_some_and(|s| "drag over this line".contains(s.trim()) && s.len() > 3));
+    r.run(Action::Click { x: x + 60, y, button: MouseButton::Left, count: 2 });
+    let word = r.d.selected_text().unwrap().unwrap_or_default();
+    println!("double click selected {word:?}");
+    assert!(!word.is_empty() && !word.trim().contains(' '));
+    drop(n);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+#[ignore = "moves windows"]
+fn windows_and_screenshots() {
+    let r = Rig::new();
+    let dir = scratch("windows");
+    let file = dir.join("skyfall-window.txt");
+    std::fs::write(&file, "screenshot me").unwrap();
+    let n = notepad(&file);
+    let op = |op| r.sure(Action::Window { op, hwnd: Some(n.0) });
+    r.focus(n.0);
+    for o in [WindowOp::Maximize, WindowOp::SnapLeft, WindowOp::SnapRight, WindowOp::Minimize, WindowOp::Restore] { op(o); }
+    println!("{:?}", r.d.context().windows);
+
+    let out = std::env::var("SKYFALL_SHOTS").map(PathBuf::from).ok();
+    let shot = |name: &str, t, max, ex: &[String]| {
+        let t0 = Instant::now();
+        let s = r.d.screenshot(t, max, ex).unwrap();
+        println!("{name}: {}x{} origin {:?} scale {} {} KB {:?}", s.width, s.height, s.origin, s.scale, s.jpeg.len() / 1024, t0.elapsed());
+        if let Some(d) = &out { std::fs::write(d.join(format!("{name}.jpg")), &s.jpeg).unwrap(); }
+        let img = image::load_from_memory(&s.jpeg).unwrap().to_rgb8();
+        assert_eq!(img.dimensions(), (s.width, s.height));
+        (s, img)
+    };
+    r.focus(n.0);
+    std::thread::sleep(Duration::from_millis(400));
+    let frame = win::frame(win::hwnd(n.0));
+    let (s, img) = shot("window", ShotTarget::Window { hwnd: n.0 }, 1000, &[]);
+    assert_eq!(s.origin, (frame.x, frame.y));
+    assert!((s.height as f32 * s.scale - frame.h as f32).abs() <= 2.0);
+    assert!(img.pixels().any(|p| p.0[0] > 200) || img.pixels().any(|p| p.0[0] < 60));
+    assert!(img.pixels().map(|p| p.0).collect::<std::collections::HashSet<_>>().len() > 20, "blank capture");
+
+    let private = ["notepad".to_string()];
+    let (s, img) = shot("monitor-private", ShotTarget::Monitor { index: 0 }, 1568, &private);
+    for (x, y, p) in img.enumerate_pixels() {
+        let at = (s.origin.0 + (x as f32 * s.scale) as i32, s.origin.1 + (y as f32 * s.scale) as i32);
+        let inner = Rect { x: frame.x + 12, y: frame.y + 12, w: frame.w - 24, h: frame.h - 24 };
+        if inner.contains(at.0, at.1) { assert!(p.0.iter().all(|c| *c < 12), "private pixel at {at:?}: {p:?}"); }
+    }
+    let (_, img) = shot("window-private", ShotTarget::Window { hwnd: n.0 }, 600, &private);
+    assert!(img.pixels().all(|p| p.0.iter().all(|c| *c < 12)));
+    println!("{:?}", r.d.monitors());
+    drop(n);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+#[ignore = "opens Calculator"]
+fn calculator_by_elements_and_previous_window() {
+    let r = Rig::new();
+    let t = Instant::now();
+    let apps = r.d.apps();
+    println!("{} apps in {:?}", apps.len(), t.elapsed());
+    for a in apps.iter() { println!("  {} | {} | {:?}", a.name, a.id, a.aliases); }
+    let app = apps.iter().find(|a| a.name == "Calculator").expect("Calculator is installed");
+    let before = win::list();
+    assert!(!before.iter().any(|w| w.title == "Calculator"), "close Calculator first");
+    r.sure(Action::LaunchApp { app_id: app.id.clone(), name: app.name.clone() });
+    let c = Mine(wait_new(&before, |w| w.title == "Calculator").hwnd, None);
+    println!("{:?}", win::list().iter().find(|w| w.hwnd == c.0));
+    r.find(c.0, "Five", |e| e.name == "Five");
+    for name in ["Five", "Plus", "Three", "Equals"] {
+        let e = r.find(c.0, name, |e| e.name == name && e.role == "button");
+        r.run(Action::InvokeElement { hwnd: c.0, element: e.id });
+    }
+    r.find(c.0, "result 8", |e| e.name == "Display is 8");
+    let seven = r.find(c.0, "Seven", |e| e.name == "Seven");
+    let (x, y) = seven.rect.center();
+    assert_eq!(r.d.element_at(x, y).unwrap().unwrap().name, "Seven");
+    r.run(Action::Click { x, y, button: MouseButton::Left, count: 1 });
+    r.find(c.0, "result 7", |e| e.name == "Display is 7");
+    assert!(r.d.execute(&Action::InvokeElement { hwnd: c.0, element: 9999 }, &r.gate.permit()).is_err());
+    assert!(r.d.execute(&Action::LaunchApp { app_id: "cmd.exe".into(), name: "x".into() }, &r.gate.permit()).is_err());
+
+    let dir = scratch("previous");
+    let file = dir.join("skyfall-previous.txt");
+    std::fs::write(&file, "x").unwrap();
+    let n = notepad(&file);
+    r.focus(c.0);
+    r.focus(n.0);
+    r.sure(Action::PreviousWindow);
+    assert_eq!(win::foreground(), win::hwnd(c.0));
+    r.sure(Action::PreviousWindow);
+    assert_eq!(win::foreground(), win::hwnd(n.0));
+    drop(n);
+    r.sure(Action::Window { op: WindowOp::Close, hwnd: Some(c.0) });
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+const PAGE: &str = r#"<!doctype html><title>skyfall test page</title><body style="font:20px sans-serif">
+<h1>Heading</h1><p>Paragraph text</p><label>Name <input id=n></label><label>Secret <input type=password value=hunter2></label>
+<label><input type=checkbox>Agree</label><button onclick="this.textContent='Clicked'">Press me</button>
+<div contenteditable role=textbox aria-label=Message style="border:1px solid;min-height:40px">old</div>
+<div role=button aria-label="Fancy" onclick="document.title='fancy done'"><span>icon</span></div>
+<textarea aria-label=Area style="width:90%;height:120px"></textarea><audio id=a loop autoplay src="tone.wav"></audio><div style="height:4000px"></div><p>Far below</p>"#;
+
+/// Ten seconds of barely audible noise.
+fn wav() -> Vec<u8> {
+    let n = 80_000u32;
+    let mut v = b"RIFF".to_vec();
+    v.extend((36 + n).to_le_bytes());
+    v.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    v.extend(8000u32.to_le_bytes());
+    v.extend(8000u32.to_le_bytes());
+    v.extend([1, 0, 8, 0]);
+    v.extend(b"data");
+    v.extend(n.to_le_bytes());
+    v.extend((0..n).map(|i| 128 + (i / 40 % 2) as u8));
+    v
+}
+
+fn edge(dir: &std::path::Path) -> Mine {
+    std::fs::write(dir.join("page.html"), PAGE).unwrap();
+    std::fs::write(dir.join("tone.wav"), wav()).unwrap();
+    let exe = ["C:\\Program Files (x86)", "C:\\Program Files"].map(|p| PathBuf::from(p).join("Microsoft\\Edge\\Application\\msedge.exe")).into_iter().find(|p| p.exists()).unwrap();
+    let before = win::list();
+    let child = Command::new(exe).args(["--no-first-run", "--no-default-browser-check", "--disable-sync", "--autoplay-policy=no-user-gesture-required"])
+        .arg(format!("--user-data-dir={}", dir.join("profile").display()))
+        .arg(format!("--app=file:///{}", dir.join("page.html").display()).replace('\\', "/")).spawn().unwrap();
+    Mine(wait_new(&before, |w| w.app == "msedge" && w.title.contains("skyfall test page")).hwnd, Some(child))
+}
+
+#[test]
+#[ignore = "opens Edge with a throw-away profile"]
+fn browser_page_and_media() {
+    let r = Rig::new();
+    let dir = scratch("edge");
+    let e = edge(&dir);
+    r.focus(e.0);
+    let t = Instant::now();
+    let all = r.d.inspect(e.0).unwrap();
+    println!("first inspect {:?}", t.elapsed());
+    assert!(all.iter().any(|x| x.name == "Press me"), "the page is missing: {all:#?}");
+    for x in &all { println!("{}{} {:?} = {:?} pw={}", "  ".repeat(x.depth as usize), x.role, x.name, x.value, x.is_password); }
+
+    let name = r.find(e.0, "Name field", |x| x.role == "edit" && x.name.starts_with("Name"));
+    r.sure(Action::SetElementText { hwnd: e.0, element: name.id, text: "Aryan ünï".into() });
+    let secret = r.find(e.0, "password field", |x| x.is_password);
+    assert!(secret.value.is_none(), "{secret:?}");
+    let agree = r.find(e.0, "checkbox", |x| x.role == "checkbox");
+    assert_eq!(agree.value.as_deref(), Some("off"));
+    r.sure(Action::InvokeElement { hwnd: e.0, element: agree.id });
+    let button = r.find(e.0, "button", |x| x.name == "Press me");
+    r.run(Action::InvokeElement { hwnd: e.0, element: button.id });
+    r.find(e.0, "changed button", |x| x.name == "Clicked");
+    // The ids are from the inspection above now, so go through a stale one on purpose.
+    let again = r.find(e.0, "button", |x| x.name == "Clicked");
+    assert!(r.d.execute(&Action::InvokeElement { hwnd: e.0, element: again.id }, &r.gate.permit()).is_ok());
+    let msg = r.find(e.0, "message box", |x| x.name == "Message");
+    r.sure(Action::SetElementText { hwnd: e.0, element: msg.id, text: "typed into a rich box".into() });
+    let fancy = r.find(e.0, "fancy", |x| x.name == "Fancy");
+    let (x, y) = fancy.rect.center();
+    let hit = r.d.element_at(x, y).unwrap().unwrap();
+    assert_eq!((hit.role.as_str(), hit.name.as_str()), ("button", "Fancy"));
+
+    // Real key events, into a field that is not a classic edit control.
+    let area = r.find(e.0, "text area", |x| x.name == "Area");
+    let (ax, ay) = area.rect.center();
+    r.run(Action::Click { x: ax, y: ay, button: MouseButton::Left, count: 1 });
+    let text = "Hello bookkeeper, aaaa  1122 -- नमस्ते दोस्तो café 😀!\nThe Quick BROWN fox. ".repeat(3);
+    r.sure(Action::TypeText { text: text.clone() });
+    let read = || uia::plain(&r.find(e.0, "text area", |x| x.name == "Area").value.unwrap_or_default());
+    assert_eq!(read(), text);
+    // Cancelling stops typing part-way.
+    r.run(keys("ctrl+a"));
+    let (d, p) = (r.d.clone(), r.gate.permit());
+    let t = std::thread::spawn(move || d.execute(&Action::TypeText { text: "x".repeat(2000) }, &p));
+    std::thread::sleep(Duration::from_millis(700));
+    let t0 = Instant::now();
+    r.gate.cancel_all();
+    r.d.release_inputs();
+    assert!(t.join().unwrap().unwrap_err().is::<Halt>());
+    println!("cancel took {:?}, after {} characters", t0.elapsed(), read().len());
+    assert!((1..2000).contains(&read().len()));
+
+    assert!(!all.iter().any(|x| x.name == "Far below"));
+    r.run(Action::Scroll { x, y: y + 60, dx: 0, dy: 60 });
+    r.find(e.0, "bottom of the page", |x| x.name == "Far below");
+
+    let ours = || r.d.context().windows.iter().any(|w| w.hwnd == e.0);
+    assert!(ours());
+    let session = || windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|m| m.join()).and_then(|m| m.GetCurrentSession())
+        .and_then(|s| s.SourceAppUserModelId()).map(|s| s.to_string()).unwrap_or_default();
+    poll(5 * S, || !session().is_empty());
+    println!("media session: {:?}", session());
+    if session().to_lowercase().contains("edge") {
+        r.sure(Action::Media { op: MediaOp::Pause });
+        r.sure(Action::Media { op: MediaOp::Play });
+        r.sure(Action::Media { op: MediaOp::PlayPause });
+    } else { println!("SKIPPED media: the current session is not ours"); }
+    r.sure(Action::Window { op: WindowOp::Close, hwnd: Some(e.0) });
+    drop(e);
+    poll(5 * S, || std::fs::remove_dir_all(&dir).is_ok());
+}
+
+#[test]
+#[ignore = "opens an Explorer window, uses the Recycle Bin"]
+fn files_explorer_and_search() {
+    let r = Rig::new();
+    let dir = scratch("files");
+    let before = win::list();
+    r.sure(Action::OpenPath { path: dir.display().to_string() });
+    let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+    let w = Mine(wait_new(&before, |w| w.title.contains(&name)).hwnd, None);
+    println!("{:?}", win::list().iter().find(|x| x.hwnd == w.0));
+    drop(w);
+    let f = dir.join("recycle me skyfall.txt");
+    std::fs::write(&f, "x").unwrap();
+    r.sure(Action::DeletePath { path: f.display().to_string(), permanent: false });
+    std::fs::remove_dir_all(dir).unwrap();
+
+    for q in ["documents", "skyfall", "pdf", "zzqqxxnothing"] {
+        let o = r.run(Action::SearchFiles { query: q.into() });
+        println!("   {} hits, fields {:?}", o.data.as_array().unwrap().len(), o.data[0].as_object().map(|m| m.keys().cloned().collect::<Vec<_>>()));
+    }
+}
+
+#[test]
+#[ignore = "changes the volume and puts it back"]
+fn volume_round_trip() {
+    let r = Rig::new();
+    let (level, muted) = audio::read().unwrap();
+    let ops = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        for op in [VolumeOp::Mute, VolumeOp::Down(5), VolumeOp::Set(20), VolumeOp::Up(5), VolumeOp::ToggleMute, VolumeOp::Unmute] { r.sure(Action::Volume { op }); }
+        assert_eq!(audio::read().unwrap(), (25, false));
+    }));
+    r.sure(Action::Volume { op: VolumeOp::Set(level) });
+    if muted { r.sure(Action::Volume { op: VolumeOp::Mute }); }
+    assert_eq!(audio::read().unwrap(), (level, muted));
+    ops.unwrap();
+}
+
+#[test]
+#[ignore = "presses shortcuts in a Notepad window"]
+fn stop_shortcut_fires_and_reports_conflicts() {
+    use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+    let r = Rig::new();
+    let dir = scratch("hotkey");
+    let file = dir.join("skyfall-hotkey.txt");
+    std::fs::write(&file, "").unwrap();
+    let n = notepad(&file);
+    r.focus(n.0);
+    let hits = Arc::new(AtomicU32::new(0));
+    let count = |by: u32| { let h = hits.clone(); move || { h.fetch_add(by, SeqCst); if by == 100 { panic!("callback panic") } } };
+    let press = |k: &str| { let t = Instant::now(); let was = hits.load(SeqCst); r.run(keys(k)); let ok = poll(S / 2, || hits.load(SeqCst) != was); println!("{k}: {ok} {:?}", t.elapsed()); ok };
+
+    let a = hotkeys::spawn_stop_thread("Ctrl+Alt+F22", count(1)).unwrap();
+    assert!(hotkeys::spawn_stop_thread("Ctrl+Alt+F22", || ()).is_err());
+    let b = hotkeys::spawn_stop_thread("Ctrl+Alt+F23", count(100)).unwrap();
+    assert!(press("ctrl+alt+f22") && press("ctrl+alt+f23") && press("ctrl+alt+f23"));
+    assert_eq!(hits.load(SeqCst), 201);
+    assert!(a.set_shortcut("Ctrl+Alt+F23").is_err() && a.set_shortcut("nonsense").is_err());
+    assert!(press("ctrl+alt+f22"), "a failed change must keep the old shortcut");
+    a.set_shortcut("Ctrl+Alt+F21").unwrap();
+    assert!(!press("ctrl+alt+f22") && press("ctrl+alt+f21"));
+    drop(b);
+    a.set_shortcut("Ctrl+Alt+F23").unwrap();
+    drop(a);
+    drop(hotkeys::spawn_stop_thread("Ctrl+Alt+F23", || ()).unwrap());
+    // Our own input must not look like the person taking over.
+    println!("since user input: {:?}", r.d.since_user_input());
+    drop(n);
+    std::fs::remove_dir_all(dir).unwrap();
+}
