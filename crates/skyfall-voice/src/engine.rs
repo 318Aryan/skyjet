@@ -14,6 +14,8 @@ const PRE_ROLL: usize = 16 * 300;
 /// louder sound too made it miss speech in noise. The recogniser does not care about loudness.
 const AUDIBLE: f32 = 0.06;
 const MOST_GAIN: f32 = 10.0;
+/// -44 dBFS. Fainter sound stays as it is: muffled speech near the microphone peaks above this, talk across the room below.
+const FAINT_VOICE: f32 = 0.006;
 /// Per frame, so that the gain returns within a second or two after something loud.
 const LOUDNESS_FADES: f32 = 0.98;
 /// The detector needs this much speech before it opens.
@@ -51,6 +53,8 @@ const JITTER: usize = 16 * 120;
 pub const UNCERTAIN: f32 = 0.80;
 /// Two looks below this, and the second model starts to listen while the user is still talking.
 const DOUBT: f32 = 0.6;
+/// A turn that never got louder than this (-38 dBFS) is hardly meant for us, so it does not load the second model.
+const WORTH_LOADING: f32 = 0.012;
 /// Frames of voice (0.8 s) that are worth a second opinion although no words came out.
 const HINDI: usize = 25;
 /// Cosine similarity needed to count as the enrolled speaker.
@@ -89,7 +93,7 @@ enum Second {
     /// More of an utterance that the first model is unsure about, while it is still being spoken.
     Hear { utterance: u64, pcm: Vec<f32> },
     /// The part of it that was not sent yet, and now the answer is wanted.
-    Decode { utterance: u64, pcm: Vec<f32>, /** Too little to load the model for. */ short: bool, first: Option<Hypothesis>, voice_end: Instant, asked: Instant },
+    Decode { utterance: u64, pcm: Vec<f32>, /** Too short or too faint to load the model for. */ slight: bool, first: Option<Hypothesis>, voice_end: Instant, asked: Instant },
 }
 
 struct Shared {
@@ -358,7 +362,7 @@ impl Pipeline {
         // -60 dB to -10 dB fills the waveform.
         (self.emit)(VoiceEvent::Level { rms: ((level.max(1e-6).log10() * 20.0 + 60.0) / 50.0).clamp(0.0, 1.0) });
         self.loud = level.max(self.loud * LOUDNESS_FADES);
-        let gain = (AUDIBLE / self.loud.max(1e-6)).clamp(1.0, MOST_GAIN);
+        let gain = if self.loud < FAINT_VOICE { 1.0 } else { (AUDIBLE / self.loud).clamp(1.0, MOST_GAIN) };
         self.vad.accept_waveform(&f.iter().map(|v| (v * gain).clamp(-1.0, 1.0)).collect::<Vec<_>>());
         while !self.vad.is_empty() { self.vad.pop() }
         let voice = self.vad.detected();
@@ -439,7 +443,7 @@ impl Pipeline {
         self.playback = echo::follows(&self.mic, &self.speakers) > PLAYBACK;
         // Half a sentence is often hesitant in English too, so it takes two bad looks in a row. A video is nobody's command.
         self.unsure = if whole.confidence < DOUBT { self.unsure + 1 } else { 0 };
-        self.doubt |= self.unsure > 1 && self.voiced >= HINDI && !only_stop(&whole.text) && !self.playback
+        self.doubt |= self.unsure > 1 && self.voiced >= HINDI && !only_stop(&whole.text) && !self.playback && self.peak >= WORTH_LOADING
             && self.shared.config.read().unwrap().secondary_enabled;
         // The first words are urgent. Later a look that is still running when the voice stops only delays the Final.
         let rest = if self.voiced < 30 { 1.2 } else { 2.0 };
@@ -525,7 +529,7 @@ impl Pipeline {
         let heard = std::mem::take(&mut self.heard);
         let voice_end = at - Duration::from_millis(since as u64);
         let second = self.shared.config.read().unwrap().secondary_enabled;
-        let ask = |first| { let _ = self.second.send(Second::Decode { utterance, pcm: heard[self.sent..].to_vec(), short: self.voiced < HINDI, first, voice_end, asked: Instant::now() }); };
+        let ask = |first| { let _ = self.second.send(Second::Decode { utterance, pcm: heard[self.sent..].to_vec(), slight: self.voiced < HINDI || self.peak < WORTH_LOADING, first, voice_end, asked: Instant::now() }); };
         let reason = match verdict {
             // Parakeet often stays silent on Hindi, so real talking without words goes to the model that knows it.
             Err(_) if (!sure || h.text.is_empty()) && second && owner && !guarded && !playback && self.voiced >= HINDI => {
@@ -573,9 +577,9 @@ fn plausible(h: &Hypothesis) -> bool {
 struct Helper { dir: Option<PathBuf>, model: Option<Streaming>, loading: Option<mpsc::Receiver<Result<Streaming>>>, stream: Option<Stream>, utterance: u64, waiting: Vec<f32> }
 
 impl Helper {
-    /// Takes more audio of an utterance and starts loading the model if need be, but not for a `short` one.
-    fn hear(&mut self, utterance: u64, pcm: &[f32], short: bool) {
-        if short && self.model.is_none() && self.loading.is_none() { return }
+    /// Takes more audio of an utterance and starts loading the model if need be, but not for a `slight` one.
+    fn hear(&mut self, utterance: u64, pcm: &[f32], slight: bool) {
+        if slight && self.model.is_none() && self.loading.is_none() { return }
         if self.utterance != utterance { (self.utterance, self.stream) = (utterance, None); self.waiting.clear() }
         self.waiting.extend_from_slice(pcm);
         if self.model.is_none() && self.loading.is_none() && let Some(dir) = self.dir.clone() {
@@ -623,9 +627,9 @@ fn second_opinion(shared: &Shared, emit: &Emit, jobs: &mpsc::Receiver<Second>) {
                 helper.hear(utterance, &pcm, false);
                 if helper.ready(Duration::ZERO, emit) { helper.decode(&|| newest(utterance)); }
             }
-            Second::Decode { utterance, pcm, short, first, voice_end, asked } => {
+            Second::Decode { utterance, pcm, slight, first, voice_end, asked } => {
                 if !newest(utterance) { continue }
-                helper.hear(utterance, &pcm, short);
+                helper.hear(utterance, &pcm, slight);
                 let in_time = || asked.elapsed() < LATE && newest(utterance);
                 let heard = helper.ready(LATE.saturating_sub(asked.elapsed()), emit) && helper.decode(&in_time);
                 let better = helper.stream.take().filter(|_| heard).map(Stream::finish).filter(plausible)
@@ -646,7 +650,7 @@ fn second_opinion(shared: &Shared, emit: &Emit, jobs: &mpsc::Receiver<Second>) {
 mod tests {
     use super::*;
     #[test]
-    fn a_short_utterance_loads_nothing_and_never_gets_the_words_before_it() {
+    fn a_slight_utterance_loads_nothing_and_never_gets_the_words_before_it() {
         let mut h = Helper { dir: Some("nowhere".into()), ..Helper::default() };
         h.hear(1, &[0.1], true);
         assert!(h.loading.is_none());
