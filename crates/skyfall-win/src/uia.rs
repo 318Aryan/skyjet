@@ -248,6 +248,9 @@ fn describe(e: &IUIAutomationElement, id: u32, depth: u8) -> UiElement {
                 .map(|t| if t == ToggleState_On.0 { "on" } else { "off" }.to_string()),
             _ => text(UIA_ValueValuePropertyId).map(|v| clip(v, MAX_VALUE)),
         };
+        // Only what is on screen gets listed, so say when there is more to read. shortcut: whole pages only, not scrolling areas inside one; those are often unnamed and left out.
+        let scrolled = e.GetCachedPropertyValue(UIA_ScrollVerticalScrollPercentPropertyId).ok().and_then(|v| f64::try_from(&v).ok());
+        let value = if role == "document" && !is_password && scrolled.is_some_and(more_below) { Some(format!("{}{MORE_BELOW}", value.unwrap_or_default())) } else { value };
         UiElement {
             id, depth, role: role.into(), value, is_password,
             name: clip(e.CachedName().unwrap_or_default().to_string(), MAX_VALUE),
@@ -257,6 +260,10 @@ fn describe(e: &IUIAutomationElement, id: u32, depth: u8) -> UiElement {
         }
     }
 }
+
+const MORE_BELOW: &str = " (continues below the visible part; scroll to read it)";
+/// Of the scroll position in percent, which is negative where nothing scrolls.
+fn more_below(percent: f64) -> bool { (0.0..99.0).contains(&percent) }
 
 fn useful(e: &UiElement, parent: &str) -> bool {
     if e.rect.w <= 0 || e.rect.h <= 0 { return false; }
@@ -294,6 +301,7 @@ impl State {
             for p in [
                 UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId, UIA_HasKeyboardFocusPropertyId,
                 UIA_IsPasswordPropertyId, UIA_ValueValuePropertyId, UIA_ToggleToggleStatePropertyId, UIA_RuntimeIdPropertyId, UIA_IsOffscreenPropertyId,
+                UIA_ScrollVerticalScrollPercentPropertyId,
             ] { cache.AddProperty(p)?; }
             let deep = cache.Clone()?;
             deep.SetTreeScope(TreeScope(TreeScope_Element.0 | TreeScope_Children.0))?;
@@ -531,6 +539,12 @@ mod tests {
     fn text_helpers() {
         assert_eq!(clip("héllo".into(), 2), "hé…");
         assert!(same_text("a\r\nb\r", "a\nb") && !same_text("aa", "a"));
+    }
+
+    #[test]
+    fn a_page_says_when_there_is_more_below() {
+        assert!(more_below(0.0) && more_below(50.0));
+        assert!(!more_below(-1.0) && !more_below(100.0) && !more_below(f64::NAN));
     }
 
     #[test]
