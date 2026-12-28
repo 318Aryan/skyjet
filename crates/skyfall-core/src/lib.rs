@@ -16,3 +16,6 @@ pub use policy::{Origin, Permissions, Target, Verdict, app_key, clean_path, judg
 pub use task::{Mode, TaskState};
 pub use voice::{VoiceConfig, VoiceEvent};
 pub use gate::{Gate, Halt, Permit};
+
+/// Ends the value of a page that has more below.
+pub const MORE_BELOW: &str = " (continues below the visible part; scroll to read it)";

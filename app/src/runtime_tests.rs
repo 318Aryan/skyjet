@@ -753,3 +753,15 @@ fn scrolling_goes_around_the_bar_and_needs_no_focused_window() {
     until("scrolled", || r.acts() == 1);
     assert!(matches!(lock(&r.fake.log)[0], Action::Scroll { x, y, .. } if x >= 1000 || y >= 1000), "{:?}", lock(&r.fake.log));
 }
+#[test]
+fn the_ai_scrolls_without_a_screenshot_and_hears_when_there_is_more() {
+    let r = rig();
+    r.turn();
+    lock(&r.fake.windows)[0].foreground = true;
+    let said = |r: &Rig| text(&r.act(json!({"kind": "scroll", "dy": 5})).join().unwrap().unwrap());
+    let quiet = said(&r);
+    assert!(matches!(lock(&r.fake.log)[0], Action::Scroll { dy: 5, .. }), "{:?}", lock(&r.fake.log));
+    assert!(!quiet.contains("continues below"), "{quiet}");
+    *lock(&r.fake.screen) = vec![UiElement { id: 1, role: "document".into(), value: Some(format!("https://a.example{}", skyfall_core::MORE_BELOW)), ..Default::default() }];
+    assert!(said(&r).contains("still continues below"));
+}

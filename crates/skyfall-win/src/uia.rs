@@ -250,7 +250,7 @@ fn describe(e: &IUIAutomationElement, id: u32, depth: u8) -> UiElement {
         };
         // Only what is on screen gets listed, so say when there is more to read. shortcut: whole pages only, not scrolling areas inside one; those are often unnamed and left out.
         let scrolled = e.GetCachedPropertyValue(UIA_ScrollVerticalScrollPercentPropertyId).ok().and_then(|v| f64::try_from(&v).ok());
-        let value = if role == "document" && !is_password && scrolled.is_some_and(more_below) { Some(format!("{}{MORE_BELOW}", value.unwrap_or_default())) } else { value };
+        let value = if role == "document" && !is_password && scrolled.is_some_and(more_below) { Some(format!("{}{}", value.unwrap_or_default(), skyfall_core::MORE_BELOW)) } else { value };
         UiElement {
             id, depth, role: role.into(), value, is_password,
             name: clip(e.CachedName().unwrap_or_default().to_string(), MAX_VALUE),
@@ -261,7 +261,6 @@ fn describe(e: &IUIAutomationElement, id: u32, depth: u8) -> UiElement {
     }
 }
 
-const MORE_BELOW: &str = " (continues below the visible part; scroll to read it)";
 /// Of the scroll position in percent, which is negative where nothing scrolls.
 fn more_below(percent: f64) -> bool { (0.0..99.0).contains(&percent) }
 

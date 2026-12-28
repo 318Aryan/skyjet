@@ -24,6 +24,7 @@ const NEXT_LOOKS: usize = 12_000;
 const HANDS_OFF: Duration = Duration::from_secs(1);
 /// Marks that show the user something go away after this long.
 const POINT: Duration = Duration::from_secs(45);
+const GLIDE: Duration = Duration::from_millis(300);
 /// Resume a task paused by speech that never became a command.
 const HOLD: Duration = Duration::from_secs(5);
 /// The microphone stays open this long after the talk key is released.
@@ -1210,11 +1211,17 @@ impl Runtime {
     }
 
     fn act(self: &Arc<Self>, args: Value, permit: &Permit) -> Result<Vec<Value>> {
+        let middle = self.view().foreground().map(|w| w.rect.center());
+        // Without a position a scroll goes to the middle of the front window, which is no place in a screenshot.
+        let mut placed = vec![];
         let mut actions: Vec<Action> = args["actions"].as_array().context("actions must be a list")?.iter().take(10).map(|v| {
             let mut v = v.clone();
             // Defaults for fields that are obvious to leave out.
             if v["kind"] == "click" && let Some(o) = v.as_object_mut() { o.entry("button").or_insert(json!("left")); o.entry("count").or_insert(json!(1)); }
             if v["kind"] == "delete_path" && let Some(o) = v.as_object_mut() { o.entry("permanent").or_insert(json!(false)); }
+            let unplaced = v["kind"] == "scroll" && v["x"].is_null() && v["y"].is_null();
+            placed.push(!unplaced);
+            if unplaced { let (x, y) = middle.context("no window is in front")?; v["x"] = json!(x); v["y"] = json!(y); }
             if v["kind"] == "scroll" && let Some(o) = v.as_object_mut() { o.entry("dx").or_insert(json!(0)); o.entry("dy").or_insert(json!(0)); }
             serde_json::from_value(v.clone()).with_context(|| format!("invalid action {}", clip(&v.to_string(), 200)))
         }).collect::<Result<_>>()?;
@@ -1223,7 +1230,7 @@ impl Runtime {
         lock(&self.inner).tab = None;
         let _acting = Acting::new(&self.acting);
         let shot = lock(&self.inner).shot;
-        for a in &mut actions { to_screen(a, shot)?; }
+        for (a, _) in actions.iter_mut().zip(placed).filter(|(_, p)| *p) { to_screen(a, shot)?; }
         self.set_state(TaskState::Executing);
         let mut results = vec![];
         for a in &actions {
@@ -1243,7 +1250,13 @@ impl Runtime {
         let skipped = actions.len() - results.len();
         let front = self.desktop.context().foreground().filter(|w| !self.hidden(&w.app)).map(|w| json!({"hwnd": w.hwnd, "title": w.title}));
         let results = json!({"results": results, "not_run": skipped, "front_window": front});
-        Ok(vec![json!({"type": "text", "text": format!("{results}\n{}", self.news(Duration::ZERO, NEXT_LOOKS, Duration::from_secs(3)).unwrap_or_default()).trim_end()})])
+        let scrolled = actions.iter().any(|a| matches!(a, Action::Scroll { .. }));
+        // Browsers glide to the new place, and what they show on the way is not worth reading.
+        if scrolled { std::thread::sleep(GLIDE); }
+        let news = self.news(Duration::ZERO, NEXT_LOOKS, Duration::from_secs(3)).unwrap_or_default();
+        let more = scrolled && lock(&self.inner).elements.as_ref().is_some_and(|(_, els)| els.iter().any(|e| e.role == "document" && e.value.as_ref().is_some_and(|v| v.ends_with(skyfall_core::MORE_BELOW))));
+        let more = if more { "The page still continues below.\n" } else { "" };
+        Ok(vec![json!({"type": "text", "text": format!("{results}\n{more}{news}").trim_end()})])
     }
 }
 

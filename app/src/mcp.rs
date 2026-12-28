@@ -140,7 +140,7 @@ open_url{url}; launch_app{name} (an installed app by its name; add app_id only i
 window{op: minimize|maximize|restore|close|snap_left|snap_right, hwnd}; volume{op: {set|up|down: 0-100} or mute|unmute|toggle_mute}; \
 media{op: play|pause|play_pause|next|previous|stop}; hotkey{keys: [\"ctrl\",\"t\"]}; type_text{text} into the focused control; \
 invoke_element{hwnd,element} (press a control, best way to click); set_element_text{hwnd,element,text} (replace a field's text); \
-click{x,y,button: left|right|middle,count}; move_cursor{x,y}; scroll{x,y,dx,dy} in wheel notches, dy positive scrolls down; drag{from:[x,y],to:[x,y]}; \
+click{x,y,button: left|right|middle,count}; move_cursor{x,y}; scroll{dy} in wheel notches, positive scrolls down (add x,y for a certain spot, dx for sideways; without x,y it is the middle of the front window); drag{from:[x,y],to:[x,y]}; \
 create_folder{path}; move_path{from,to}; copy_path{from,to}; delete_path{path,permanent}.\n\
 Enter submits a search in a browser's search or address field; opening the address with open_url needs no Enter. Enter or a typed line break elsewhere asks the user first; set_element_text may contain line breaks. Text cannot contain tabs: fill one field at a time.\n\
 Returns each result and what changed in the front window.",
