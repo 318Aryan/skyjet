@@ -3,6 +3,7 @@
 use crate::runtime::Runtime;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
+use skyfall_core::AppEntry;
 use std::{sync::Arc, time::Duration};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::{ClientOptions, ServerOptions};
@@ -80,7 +81,7 @@ async fn handle(req: &Value, rt: Arc<Runtime>) -> Result<Value> {
         "tools/list" => tools(),
         "tools/call" => {
             let (name, args) = (req["params"]["name"].as_str().unwrap_or_default().to_owned(), req["params"]["arguments"].clone());
-            match tokio::task::spawn_blocking(move || rt.tool(&name, args)).await? {
+            match tokio::task::spawn_blocking(move || call(&rt, &name, args)).await? {
                 Ok(content) => json!({"content": content}),
                 // Tool failures go back as results so that Claude can react to them.
                 Err(e) => json!({"content": [{"type": "text", "text": format!("{e:#}")}], "isError": true}),
@@ -90,31 +91,58 @@ async fn handle(req: &Value, rt: Arc<Runtime>) -> Result<Value> {
     })
 }
 
+/// Runs one tool call from any provider, behind the runtime's gate.
+pub fn call(rt: &Arc<Runtime>, name: &str, mut args: Value) -> Result<Vec<Value>> {
+    if name == "act" { name_apps(&mut args, &rt.desktop.apps())?; }
+    rt.tool(name, args)
+}
+
+/// Models launch apps by name; looking the id up here saves them two steps.
+fn name_apps(args: &mut Value, apps: &[AppEntry]) -> Result<()> {
+    for a in args["actions"].as_array_mut().into_iter().flatten().filter(|a| a["kind"] == "launch_app") {
+        let want = a["name"].as_str().filter(|n| !n.trim().is_empty()).or(a["app_id"].as_str()).unwrap_or_default().trim().to_lowercase();
+        let named = |f: &dyn Fn(&str) -> bool| apps.iter().filter(|x| f(&x.name.to_lowercase()) || x.aliases.iter().any(|n| f(&n.to_lowercase()))).collect::<Vec<_>>();
+        let hit = apps.iter().find(|x| a["app_id"] == x.id.as_str()).or_else(|| named(&|n| n == want).first().copied());
+        let hit = match hit {
+            Some(x) => x,
+            None => match named(&|n| !want.is_empty() && n.contains(&want))[..] {
+                [x] => x,
+                ref some => bail!("no single installed app is called {want:?}, so nothing was run. Similar: {}", some.iter().take(8).map(|x| x.name.as_str()).collect::<Vec<_>>().join(", ")),
+            },
+        };
+        a["app_id"] = hit.id.as_str().into();
+        a["name"] = hit.name.as_str().into();
+    }
+    Ok(())
+}
+
 fn tools() -> Value {
     let hwnd = json!({"type": "integer", "description": "Window handle from `windows`"});
     let point = |d: &str| json!({"type": "integer", "description": d});
     json!({"tools": [
         {"name": "windows", "description": "List open windows front to back (hwnd, app, title) and monitors. Fast.",
          "inputSchema": {"type": "object", "properties": {}}},
-        {"name": "inspect", "description": "Read a window's controls and text through Windows accessibility: ids, roles, names, values. Works for web pages in browsers. Prefer this to a screenshot. Ids are valid until the next inspect.",
+        {"name": "inspect", "description": "Read a window's controls and text through Windows accessibility: ids, roles, names, values. Works for web pages in browsers. Prefer this to a screenshot. Not needed for the front window when its controls were already given. Ids are valid until that window is read again.",
          "inputSchema": {"type": "object", "properties": {"hwnd": hwnd}, "required": ["hwnd"]}},
         {"name": "screenshot", "description": "See a window or a whole monitor. Omit both for the front window. Click coordinates in `act` are pixels in the latest screenshot.",
          "inputSchema": {"type": "object", "properties": {"hwnd": hwnd, "monitor": {"type": "integer"}}}},
         {"name": "selected_text", "description": "Text the user has selected.", "inputSchema": {"type": "object", "properties": {}}},
         {"name": "find_apps", "description": "Search installed applications by name; returns app_id values for launch_app.",
          "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
-        {"name": "highlight", "description": "Draw boxes or arrows on the user's screen, by element ids from the latest inspect. An empty list clears them.",
+        {"name": "highlight", "description": "Show things on the user's screen: a box or arrow on a control (element, by id from the controls you were given or the latest inspect), or a panel with a short text (note, a few lines, no element needed) for lists, scores or instructions. Each call replaces what is shown; an empty list clears it.",
          "inputSchema": {"type": "object", "properties": {"marks": {"type": "array", "items": {"type": "object", "properties": {
-            "element": {"type": "integer"}, "shape": {"enum": ["box", "arrow"]}, "label": {"type": "string"}}, "required": ["element"]}}}, "required": ["marks"]}},
+            "element": {"type": "integer"}, "shape": {"enum": ["box", "arrow"]}, "label": {"type": "string"},
+            "note": {"type": "string", "description": "Panel text; lines separated by \\n"}}}}}, "required": ["marks"]}},
         {"name": "wait", "description": "Wait for something on screen to finish, up to 5000 ms.",
          "inputSchema": {"type": "object", "properties": {"ms": {"type": "integer"}}, "required": ["ms"]}},
         {"name": "act", "description": "Operate the computer. Runs the actions in order and stops at the first failure. Fields by kind:\n\
-open_url{url}; launch_app{app_id,name}; open_path{path}; search_files{query}; focus_window{hwnd,title}; previous_window; \
+open_url{url}; launch_app{name} (an installed app by its name; add app_id only if find_apps gave it); open_path{path}; search_files{query}; focus_window{hwnd,title}; previous_window; \
 window{op: minimize|maximize|restore|close|snap_left|snap_right, hwnd}; volume{op: {set|up|down: 0-100} or mute|unmute|toggle_mute}; \
 media{op: play|pause|play_pause|next|previous|stop}; hotkey{keys: [\"ctrl\",\"t\"]}; type_text{text} into the focused control; \
 invoke_element{hwnd,element} (press a control, best way to click); set_element_text{hwnd,element,text} (replace a field's text); \
 click{x,y,button: left|right|middle,count}; move_cursor{x,y}; scroll{x,y,dx,dy} in wheel notches, dy positive scrolls down; drag{from:[x,y],to:[x,y]}; \
-create_folder{path}; move_path{from,to}; copy_path{from,to}; delete_path{path,permanent}.",
+create_folder{path}; move_path{from,to}; copy_path{from,to}; delete_path{path,permanent}.\n\
+Returns each result and the front window; its controls follow when available.",
          "inputSchema": {"type": "object", "properties": {"actions": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "object",
             "properties": {
                 "kind": {"enum": ["open_url","launch_app","open_path","search_files","focus_window","previous_window","window","volume","media","hotkey","type_text",
@@ -126,4 +154,22 @@ create_folder{path}; move_path{from,to}; copy_path{from,to}; delete_path{path,pe
                 "from": {}, "to": {}, "permanent": {"type": "boolean"}
             }, "required": ["kind"]}}}, "required": ["actions"]}}
     ]})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn apps_are_launched_by_name() {
+        let app = |id: &str, name: &str| AppEntry { id: id.into(), name: name.into(), aliases: vec![] };
+        let apps = [app("a!calc", "Calculator"), app("w1", "Word"), app("w2", "WordPad"), app("w3", "Wordle Maker")];
+        let go = |v: Value| { let mut a = json!({"actions": [{"kind": "volume", "op": "mute"}, v]}); name_apps(&mut a, &apps).map(|()| (a["actions"][1]["app_id"].clone(), a["actions"][1]["name"].clone())) };
+        assert_eq!(go(json!({"kind": "launch_app", "name": "calculator"})).unwrap(), (json!("a!calc"), json!("Calculator")));
+        assert_eq!(go(json!({"kind": "launch_app", "name": "word"})).unwrap().0, "w1");
+        assert_eq!(go(json!({"kind": "launch_app", "name": "Calc", "app_id": "calc.exe"})).unwrap().0, "a!calc");
+        // The shown name is the real one, whatever the model called it.
+        assert_eq!(go(json!({"kind": "launch_app", "name": "Calculator", "app_id": "w2"})).unwrap().1, "WordPad");
+        assert!(go(json!({"kind": "launch_app", "name": "wor"})).unwrap_err().to_string().contains("WordPad"));
+        assert!(go(json!({"kind": "launch_app"})).is_err());
+    }
 }

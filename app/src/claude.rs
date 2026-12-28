@@ -54,6 +54,8 @@ impl Session {
             // A step may wait for the user's approval.
             .env("MCP_TOOL_TIMEOUT", "900000")
             .env("MAX_MCP_OUTPUT_TOKENS", "50000")
+            // Low was not faster and made more mistakes. As a variable it also beats a level inherited from the user.
+            .env("CLAUDE_CODE_EFFORT_LEVEL", "medium")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(k) = l.api_key { cmd.arg("--bare").env("ANTHROPIC_API_KEY", k); }
         let mut child = cmd.spawn().context("could not start Claude Code")?;
