@@ -268,13 +268,19 @@ fn useful(e: &UiElement, parent: &str) -> bool {
     }
 }
 
-/// Two threads that create UI Automation at the same moment often get "unspecified error".
+/// Windows sets UI Automation up with a process's first client and takes it down with the last. Another thread that
+/// starts during either often gets "unspecified error", so the first one is made alone and never released.
 fn create() -> windows::core::Result<IUIAutomation> {
-    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
-    let new = || unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) };
-    // Something else in this process may be creating it too.
-    new().or_else(|_| { std::thread::sleep(Duration::from_millis(20)); new() })
+    static SET_UP: Mutex<bool> = Mutex::new(false);
+    let new = || unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) };
+    let mut set_up = SET_UP.lock().unwrap_or_else(PoisonError::into_inner);
+    if !*set_up {
+        let first = new()?;
+        unsafe { first.CreateCacheRequest() }?;
+        std::mem::forget(first);
+        *set_up = true;
+    }
+    new()
 }
 
 impl State {
