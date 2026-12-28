@@ -47,6 +47,8 @@ impl Session {
         std::thread::Builder::new().name("anthropic".into()).spawn(move || {
             rt.block_on(chat.run());
             chat.dead.store(true, SeqCst);
+            // Or a request sent before `chat` is dropped would vanish without an error.
+            chat.rx.close();
             // A tool may still be winding down; it holds its own dead permit.
             rt.shutdown_background();
             (chat.on)(Event::Exited(String::new()));
