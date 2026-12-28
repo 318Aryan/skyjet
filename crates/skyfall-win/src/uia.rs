@@ -21,6 +21,7 @@ use windows::core::{BSTR, ComObject, Interface, Ref, implement};
 const MAX_ELEMENTS: usize = 400;
 /// Stops very large pages; what was found so far is still returned.
 const INSPECT_BUDGET: Duration = Duration::from_millis(1500);
+const PAGE_BUDGET: Duration = Duration::from_millis(2200);
 const MAX_VALUE: usize = 500;
 const MAX_TEXT: i32 = 100_000;
 
@@ -86,7 +87,18 @@ impl IUIAutomationFocusChangedEventHandler_Impl for Ear_Impl {
 
 struct Followed { root: IUIAutomationElement, group: IUIAutomationEventHandlerGroup, focus: IUIAutomationFocusChangedEventHandler }
 
-struct State { auto: IUIAutomation, cache: IUIAutomationCacheRequest, deep: IUIAutomationCacheRequest, visible: IUIAutomationCondition, walker: IUIAutomationTreeWalker, book: Book, followed: Option<Followed>, asked: HashSet<i64> }
+struct State {
+    auto: IUIAutomation,
+    cache: IUIAutomationCacheRequest,
+    /// Brings the children along.
+    deep: IUIAutomationCacheRequest,
+    visible: IUIAutomationCondition,
+    walker: IUIAutomationTreeWalker,
+    book: Book,
+    followed: Option<Followed>,
+    /// How many more times to wait for the page of a browser window.
+    waits: HashMap<i64, u8>,
+}
 
 /// Set once the caller stopped waiting, so that a late worker does not act behind its back.
 #[derive(Clone)]
@@ -180,7 +192,8 @@ impl Uia {
 
     /// Text of the focused field, to confirm that typing arrived. None when it cannot or must not be read.
     pub fn focused_text(&self) -> Option<String> {
-        self.call(Duration::from_secs(1), |s| unsafe {
+        // Patient, because an app that is still starting answers late, and giving up means typing blind.
+        self.call(Duration::from_secs(3), |s| unsafe {
             if let Some((_, p)) = s.focused_text_pattern() { return Ok(Some(p.DocumentRange()?.GetText(MAX_TEXT)?.to_string())); }
             let e = s.auto.GetFocusedElement()?;
             if e.CurrentIsPassword()?.as_bool() { return Ok(None); }
@@ -306,19 +319,22 @@ impl State {
             deep.SetTreeScope(TreeScope(TreeScope_Element.0 | TreeScope_Children.0))?;
             let visible = auto.CreateAndCondition(&auto.ControlViewCondition()?, &auto.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))?)?;
             let walker = auto.ControlViewWalker()?;
-            Ok(Self { auto, cache, deep, visible, walker, book, followed: None, asked: HashSet::new() })
+            Ok(Self { auto, cache, deep, visible, walker, book, followed: None, waits: HashMap::new() })
         }
     }
 
     fn inspect(&mut self, hwnd: i64) -> Result<Vec<Row>> {
-        let end = Instant::now() + INSPECT_BUDGET;
-        let mut r = self.walk(hwnd, end)?;
-        // Browsers and Electron apps build their page tree only after the first question.
-        let web = win::class(win::hwnd(hwnd)).starts_with("Chrome_WidgetWin") && self.asked.insert(hwnd);
+        let start = Instant::now();
+        let mut r = self.walk(hwnd, start + INSPECT_BUDGET)?;
+        // Browsers and Electron apps build their page tree only after the first question, and slowly on a busy computer.
+        // Some have none at all, so a window is waited for only so often.
+        let waits = self.waits.entry(hwnd).or_insert(3);
+        let web = *waits > 0 && win::class(win::hwnd(hwnd)).starts_with("Chrome_WidgetWin");
+        if web { *waits -= 1; }
         let page = |v: &[Row]| v.iter().position(|e| e.0.role == "document").is_some_and(|i| v.get(i + 1).is_some_and(|n| n.0.depth > v[i].0.depth));
-        while web && !page(&r) && Instant::now() < end {
-            std::thread::sleep(Duration::from_millis(30));
-            r = self.walk(hwnd, end)?;
+        while web && !page(&r) && start.elapsed() < PAGE_BUDGET {
+            std::thread::sleep(Duration::from_millis(60));
+            r = self.walk(hwnd, Instant::now() + INSPECT_BUDGET)?;
         }
         self.book.number(hwnd, &mut r);
         Ok(r)
