@@ -65,7 +65,7 @@ impl Session {
         std::thread::Builder::new().name("claude-out".into()).spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
-                if v["type"] == "result" { let u = &v["usage"]; tracing::info!("claude turn: estimated ${}, input {}, cache read {}, cache write {}, output {}", v["total_cost_usd"], u["input_tokens"], u["cache_read_input_tokens"], u["cache_creation_input_tokens"], u["output_tokens"]); if let Some(c) = v["total_cost_usd"].as_f64() { on(Event::Cost(c)); } }
+                if v["type"] == "result" { let u = &v["usage"]; tracing::info!("claude turn: estimated ${} since it started; this turn: input {}, cache read {}, cache write {}, output {}", v["total_cost_usd"], u["input_tokens"], u["cache_read_input_tokens"], u["cache_creation_input_tokens"], u["output_tokens"]); if let Some(c) = v["total_cost_usd"].as_f64() { on(Event::Cost(c)); } }
                 if let Some(e) = parse(&v) { on(e); }
             }
             on(Event::Exited(errors.join().unwrap_or_default()));

@@ -76,7 +76,16 @@ The emergency stop has its own thread and its own key, takes no locks, and ends 
 
 Skyfall itself, everyday commands and speech recognition are free. Only the AI costs money.
 
-@@COSTS@@
+Estimates by Claude Code for one new conversation with each model, 28 December 2026, one try each:
+
+| Request | Haiku 5.5 (default) | Sonnet 5.6 | Opus 5.6 |
+|---|---|---|---|
+| A short question, first in a conversation | $0.0010 | $0.031 | $0.061 |
+| "Which windows are open?" | $0.0002 | $0.002 | $0.004 |
+| "What is in this window?" | $0.0006 | $0.048 | $0.026 |
+
+The first request costs the most because Skyfall's instructions are stored for the following ones. Fourteen everyday tasks in a row with Haiku, such as
+filling in a form, came to $0.006 together. These are what the same work would cost with an API key.
 
 With a Claude subscription there is no charge per request, but tasks count towards your plan's limits. Anthropic's prices in December 2026, per
 million tokens: Haiku 5.5 $0.10 in and $0.50 out, Sonnet 5.6 $2 and $10, Opus 5.6 $4 and $20. Check the
