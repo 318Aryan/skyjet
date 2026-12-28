@@ -895,7 +895,7 @@ impl Runtime {
         let mut slot = lock(&self.session);
         if let Some(s) = slot.as_ref().filter(|s| s.alive()) { return Ok(s.clone()); }
         let s = self.settings();
-        let api_key = if agent::is_plan(&s.provider) { None } else { Some((self.hooks.api_key)(&s.provider).context("No AI provider is connected. Open Settings, AI providers")?) };
+        let api_key = if agent::is_plan(&s.provider) { None } else { Some((self.hooks.api_key)(if s.provider == "direct" { "api" } else { &s.provider }).context("No AI provider is connected. Open Settings, AI providers")?) };
         let weak = Arc::downgrade(self);
         let generation = self.id();
         // The sign-in may have become a pay-per-use account since it was connected.
@@ -906,7 +906,10 @@ impl Runtime {
         let openai = agent::is_openai(&s.provider);
         let launch = agent::Launch { model: if openai { &s.openai_model } else { &s.model }, api_key, pipe: &self.endpoint.pipe, token: &self.endpoint.token, data: &self.hooks.data };
         let on = move |e| if let Some(rt) = weak.upgrade() { rt.on_agent(e, generation) };
-        let started: Arc<dyn Agent> = if openai { crate::codex::Session::start(launch, s.provider == "chatgpt", on)? } else { crate::claude::Session::start(launch, on)? };
+        let started: Arc<dyn Agent> = if openai { crate::codex::Session::start(launch, s.provider == "chatgpt", on)? } else if s.provider == "direct" {
+            let weak = Arc::downgrade(self);
+            crate::anthropic::Session::start(launch, crate::anthropic::URL, Arc::new(move |name, args| crate::mcp::call(&weak.upgrade().context("Skyfall is closing")?, name, args)), on)?
+        } else { crate::claude::Session::start(launch, on)? };
         { let mut i = lock(&self.inner); i.session_gen = generation; i.session_cost = 0.0; i.seen = 0; i.shot = None; }
         *slot = Some(started.clone());
         Ok(started)

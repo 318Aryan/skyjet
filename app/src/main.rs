@@ -2,6 +2,7 @@
 // The MCP tool schema is one large json! literal.
 #![recursion_limit = "256"]
 mod agent;
+mod anthropic;
 mod claude;
 mod codex;
 mod commands;

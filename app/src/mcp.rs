@@ -116,13 +116,13 @@ fn name_apps(args: &mut Value, apps: &[AppEntry]) -> Result<()> {
     Ok(())
 }
 
-fn tools() -> Value {
+pub fn tools() -> Value {
     let hwnd = json!({"type": "integer", "description": "Window handle from `windows`"});
     let point = |d: &str| json!({"type": "integer", "description": d});
     json!({"tools": [
         {"name": "windows", "description": "List open windows front to back (hwnd, app, title) and monitors. Fast.",
          "inputSchema": {"type": "object", "properties": {}}},
-        {"name": "inspect", "description": "Read a window's controls and text through Windows accessibility: ids, roles, names, values. Works for web pages in browsers. Prefer this to a screenshot. Not needed for the front window when its controls were already given. Only the ids you received last, for that one window, are valid.",
+        {"name": "inspect", "description": "Read a window's controls and text through Windows accessibility: ids, roles, names, values. Works for web pages in browsers. Prefer this to a screenshot. Not needed for the front window when its controls were already given. Ids belong to one window at a time: the one read last.",
          "inputSchema": {"type": "object", "properties": {"hwnd": hwnd}, "required": ["hwnd"]}},
         {"name": "screenshot", "description": "See a window or a whole monitor. Omit both for the front window. Click coordinates in `act` are pixels in the latest screenshot.",
          "inputSchema": {"type": "object", "properties": {"hwnd": hwnd, "monitor": {"type": "integer"}}}},
@@ -142,7 +142,8 @@ media{op: play|pause|play_pause|next|previous|stop}; hotkey{keys: [\"ctrl\",\"t\
 invoke_element{hwnd,element} (press a control, best way to click); set_element_text{hwnd,element,text} (replace a field's text); \
 click{x,y,button: left|right|middle,count}; move_cursor{x,y}; scroll{x,y,dx,dy} in wheel notches, dy positive scrolls down; drag{from:[x,y],to:[x,y]}; \
 create_folder{path}; move_path{from,to}; copy_path{from,to}; delete_path{path,permanent}.\n\
-Returns each result and the front window; its controls follow when available.",
+Enter submits a search in a browser's search or address field; opening the address with open_url needs no Enter. Enter or a line break elsewhere asks the user first, and text cannot contain tabs: fill one field at a time.\n\
+Returns each result and what changed in the front window.",
          "inputSchema": {"type": "object", "properties": {"actions": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "object",
             "properties": {
                 "kind": {"enum": ["open_url","launch_app","open_path","search_files","focus_window","previous_window","window","volume","media","hotkey","type_text",
