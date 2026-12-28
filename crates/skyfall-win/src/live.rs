@@ -453,3 +453,35 @@ fn stop_shortcut_fires_and_reports_conflicts() {
     drop(n);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+#[ignore = "opens Notepad"]
+fn the_model_follows_the_front_window() {
+    let r = Rig::new();
+    let dir = scratch("model");
+    let file = dir.join("skyfall-model.txt");
+    std::fs::write(&file, "").unwrap();
+    let n = notepad(&file);
+    r.focus(n.0);
+    let all = r.d.changes(0, &[], Duration::ZERO).unwrap();
+    assert!(all.front == Some(n.0) && all.fresh && all.windows.iter().any(|w| w.hwnd == n.0) && all.added.len() == all.elements.len());
+    let doc = all.elements.iter().find(|e| e.role == "document" || e.role == "edit").expect("the text field").clone();
+    let t = Instant::now();
+    assert!(r.d.inspect(n.0).unwrap().iter().any(|e| e.id == doc.id && e.name == doc.name), "ids must stay the same");
+    println!("{} elements, read again in {:?}", all.elements.len(), t.elapsed());
+    let v = r.d.changes(0, &[], Duration::ZERO).unwrap().version;
+    r.sure(Action::TypeText { text: "seen".into() });
+    let t = Instant::now();
+    let mut c = r.d.changes(v, &[], 2 * S).unwrap();
+    while !c.changed.iter().any(|e| e.id == doc.id && e.value.as_deref().is_some_and(|v| v.contains("seen"))) && t.elapsed() < 3 * S { c = r.d.changes(c.version, &[], S).unwrap(); }
+    println!("typing reported after {:?}: {} changed, {} added, {} removed", t.elapsed(), c.changed.len(), c.added.len(), c.removed.len());
+    assert!(c.changed.iter().any(|e| e.id == doc.id) && !c.fresh);
+    let hidden = r.d.changes(0, &["notepad".into()], Duration::ZERO).unwrap();
+    assert!(hidden.front.is_none() && hidden.elements.is_empty() && !hidden.windows.iter().any(|w| w.hwnd == n.0));
+    // Back in the open, an id given before still works.
+    assert!(r.d.inspect(n.0).unwrap().iter().any(|e| e.id == doc.id));
+    r.sure(Action::SetElementText { hwnd: n.0, element: doc.id, text: "by its old id".into() });
+    r.run(keys("ctrl+s"));
+    drop(n);
+    let _ = std::fs::remove_dir_all(dir);
+}

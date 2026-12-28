@@ -1,7 +1,7 @@
 use crate::{Action, Permit};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rect { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
@@ -67,6 +67,28 @@ pub struct Screenshot { pub jpeg: Vec<u8>, pub width: u32, pub height: u32, pub 
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ShotTarget { Monitor { index: u32 }, Window { hwnd: i64 } }
 
+/// What is different on the desktop since an earlier version of it.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Changes {
+    /// Pass this as `since` next time.
+    pub version: u64,
+    /// Windows that opened, or changed their title, position or state.
+    pub windows: Vec<WindowInfo>,
+    pub closed: Vec<i64>,
+    /// The window in front, unless its app is private.
+    pub front: Option<i64>,
+    /// `added` lists every element of the front window, which is another one than before or changed too much to compare.
+    pub fresh: bool,
+    pub added: Vec<UiElement>,
+    /// Another name, value, state or focus. Elements that only moved are not listed.
+    pub changed: Vec<UiElement>,
+    pub removed: Vec<u32>,
+    /// Everything in the front window now. Actions check their element ids against this list, so it replaces the one
+    /// kept from an earlier `inspect` or `changes`.
+    #[serde(skip)]
+    pub elements: Vec<UiElement>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Outcome {
     /// True only when the expected state change was observed, not merely dispatched.
@@ -91,6 +113,17 @@ pub trait Desktop: Send + Sync {
     fn monitors(&self) -> Vec<Monitor>;
     /// `excluded` are lower-case app names whose windows must be blacked out.
     fn screenshot(&self, target: ShotTarget, max_edge: u32, excluded: &[String]) -> Result<Screenshot>;
+    /// Like `screenshot`, with a stamp of what it shows. No picture if that is still what `last` stamped.
+    fn screenshot_since(&self, target: ShotTarget, max_edge: u32, excluded: &[String], last: u64) -> Result<(u64, Option<Screenshot>)> {
+        let _ = last;
+        Ok((0, Some(self.screenshot(target, max_edge, excluded)?)))
+    }
+    /// What changed since a version returned earlier; 0 gives everything. Waits up to `wait` for something to change.
+    /// `private` are app names that are left out and never read.
+    fn changes(&self, since: u64, private: &[String], wait: Duration) -> Result<Changes> {
+        let _ = (since, private, wait);
+        anyhow::bail!("this desktop does not track changes")
+    }
     /// Release every mouse button and key Skyfall is holding. Must never block.
     fn release_inputs(&self);
 }

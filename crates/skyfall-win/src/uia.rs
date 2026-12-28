@@ -3,20 +3,20 @@ use crate::win;
 use anyhow::{Result, anyhow, bail, ensure};
 use skyfall_core::{Permit, Rect, UiElement};
 use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex, PoisonError, atomic::{AtomicBool, Ordering::SeqCst}, mpsc::{RecvTimeoutError, Sender, channel}},
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::{AtomicBool, Ordering::SeqCst}, mpsc::{RecvTimeoutError, Sender, channel}},
     time::{Duration, Instant},
 };
 use windows::Win32::{
     Foundation::POINT,
     System::{
-        Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
+        Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, SAFEARRAY},
         Ole::{SafeArrayDestroy, SafeArrayGetElement, SafeArrayGetLBound, SafeArrayGetUBound},
         Variant::VARIANT,
     },
-    UI::Accessibility::*,
+    UI::{Accessibility::*, WindowsAndMessaging::IsWindow},
 };
-use windows::core::{BSTR, Interface};
+use windows::core::{BSTR, ComObject, Interface, Ref, implement};
 
 const MAX_ELEMENTS: usize = 400;
 /// Stops very large pages; what was found so far is still returned.
@@ -26,10 +26,67 @@ const MAX_TEXT: i32 = 100_000;
 
 type Job = Box<dyn FnOnce(&mut State) + Send>;
 struct Worker { jobs: Sender<Job>, generation: u64 }
-pub struct Uia(Mutex<Worker>);
+pub struct Uia { worker: Mutex<Worker>, pub book: Book }
 
-struct Seen { element: IUIAutomationElement, runtime_id: Vec<i32>, name: String }
-struct State { auto: IUIAutomation, cache: IUIAutomationCacheRequest, deep: IUIAutomationCacheRequest, visible: IUIAutomationCondition, walker: IUIAutomationTreeWalker, seen: HashMap<i64, Vec<Seen>> }
+pub struct Seen { element: IUIAutomationElement, runtime_id: Vec<i32>, name: String }
+// UI Automation's client objects may be used from any thread of the multithreaded apartment, where all of ours are.
+unsafe impl Send for Seen {}
+unsafe impl Sync for Seen {}
+pub type Row = (UiElement, Arc<Seen>);
+
+/// Numbers for the elements of each window. An element keeps its number for as long as it exists.
+#[derive(Default)]
+struct Ids { next: u32, by_runtime_id: HashMap<Vec<i32>, u32>, told: HashMap<u32, Arc<Seen>> }
+#[derive(Clone, Default)]
+pub struct Book(Arc<Mutex<HashMap<i64, Ids>>>);
+
+impl Book {
+    fn open(&self) -> MutexGuard<'_, HashMap<i64, Ids>> { self.0.lock().unwrap_or_else(PoisonError::into_inner) }
+
+    fn number(&self, hwnd: i64, rows: &mut [Row]) {
+        let mut book = self.open();
+        book.retain(|h, _| *h == hwnd || unsafe { IsWindow(Some(win::hwnd(*h))) }.as_bool());
+        let ids = book.entry(hwnd).or_default();
+        let mut used = HashSet::new();
+        for (e, seen) in rows.iter_mut() {
+            let known = ids.by_runtime_id.get(&seen.runtime_id).copied();
+            // Two elements that claim the same identity must not share a number.
+            e.id = known.filter(|id| !used.contains(id)).unwrap_or_else(|| { ids.next += 1; ids.next });
+            if known.is_none() { ids.by_runtime_id.insert(seen.runtime_id.clone(), e.id); }
+            used.insert(e.id);
+        }
+        // Pages that keep replacing their content would otherwise fill this up.
+        if ids.by_runtime_id.len() > 4 * MAX_ELEMENTS { ids.by_runtime_id.retain(|_, id| used.contains(id)); }
+    }
+
+    /// Records what the caller is shown. Only that can be acted on, and only while it still has the name it was shown with.
+    pub fn tell(&self, hwnd: i64, rows: &[Row]) -> Vec<UiElement> {
+        self.open().entry(hwnd).or_default().told = rows.iter().map(|(e, s)| (e.id, s.clone())).collect();
+        rows.iter().map(|(e, _)| e.clone()).collect()
+    }
+}
+
+/// Told about every change in the followed window. The flag says whether the app itself reported it, rather than Windows.
+pub type Signal = Arc<dyn Fn(bool) + Send + Sync>;
+
+#[implement(IUIAutomationStructureChangedEventHandler, IUIAutomationPropertyChangedEventHandler, IUIAutomationEventHandler, IUIAutomationFocusChangedEventHandler)]
+struct Ear(Signal);
+impl IUIAutomationStructureChangedEventHandler_Impl for Ear_Impl {
+    fn HandleStructureChangedEvent(&self, _: Ref<IUIAutomationElement>, _: StructureChangeType, _: *const SAFEARRAY) -> windows::core::Result<()> { (self.0)(true); Ok(()) }
+}
+impl IUIAutomationPropertyChangedEventHandler_Impl for Ear_Impl {
+    fn HandlePropertyChangedEvent(&self, _: Ref<IUIAutomationElement>, _: UIA_PROPERTY_ID, _: &VARIANT) -> windows::core::Result<()> { (self.0)(true); Ok(()) }
+}
+impl IUIAutomationEventHandler_Impl for Ear_Impl {
+    fn HandleAutomationEvent(&self, _: Ref<IUIAutomationElement>, _: UIA_EVENT_ID) -> windows::core::Result<()> { (self.0)(true); Ok(()) }
+}
+impl IUIAutomationFocusChangedEventHandler_Impl for Ear_Impl {
+    fn HandleFocusChangedEvent(&self, _: Ref<IUIAutomationElement>) -> windows::core::Result<()> { (self.0)(false); Ok(()) }
+}
+
+struct Followed { root: IUIAutomationElement, group: IUIAutomationEventHandlerGroup, focus: IUIAutomationFocusChangedEventHandler }
+
+struct State { auto: IUIAutomation, cache: IUIAutomationCacheRequest, deep: IUIAutomationCacheRequest, visible: IUIAutomationCondition, walker: IUIAutomationTreeWalker, book: Book, followed: Option<Followed>, asked: HashSet<i64> }
 
 /// Set once the caller stopped waiting, so that a late worker does not act behind its back.
 #[derive(Clone)]
@@ -53,11 +110,11 @@ pub enum Acted {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Browser { pub address: Option<String>, pub tabs: usize }
 
-fn spawn(generation: u64) -> Worker {
+fn spawn(generation: u64, book: Book) -> Worker {
     let (jobs, rx) = channel::<Job>();
     std::thread::spawn(move || {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        match State::new() {
+        match State::new(book) {
             // Ends when the sender is replaced, or when the process does.
             Ok(mut s) => while let Ok(job) = rx.recv() { job(&mut s); },
             Err(e) => tracing::error!("UI Automation is unavailable: {e:#}"),
@@ -67,18 +124,19 @@ fn spawn(generation: u64) -> Worker {
 }
 
 impl Uia {
-    pub fn new() -> Self { Self(Mutex::new(spawn(0))) }
+    /// Workers that share a book agree on the ids.
+    pub fn new(book: Book) -> Self { Self { worker: Mutex::new(spawn(0, book.clone())), book } }
 
     fn call<T: Send + 'static>(&self, limit: Duration, f: impl FnOnce(&mut State) -> Result<T> + Send + 'static) -> Result<T> {
         let (tx, rx) = channel();
         let generation = {
-            let w = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let w = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
             let _ = w.jobs.send(Box::new(move |s| { let _ = tx.send(f(s)); }));
             w.generation
         };
         rx.recv_timeout(limit).unwrap_or_else(|e| {
-            let mut w = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            if w.generation == generation { *w = spawn(generation + 1); }
+            let mut w = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
+            if w.generation == generation { *w = spawn(generation + 1, self.book.clone()); }
             bail!(match e {
                 RecvTimeoutError::Timeout => "the app did not answer UI Automation in time",
                 RecvTimeoutError::Disconnected => "UI Automation failed; try again",
@@ -94,7 +152,10 @@ impl Uia {
         r
     }
 
-    pub fn inspect(&self, hwnd: i64) -> Result<Vec<UiElement>> { self.call(Duration::from_secs(5), move |s| s.inspect(hwnd)) }
+    pub fn inspect(&self, hwnd: i64) -> Result<Vec<Row>> { self.call(Duration::from_secs(5), move |s| s.inspect(hwnd)) }
+
+    /// Reports changes in this window, and focus changes anywhere, until another window or none is followed.
+    pub fn follow(&self, target: Option<(i64, Signal)>) -> Result<()> { self.call(Duration::from_secs(5), move |s| s.follow(target)) }
 
     pub fn at(&self, x: i32, y: i32) -> Result<Option<UiElement>> {
         self.call(Duration::from_secs(2), move |s| unsafe {
@@ -208,7 +269,7 @@ fn useful(e: &UiElement, parent: &str) -> bool {
 }
 
 impl State {
-    fn new() -> Result<Self> {
+    fn new(book: Book) -> Result<Self> {
         unsafe {
             let auto: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
             let limits: IUIAutomation2 = auto.cast()?;
@@ -223,23 +284,48 @@ impl State {
             deep.SetTreeScope(TreeScope(TreeScope_Element.0 | TreeScope_Children.0))?;
             let visible = auto.CreateAndCondition(&auto.ControlViewCondition()?, &auto.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))?)?;
             let walker = auto.ControlViewWalker()?;
-            Ok(Self { auto, cache, deep, visible, walker, seen: HashMap::new() })
+            Ok(Self { auto, cache, deep, visible, walker, book, followed: None, asked: HashSet::new() })
         }
     }
 
-    fn inspect(&mut self, hwnd: i64) -> Result<Vec<UiElement>> {
+    fn inspect(&mut self, hwnd: i64) -> Result<Vec<Row>> {
         let end = Instant::now() + INSPECT_BUDGET;
         let mut r = self.walk(hwnd, end)?;
         // Browsers and Electron apps build their page tree only after the first question.
-        let web = win::class(win::hwnd(hwnd)).starts_with("Chrome_WidgetWin");
-        let page = |v: &[UiElement]| v.iter().position(|e| e.role == "document").is_some_and(|i| v.get(i + 1).is_some_and(|n| n.depth > v[i].depth));
-        while web && !page(&r.0) && Instant::now() < end {
+        let web = win::class(win::hwnd(hwnd)).starts_with("Chrome_WidgetWin") && self.asked.insert(hwnd);
+        let page = |v: &[Row]| v.iter().position(|e| e.0.role == "document").is_some_and(|i| v.get(i + 1).is_some_and(|n| n.0.depth > v[i].0.depth));
+        while web && !page(&r) && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(30));
             r = self.walk(hwnd, end)?;
         }
-        self.seen.retain(|h, _| unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(win::hwnd(*h))) }.as_bool());
-        self.seen.insert(hwnd, r.1);
-        Ok(r.0)
+        self.book.number(hwnd, &mut r);
+        Ok(r)
+    }
+
+    fn follow(&mut self, target: Option<(i64, Signal)>) -> Result<()> {
+        unsafe {
+            let auto: IUIAutomation6 = self.auto.cast()?;
+            if let Some(f) = self.followed.take() {
+                // Fails when the window is gone, and its handlers with it.
+                let _ = auto.RemoveEventHandlerGroup(&f.root, &f.group);
+                let _ = auto.RemoveFocusChangedEventHandler(&f.focus);
+            }
+            let Some((hwnd, signal)) = target else { return Ok(()) };
+            let root = auto.ElementFromHandle(win::hwnd(hwnd))?;
+            let ear = ComObject::new(Ear(signal));
+            let group = auto.CreateEventHandlerGroup()?;
+            group.AddStructureChangedEventHandler(TreeScope_Subtree, None, &ear.to_interface::<IUIAutomationStructureChangedEventHandler>())?;
+            group.AddPropertyChangedEventHandler(TreeScope_Subtree, None, &ear.to_interface::<IUIAutomationPropertyChangedEventHandler>(),
+                &[UIA_NamePropertyId, UIA_ValueValuePropertyId, UIA_ToggleToggleStatePropertyId, UIA_IsEnabledPropertyId])?;
+            for e in [UIA_Text_TextChangedEventId, UIA_LayoutInvalidatedEventId, UIA_SelectionItem_ElementSelectedEventId] {
+                group.AddAutomationEventHandler(e, TreeScope_Subtree, None, &ear.to_interface::<IUIAutomationEventHandler>())?;
+            }
+            auto.AddEventHandlerGroup(&root, &group)?;
+            let focus = ear.to_interface();
+            auto.AddFocusChangedEventHandler(None, &focus)?;
+            self.followed = Some(Followed { root, group, focus });
+        }
+        Ok(())
     }
 
     /// The visible children, last first. When they did not come along, theirs do.
@@ -268,24 +354,24 @@ impl State {
     }
 
     /// Depth-first, so that the order matches how the window reads.
-    fn walk(&self, hwnd: i64, end: Instant) -> Result<(Vec<UiElement>, Vec<Seen>)> {
-        let (mut out, mut seen) = (vec![], vec![]);
+    fn walk(&self, hwnd: i64, end: Instant) -> Result<Vec<Row>> {
+        let mut out: Vec<Row> = vec![];
         let root = unsafe { self.auto.ElementFromHandleBuildCache(win::hwnd(hwnd), &self.deep) }?;
         // The flag says whether the children came along with the element.
         let mut stack = vec![(root, true, 0u8, String::new())];
         while let Some((e, cached, depth, parent)) = stack.pop() {
-            let d = describe(&e, out.len() as u32 + 1, depth);
+            let d = describe(&e, 0, depth);
             let keep = useful(&d, &parent);
             let (next, name) = if keep { (depth.saturating_add(1), d.name.clone()) } else { (depth, parent) };
             // Two levels per call into the other app; one call per element is what made this slow.
             stack.extend(self.children(&e, cached).map(|k| (k, !cached, next, name.clone())));
             if keep && let Ok(runtime_id) = runtime_id(&e) {
-                seen.push(Seen { element: e, runtime_id, name: d.name.clone() });
-                out.push(d);
+                let seen = Seen { element: e, runtime_id, name: d.name.clone() };
+                out.push((d, Arc::new(seen)));
             }
             if out.len() >= MAX_ELEMENTS || Instant::now() > end { break; }
         }
-        Ok((out, seen))
+        Ok(out)
     }
 
     /// A click on a label or icon really lands on the control around it, and that is what must be judged.
@@ -311,9 +397,9 @@ impl State {
         }
     }
 
-    /// The element from the last `inspect`, only if it is still the same one.
+    /// The element as last shown to the caller, only if it is still the same one.
     fn recheck(&self, hwnd: i64, id: u32) -> Result<(IUIAutomationElement, String)> {
-        let s = self.seen.get(&hwnd).and_then(|v| v.get((id as usize).checked_sub(1)?)).ok_or_else(|| anyhow!("unknown element {id}; inspect the window again"))?;
+        let s = self.book.open().get(&hwnd).and_then(|w| w.told.get(&id)).cloned().ok_or_else(|| anyhow!("unknown element {id}; inspect the window again"))?;
         let now = unsafe { s.element.CurrentName() }.map(|n| clip(n.to_string(), MAX_VALUE));
         let same = runtime_id(&s.element).is_ok_and(|r| r == s.runtime_id) && now.is_ok_and(|n| n == s.name);
         ensure!(same, "\"{}\" has changed or is gone; inspect the window again", s.name);
@@ -433,8 +519,21 @@ mod tests {
     }
 
     #[test]
+    fn ids_stay_with_their_element() {
+        let auto = unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); CoCreateInstance::<_, IUIAutomation>(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }.unwrap();
+        let root = unsafe { auto.GetRootElement() }.unwrap();
+        let rows = |v: &[i32]| v.iter().map(|r| (el("button", "x"), Arc::new(Seen { element: root.clone(), runtime_id: vec![*r], name: "x".into() }))).collect::<Vec<Row>>();
+        let ids = |b: &Book, v| { let mut r = rows(v); b.number(1, &mut r); r.iter().map(|e| e.0.id).collect::<Vec<_>>() };
+        let b = Book::default();
+        assert_eq!(ids(&b, &[10, 11, 12]), [1, 2, 3]);
+        assert_eq!(ids(&b, &[12, 13, 10]), [3, 4, 1], "no number is used twice");
+        assert_eq!(ids(&b, &[13, 13]), [4, 5], "a shared identity gets a number of its own");
+        assert_eq!(ids(&b, &[11]), [2]);
+    }
+
+    #[test]
     fn a_hung_worker_is_replaced() {
-        let u = Uia::new();
+        let u = Uia::new(Book::default());
         assert!(u.call(Duration::from_millis(80), |_| { std::thread::sleep(Duration::from_secs(1)); Ok(()) }).is_err());
         assert_eq!(u.call(Duration::from_secs(5), |_| Ok(7)).unwrap(), 7);
         assert!(u.call(Duration::from_secs(5), |_| -> Result<()> { panic!("test") }).is_err());

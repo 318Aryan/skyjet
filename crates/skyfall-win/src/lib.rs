@@ -6,6 +6,7 @@ pub mod hotkeys;
 mod input;
 #[cfg(test)]
 mod live;
+mod scene;
 mod shot;
 mod uia;
 pub mod watch;
@@ -71,6 +72,7 @@ pub fn set_dpi_aware() {
 pub struct WinDesktop {
     apps: Arc<apps::Registry>,
     uia: uia::Uia,
+    scene: scene::Scene,
     /// One input sequence at a time. `release_inputs` does not take it.
     input: Mutex<()>,
     person: watch::UserInput,
@@ -85,7 +87,8 @@ impl WinDesktop {
         watch::start_history()?;
         let apps = Arc::<apps::Registry>::default();
         apps.refresh();
-        Ok(Arc::new(Self { apps, uia: uia::Uia::new(), input: Mutex::new(()), person: watch::UserInput::watch()? }))
+        let book = uia::Book::default();
+        Ok(Arc::new(Self { apps, scene: scene::Scene::new(book.clone()), uia: uia::Uia::new(book), input: Mutex::new(()), person: watch::UserInput::watch()? }))
     }
 
     /// Calls `f` when the person steers the mouse, clicks, scrolls or presses a key, within milliseconds and then at most
@@ -242,6 +245,7 @@ impl Desktop for WinDesktop {
 
     fn execute(&self, action: &Action, permit: &Permit) -> Result<Outcome> {
         permit.check()?;
+        let _touch = scene::Touched(&self.scene);
         let mut data = serde_json::Value::Null;
         let one_at_a_time = || self.input.lock().unwrap_or_else(PoisonError::into_inner);
         let (verified, detail) = match action {
@@ -340,13 +344,16 @@ impl Desktop for WinDesktop {
 
     fn inspect(&self, hwnd: i64) -> Result<Vec<UiElement>> {
         win::ensure_user_window(win::hwnd(hwnd))?;
-        self.uia.inspect(hwnd)
+        if let Some(known) = self.scene.inspect(hwnd) { return Ok(known); }
+        Ok(self.uia.book.tell(hwnd, &self.uia.inspect(hwnd)?))
     }
     fn element_at(&self, x: i32, y: i32) -> Result<Option<UiElement>> { self.uia.at(x, y) }
     fn focused_element(&self) -> Result<Option<UiElement>> { self.uia.focused() }
     fn selected_text(&self) -> Result<Option<String>> { self.uia.selected_text() }
     fn monitors(&self) -> Vec<Monitor> { shot::monitors() }
-    fn screenshot(&self, target: ShotTarget, max_edge: u32, excluded: &[String]) -> Result<Screenshot> { shot::take(target, max_edge, excluded) }
+    fn screenshot(&self, target: ShotTarget, max_edge: u32, excluded: &[String]) -> Result<Screenshot> { shot::take(target, max_edge, excluded, 0)?.1.ok_or_else(|| anyhow!("no picture")) }
+    fn screenshot_since(&self, target: ShotTarget, max_edge: u32, excluded: &[String], last: u64) -> Result<(u64, Option<Screenshot>)> { shot::take(target, max_edge, excluded, last) }
+    fn changes(&self, since: u64, private: &[String], wait: Duration) -> Result<Changes> { Ok(self.scene.changes(since, private, wait)) }
     fn release_inputs(&self) { input::release_all(); }
 }
 

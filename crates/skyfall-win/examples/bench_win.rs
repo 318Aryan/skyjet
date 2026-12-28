@@ -1,12 +1,13 @@
 //! Latency of seeing and acting, against test windows that it opens and closes itself.
 //! cargo run --release -p skyfall-win --example bench_win -- quiet   (off-screen windows, takes no focus)
+//! cargo run --release -p skyfall-win --example bench_win -- model   (needs one window in front for a minute)
 //! cargo run --release -p skyfall-win --example bench_win -- live    (takes mouse and keyboard; stops when you touch them)
 use skyfall_core::*;
 use skyfall_win::WinDesktop;
 use std::{process::{Child, Command}, sync::{Arc, Mutex}, time::{Duration, Instant}};
 use windows::Win32::{
     Foundation::{FILETIME, HWND, LPARAM, LRESULT, WPARAM},
-    System::Threading::{GetCurrentProcess, GetProcessTimes},
+    System::{ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX}, Threading::{GetCurrentProcess, GetProcessTimes}},
     UI::{Input::KeyboardAndMouse::SetFocus, WindowsAndMessaging::*},
 };
 use windows::core::{HSTRING, PCWSTR, w};
@@ -126,8 +127,11 @@ fn quiet(d: &Arc<WinDesktop>) -> anyhow::Result<()> {
     let private = ["keepass".to_string()];
     bench("screenshot window", 40, |_| { d.screenshot(ShotTarget::Window { hwnd: h }, 1568, &private).unwrap(); });
     bench("screenshot monitor (not kept)", 40, |_| { d.screenshot(ShotTarget::Monitor { index: 0 }, 1568, &private).unwrap(); });
+    let (stamp, _) = d.screenshot_since(ShotTarget::Window { hwnd: h }, 1568, &private, 0)?;
+    bench("screenshot window, unchanged", 40, |_| assert!(d.screenshot_since(ShotTarget::Window { hwnd: h }, 1568, &private, stamp).unwrap().1.is_none()));
     std::thread::sleep(500 * MS);
     idle_cpu("idle CPU of the crate");
+    println!("private memory: {:.1} MB", private_mb());
     Ok(())
 }
 
@@ -186,12 +190,53 @@ fn live(d: &Arc<WinDesktop>) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn private_mb() -> f64 {
+    let mut c = PROCESS_MEMORY_COUNTERS_EX::default();
+    unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut c).cast(), size_of_val(&c) as u32) }.ok().unwrap();
+    c.PrivateUsage as f64 / 1048576.0
+}
+
+fn model(d: &Arc<WinDesktop>) -> anyhow::Result<()> {
+    let gate = Gate::new();
+    let (_apps, win) = open(d, true, &[0])?;
+    let h = win[0];
+    let guard = || if d.since_user_input().is_some() { Err(anyhow::anyhow!("stopped: the person is back")) } else { Ok(()) };
+    guard()?;
+    anyhow::ensure!(d.execute(&Action::FocusWindow { hwnd: h, title: String::new() }, &gate.permit())?.verified, "no focus");
+    d.apps();
+    let before = private_mb();
+    let t = Instant::now();
+    let all = d.changes(0, &[], Duration::ZERO)?;
+    println!("first reading: {} elements, front {}, {:?}", all.elements.len(), all.front == Some(h), t.elapsed());
+    std::thread::sleep(400 * MS);
+    let mut v = d.changes(0, &[], Duration::ZERO)?.version;
+    bench("inspect from the model", 300, |_| { d.inspect(h).unwrap(); });
+    bench("changes, nothing new", 300, |_| { let c = d.changes(v, &[], Duration::ZERO).unwrap(); assert!(c.changed.is_empty() && c.added.is_empty(), "{:?} {:?}", c.changed, c.added); });
+    let id = all.elements.iter().find(|e| e.name == "Button 0").expect("the button").id;
+    bench("a change, until it is reported", 8, |i| {
+        unsafe { PostMessageW(Some(hwnd(h)), WM_APP, WPARAM(i), LPARAM(0)) }.unwrap();
+        let c = d.changes(v, &[], 3000 * MS).unwrap();
+        v = c.version;
+        assert!(c.added.is_empty() && c.removed.is_empty() && c.changed.len() == 1 && c.changed[0].id == id && c.changed[0].name == format!("Changed {i}"), "{c:?}");
+    });
+    guard()?;
+    assert!(d.changes(0, &["bench_win".into(), "bench_new2".into()], Duration::ZERO)?.elements.is_empty(), "a private window was read");
+    d.changes(v, &[], Duration::ZERO)?;
+    println!("model memory: {:.1} MB more than the {before:.1} MB before it", private_mb() - before);
+    idle_cpu("CPU while following a still window");
+    for _ in 0..115 { guard()?; std::thread::sleep(200 * MS); }
+    idle_cpu("CPU after 34 s without a question");
+    println!("memory then: {:.1} MB", private_mb());
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["fixture", title, on_screen, slow] => fixture(title, on_screen == "true", slow.parse()?),
         ["quiet"] => quiet(&WinDesktop::new()?),
         ["live"] => live(&WinDesktop::new()?),
-        _ => anyhow::bail!("say quiet or live"),
+        ["model"] => model(&WinDesktop::new()?),
+        _ => anyhow::bail!("say quiet, live or model"),
     }
 }

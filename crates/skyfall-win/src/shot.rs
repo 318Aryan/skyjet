@@ -3,7 +3,7 @@ use crate::win;
 use anyhow::{Result, anyhow, ensure};
 use jpeg_encoder::{ColorType, Encoder};
 use skyfall_core::{Monitor, Rect, Screenshot, ShotTarget};
-use std::time::Duration;
+use std::{hash::{DefaultHasher, Hash, Hasher}, time::Duration};
 use windows::Win32::{
     Foundation::{HWND, LPARAM, RECT},
     Graphics::Gdi::*,
@@ -59,7 +59,7 @@ impl Drop for Canvas {
 }
 
 /// "Proton Pass" and "protonpass" are the same app.
-fn key(app: &str) -> String { app.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() }
+pub fn key(app: &str) -> String { app.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() }
 
 /// A window whose app cannot be determined counts as private.
 fn is_private(h: HWND, excluded: &[String]) -> bool {
@@ -80,20 +80,28 @@ fn fit(w: i32, h: i32, max_edge: u32) -> (i32, i32) {
     (s(w), s(h))
 }
 
+/// A stamp of the pixels, and the picture unless the stamp is the last one.
+pub type Shot = (u64, Option<Screenshot>);
+
 /// Encodes the part of `from` starting at (x, y) that covers `area` on screen.
-fn finish(from: &Canvas, x: i32, y: i32, area: Rect, max_edge: u32) -> Result<Screenshot> {
+fn finish(from: &Canvas, x: i32, y: i32, area: Rect, max_edge: u32, last: u64) -> Result<Shot> {
     let (w, h) = fit(area.w, area.h, max_edge);
     let small = Canvas::new(w, h)?;
     unsafe {
         SetStretchBltMode(small.dc, HALFTONE);
         ensure!(StretchBlt(small.dc, 0, 0, w, h, Some(from.dc), x, y, area.w, area.h, SRCCOPY).as_bool(), "could not scale the screenshot");
     }
+    let mut hash = DefaultHasher::new();
+    (small.pixels(), w, area.x, area.y).hash(&mut hash);
+    // 0 is left for "no earlier picture".
+    let stamp = hash.finish().max(1);
+    if stamp == last { return Ok((stamp, None)); }
     let mut jpeg = Vec::with_capacity((w * h / 4) as usize);
     Encoder::new(&mut jpeg, 80).encode(small.pixels(), w as u16, h as u16, ColorType::Bgra)?;
-    Ok(Screenshot { jpeg, width: w as u32, height: h as u32, origin: (area.x, area.y), scale: area.w as f32 / w as f32 })
+    Ok((stamp, Some(Screenshot { jpeg, width: w as u32, height: h as u32, origin: (area.x, area.y), scale: area.w as f32 / w as f32 })))
 }
 
-fn monitor(index: u32, max_edge: u32, excluded: &[String]) -> Result<Screenshot> {
+fn monitor(index: u32, max_edge: u32, excluded: &[String], last: u64) -> Result<Shot> {
     let area = monitors().into_iter().find(|m| m.index == index).ok_or_else(|| anyhow!("there is no monitor {index}"))?.rect;
     let full = Canvas::new(area.w, area.h)?;
     let mut private = private_areas(excluded);
@@ -104,10 +112,10 @@ fn monitor(index: u32, max_edge: u32, excluded: &[String]) -> Result<Screenshot>
     // Looked up on both sides of the copy, in case a private window moved meanwhile.
     private.extend(private_areas(excluded));
     for r in private { full.black(Rect { x: r.x - area.x, y: r.y - area.y, ..r }); }
-    finish(&full, 0, 0, area, max_edge)
+    finish(&full, 0, 0, area, max_edge, last)
 }
 
-fn window(h: HWND, max_edge: u32, excluded: &[String]) -> Result<Screenshot> {
+fn window(h: HWND, max_edge: u32, excluded: &[String], last: u64) -> Result<Shot> {
     ensure!(unsafe { IsWindow(Some(h)) }.as_bool(), "that window no longer exists");
     ensure!(!win::minimized(h), "that window is minimized");
     ensure!(!unsafe { IsHungAppWindow(h) }.as_bool(), "that window is not responding");
@@ -117,14 +125,14 @@ fn window(h: HWND, max_edge: u32, excluded: &[String]) -> Result<Screenshot> {
     if excluded.is_empty() || !is_private(h, excluded) {
         ensure!(unsafe { PrintWindow(h, full.dc, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)) }.as_bool(), "that window could not be captured");
     }
-    finish(&full, area.x - outer.x, area.y - outer.y, area, max_edge)
+    finish(&full, area.x - outer.x, area.y - outer.y, area, max_edge, last)
 }
 
-pub fn take(target: ShotTarget, max_edge: u32, excluded: &[String]) -> Result<Screenshot> {
+pub fn take(target: ShotTarget, max_edge: u32, excluded: &[String], last: u64) -> Result<Shot> {
     let excluded = excluded.to_vec();
     crate::timed(Duration::from_secs(4), "the screenshot took too long", move || match target {
-        ShotTarget::Monitor { index } => monitor(index, max_edge, &excluded),
-        ShotTarget::Window { hwnd } => window(win::hwnd(hwnd), max_edge, &excluded),
+        ShotTarget::Monitor { index } => monitor(index, max_edge, &excluded, last),
+        ShotTarget::Window { hwnd } => window(win::hwnd(hwnd), max_edge, &excluded, last),
     })
 }
 
@@ -144,6 +152,17 @@ mod tests {
     fn private_app_names_match_loosely() {
         assert_eq!(key("Proton Pass"), key("protonpass"));
         assert_ne!(key("keepass"), key("keepassxc"));
+    }
+
+    #[test]
+    fn an_unchanged_picture_is_not_made_again() {
+        let c = Canvas::new(40, 20).unwrap();
+        let area = Rect { x: 0, y: 0, w: 40, h: 20 };
+        c.black(area);
+        let (stamp, first) = finish(&c, 0, 0, area, 20, 0).unwrap();
+        assert!(first.is_some() && finish(&c, 0, 0, area, 20, stamp).unwrap().1.is_none());
+        let _ = unsafe { PatBlt(c.dc, 0, 0, 9, 9, WHITENESS) };
+        assert!(finish(&c, 0, 0, area, 20, stamp).unwrap().1.is_some());
     }
 
     #[test]
