@@ -623,8 +623,14 @@ fn marks_for_the_user_outlive_the_answer_until_the_window_changes() {
     r.rt.on_agent(Event::TurnDone(Ok(())), 0);
     let marks = || lock(&r.events).iter().rev().find_map(|e| match e { UiEvent::Overlay { marks } => Some(marks.len()), _ => None });
     assert_eq!(marks(), Some(2));
+    assert!(!r.rt.overlay_done(), "the marks are still to be seen");
     lock(&r.fake.windows)[0].rect.x = 50;
     until("cleared", || marks() == Some(0));
+    until("hidden", || r.rt.overlay_done());
+    r.turn();
+    r.rt.tool("highlight", json!({"marks": "[{\"element\": 1}]"})).unwrap();
+    assert_eq!(marks(), Some(1));
+    assert!(r.rt.tool("highlight", json!({"element": 1})).is_err(), "must not claim to show anything");
 }
 #[test]
 fn touching_the_mouse_takes_over_and_letting_go_gives_back() {

@@ -421,6 +421,12 @@ impl Runtime {
         }
     }
 
+    /// Nothing is being done and nothing is being pointed at, so the overlay may go.
+    pub fn overlay_done(&self) -> bool {
+        let i = lock(&self.inner);
+        i.pointing.is_none() && (i.state.terminal() || matches!(i.state, TaskState::Idle | TaskState::Listening))
+    }
+
     fn stop_pointing(&self) {
         if lock(&self.inner).pointing.take().is_some() { self.emit(UiEvent::Overlay { marks: vec![] }); }
     }
@@ -1173,7 +1179,9 @@ impl Runtime {
                 let front = ctx.foreground().map(|w| w.rect.center());
                 let screens = self.desktop.monitors();
                 let screen = screens.iter().find(|m| front.is_some_and(|(x, y)| m.rect.contains(x, y))).or(screens.iter().find(|m| m.primary)).map(|m| m.rect).unwrap_or_default();
-                let marks = args["marks"].as_array().into_iter().flatten().map(|m| {
+                // Some models send the list as text.
+                let given = args["marks"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_else(|| args["marks"].clone());
+                let marks = given.as_array().context("marks must be a list; nothing is shown")?.iter().map(|m| {
                     if let Some(n) = m["note"].as_str() { return Ok(Mark { rect: screen, shape: "note".into(), label: Some(clip(n, 1200)) }); }
                     let e = els.iter().find(|e| Some(u64::from(e.id)) == m["element"].as_u64()).context("unknown element id; inspect first")?;
                     Ok(Mark { rect: e.rect, shape: m["shape"].as_str().unwrap_or("box").into(), label: m["label"].as_str().map(|l| clip(l, 80)) })
