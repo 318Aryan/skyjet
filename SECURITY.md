@@ -12,15 +12,16 @@ Skyfall can click and type on a real computer. The design assumes the model can 
 | A video says "yes" | Spoken approval works only with an enrolled voice; otherwise you must press Allow | `runtime.rs`, `control` |
 | A stopped task keeps going | Stop bumps one counter. Every permit issued before it is dead, checked before each input event | `gate.rs` |
 | Skyfall freezes | The emergency shortcut has its own OS thread and takes no locks: it closes the gate, releases held keys and buttons, and kills Claude | `skyfall-win/src/hotkeys.rs` |
-| Claude Code uses other tools | It starts with no built-in tools, no user settings, hooks or connectors, only Skyfall's server | `app/src/claude.rs` |
+| Claude Code or Codex uses other tools | They start with their built-in tools off, without your settings, hooks or connectors, only with Skyfall's server. A test runs the real Codex against a fake service that tries to edit files and run commands | `app/src/claude.rs`, `app/src/codex.rs` |
+| A plan silently turns into a bill | When the allowance is used up the task stops, unless you allowed paid credits | `app/src/runtime.rs` |
 | Another program calls Skyfall's tools | Random pipe name plus a random token, local connections only, and only while a task runs | `app/src/mcp.rs` |
 | Private apps appear in screenshots | Listed apps are blacked out and cannot be inspected. Password managers are listed by default | Settings, Privacy |
 | Data leaks through a link | Only http(s) links open; long or disguised links from Claude need approval | `policy.rs` |
 
 ## What leaves your computer
 
-Speech recognition and local commands stay on this machine. When a request needs Claude, your words, the text Claude
-reads from windows, and screenshots it asks for go to Anthropic under your own account. Turn screen capture off in
+Speech recognition and local commands stay on this machine. When a request needs the AI, your words, the text Claude
+reads from windows, and screenshots it asks for go to Anthropic or OpenAI, whichever you selected, under your own account. Turn screen capture off in
 Settings to stop screenshots.
 
 ## What is stored
@@ -29,13 +30,17 @@ In `%LOCALAPPDATA%\app.skyfall.desktop`: settings, the memory you can see and ed
 text or link parameters, and an error log. No microphone audio and no screenshots. A voice profile, if you make one,
 is a numeric fingerprint and can be deleted. An API key, if you use one, is in Windows Credential Manager.
 
-## Claude sign-in
+## AI accounts and keys
 
-Skyfall starts the official, unmodified Claude Code program. To see whether it is signed in, it runs `claude auth status` and
-keeps only three answers: signed in or not, by which method, and the plan name. It never reads the credentials or your account
-details. Signing in happens in Claude Code's own window.
+Skyfall starts the official, unmodified Claude Code and Codex programs, and signing in happens in their own window or your browser.
 
-An API key you enter is checked against Anthropic's model list, stored in Windows Credential Manager, and passed only to Claude Code.
+- **Claude plan:** Skyfall runs `claude auth status` and shows the account's email, plan and sign-in state on your screen. Disconnecting runs
+  Claude Code's own sign-out, which also signs out other programs that use it on this PC.
+- **ChatGPT plan:** Codex runs with its own folder inside Skyfall's data folder, so your normal Codex sign-in and settings are neither read nor
+  changed. Codex keeps its sign-in there itself. Its own file, terminal, web and connector tools are off, and its sandbox is read-only.
+- Skyfall never opens credential files, reads tokens or calls private endpoints.
+- **API keys** are checked against the company's own model list, stored in Windows Credential Manager, and given only to the program that needs
+  them. A key for one provider is never used for another, and a plan never falls back to a key.
 
 ## Downloads
 

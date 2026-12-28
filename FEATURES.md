@@ -5,14 +5,16 @@ What works today. Anything planned or known to be weak is listed at the end, and
 
 ## Getting started
 
-- **Guided setup** finds or installs Claude Code, checks your API key, downloads and verifies the voice models, tests your
+- **Guided setup** connects a Claude or ChatGPT plan or an API key, downloads and verifies the voice models, tests your
   microphone and sets your shortcuts. Every step can be skipped and reopened later.
 
 ## Talking to it
 
 - **From any app:** press `Ctrl+Alt+S` to start listening and again to stop, or switch to hold-to-talk in Settings. The app you
   are using keeps the keyboard. If the bar was hidden it appears, and leaves again when nothing is happening.
-- **Words appear as you speak.** Clear local commands start before you finish the sentence when they are harmless and complete.
+- **Words appear as you speak.** Say "open YouTube and then…" and YouTube opens while you are still talking, because it is
+  clear and easily undone. The rest of the sentence goes on from there, to the AI if it needs one.
+- **Actions, not chat:** a finished task shows a tick and says nothing. Skyfall speaks only to answer, to ask, or when something went wrong.
 - **Everyday speech:** filler words, restarts ("open Chrome, no, Edge"), common mishearings, Hinglish and Devanagari.
 - **A second model** checks unclear speech and can correct the first one; a command never runs twice because of it.
 - **Interrupting:** a task freezes the moment a voice starts. Real words pause or replace it; a cough or a click lets it carry on.
@@ -22,7 +24,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
 
 - **On this PC, no model needed:** open apps, websites, files and folders; switch, snap, minimise and close windows; volume
   and media; typing, key presses, scrolling; file search in your user folder; several of these in one sentence.
-- **With Claude:** anything longer. Claude reads windows through Windows accessibility, takes a screenshot when it must, and acts
+- **With Claude or ChatGPT:** anything longer. The AI reads windows through Windows accessibility, takes a screenshot when it must, and acts
   through the same checked actions.
 - **Four modes:** Ask answers, Guide points at the screen, Execute acts, Workflow repeats steps you saved.
 - **Memory you can edit:** aliases, websites, vocabulary, corrections, preferences and workflows.
@@ -31,6 +33,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
 
 - **Emergency stop** (`Ctrl+Alt+Backspace`) runs on its own thread and works when the rest of Skyfall is stuck.
 - Pause, resume and stop by button or voice. Approval before sending, buying, deleting for good and similar actions.
+- Marks that show you where to click stay until the window changes.
 - Private apps are blacked out of screenshots; blocked apps are never touched. A log lists every action.
 - **Shortcuts are checked before they are saved:** against each other, Windows, common in-app keys and other running apps.
 

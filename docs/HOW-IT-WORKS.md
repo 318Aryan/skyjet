@@ -7,7 +7,8 @@ Windows 11. Yours will differ.
 
 1. You speak or type. Speech becomes text on your PC, and the text is refined several times a second while you talk.
 2. The local engine looks for a command it knows. If it finds one, it acts. No model or internet is involved.
-3. Anything else goes to Claude, which asks Skyfall for one step at a time: read this window, press this button.
+   A sentence can hold several: each clear, easily undone command starts while you are still talking.
+3. What is left goes to Claude or ChatGPT, together with a note of what is already done. It asks Skyfall for one step at a time: read this window, press this button.
 4. Before **every** step, from any source, fixed rules decide: allow, ask you first, or refuse. Then the stop switch is checked, and
    Windows is told to act.
 5. Skyfall checks what changed. If it could not confirm a step, it says "Not confirmed" instead of "Done".
@@ -45,8 +46,10 @@ conversation to disk. The only thing Claude can use is Skyfall's own tool server
 | `highlight`, `wait` | Draws on the screen; waits for something to finish |
 | `act` | Asks Skyfall to do something. This passes the rules below |
 
-Authentication is Claude Code's business. With an API key, Skyfall passes your key to it. With your existing sign-in, Skyfall
-only asks "are you signed in?". Bedrock, Google Cloud and other providers are not supported in Skyfall's setup.
+ChatGPT works the same way through OpenAI's Codex, which Skyfall also keeps running between requests with its own tools switched off.
+
+Signing in is those programs' business; Skyfall asks them who is signed in and how much allowance is left. Settings, AI providers has
+four choices: a Claude plan, a ChatGPT plan, an Anthropic key and an OpenAI key. Bedrock, Google Cloud and other providers are not supported.
 
 ## Controlling the computer
 
@@ -67,7 +70,7 @@ The emergency stop has its own thread and its own key, takes no locks, and ends 
 
 ## What it costs
 
-Skyfall itself, everyday commands, speech recognition and spoken replies are free. Only Claude costs money.
+Skyfall itself, everyday commands, speech recognition and spoken replies are free. Only the AI costs money.
 
 @@COSTS@@
 

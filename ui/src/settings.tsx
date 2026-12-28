@@ -170,7 +170,7 @@ function Voice({ settings, save, run }: Props) {
       </section>
       <section>
         <h2>Replies</h2>
-        <Switch label="Speak replies" checked={settings.speak_replies} onChange={(speak_replies) => save({ speak_replies })} />
+        <Switch label="Speak answers" hint="Only answers, questions and problems, and only when you spoke. Finished tasks stay silent." checked={settings.speak_replies} onChange={(speak_replies) => save({ speak_replies })} />
         <Slider label="Speaking rate" min={0.5} max={2} low="Slower" high="Faster" value={v.voice_rate} onCommit={(voice_rate) => voice({ voice_rate })} />
       </section>
       <section>

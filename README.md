@@ -3,7 +3,7 @@
 **Tell your Windows PC what to do, by voice or text, and it does it in your real apps.**
 
 Everyday commands ("open Calculator", "volume 30", "snap this left") run on your PC in milliseconds, offline and free. Longer
-tasks ("find last month's invoices and put them in one folder") go to Claude, which works through a small set of checked actions
+tasks ("find last month's invoices and put them in one folder") go to Claude or ChatGPT, which works through a small set of checked actions
 that you can watch, approve and stop.
 
 ![The Skyfall bar while idle, listening and working](docs/screens/bar.png)
@@ -26,23 +26,35 @@ is untested.
 
 | Step | What happens | Can I skip it? |
 |---|---|---|
-| Claude | Finds Claude Code or installs it, then uses your API key or your existing sign-in | Yes. Everyday commands still work |
+| AI | Connects your Claude or ChatGPT plan, or an API key. Installs the official program it needs | Yes. Everyday commands still work |
 | Voice | Downloads the speech models once: 515 MB, plus 475 MB for Hindi and Hinglish. Lets you pick and test a microphone | Yes. You can type |
 | Shortcuts | Shows the keys, warns about conflicts and lets you change them | Yes |
 
-Open it again any time from **Settings, General, Set up Claude**.
+Open it again any time from **Settings, General, Open setup**.
 
-### Connecting Claude
+### Connecting an AI
 
-Skyfall talks to Claude through [Claude Code](https://code.claude.com), Anthropic's own program, unmodified. You choose how it is paid for:
+Open **Settings, AI providers** (setup shows the same page), connect one or more, and select the one to use. Skyfall never switches by itself.
 
-- **API key (recommended).** Create one in the [Claude Console](https://platform.claude.com/settings/keys). You pay Anthropic for
-  what you use, from a $5 minimum. Max, Ultra and Team plans [include monthly API credits](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers).
-- **Your Claude Code sign-in.** If you are already signed in to Claude Code, Skyfall detects it and can use it. The free Claude plan does not include Claude Code.
-  Anthropic says subscription sign-in is for ordinary use of Claude Code and its own apps, and that developers of other products should
-  use API keys. Read [the terms](https://code.claude.com/docs/en/legal-and-compliance) and decide for yourself.
+| Choice | How you connect | Who pays for what |
+|---|---|---|
+| Claude plan | **Connect Claude**: signs you in through Anthropic's own [Claude Code](https://code.claude.com), unmodified | Included in a paid Claude plan, within its limits |
+| ChatGPT plan | **Connect ChatGPT**: signs you in in your browser through OpenAI's own [Codex](https://developers.openai.com/codex), unmodified | Included in ChatGPT plans, within their limits |
+| Anthropic API key | Paste a key from the [Claude Console](https://platform.claude.com/settings/keys) | Billed by Anthropic for what you use. Max, Ultra and Team plans [include monthly API credits](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers) |
+| OpenAI API key | Paste a key from the [OpenAI platform](https://platform.openai.com/api-keys) | Billed by OpenAI for what you use, separately from any ChatGPT plan |
 
-Skyfall never sees or stores your Claude password or sign-in tokens. It is an independent project, not made or endorsed by Anthropic.
+The page shows the account, how much of a plan's allowance is used, when it resets, and the last limit message. When an allowance runs
+out, Skyfall stops and tells you. It goes on with paid credits only if you switch that on.
+
+**What the companies allow.** This is our reading, not legal advice:
+
+- [Anthropic](https://code.claude.com/docs/en/legal-and-compliance) lets products run the unmodified Claude Code when each person signs in with
+  their own account through Anthropic's own sign-in, under its commercial terms. It tells developers to use API keys, and describes plan
+  sign-in as meant for ordinary, individual use.
+- [OpenAI](https://learn.chatgpt.com/docs/app-server) allows ChatGPT sign-in through Codex in local and open-source apps, and has never allowed it in
+  commercial or hosted services. If you build a paid or hosted product from Skyfall, remove that option.
+
+Skyfall never sees your passwords or sign-in tokens. It is an independent project, not made or endorsed by Anthropic or OpenAI.
 
 ## Use
 
@@ -67,7 +79,7 @@ If another app already uses the talk keys, Skyfall picks free ones and tells you
 | Everyday commands, memory, settings | Your PC | Nothing |
 | Speech recognition | Your PC. Audio is never saved or sent | One download |
 | Spoken replies | Your PC, using a Windows voice | Nothing |
-| Longer tasks | Anthropic, over the internet. It receives your words, the window text Claude reads, and screenshots it asks for | API key or paid plan |
+| Longer tasks | Anthropic or OpenAI, over the internet. They receive your words, the window text the AI reads, and screenshots it asks for | A plan or an API key |
 
 There is no Skyfall account, server or telemetry. You can switch screenshots off, black out private apps and block others completely.
 [How it works](docs/HOW-IT-WORKS.md) explains every part, what it costs and where it falls short. [SECURITY.md](SECURITY.md) explains the protections.
@@ -76,8 +88,9 @@ There is no Skyfall account, server or telemetry. You can switch screenshots off
 
 | Problem | Try this |
 |---|---|
-| "Claude Code is not signed in" | Settings, General, **Set up Claude**. The page updates by itself after you sign in |
-| Claude Code was installed but is not found | Wait a few seconds on the Claude step. If it stays that way, restart Skyfall |
+| "Claude Code is not signed in" | Settings, AI providers, **Connect Claude**. The page updates by itself after you sign in |
+| Claude Code or Codex was installed but is not found | Press **Check again** in Settings, AI providers. If it stays that way, restart Skyfall |
+| "Your plan's allowance is used up" | Wait for the reset time shown there, select another provider, or allow paid credits |
 | Voice is off | Settings, Voice shows what is missing. A stopped download continues where it left off |
 | The download fails | Your network may block `github.com`. Developers can run `scripts\get-models.ps1` elsewhere and copy the folder to `%LOCALAPPDATA%\app.skyfall.desktop\models` |
 | It does not hear me | Test the microphone in setup. Check Windows Settings, Privacy & security, Microphone, "Let desktop apps access your microphone" |
@@ -120,4 +133,4 @@ It checks the tools, then writes the installer to `target\release\bundle\nsis`. 
 
 [MIT licence](LICENSE). Included software is listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). The speech models are downloaded
 separately under their own licences: Parakeet and WeSpeaker (CC BY 4.0), Nemotron (OpenMDW 1.1), Silero VAD (MIT). Claude and Claude Code are
-products of Anthropic and need their own account.
+products of Anthropic; ChatGPT and Codex are products of OpenAI. They need their own accounts.
