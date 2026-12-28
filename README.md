@@ -125,7 +125,7 @@ cd skyfall
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 ```
 
-It checks the tools, then writes the installer to `target\release\bundle\nsis`. The first build takes several minutes and about 8 GB of disk.
+It checks the tools, then writes the installer to `target\release\bundle\nsis`. The first build takes about ten minutes and 5 GB of disk.
 
 ## Project
 
