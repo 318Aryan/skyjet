@@ -7,20 +7,20 @@ use std::time::Duration;
 pub struct Gate { epoch: AtomicU64, paused: AtomicBool, takeovers: AtomicU64 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Halt { Cancelled }
+pub enum Halt { Cancelled, TakenOver }
 
 impl std::fmt::Display for Halt {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("cancelled") }
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(match self { Self::Cancelled => "cancelled", Self::TakenOver => "the person used the mouse or keyboard just now, so this step was not finished; look again before going on" }) }
 }
 impl std::error::Error for Halt {}
 
 /// Permission to act, valid until the next `cancel_all`.
 #[derive(Clone, Debug)]
-pub struct Permit { gate: Arc<Gate>, epoch: u64 }
+pub struct Permit { gate: Arc<Gate>, epoch: u64, /** Ends with the next takeover instead of going on after it. */ hands: Option<u64> }
 
 impl Gate {
     pub fn new() -> Arc<Self> { Arc::default() }
-    pub fn permit(self: &Arc<Self>) -> Permit { Permit { gate: self.clone(), epoch: self.epoch.load(SeqCst) } }
+    pub fn permit(self: &Arc<Self>) -> Permit { Permit { gate: self.clone(), epoch: self.epoch.load(SeqCst), hands: None } }
     /// Invalidates every outstanding permit and lifts any pause.
     pub fn cancel_all(&self) {
         self.epoch.fetch_add(1, SeqCst);
@@ -35,10 +35,13 @@ impl Gate {
 impl Permit {
     pub fn cancelled(&self) -> bool { self.gate.epoch.load(SeqCst) != self.epoch }
     pub fn takeovers(&self) -> u64 { self.gate.takeovers.load(SeqCst) }
+    /// For one step judged when `takeovers` was `seen`: what it was judged on may be gone after a takeover.
+    pub fn until_takeover(&self, seen: u64) -> Self { Self { hands: Some(seen), ..self.clone() } }
     /// Blocks while paused; errors once cancelled.
     pub fn check(&self) -> Result<(), Halt> {
         loop {
             if self.cancelled() { return Err(Halt::Cancelled); }
+            if self.hands.is_some_and(|h| h != self.takeovers()) { return Err(Halt::TakenOver); }
             if !self.gate.is_paused() { return Ok(()); }
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -57,6 +60,18 @@ mod tests {
         g.cancel_all();
         assert_eq!(old.check(), Err(Halt::Cancelled));
         assert!(g.permit().check().is_ok());
+    }
+
+    #[test]
+    fn a_step_does_not_go_on_after_a_takeover() {
+        let g = Gate::new();
+        let (task, step) = (g.permit(), g.permit().until_takeover(g.permit().takeovers()));
+        assert!(step.check().is_ok());
+        g.take_over();
+        assert_eq!(step.check(), Err(Halt::TakenOver));
+        g.set_paused(false);
+        assert_eq!(step.check(), Err(Halt::TakenOver));
+        assert!(task.check().is_ok());
     }
 
     #[test]

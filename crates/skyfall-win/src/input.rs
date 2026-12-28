@@ -141,6 +141,7 @@ pub fn hotkey(names: &[String], permit: &Permit) -> Result<()> {
     let target = key_target()?;
     wait_for_free_modifiers(permit)?;
     let _guard = Release;
+    ensure!(win::foreground() == target, "another window came to the front, so no key was pressed; look again");
     for vk in &vks { down(*vk, permit)?; }
     vks.iter().rev().for_each(|vk| up(*vk));
     handled(target);

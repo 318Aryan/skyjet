@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 
 /// Records what would have happened to the computer.
 #[derive(Default)]
-struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>> }
+struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String> }
 
 impl Desktop for Fake {
     fn context(&self) -> DesktopContext { DesktopContext { windows: lock(&self.windows).clone() } }
@@ -12,7 +12,7 @@ impl Desktop for Fake {
         if self.slow.load(SeqCst) { for _ in 0..200 { p.check()?; std::thread::sleep(Duration::from_millis(5)); } }
         p.check()?;
         lock(&self.log).push(a.clone());
-        Ok(Outcome { verified: !self.unverified.load(SeqCst), ..Default::default() })
+        Ok(Outcome { verified: !self.unverified.load(SeqCst), detail: lock(&self.detail).clone(), ..Default::default() })
     }
     fn inspect(&self, _: i64) -> Result<Vec<UiElement>> { Ok(vec![]) }
     fn element_at(&self, _: i32, _: i32) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
@@ -755,6 +755,61 @@ fn scrolling_goes_around_the_bar_and_needs_no_focused_window() {
     r.rt.submit("scroll down");
     until("scrolled", || r.acts() == 1);
     assert!(matches!(lock(&r.fake.log)[0], Action::Scroll { x, y, .. } if x >= 1000 || y >= 1000), "{:?}", lock(&r.fake.log));
+}
+#[test]
+fn a_limit_error_does_not_lock_the_app_up() {
+    let r = rig();
+    r.turn();
+    let (rt, g) = (r.rt.clone(), lock(&r.rt.inner).session_gen);
+    let t = std::thread::spawn(move || rt.on_agent(Event::TurnDone(Err("You've hit your limit".into())), g));
+    until("the error is handled", || t.is_finished());
+    assert_eq!(lock(&r.rt.inner).state, TaskState::Failed);
+}
+#[test]
+fn a_task_stays_held_while_the_person_talks_after_touching_the_mouse() {
+    let r = rig();
+    r.turn();
+    let _acting = Acting::new(&r.rt.acting);
+    r.rt.hands();
+    r.rt.on_voice(VoiceEvent::Interruption { utterance: 1, latency_ms: 1.0 });
+    for _ in 0..15 {
+        std::thread::sleep(Duration::from_millis(100));
+        r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: "no wait do not".into(), audio_lag_ms: 0.0 });
+        assert!(r.rt.agent_gate.is_paused());
+    }
+}
+#[test]
+fn a_step_under_way_does_not_go_on_after_the_person_took_over() {
+    let r = rig();
+    r.turn();
+    let _acting = Acting::new(&r.rt.acting);
+    r.fake.slow.store(true, SeqCst);
+    *lock(&r.fake.element) = button("Next");
+    let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
+    std::thread::sleep(Duration::from_millis(300));
+    r.rt.hands();
+    *lock(&r.fake.element) = button("Buy now");
+    r.rt.resume();
+    let said = match h.join().unwrap() { Ok(v) => text(&v), Err(e) => e.to_string() };
+    assert!(r.acts() == 0 && said.contains("look again"), "{said}");
+}
+#[test]
+fn voice_that_is_switched_off_does_not_listen() {
+    let r = rig();
+    r.rt.save_settings(Settings { voice_enabled: false, ..r.rt.settings() }).unwrap();
+    r.rt.set_listening(true);
+    assert!(!r.rt.listening());
+    assert!(lock(&r.rt.inner).messages.iter().any(|m| m.text.contains("Voice commands are off")));
+}
+#[test]
+fn titles_of_private_apps_are_left_out_of_results() {
+    let r = rig();
+    r.turn();
+    r.rt.save_settings(Settings { private_apps: vec!["bank".into()], ..r.rt.settings() }).unwrap();
+    lock(&r.fake.windows).push(WindowInfo { hwnd: 8, app: "bank".into(), title: "Balance 1234".into(), ..Default::default() });
+    *lock(&r.fake.detail) = "Switched to Balance 1234".into();
+    let said = text(&r.act(json!({"kind": "previous_window"})).join().unwrap().unwrap());
+    assert!(said.contains("a private window") && !said.contains("1234"), "{said}");
 }
 #[test]
 fn the_ai_scrolls_without_a_screenshot_and_hears_when_there_is_more() {

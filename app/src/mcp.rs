@@ -142,7 +142,7 @@ media{op: play|pause|play_pause|next|previous|stop}; hotkey{keys: [\"ctrl\",\"t\
 invoke_element{hwnd,element} (press a control, best way to click); set_element_text{hwnd,element,text} (replace a field's text); \
 click{x,y,button: left|right|middle,count}; move_cursor{x,y}; scroll{dy} in wheel notches, positive scrolls down (add x,y for a certain spot, dx for sideways; without x,y it is the middle of the front window); drag{from:[x,y],to:[x,y]}; \
 create_folder{path}; move_path{from,to}; copy_path{from,to}; delete_path{path,permanent}.\n\
-Enter submits a search in a browser's search or address field; opening the address with open_url needs no Enter. Enter or a typed line break elsewhere asks the user first; set_element_text may contain line breaks. Text cannot contain tabs: fill one field at a time.\n\
+Enter submits a search in a browser's search or address field; opening the address with open_url needs no Enter. Enter or a typed line break elsewhere asks the user first; set_element_text may contain line breaks. Text cannot contain tabs: fill one field at a time. Double-clicks in File Explorer and unusual shortcuts ask too: use open_path and named controls.\n\
 Returns each result and what changed in the front window.",
          "inputSchema": {"type": "object", "properties": {"actions": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "object",
             "properties": {

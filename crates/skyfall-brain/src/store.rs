@@ -23,6 +23,7 @@ pub struct Entry {
 pub struct Task { pub at: i64, pub text: String, pub state: String }
 
 const KEEP_TASKS: i64 = 1000;
+const KEEP_ACTIONS: i64 = 10_000;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS memory(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL COLLATE NOCASE, value TEXT NOT NULL, UNIQUE(kind, key));
 CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, text TEXT NOT NULL, state TEXT NOT NULL);
@@ -169,7 +170,9 @@ impl Store {
 
     /// Takes the action, not a description, so callers cannot leak private text into the log.
     pub fn log_action(&self, action: &Action, origin: Origin, status: StepStatus) -> Result<()> {
-        self.db().execute("INSERT INTO actions(at, label, status, origin) VALUES(?, ?, ?, ?)", params![now_ms(), redacted(action), name_of(status), name_of(origin)])?;
+        let db = self.db();
+        db.execute("INSERT INTO actions(at, label, status, origin) VALUES(?, ?, ?, ?)", params![now_ms(), redacted(action), name_of(status), name_of(origin)])?;
+        db.execute("DELETE FROM actions WHERE id <= ?", [db.last_insert_rowid() - KEEP_ACTIONS])?;
         Ok(())
     }
 

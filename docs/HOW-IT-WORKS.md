@@ -61,7 +61,7 @@ also works for pages in Chrome and Edge, and falls back to mouse and keyboard in
 | Skyfall… | Examples |
 |---|---|
 | **does it** | Open and switch apps, type, scroll, click ordinary buttons, change the volume, create folders |
-| **asks you first** | Buttons that send, post, buy, pay, delete, install or confirm; Enter and line breaks wherever they could send or submit; system settings; terminals; links that look disguised |
+| **asks you first** | Buttons that send, post, buy, pay, delete, overwrite, install, run or confirm; controls without a name; shortcuts it does not know; Enter and line breaks wherever they could send or submit; starting programs; copying to another computer; system settings; terminals; links that look disguised |
 | **refuses** | Acting in apps you blocked, clicking its own approval button |
 
 Touching the mouse or keyboard takes control back at once; Skyfall carries on about a second after you stop.
@@ -111,7 +111,7 @@ million tokens: Haiku 5.5 $0.10 in and $0.50 out, Sonnet 5.6 $2 and $10, Opus 5.
 - Muffled speech and rooms with several speakers are the weakest cases. See [BENCHMARKS.md](../BENCHMARKS.md).
 
 **Safety**
-- Risky buttons are recognised by their name, mostly in English. A misleading or foreign name can slip through, so stay with it around
+- Risky buttons are recognised by their name, in about a dozen languages. A misleading or unusual name can slip through, so stay with it around
   payments and important messages.
 - Claude can misread a screen or choose a wrong step. A web page can try to trick it. The rules limit the damage; they do not remove the risk.
 

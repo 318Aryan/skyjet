@@ -150,7 +150,7 @@ pub struct Runtime {
     jobs: mpsc::Sender<Job>,
     ids: AtomicU64,
     /// Counts presses of the talk key, so a late release cannot end a newer press.
-    talks: AtomicU64,
+    talks: AtomicU64, warming: AtomicBool,
     /// An AI action is being carried out right now.
     acting: AtomicU32,
     /// Held while the list of controls is replaced, and while one of them is judged and pressed.
@@ -171,7 +171,7 @@ impl Runtime {
             user_gate: Gate::new(), agent_gate: Gate::new(), hooks,
             inner: Mutex::new(Inner { settings, ..Default::default() }),
             agent_lane: Mutex::new(()), approvals: Mutex::default(), answered: Condvar::new(),
-            session: Mutex::new(None), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1), talks: AtomicU64::new(0), rehearsal: AtomicBool::new(false), acting: AtomicU32::new(0), screen: Mutex::default(),
+            session: Mutex::new(None), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1), talks: AtomicU64::new(0), warming: AtomicBool::new(false), rehearsal: AtomicBool::new(false), acting: AtomicU32::new(0), screen: Mutex::default(),
         });
         let weak = Arc::downgrade(&rt);
         std::thread::Builder::new().name("commands".into()).spawn(move || {
@@ -290,6 +290,7 @@ impl Runtime {
     }
 
     pub fn set_listening(self: &Arc<Self>, on: bool) {
+        if on && !self.settings().voice_enabled { self.say("notice", "Voice commands are off. Turn them on in Settings, Voice."); return; }
         let Some(v) = self.voice() else {
             if on { self.say("notice", "Voice is not ready. See Settings, Diagnostics."); }
             return;
@@ -398,7 +399,11 @@ impl Runtime {
     }
 
     fn watchdog(self: &Arc<Self>) {
-        if lock(&self.inner).hands && (self.hooks.since_user_input)().is_none_or(|d| d > HANDS_OFF) { self.resume(); }
+        if lock(&self.inner).hands && (self.hooks.since_user_input)().is_none_or(|d| d > HANDS_OFF) {
+            // Someone who is still talking keeps the task held.
+            let talking = { let mut i = lock(&self.inner); i.hands = false; i.held_by.is_some() || i.flinch.is_some() };
+            if talking { self.user_gate.set_paused(false); } else { self.resume(); }
+        }
         if lock(&self.inner).flinch.is_some_and(|(_, t)| t.elapsed() > FLINCH) { self.unflinch(None); }
         if lock(&self.inner).unsure.as_ref().is_some_and(|u| u.since.elapsed() > SECOND_OPINION) { self.settle_unsure(); }
         let pointing = lock(&self.inner).pointing;
@@ -701,16 +706,17 @@ impl Runtime {
                 if (self.hooks.own_rects)().iter().any(|r| points.iter().any(|(x, y)| r.contains(*x, *y))) {
                     bail!("that spot is on Skyfall's own window, which tasks may not operate");
                 }
-                Target { window: ctx.windows.iter().find(|w| !w.minimized && w.rect.contains(*x, *y)).cloned(), element: self.desktop.element_at(*x, *y).unwrap_or(None) }
+                let at = |x, y| Target { window: ctx.windows.iter().find(|w| !w.minimized && w.rect.contains(x, y)).cloned(), element: self.desktop.element_at(x, y).unwrap_or(None), drop: None };
+                Target { drop: if let Drag { to, .. } = a { Some(Box::new(at(to.0, to.1))) } else { None }, ..at(*x, *y) }
             }
             InvokeElement { hwnd, element } | SetElementText { hwnd, element, .. } => {
                 let i = lock(&self.inner);
                 let e = i.elements.as_ref().filter(|(h, _)| h == hwnd).and_then(|(_, v)| v.iter().find(|e| e.id == *element)).cloned();
-                Target { window: by_hwnd(*hwnd), element: Some(e.context("unknown element id; inspect the window again")?) }
+                Target { window: by_hwnd(*hwnd), element: Some(e.context("unknown element id; inspect the window again")?), drop: None }
             }
-            Hotkey { .. } | TypeText { .. } => Target { window: ctx.foreground().cloned(), element: self.desktop.focused_element().unwrap_or(None) },
-            Window { hwnd: Some(h), .. } | FocusWindow { hwnd: h, .. } => Target { window: by_hwnd(*h), element: None },
-            Window { hwnd: None, .. } => Target { window: ctx.foreground().cloned(), element: None },
+            Hotkey { .. } | TypeText { .. } => Target { window: ctx.foreground().cloned(), element: self.desktop.focused_element().unwrap_or(None), drop: None },
+            Window { hwnd: Some(h), .. } | FocusWindow { hwnd: h, .. } => Target { window: by_hwnd(*h), ..Default::default() },
+            Window { hwnd: None, .. } => Target { window: ctx.foreground().cloned(), ..Default::default() },
             _ => Target::default(),
         })
     }
@@ -754,6 +760,7 @@ impl Runtime {
         let (mode, perms) = { let s = &lock(&self.inner).settings; (s.mode, Permissions { blocked_apps: s.blocked_apps.clone() }) };
         if origin == Origin::Agent { self.wait_for_user_hands(permit)?; }
         self.give_focus_back(a, permit)?;
+        let mut seen = permit.takeovers();
         let before = self.target(a)?;
         let mut looked = Some(Instant::now());
         let mut approved = false;
@@ -774,10 +781,16 @@ impl Runtime {
                 permit.check()?;
                 // Pressing Allow moved the keyboard to Skyfall.
                 self.give_focus_back(a, permit)?;
+                seen = permit.takeovers();
             }
         }
         // Waits here while paused.
         permit.check()?;
+        // The person may have changed what this step was judged on. Their own command goes on when they let go of the mouse.
+        // Opening an app or copying a file does not depend on what is on the screen.
+        let on_screen = before.window.is_some() || matches!(a, Action::Click { .. } | Action::Drag { .. } | Action::Hotkey { .. } | Action::TypeText { .. });
+        let step = if origin != Origin::User && on_screen { permit.until_takeover(seen) } else { permit.clone() };
+        let permit = &step;
         let by_id = matches!(a, Action::InvokeElement { .. } | Action::SetElementText { .. });
         let _screen = by_id.then(|| lock(&self.screen));
         // Time went by, or the control may have been read anew under another name, so what was judged may be something else now.
@@ -798,7 +811,11 @@ impl Runtime {
         if waiting.elapsed() > STALE { bail!("the task was paused just before this step, so it was not done; look again"); }
         if let Some(t) = received { self.metrics.record("dispatch", t.elapsed()); }
         let t = Instant::now();
-        let o = self.desktop.execute(a, permit)?;
+        let mut o = self.desktop.execute(a, permit)?;
+        // Titles of private apps stay on this PC.
+        if origin == Origin::Agent {
+            for w in self.desktop.context().windows.into_iter().chain(before.window).filter(|w| !w.title.is_empty() && self.hidden(&w.app)) { o.detail = o.detail.replace(&w.title, "a private window"); }
+        }
         let kind = serde_json::to_value(a)?["kind"].as_str().unwrap_or("?").to_owned();
         self.metrics.record(&format!("action.{kind}"), t.elapsed());
         lock(&self.inner).done.push(a.clone());
@@ -912,8 +929,13 @@ impl Runtime {
     pub fn drop_session(&self) { if let Some(s) = lock(&self.session).take() { s.kill(); } }
 
     pub fn prewarm(self: &Arc<Self>) {
+        // Asked for with every few words; one start at a time is enough.
+        if self.warming.swap(true, SeqCst) { return; }
         let rt = self.clone();
-        std::thread::spawn(move || if let Err(e) = rt.ensure_session() { tracing::warn!("prewarm: {e:#}"); });
+        std::thread::spawn(move || {
+            if let Err(e) = rt.ensure_session() { tracing::warn!("prewarm: {e:#}"); }
+            rt.warming.store(false, SeqCst);
+        });
     }
 
     fn ensure_session(self: &Arc<Self>) -> Result<Arc<dyn Agent>> {
@@ -1064,7 +1086,9 @@ impl Runtime {
                     Ok(()) => { self.set_state(TaskState::Executing); self.set_state(TaskState::Completed) }
                     Err(m) if m.contains("/login") => self.fail("Claude Code is not signed in. Open Settings, AI providers, and connect it."),
                     Err(m) => {
-                        if limited(&m) { lock(&self.inner).money.entry(self.settings().provider).or_default().last_limit = Some((now(), m.clone())); }
+                        // Read before locking: `settings` takes the same lock.
+                        let provider = self.settings().provider;
+                        if limited(&m) { lock(&self.inner).money.entry(provider).or_default().last_limit = Some((now(), m.clone())); }
                         self.fail(&format!("{}: {m}", self.who()));
                     }
                 }
@@ -1121,7 +1145,7 @@ impl Runtime {
         tracing::trace!(name, answer = ?r.as_ref().map(|v| v.iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>()), "tool");
         self.metrics.record(&format!("tool.{name}"), t.elapsed());
         if let Some(t) = &mut lock(&self.inner).turn { t.tools_running = t.tools_running.saturating_sub(1); t.last_event = Instant::now(); }
-        r.map_err(|e| if e.is::<Halt>() { anyhow!("The user stopped this task. Do nothing further.") } else { e })
+        r.map_err(|e| if e.downcast_ref() == Some(&Halt::Cancelled) { anyhow!("The user stopped this task. Do nothing further.") } else { e })
     }
 
     fn tool_inner(self: &Arc<Self>, name: &str, args: Value, permit: &Permit) -> Result<Vec<Value>> {
@@ -1247,7 +1271,7 @@ impl Runtime {
             let label = lock(&self.inner).elements.as_ref().map_or_else(|| describe(a), |(_, els)| describe_with(a, els));
             match self.perform(a, Origin::Agent, permit, label, 3, None) {
                 Ok(o) => results.push(json!({"ok": true, "verified": o.verified, "detail": o.detail, "data": o.data})),
-                Err(e) if e.is::<Halt>() => return Err(e),
+                Err(e) if e.downcast_ref() == Some(&Halt::Cancelled) => return Err(e),
                 Err(e) => { results.push(json!({"ok": false, "error": format!("{e:#}")})); break; }
             }
         }
@@ -1294,7 +1318,7 @@ impl std::error::Error for Denied {}
 fn same_target(a: &Target, b: &Target) -> bool {
     let w = |t: &Target| t.window.as_ref().map(|w| (w.hwnd, w.pid));
     let e = |t: &Target| t.element.as_ref().map(|e| (e.role.clone(), e.name.clone()));
-    w(a) == w(b) && e(a) == e(b)
+    w(a) == w(b) && e(a) == e(b) && a.drop.as_deref().zip(b.drop.as_deref()).is_none_or(|(a, b)| same_target(a, b))
 }
 
 fn clip(s: &str, max: usize) -> String {

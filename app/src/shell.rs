@@ -127,18 +127,22 @@ pub fn shortcut_status(app: &AppHandle) -> serde_json::Value {
 
 pub fn apply_shortcuts(app: &AppHandle, old: &Settings, new: &Settings) -> Result<()> {
     let st = app.state::<App>();
-    let mut stop = st.stop.lock().unwrap_or_else(|p| p.into_inner());
-    if old.stop_shortcut != new.stop_shortcut || stop.is_none() {
-        // The old one stays active until the new one is registered.
-        *stop = Some(stop_thread(app, &new.stop_shortcut).with_context(|| format!("{} cannot be used for emergency stop", new.stop_shortcut))?);
-    }
     type Register = fn(&AppHandle, &str) -> Result<()>;
-    for (was, now, register) in [(&old.shortcut, &new.shortcut, register_open as Register), (&old.listen_shortcut, &new.listen_shortcut, register_listen)] {
-        if was == now { continue; }
-        register(app, now).with_context(|| format!("{now} cannot be used"))?;
-        let _ = app.global_shortcut().unregister(was.as_str());
-    }
-    Ok(())
+    let changed: Vec<_> = [(&old.shortcut, &new.shortcut, register_open as Register), (&old.listen_shortcut, &new.listen_shortcut, register_listen)].into_iter().filter(|(was, now, _)| was != now).collect();
+    let drop_keys = |keys: &[&String]| for k in keys { let _ = app.global_shortcut().unregister(k.as_str()); };
+    let mut added = vec![];
+    let r = (|| {
+        for (_, now, register) in &changed { register(app, now).with_context(|| format!("{now} cannot be used"))?; added.push(*now); }
+        let mut stop = st.stop.lock().unwrap_or_else(|p| p.into_inner());
+        if old.stop_shortcut != new.stop_shortcut || stop.is_none() {
+            // The old one stays active until the new one is registered.
+            *stop = Some(stop_thread(app, &new.stop_shortcut).with_context(|| format!("{} cannot be used for emergency stop", new.stop_shortcut))?);
+        }
+        Ok(())
+    })();
+    // The settings are saved only if all of them worked, so the keys must match either the old or the new ones completely.
+    drop_keys(&if r.is_ok() { changed.iter().map(|c| c.0).collect::<Vec<_>>() } else { added });
+    r
 }
 
 fn bar(app: &AppHandle) -> Option<WebviewWindow> { app.get_webview_window("bar") }
