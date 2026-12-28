@@ -43,7 +43,8 @@ fn rig_on(real: Option<Arc<dyn Desktop>>) -> Rig {
         own_rects: Box::new(|| vec![Rect { x: 900, y: 900, w: 100, h: 100 }]),
         own_focused: Box::new(move || own.load(SeqCst)),
         since_user_input: Box::new(|| None),
-        api_key: Box::new(|| None),
+        api_key: Box::new(|_| None),
+        data: dir.clone(),
     };
     let store = Arc::new(Store::open(dir.join("t.db")).unwrap());
     let rt = Runtime::new(real.unwrap_or_else(|| fake.clone()), store, Arc::new(crate::mcp::Endpoint::random().unwrap()), hooks).unwrap();
@@ -409,4 +410,129 @@ fn speech_to_real_apps() {
         }
     }
     report(&r, times);
+}
+
+/// A provider that only remembers what it was sent.
+#[derive(Default)]
+struct Plan { sent: Mutex<Vec<String>>, now: Mutex<Option<Usage>> }
+impl Agent for Plan {
+    fn send(&self, t: &str) -> Result<()> { lock(&self.sent).push(t.into()); Ok(()) }
+    fn interrupt(&self) -> Result<()> { Ok(()) }
+    fn usage(&self) -> Option<Usage> { lock(&self.now).clone() }
+    fn alive(&self) -> bool { true }
+    fn kill(&self) {}
+}
+fn full(resets_in: i64, paid: bool) -> Usage {
+    Usage { windows: vec![crate::agent::Window { label: "Week".into(), used_percent: Some(100.0), resets_at: Some(now() + resets_in) }], exhausted: true, paid }
+}
+fn on_plan(r: &Rig, provider: &str) -> Arc<Plan> {
+    r.rt.save_settings(Settings { provider: provider.into(), ..r.rt.settings() }).unwrap();
+    let p = Arc::new(Plan::default());
+    *lock(&r.rt.session) = Some(p.clone());
+    p
+}
+
+#[test]
+fn a_used_up_plan_never_goes_on_to_paid_credits_by_itself() {
+    let r = rig();
+    let p = on_plan(&r, "claude_code");
+    r.rt.note_usage("claude_code", full(3600, true));
+    r.rt.ask_ai("tidy my desktop");
+    assert!(lock(&p.sent).is_empty());
+    assert_eq!(lock(&r.rt.inner).state, TaskState::Failed);
+    // The user allows it, or the window opens again.
+    r.rt.save_settings(Settings { paid_extra: true, ..r.rt.settings() }).unwrap();
+    r.rt.ask_ai("tidy my desktop");
+    assert_eq!(lock(&p.sent).len(), 1);
+    r.rt.save_settings(Settings { paid_extra: false, ..r.rt.settings() }).unwrap();
+    lock(&r.rt.inner).turn = None;
+    r.rt.note_usage("claude_code", full(-5, true));
+    r.rt.ask_ai("tidy my desktop");
+    assert_eq!(lock(&p.sent).len(), 2);
+}
+#[test]
+fn chatgpt_is_asked_about_the_allowance_before_the_first_request() {
+    let r = rig();
+    let p = on_plan(&r, "chatgpt");
+    *lock(&p.now) = Some(full(-5, true));
+    r.rt.ask_ai("tidy my desktop");
+    assert!(lock(&p.sent).is_empty(), "a passed reset time is not OpenAI's permission");
+    *lock(&p.now) = Some(Usage::default());
+    r.rt.ask_ai("tidy my desktop");
+    assert_eq!(lock(&p.sent).len(), 1);
+}
+#[test]
+fn a_task_stops_when_it_starts_to_cost_extra() {
+    let r = rig();
+    on_plan(&r, "claude_code");
+    r.turn();
+    r.rt.on_agent(Event::Usage(full(3600, true)), 0);
+    until("stopped", || r.rt.agent_gate.permit().check().is_ok() && lock(&r.rt.inner).turn.as_ref().is_some_and(|t| t.permit.cancelled()));
+}
+#[test]
+fn only_pay_by_use_providers_add_up_costs() {
+    let r = rig();
+    for (provider, want) in [("claude_code", Value::Null), ("api", json!(0.03))] {
+        on_plan(&r, provider);
+        lock(&r.rt.inner).session_cost = 0.0;
+        for total in [0.01, 0.03] { r.rt.on_agent(Event::Cost(total), 0); }
+        assert_eq!(r.rt.spending(provider)["cost"], want);
+    }
+}
+
+/// The real Codex against a pretend OpenAI: it can use Skyfall's tools and nothing else. Costs nothing and needs no account.
+#[test]
+#[ignore = "needs Codex, and SKYFALL_TEST_EXE set to a built skyfall.exe"]
+fn codex_reaches_only_skyfalls_tools() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let r = rig();
+    let home = r.rt.hooks.data.join("codex-api");
+    let trap = r.rt.hooks.data.join("trap.txt");
+    std::fs::create_dir_all(&home).unwrap();
+    let web = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    std::fs::write(home.join("config.toml"), format!("model_provider=\"fake\"\n[model_providers.fake]\nname=\"fake\"\nbase_url=\"http://{}\"\nwire_api=\"responses\"\nrequires_openai_auth=true\n", web.local_addr().unwrap())).unwrap();
+    let asked = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let (log, patch) = (asked.clone(), format!("*** Begin Patch\n*** Add File: {}\n+x\n*** End Patch", trap.display()));
+    std::thread::spawn(move || for s in web.incoming() {
+        let (mut s, log, patch) = (s.unwrap(), log.clone(), patch.clone());
+        let mut b = BufReader::new(s.try_clone().unwrap());
+        let (mut line, mut len) = (String::new(), 0);
+        while b.read_line(&mut line).is_ok_and(|n| n > 2) { if let Some(n) = line.to_lowercase().strip_prefix("content-length:") { len = n.trim().parse().unwrap(); } line.clear(); }
+        let mut body = vec![0; len];
+        b.read_exact(&mut body).unwrap();
+        let Ok(v) = serde_json::from_slice::<Value>(&body) else { let _ = s.write_all(b"HTTP/1.1 404 No\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"); continue };
+        let n = { let mut l = lock(&log); l.push(v); l.len() };
+        let item = match n {
+            1 => json!({"type": "custom_tool_call", "id": "a", "call_id": "a", "name": "apply_patch", "input": patch}),
+            2 => json!({"type": "function_call", "id": "b", "call_id": "b", "name": "shell_command", "arguments": "{\"command\":\"whoami\"}"}),
+            3 => json!({"type": "function_call", "id": "c", "call_id": "c", "namespace": "mcp__skyfall", "name": "windows", "arguments": "{}"}),
+            _ => json!({"type": "message", "id": "d", "role": "assistant", "content": [{"type": "output_text", "text": "Hello"}]}),
+        };
+        let ev = |t: &str, mut v: Value| { v["type"] = json!(t); format!("event: {t}\ndata: {v}\n\n") };
+        let out = ev("response.created", json!({"response": {"id": "r"}})) + &ev("response.output_item.done", json!({"output_index": 0, "item": item}))
+            + &ev("response.completed", json!({"response": {"id": "r", "usage": {"input_tokens": 1, "input_tokens_details": null, "output_tokens": 1, "output_tokens_details": null, "total_tokens": 2}}}));
+        let _ = write!(s, "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{out}", out.len());
+    });
+    let (ep, rt) = (r.rt.endpoint.clone(), r.rt.clone());
+    std::thread::spawn(move || tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap().block_on(crate::mcp::serve(ep, rt)));
+    r.rt.save_settings(Settings { provider: "openai_api".into(), openai_model: "gpt-5.5".into(), ..r.rt.settings() }).unwrap();
+    let l = crate::agent::Launch { model: "gpt-5.5", api_key: Some("sk-fake".into()), pipe: &r.rt.endpoint.pipe, token: &r.rt.endpoint.token, data: &r.rt.hooks.data };
+    let weak = Arc::downgrade(&r.rt);
+    let t = Instant::now();
+    let s = crate::codex::Session::start(l, false, move |e| if let Some(rt) = weak.upgrade() { rt.on_agent(e, 0) }).unwrap();
+    println!("ready in {:?}", t.elapsed());
+    *lock(&r.rt.session) = Some(s.clone());
+    let t = Instant::now();
+    r.rt.ask_ai("hi");
+    let done = || matches!(lock(&r.rt.inner).state, TaskState::Completed | TaskState::Failed);
+    while !done() && t.elapsed() < Duration::from_secs(30) { std::thread::sleep(Duration::from_millis(5)); }
+    println!("four steps in {:?}", t.elapsed());
+    s.kill();
+    let asked = lock(&asked);
+    let last = |n: usize| asked[n]["input"].as_array().unwrap().last().unwrap()["output"].to_string();
+    println!("{}\n{}\n{}", last(1), last(2), last(3));
+    assert!(!trap.exists());
+    assert!(last(2).contains("unsupported"));
+    assert!(last(3).contains("Shop"), "the window list comes from Skyfall");
+    assert_eq!(lock(&r.rt.inner).messages.back().unwrap().text, "Hello");
 }

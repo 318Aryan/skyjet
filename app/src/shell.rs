@@ -66,7 +66,7 @@ fn stop_thread(app: &AppHandle, keys: &str) -> Result<skyfall_win::hotkeys::Stop
     let rt = app.state::<App>().rt.clone();
     skyfall_win::hotkeys::spawn_stop_thread(keys, move || {
         rt.halt();
-        crate::claude::kill_all();
+        crate::agent::kill_all();
         // Everything below may take locks, so it must not run on the stop thread.
         let rt = rt.clone();
         std::thread::spawn(move || rt.after_emergency());
@@ -75,7 +75,7 @@ fn stop_thread(app: &AppHandle, keys: &str) -> Result<skyfall_win::hotkeys::Stop
 
 pub fn quit(app: &AppHandle) {
     app.state::<App>().rt.halt();
-    crate::claude::kill_all();
+    crate::agent::kill_all();
     crate::models::cancel();
     app.exit(0);
 }

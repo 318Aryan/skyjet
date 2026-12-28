@@ -1,10 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 // The MCP tool schema is one large json! literal.
 #![recursion_limit = "256"]
+mod agent;
 mod claude;
+mod codex;
 mod commands;
 mod mcp;
 mod models;
+mod providers;
 mod runtime;
 mod shell;
 
@@ -58,11 +61,11 @@ fn main() {
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
             commands::snapshot, commands::submit, commands::set_listening, commands::control, commands::approve, commands::set_bar_size, commands::hide_bar, commands::quit,
-            commands::open_settings, commands::setup_status, commands::download_models, commands::cancel_download, commands::claude_status, commands::install_claude,
+            commands::open_settings, commands::setup_status, commands::download_models, commands::cancel_download, providers::provider_status, providers::connect, providers::connecting, providers::cancel_connect, providers::disconnect, providers::set_api_key, providers::openai_models,
             commands::open_page, commands::rehearse, commands::open_setup, commands::finish_setup, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
-            commands::enroll_voice, commands::delete_voice, commands::voice_enrolled, commands::set_api_key, commands::has_api_key, commands::clear_api_key,
-            commands::claude_sign_in, commands::check_shortcut, commands::shortcut_status, commands::recent_tasks, commands::new_conversation,
+            commands::enroll_voice, commands::delete_voice, commands::voice_enrolled,
+            commands::check_shortcut, commands::shortcut_status, commands::recent_tasks, commands::new_conversation,
         ])
         .on_window_event(|w, e| {
             // Closing the bar hides it; the tray keeps Skyfall running.
@@ -95,14 +98,15 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
         own_rects: Box::new(move || shell::own_rects(&h2)),
         own_focused: Box::new(move || shell::own_focused(&h3)),
         since_user_input: Box::new(move || d2.since_user_input()),
-        api_key: Box::new(commands::read_key),
+        api_key: Box::new(providers::read_key),
+        data: data.clone(),
     };
     let endpoint = Arc::new(mcp::Endpoint::random()?);
     let rt = Runtime::new(desktop.clone() as Arc<dyn Desktop>, store, endpoint.clone(), hooks)?;
 
     let serve = rt.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = mcp::serve(endpoint, serve.clone()).await { serve.say("notice", &format!("Claude tools are unavailable: {e:#}")); }
+        if let Err(e) = mcp::serve(endpoint, serve.clone()).await { serve.say("notice", &format!("The AI tools are unavailable: {e:#}")); }
     });
     // App discovery finishes in the background.
     let r2 = rt.clone();

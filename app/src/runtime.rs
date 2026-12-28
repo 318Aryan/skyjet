@@ -1,11 +1,11 @@
 //! The orchestrator. Every action from every source ends up in `perform`.
-use crate::claude;
+use crate::agent::{self, Agent, Event, Usage};
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use serde_json::{Value, json};
 use skyfall_brain::{Brain, Input, Recent, Store};
 use skyfall_core::{metrics::Metrics, ui::*, *};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, RwLock, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc};
 use std::time::{Duration, Instant};
 
@@ -38,6 +38,9 @@ pub trait Voice: Send + Sync {
     /// True when a voice profile exists and every accepted utterance is checked against it.
     fn verifies_speaker(&self) -> bool;
 }
+
+/// Takes a provider id.
+type KeyLookup = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Msg { pub id: u64, pub role: &'static str, pub text: String }
@@ -75,7 +78,13 @@ struct Inner {
     unsure: Option<Unsure>,
     /// Latest utterance that was dealt with; a second opinion about it comes too late.
     dealt_with: Option<u64>,
+    /// Per provider, since Skyfall started.
+    money: HashMap<String, Money>,
+    /// Cost reported so far by the current session, which counts up.
+    session_cost: f64,
 }
+#[derive(Default)]
+struct Money { usage: Option<Usage>, cost: f64, last_limit: Option<(i64, String)> }
 struct Unsure { utterance: u64, text: String, confidence: f32, alternatives: Vec<String>, since: Instant }
 
 /// One Claude turn. Tool calls run under this permit, so calls from a stopped turn can never act.
@@ -96,7 +105,9 @@ pub struct Hooks {
     pub own_focused: Box<dyn Fn() -> bool + Send + Sync>,
     /// Time since the user last touched the mouse or keyboard.
     pub since_user_input: Box<dyn Fn() -> Option<Duration> + Send + Sync>,
-    pub api_key: Box<dyn Fn() -> Option<String> + Send + Sync>,
+    /// The saved key of a provider.
+    pub api_key: KeyLookup,
+    pub data: std::path::PathBuf,
 }
 
 pub struct Runtime {
@@ -114,7 +125,7 @@ pub struct Runtime {
     agent_lane: Mutex<()>,
     approvals: Mutex<Approvals>,
     answered: Condvar,
-    session: Mutex<Option<Arc<claude::Session>>>,
+    session: Mutex<Option<Arc<dyn Agent>>>,
     pub voice: OnceLock<Arc<dyn Voice>>,
     jobs: mpsc::Sender<Job>,
     ids: AtomicU64,
@@ -241,7 +252,11 @@ impl Runtime {
     pub fn save_settings(&self, s: Settings) -> Result<()> {
         self.store.save_settings(&s)?;
         let old = std::mem::replace(&mut lock(&self.inner).settings, s.clone());
-        if (&old.model, &old.provider) != (&s.model, &s.provider) { self.drop_session(); }
+        if (&old.model, &old.openai_model, &old.provider) != (&s.model, &s.openai_model, &s.provider) {
+            // Some limits belong to one model.
+            if old.provider == s.provider { self.forget_usage(&s.provider); }
+            self.drop_session();
+        }
         self.emit(UiEvent::Settings { settings: Box::new(s) });
         Ok(())
     }
@@ -337,7 +352,7 @@ impl Runtime {
             self.stop();
             lock(&self.inner).turn = None;
             self.drop_session();
-            self.say("notice", "Claude stopped responding, so the task was cancelled.");
+            self.say("notice", &format!("{} stopped responding, so the task was cancelled.", self.who()));
         }
         if idle {
             let listening = lock(&self.inner).listening;
@@ -520,7 +535,7 @@ impl Runtime {
                 let mut t = text;
                 if let Some((q, _)) = clarify { t = format!("{t}\n(This answers your question: {q})"); }
                 if !already.is_empty() { t = format!("{t}\n(Skyfall already did this part: {})", serde_json::to_string(&already).unwrap_or_default()); }
-                self.ask_claude(&t);
+                self.ask_ai(&t);
             }
         }
     }
@@ -737,35 +752,56 @@ impl Runtime {
 
     // ---- Claude -------------------------------------------------------------------------------------------
 
-    fn drop_session(&self) { if let Some(s) = lock(&self.session).take() { s.kill(); } }
+    fn who(&self) -> &'static str { if agent::is_openai(&self.settings().provider) { "ChatGPT" } else { "Claude" } }
+
+    pub fn note_usage(&self, provider: &str, u: Usage) { lock(&self.inner).money.entry(provider.into()).or_default().usage = Some(u); }
+    pub fn forget_usage(&self, provider: &str) { lock(&self.inner).money.remove(provider); }
+    pub fn spending(&self, provider: &str) -> Value {
+        lock(&self.inner).money.get(provider).map_or(Value::Null, |m| json!({"usage": m.usage, "cost": m.cost, "last_limit": m.last_limit}))
+    }
+    /// A plan must not go on to paid credits unless the user allowed it.
+    fn out_of_allowance(&self, session: &dyn Agent) -> Option<String> {
+        let s = self.settings();
+        if !agent::is_plan(&s.provider) || s.paid_extra { return None; }
+        let known = lock(&self.inner).money.get(&s.provider).and_then(|m| m.usage.clone());
+        if known.as_ref().is_some_and(|u| !u.exhausted) { return None; }
+        let u = match session.usage() {
+            Some(u) => { self.note_usage(&s.provider, u.clone()); u }
+            // Claude only reports with an answer, so its reset time decides when to try again.
+            None => known.filter(|u| u.until().is_none_or(|t| t > now()))?,
+        };
+        u.exhausted.then(|| spent_text(self.who(), &u))
+    }
+
+    pub fn drop_session(&self) { if let Some(s) = lock(&self.session).take() { s.kill(); } }
 
     pub fn prewarm(self: &Arc<Self>) {
         let rt = self.clone();
         std::thread::spawn(move || if let Err(e) = rt.ensure_session() { tracing::warn!("prewarm: {e:#}"); });
     }
 
-    fn ensure_session(self: &Arc<Self>) -> Result<Arc<claude::Session>> {
+    fn ensure_session(self: &Arc<Self>) -> Result<Arc<dyn Agent>> {
         let mut slot = lock(&self.session);
         if let Some(s) = slot.as_ref().filter(|s| s.alive()) { return Ok(s.clone()); }
         let s = self.settings();
-        let api_key = if s.provider == "api" { Some((self.hooks.api_key)().context("no API key is saved. Add one in Settings, or switch to Claude Code")?) } else { None };
+        let api_key = if agent::is_plan(&s.provider) { None } else { Some((self.hooks.api_key)(&s.provider).context("No AI provider is connected. Open Settings, AI providers")?) };
         let weak = Arc::downgrade(self);
         let generation = self.id();
-        let started = claude::Session::start(
-            claude::Launch { model: &s.model, api_key, pipe: &self.endpoint.pipe, token: &self.endpoint.token },
-            move |e| if let Some(rt) = weak.upgrade() { rt.on_claude(e, generation) },
-        )?;
-        lock(&self.inner).session_gen = generation;
+        let openai = agent::is_openai(&s.provider);
+        let launch = agent::Launch { model: if openai { &s.openai_model } else { &s.model }, api_key, pipe: &self.endpoint.pipe, token: &self.endpoint.token, data: &self.hooks.data };
+        let on = move |e| if let Some(rt) = weak.upgrade() { rt.on_agent(e, generation) };
+        let started: Arc<dyn Agent> = if openai { crate::codex::Session::start(launch, s.provider == "chatgpt", on)? } else { crate::claude::Session::start(launch, on)? };
+        { let mut i = lock(&self.inner); i.session_gen = generation; i.session_cost = 0.0; }
         *slot = Some(started.clone());
         Ok(started)
     }
 
-    pub fn ask_claude(self: &Arc<Self>, text: &str) {
+    pub fn ask_ai(self: &Arc<Self>, text: &str) {
         let steering = lock(&self.inner).turn.as_ref().is_some_and(|t| !t.permit.cancelled());
         if steering {
             // Claude reads this at its next step and adjusts, so nothing done so far is lost.
             let sent = lock(&self.session).clone().context("no session").and_then(|s| s.send(&self.frame(text)));
-            match sent { Ok(()) => self.resume(), Err(e) => self.fail(&format!("Could not reach Claude: {e:#}")) }
+            match sent { Ok(()) => self.resume(), Err(e) => self.fail(&format!("Could not reach {}: {e:#}", self.who())) }
             return;
         }
         // A stopped turn may still be winding down. Its permit is dead, so it cannot act meanwhile.
@@ -786,7 +822,8 @@ impl Runtime {
             i.turn = Some(Turn { permit: self.agent_gate.permit(), request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, message: None, retried });
         }
         self.set_state(TaskState::Preparing);
-        if let Err(e) = self.ensure_session().and_then(|s| s.send(&self.frame(text))) { self.fail(&format!("{e:#}")); }
+        let sent = self.ensure_session().and_then(|s| match self.out_of_allowance(&*s) { Some(why) => bail!(why), None => s.send(&self.frame(text)) });
+        if let Err(e) = sent { self.fail(&format!("{e:#}")); }
     }
 
     fn frame(&self, text: &str) -> String {
@@ -804,32 +841,33 @@ impl Runtime {
         self.set_state(TaskState::Failed);
     }
 
-    fn on_claude(self: &Arc<Self>, e: claude::Event, generation: u64) {
+    fn on_agent(self: &Arc<Self>, e: Event, generation: u64) {
         {
             let mut i = lock(&self.inner);
             // Late output from a session we already replaced.
-            if i.session_gen != generation && !matches!(e, claude::Event::Exited(_)) { return; }
+            if i.session_gen != generation && !matches!(e, Event::Exited(_)) { return; }
             if let Some(t) = &mut i.turn {
                 t.last_event = Instant::now();
-                if !t.spoke && matches!(e, claude::Event::TextDelta(_)) {
+                if !t.spoke && matches!(e, Event::TextDelta(_)) {
                     t.spoke = true;
                     self.metrics.record("claude.first_text", t.started.elapsed());
                 }
             }
         }
         match e {
-            claude::Event::TextDelta(d) => {
+            Event::TextDelta(d) => {
                 let current = { let i = lock(&self.inner); match &i.turn { Some(t) if !t.permit.cancelled() => t.message, _ => return } };
                 match current {
                     Some(id) => self.append(id, &d),
                     None => { let id = self.say("assistant", &d); if let Some(t) = &mut lock(&self.inner).turn { t.message = Some(id); } }
                 }
             }
-            claude::Event::Text(t) => {
-                let live = { let mut i = lock(&self.inner); i.turn.as_mut().is_some_and(|x| { x.message = None; !x.permit.cancelled() }) };
+            Event::Text(t) => {
+                let (live, shown) = { let mut i = lock(&self.inner); i.turn.as_mut().map_or((false, false), |x| (!x.permit.cancelled(), x.message.take().is_some())) };
+                if live && !shown { self.say("assistant", &t); }
                 if live && self.settings().speak_replies && let Some(v) = self.voice() { v.speak(&t); }
             }
-            claude::Event::TurnDone(r) => {
+            Event::TurnDone(r) => {
                 let Some(turn) = lock(&self.inner).turn.take() else { return };
                 self.emit(UiEvent::Overlay { marks: vec![] });
                 if turn.permit.cancelled() { return; }
@@ -837,11 +875,29 @@ impl Runtime {
                 let _ = self.store.add_task(&turn.request, if r.is_ok() { "completed" } else { "failed" });
                 match r {
                     Ok(()) => { self.set_state(TaskState::Executing); self.set_state(TaskState::Completed) }
-                    Err(m) if m.contains("/login") => self.fail("Claude Code is not signed in. Open Settings, General, and select Set up Claude."),
-                    Err(m) => self.fail(&format!("Claude: {m}")),
+                    Err(m) if m.contains("/login") => self.fail("Claude Code is not signed in. Open Settings, AI providers, and connect it."),
+                    Err(m) => {
+                        if limited(&m) { lock(&self.inner).money.entry(self.settings().provider).or_default().last_limit = Some((now(), m.clone())); }
+                        self.fail(&format!("{}: {m}", self.who()));
+                    }
                 }
             }
-            claude::Event::Exited(err) => {
+            Event::Usage(u) => {
+                let s = self.settings();
+                let stop = u.paid && !s.paid_extra && agent::is_plan(&s.provider) && lock(&self.inner).turn.is_some();
+                let why = stop.then(|| spent_text(self.who(), &u));
+                self.note_usage(&s.provider, u);
+                // Not from this thread: the session waits for it to read the reply.
+                if let Some(why) = why { let rt = self.clone(); std::thread::spawn(move || { rt.stop(); rt.say("notice", &why); }); }
+            }
+            Event::Cost(total) => {
+                let provider = self.settings().provider;
+                let mut i = lock(&self.inner);
+                let more = (total - i.session_cost).max(0.0);
+                i.session_cost = total;
+                if !agent::is_plan(&provider) { i.money.entry(provider).or_default().cost += more; }
+            }
+            Event::Exited(err) => {
                 { let mut s = lock(&self.session); if s.as_ref().is_some_and(|s| !s.alive()) { *s = None; } }
                 let turn = { let mut i = lock(&self.inner); if i.session_gen != generation { return } i.turn.take() };
                 let Some(t) = turn.filter(|t| !t.permit.cancelled()) else { return };
@@ -851,7 +907,7 @@ impl Runtime {
                     self.set_state(TaskState::Recovering);
                     self.start_turn(&t.request, true);
                 } else {
-                    self.fail(&format!("Claude Code closed unexpectedly. {}", err.lines().last().unwrap_or("")));
+                    self.fail(&format!("{} closed unexpectedly. {}", self.who(), err.lines().last().unwrap_or("")));
                 }
             }
         }
@@ -1070,3 +1126,11 @@ pub fn describe(a: &Action) -> String {
 #[cfg(test)]
 #[path = "runtime_tests.rs"]
 mod tests;
+
+fn now() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) }
+fn spent_text(who: &str, u: &Usage) -> String {
+    let wait = u.until().map(|t| (t - now()).max(0) / 60).map(|m| match m { 0..=1 => " It resets in a minute.".into(), 2..=90 => format!(" It resets in {m} minutes."), 91..=2879 => format!(" It resets in {} hours.", (m + 30) / 60), _ => format!(" It resets in {} days.", (m + 720) / 1440) }).unwrap_or_default();
+    format!("Your {who} plan's allowance is used up.{wait} Everyday commands still work. To go on now, choose another provider or allow paid credits in Settings, AI providers.")
+}
+/// Whether a provider's message is about limits or credit, to show it in Settings.
+fn limited(m: &str) -> bool { let m = m.to_lowercase(); ["limit", "quota", "credit", "429", "billing"].iter().any(|w| m.contains(w)) }

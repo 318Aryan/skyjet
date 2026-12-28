@@ -38,10 +38,14 @@ pub struct Mark {
 pub struct Settings {
     pub theme: String,
     pub mode: Mode,
-    /// Alias or full id passed to Claude Code, or used with the API.
+    /// Claude model id.
     pub model: String,
-    /// `claude_code` or `api`. The API key itself lives in Windows Credential Manager.
+    /// OpenAI model id. Empty means the one Codex recommends.
+    pub openai_model: String,
+    /// On a plan: `claude_code`, `chatgpt`. Billed by use: `api` (Anthropic), `openai_api`. Keys live in Windows Credential Manager.
     pub provider: String,
+    /// Go on with credits the user bought once a plan's allowance is used up.
+    pub paid_extra: bool,
     pub shortcut: String,
     pub stop_shortcut: String,
     pub listen_shortcut: String,
@@ -63,7 +67,7 @@ impl Default for Settings {
     fn default() -> Self {
         let private = ["1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "protonpass"].map(String::from).to_vec();
         Self {
-            theme: "system".into(), mode: Mode::Execute, model: "claude-sonnet-5-6".into(), provider: "api".into(),
+            theme: "system".into(), mode: Mode::Execute, model: "claude-sonnet-5-6".into(), openai_model: String::new(), provider: "api".into(), paid_extra: false,
             shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),
             voice_enabled: true, speak_replies: true, screen_capture: true, listen_on_open: false,
             voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private, onboarded: false,
