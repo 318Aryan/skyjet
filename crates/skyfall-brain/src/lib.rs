@@ -5,6 +5,6 @@ mod store;
 mod tables;
 mod text;
 
-pub use brain::{Brain, Input, Recent, RecentItem};
+pub use brain::{Brain, Command, Input, Plan, Recent, RecentItem};
 pub use memory::{Item, MemorySnapshot};
 pub use store::{Entry, Store, Task};

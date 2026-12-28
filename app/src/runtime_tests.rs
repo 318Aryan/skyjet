@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 
 /// Records what would have happened to the computer.
 #[derive(Default)]
-struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, released: AtomicU64 }
+struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64 }
 
 impl Desktop for Fake {
     fn context(&self) -> DesktopContext { DesktopContext { windows: lock(&self.windows).clone() } }
@@ -12,7 +12,7 @@ impl Desktop for Fake {
         if self.slow.load(SeqCst) { for _ in 0..200 { p.check()?; std::thread::sleep(Duration::from_millis(5)); } }
         p.check()?;
         lock(&self.log).push(a.clone());
-        Ok(Outcome { verified: true, ..Default::default() })
+        Ok(Outcome { verified: !self.unverified.load(SeqCst), ..Default::default() })
     }
     fn inspect(&self, _: i64) -> Result<Vec<UiElement>> { Ok(vec![]) }
     fn element_at(&self, _: i32, _: i32) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
@@ -60,7 +60,7 @@ impl Rig {
     /// A Claude turn without Claude.
     fn turn(&self) {
         lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
-            last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, retried: false });
+            last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false });
         self.rt.begin("t");
         lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000) });
     }
@@ -535,4 +535,69 @@ fn codex_reaches_only_skyfalls_tools() {
     assert!(last(2).contains("unsupported"));
     assert!(last(3).contains("Shop"), "the window list comes from Skyfall");
     assert_eq!(lock(&r.rt.inner).messages.back().unwrap().text, "Hello");
+}
+
+impl Rig {
+    fn hear(&self, utterance: u64, text: &str) { self.rt.on_voice(VoiceEvent::Partial { utterance, text: text.into(), audio_lag_ms: 0.0 }); }
+    fn heard(&self, utterance: u64, text: &str) { self.rt.on_voice(VoiceEvent::Final { utterance, text: text.into(), confidence: 0.9, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false }); }
+    fn log(&self) -> Vec<String> { lock(&self.fake.log).iter().map(describe).collect() }
+}
+
+#[test]
+fn the_first_command_starts_while_the_user_is_still_talking() {
+    let r = rig();
+    let p = on_plan(&r, "claude_code");
+    for t in ["open", "open youtube", "open youtube and", "open youtube and then", "open youtube and then find"] { r.hear(1, t); }
+    until("youtube opens early", || r.acts() == 1);
+    assert!(r.log()[0].contains("youtube"), "{:?}", r.log());
+    r.heard(1, "open youtube and then find the video my brother sent me and tell me what it is about");
+    until("the rest goes to the AI", || lock(&p.sent).len() == 1);
+    std::thread::sleep(Duration::from_millis(40));
+    assert_eq!(r.acts(), 1, "not opened twice");
+    let sent = lock(&p.sent)[0].clone();
+    assert!(sent.contains("<done>") && sent.contains("brother"), "{sent}");
+}
+#[test]
+fn every_command_of_a_sentence_runs_once_and_in_order() {
+    let r = rig();
+    for t in ["open notepad and", "open notepad and volume", "open notepad and volume thirty"] { r.hear(1, t); }
+    r.heard(1, "open notepad and volume thirty");
+    until("both", || r.acts() == 2);
+    std::thread::sleep(Duration::from_millis(40));
+    assert_eq!(r.log(), ["Open Notepad", "Volume set(30)"]);
+    assert!(lock(&r.rt.session).is_none(), "no AI was needed");
+}
+#[test]
+fn text_is_not_typed_when_the_app_did_not_open() {
+    let r = rig();
+    r.fake.unverified.store(true, SeqCst);
+    r.rt.submit("open notepad and type hello");
+    until("a notice", || lock(&r.rt.inner).messages.iter().any(|m| m.role == "notice"));
+    assert_eq!(r.log(), ["Open Notepad"]);
+}
+#[test]
+fn a_finished_task_says_nothing_and_an_answer_is_shown() {
+    let r = rig();
+    let shown = || lock(&r.rt.inner).messages.iter().filter(|m| m.role == "assistant").map(|m| m.text.clone()).collect::<Vec<_>>();
+    r.turn();
+    for d in ["O", "k", "."] { r.rt.on_agent(Event::TextDelta(d.into()), 0); }
+    r.rt.on_agent(Event::Text("Ok.".into()), 0);
+    r.rt.on_agent(Event::TurnDone(Ok(())), 0);
+    assert_eq!(shown(), Vec::<String>::new());
+    r.turn();
+    for d in ["O", "kta is a", " login service."] { r.rt.on_agent(Event::TextDelta(d.into()), 0); }
+    r.rt.on_agent(Event::Text("Okta is a login service.".into()), 0);
+    assert_eq!(shown(), ["Okta is a login service."]);
+}
+#[test]
+fn marks_for_the_user_outlive_the_answer_until_the_window_changes() {
+    let r = rig();
+    r.turn();
+    lock(&r.rt.inner).elements = Some((7, vec![UiElement { id: 1, ..Default::default() }]));
+    r.rt.tool("highlight", json!({"marks": [{"element": 1, "label": "Here"}]})).unwrap();
+    r.rt.on_agent(Event::TurnDone(Ok(())), 0);
+    let marks = || lock(&r.events).iter().rev().find_map(|e| match e { UiEvent::Overlay { marks } => Some(marks.len()), _ => None });
+    assert_eq!(marks(), Some(1));
+    lock(&r.fake.windows)[0].rect.x = 50;
+    until("cleared", || marks() == Some(0));
 }

@@ -74,10 +74,14 @@ pub fn tokenize(text: &str) -> Vec<Tok> {
         if low.contains("://") || (low.contains('.') && low.chars().any(char::is_alphabetic)) { push(&low, raw); continue; }
         let parts: Vec<&str> = low.split(|c: char| !c.is_alphanumeric() && !"%+#&.".contains(c)).filter(|p| !p.is_empty()).collect();
         let raws: Vec<&str> = raw.split(|c: char| !c.is_alphanumeric() && !"%+#&.'\u{2019}".contains(c)).filter(|p| !p.is_empty()).collect();
+        // "o-open"
+        let stutter = |i: usize| parts.get(i + 1).is_some_and(|n| n.len() > parts[i].len() && parts[i].len() <= 3 && n.starts_with(parts[i]));
+        let stutters = (0..parts.len()).any(stutter);
         for (i, p) in parts.iter().enumerate() {
-            // "o-open"
-            if parts.get(i + 1).is_some_and(|n| n.len() > p.len() && p.len() <= 3 && n.starts_with(p)) { continue; }
-            let r = raws.get(i).copied().unwrap_or(p);
+            if stutter(i) { continue; }
+            // "lo-fi" stays one word when it is written out again.
+            let whole = parts.len() == raws.len() && !raw.contains(['%', '+']) && !stutters;
+            let r = if whole && i == 0 { raw } else if whole { "" } else { raws.get(i).copied().unwrap_or(p) };
             match *p {
                 "&" => push("and", r),
                 p if p.ends_with('%') => { push(p.trim_end_matches('%'), r.trim_end_matches('%')); push("percent", "percent"); }
@@ -126,6 +130,7 @@ fn sound(s: &str) -> String {
         let (code, used) = match (c[i], next) {
             ('c', 'h') if c.get(i + 2) == Some(&'r') => ("k", 2),
             ('c' | 's', 'h') => ("x", 2),
+            ('t', 'i') if c.get(i + 2) == Some(&'o') && c.get(i + 3) == Some(&'n') => ("x", 3),
             ('p', 'h') => ("f", 2),
             ('g', 'h') if i > 0 => ("", 2),
             ('c', 'e' | 'i' | 'y') | ('s' | 'z', _) => ("s", 1),

@@ -4,7 +4,10 @@ use crate::tables::{self as t, Do};
 use crate::text::{Key, Tok, decapitalize, devanagari, fold, join, join_raw, norm, number, tokenize};
 use skyfall_core::{Action, AppEntry, Control, DesktopContext, MediaOp, Resolution, VolumeOp, WindowInfo, WindowOp};
 use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
+use std::{sync::LazyLock, time::{Duration, Instant}};
+
+mod plan;
+pub use plan::{Command, Plan};
 
 /// Below `ACT` we ask, below `ASK` we hand over. Closing can lose work, so it needs near certainty.
 const ACT: f32 = 0.72;
@@ -17,6 +20,7 @@ const TIER2_MARGIN: f32 = 0.08;
 /// Weight of the first words of an app name.
 const PREFIX: f32 = 0.9;
 const NOTCHES: i32 = 5;
+const FRESH: Duration = Duration::from_secs(30);
 
 pub struct Input<'a> {
     pub text: &'a str,
@@ -32,13 +36,17 @@ pub struct RecentItem { pub label: String, pub actions: Vec<Action> }
 
 /// The last few things that ran, oldest first.
 #[derive(Clone, Debug, Default)]
-pub struct Recent(Vec<RecentItem>);
+pub struct Recent(Vec<RecentItem>, Option<Instant>);
 
 impl Recent {
     pub fn push(&mut self, label: String, actions: Vec<Action>) {
         if self.0.len() == 8 { self.0.remove(0); }
         self.0.push(RecentItem { label, actions });
+        self.1 = Some(Instant::now());
     }
+
+    /// What "that" in "undo that" points at. Later the user has probably worked by hand since.
+    fn fresh(&self) -> Option<&[Action]> { self.0.last().filter(|_| self.1.is_some_and(|t| t.elapsed() < FRESH)).map(|l| l.actions.as_slice()) }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -206,14 +214,16 @@ fn drop_repeats(toks: &mut Vec<Tok>) {
 }
 
 fn strip_wrapping(mut toks: &[Tok]) -> &[Tok] {
-    while let Some(rest) = after(toks, t::LEAD) { toks = rest; }
+    // "like open spotify", but not "like the video"
+    let like = |toks: &[Tok]| toks.len() > 1 && toks[0].norm == "like" && has(t::VERBS, &toks[1].norm);
+    while let Some(rest) = after(toks, t::LEAD).or_else(|| like(toks).then(|| &toks[1..])) { toks = rest; }
     while let Some(at) = t::TAIL.iter().find_map(|p| ends(toks, p)) { toks = &toks[..at]; }
     toks
 }
 
 fn is_verb(toks: &[Tok]) -> bool {
     toks.first().is_some_and(|w| has(t::VERBS, &w.norm) || has(t::DANGER, &w.norm) || has(t::DANGER_VERBS, &w.norm))
-        || toks.last().is_some_and(|w| has(&["kholo", "chalao", "karo", "dhoondo", "ruko"], &w.norm))
+        || toks.last().is_some_and(|w| has(&["kholo", "chalao", "karo", "dhoondo", "ruko", "dikhao", "badhao"], &w.norm))
 }
 
 enum Repair { Same, To(Vec<Tok>), Nothing, Unclear }
@@ -274,6 +284,7 @@ fn spell(toks: &mut Vec<Tok>) {
         else if let Some(w) = SPELLINGS.get(&f) { toks[i].norm = (*w).into(); }
         i += 1;
     }
+    if let Some(w) = toks.last_mut().filter(|w| w.norm == "kar") { w.norm = "karo".into(); }
 }
 
 /// Turns "chrome band karo" into "close chrome". English passes through unchanged.
@@ -303,6 +314,8 @@ fn hinglish(toks: &[Tok]) -> Vec<Tok> {
     let (last, rest) = (v[v.len() - 1].norm.clone(), &v[..v.len() - 1]);
     match last.as_str() {
         "kholo" => build(&["open"], rest),
+        "dikhao" => build(&["start"], rest),
+        "chahiye" => build(&["i", "need"], rest),
         "chalao" | "dhoondo" => {
             if let Some(p) = rest.iter().position(|w| is_place(&w.norm)) && p > 0 && p + 1 < rest.len() {
                 let mut out = build(&["search"], &rest[..p]);
@@ -427,19 +440,21 @@ fn volume_grammar(ws: &[&str]) -> Option<Found> {
 }
 
 fn scroll_grammar(ws: &[&str], ctx: &DesktopContext) -> Option<Found> {
-    if !ws.contains(&"scroll") { return None; }
+    if !ws.contains(&"scroll") && !ws.starts_with(&["keep", "scrolling"]) { return None; }
     let (mut dx, mut dy, mut times, mut size) = (0, 0, 1, NOTCHES);
     let mut i = 0;
     while i < ws.len() {
         match ws[i] {
             "down" => dy = 1, "up" => dy = -1, "left" => dx = -1, "right" => dx = 1,
-            "little" | "bit" | "slightly" => size = 2,
+            "little" | "bit" | "slightly" | "tiny" => size = 2,
             "lot" | "way" => size = 15,
-            "scroll" | "the" | "a" | "this" | "page" | "karo" | "more" | "further" | "please" | "times" | "just" | "to" | "it" => {}
+            "scroll" | "back" | "keep" | "scrolling" | "some" | "the" | "a" | "this" | "page" | "karo" | "more" | "further" | "please" | "times" | "just" | "to" | "it" => {}
             _ => { let (n, used) = number(&ws[i..])?; times = n.clamp(1, 10) as i32; i += used; continue; }
         }
         i += 1;
     }
+    // "scroll a bit"
+    if dx == 0 && dy == 0 && size != NOTCHES { return act(vec![scroll(ctx, 0, size)?], 0.9, "Scroll down", false); }
     if dx == 0 && dy == 0 { return found(Resolution::Nothing, false); }
     act(vec![scroll(ctx, dx * size * times, dy * size * times)?], 0.97, if dy < 0 { "Scroll up" } else if dy > 0 { "Scroll down" } else { "Scroll sideways" }, true)
 }
@@ -489,6 +504,26 @@ fn volume_before(recent: &Recent) -> Option<VolumeOp> {
     })
 }
 
+/// The way back from an action. `None` when there is no single one.
+fn reverse(a: &Action, ctx: &DesktopContext) -> Option<Action> {
+    Some(match a {
+        Action::OpenUrl { .. } => key_action("alt+left"),
+        Action::LaunchApp { .. } | Action::OpenPath { .. } | Action::FocusWindow { .. } | Action::PreviousWindow => Action::PreviousWindow,
+        Action::Window { op: WindowOp::Minimize | WindowOp::Maximize | WindowOp::SnapLeft | WindowOp::SnapRight, hwnd: Some(h) } => Action::Window { op: WindowOp::Restore, hwnd: Some(*h) },
+        Action::Scroll { dx, dy, .. } => scroll(ctx, -dx, -dy)?,
+        Action::Media { op } => Action::Media { op: match op {
+            MediaOp::Next => MediaOp::Previous, MediaOp::Previous => MediaOp::Next, MediaOp::Pause => MediaOp::Play, MediaOp::Play => MediaOp::Pause, MediaOp::PlayPause => MediaOp::PlayPause, MediaOp::Stop => MediaOp::Play,
+        } },
+        Action::TypeText { .. } => key_action("ctrl+z"),
+        Action::Hotkey { keys } => {
+            let combo = keys.join("+");
+            let pairs = [("ctrl+tab", "ctrl+shift+tab"), ("alt+left", "alt+right"), ("ctrl+plus", "ctrl+minus"), ("ctrl+w", "ctrl+shift+t"), ("f11", "f11"), ("win+d", "win+d"), ("ctrl+z", "ctrl+y"), ("ctrl+v", "ctrl+z"), ("ctrl+x", "ctrl+z")];
+            key_action(pairs.iter().find_map(|(a, b)| if combo == *a { Some(*b) } else if combo == *b && !matches!(*a, "ctrl+w" | "ctrl+v" | "ctrl+x") { Some(*a) } else { None })?)
+        }
+        _ => return None,
+    })
+}
+
 fn perform(what: Do, confidence: f32, closed: bool, ctx: &DesktopContext, recent: &Recent) -> Option<Found> {
     let last = recent.0.last();
     match what {
@@ -508,6 +543,18 @@ fn perform(what: Do, confidence: f32, closed: bool, ctx: &DesktopContext, recent
         Do::Claude => None,
         Do::Noise => found(Resolution::Nothing, false),
         Do::Undo if matches!(last.map(|l| l.actions.as_slice()), Some([Action::Volume { .. }])) => perform(Do::UndoVolume, confidence, closed, ctx, recent),
+        Do::Undo | Do::Regret if matches!(recent.fresh(), Some([Action::Volume { .. }])) => perform(Do::UndoVolume, confidence, closed, ctx, recent),
+        Do::Undo | Do::Regret if let Some([a]) = recent.fresh() && let Some(back) = reverse(a, ctx) => act(vec![back], confidence, "Undo", closed),
+        // Nothing to take back: a remark, or something only Claude can put right.
+        Do::Regret => None,
+        Do::Back => match recent.fresh() {
+            Some([Action::LaunchApp { .. } | Action::OpenPath { .. } | Action::FocusWindow { .. } | Action::PreviousWindow]) => act(vec![Action::PreviousWindow], confidence, "Previous window", closed),
+            _ => act(vec![key_action("alt+left")], confidence, "Go back", closed),
+        },
+        Do::KeepScrolling => {
+            let (dx, dy) = match last.map(|l| l.actions.as_slice()) { Some([Action::Scroll { dx, dy, .. }]) => (dx.signum(), dy.signum()), _ => (0, 1) };
+            act(vec![scroll(ctx, dx * NOTCHES, dy * NOTCHES)?], confidence, "Keep scrolling", closed)
+        }
         Do::Undo => act(vec![key_action("ctrl+z")], confidence, "Undo", closed),
         Do::UndoVolume => match volume_before(recent) {
             Some(op) => volume(op, confidence, closed),
@@ -530,7 +577,8 @@ fn perform(what: Do, confidence: f32, closed: bool, ctx: &DesktopContext, recent
                     let step = |d: i32| d.signum() * sign * NOTCHES;
                     act(vec![scroll(ctx, step(*dx), step(*dy))?], confidence, "Scroll", closed)
                 }
-                [a @ Action::Hotkey { keys }] if sign > 0 && matches!(keys.join("+").as_str(), "ctrl+plus" | "ctrl+minus") => act(vec![a.clone()], confidence, last?.label.clone(), closed),
+                [a @ Action::Hotkey { keys }] if sign > 0 && matches!(keys.join("+").as_str(), "ctrl+plus" | "ctrl+minus" | "ctrl+tab" | "ctrl+shift+tab" | "alt+left" | "alt+right") => act(vec![a.clone()], confidence, last?.label.clone(), closed),
+                [a @ Action::Media { op: MediaOp::Next | MediaOp::Previous }] if sign > 0 => act(vec![a.clone()], confidence, last?.label.clone(), closed),
                 _ => None,
             }
         }
@@ -656,6 +704,10 @@ impl Brain {
         let (mut web, mut app) = (false, false);
         while let Some(at) = ["website", "web site", "webpage", "web page", "site"].iter().find_map(|p| ends(target, p)) { target = &target[..at]; web = true; }
         while let Some(at) = ["app", "application", "program", "software"].iter().find_map(|p| ends(target, p)) { target = &target[..at]; app = true; }
+        // "the settings menu", "that notepad thing", "chrome browser", but "Brave Browser" is a full name.
+        if let Some(at) = ["menu", "thing", "browser"].iter().find_map(|p| ends(target, p)).filter(|at| *at > 0) && { let full = join(target); !self.app_names.iter().any(|n| n.key.text == full) } {
+            target = after(&target[..at], &["that", "this"]).unwrap_or(&target[..at]);
+        }
         if target.is_empty() { return found(Resolution::Nothing, false); }
         if target.len() > 6 { return None; }
         let text = join(target);
@@ -696,7 +748,8 @@ impl Brain {
     /// "i need the calculator". People need words, photos and teams too, so a name that is also a word is a question.
     fn want(&self, what: &[Tok], cx: Cx) -> Option<Found> {
         let phrase = canon(&words(what));
-        if (phrase.contains(' ') || phrase == "screenshot") && let Some(d @ (Do::Key(_) | Do::Media(_))) = PHRASES.exact.get(&phrase) { return perform(*d, 0.95, false, cx.ctx, cx.recent); }
+        // "i want the next one" is not about music.
+        if (phrase.contains(' ') || phrase == "screenshot") && phrase != "next one" && let Some(d @ (Do::Key(_) | Do::Media(_))) = PHRASES.exact.get(&phrase) { return perform(*d, 0.95, false, cx.ctx, cx.recent); }
         let Found { res: Resolution::Act { actions, confidence, label, .. }, .. } = self.open(what, 0.97, cx)? else { return None };
         let name = join(after(what, &["the", "my", "a", "an", "some"]).unwrap_or(what));
         if has(t::ORDINARY, &name) { return ask(format!("{label}?"), vec![label]); }
@@ -833,8 +886,20 @@ impl Brain {
 
     /// Returns `Some` for anything that is a search, including ones that must go to Claude.
     fn search(&self, toks: &[Tok], cx: Cx) -> Option<Found> {
-        const VERBS: &[&str] = &["search the web for", "search the internet for", "search online for", "search web for", "do a google search for", "google search for", "google search", "google for", "google",
+        const VERBS: &[&str] = &["search the web for", "search the internet for", "search online for", "search web for", "do a google search for", "do a search for", "google search for", "google search", "google for", "google",
             "search for", "search up", "search", "look up", "look for"];
+        if let Some(rest) = after(toks, &["show me", "pull up", "bring up"]) {
+            let at = rest.iter().rposition(|w| w.norm == "on").filter(|at| *at > 0)?;
+            let place = join(&rest[at + 1..]);
+            if rest[..at].iter().any(|w| has(t::POINTING, &w.norm)) || !t::SITES.iter().any(|s| !s.2.is_empty() && s.0.split('|').any(|n| norm(n) == place)) { return None; }
+            return self.search(&[&[Tok::new("find")], rest].concat(), cx);
+        }
+        // "youtube search lofi beats"
+        if let Some(at) = toks.iter().take(3).position(|w| w.norm == "search").filter(|at| *at > 0) && let name = join(&toks[..at]) && t::SITES.iter().any(|s| !s.2.is_empty() && s.0.split('|').any(|n| norm(n) == name)) {
+            let q = after(&toks[at + 1..], &["for"]).unwrap_or(&toks[at + 1..]);
+            let turned: Vec<Tok> = std::iter::once(toks[at].clone()).chain(toks[..at].iter().cloned()).chain([Tok::new("for")]).chain(q.iter().cloned()).collect();
+            return if q.is_empty() { found(Resolution::Nothing, false) } else { self.search(&turned, cx) };
+        }
         let play = toks[0].norm == "play" || toks[0].norm == "find" || toks[0].norm == "watch";
         let q = if play { &toks[1..] } else { after(toks, VERBS)? };
         let google = toks[0].norm == "google";
@@ -870,7 +935,7 @@ impl Brain {
         }
         // "google this", "my liked songs": points at something only Claude can look up.
         if matches!(query.first().map(|w| w.norm.as_str()), None | Some("pe" | "par" | "this" | "that" | "it" | "my" | "these" | "him" | "her" | "them")) { return give_up(); }
-        let (name, prefix) = site.unwrap_or(("the web", "https://www.google.com/search?q="));
+        let (name, prefix) = site.unwrap_or(("the web", t::WEB_SEARCH));
         let query = join_raw(query);
         act(vec![Action::OpenUrl { url: format!("{prefix}{}", encode(&query)) }], 0.96, format!("Search {name} for {query}"), false)
     }
@@ -955,7 +1020,7 @@ impl Brain {
         if let [one] = parts.as_slice() { return self.search(one, cx).or_else(|| self.clause(one, cx)); }
         let mut all = Vec::new();
         let (mut labels, mut sure) = (Vec::new(), 1f32);
-        let slot = ["open", "launch", "start", "close", "minimize", "maximize", "snap", "put", "dock"].iter().find(|v| parts[0][0].norm == **v);
+        let slot = t::SLOTS.iter().find(|v| parts[0][0].norm == **v);
         // What the previous step put in front is not there yet when keys would be pressed.
         let mut unsettled = false;
         let mut complete = true;
@@ -990,7 +1055,7 @@ impl Brain {
         if let Some(f) = volume_grammar(&ws).or_else(|| scroll_grammar(&ws, cx.ctx)) { return Some(f); }
 
         // Browsers map ctrl+9 to the last tab, not the ninth.
-        if let Some(at) = ws.iter().position(|w| *w == "tab") && matches!(first, "go" | "switch" | "open" | "tab" | "show" | "jump") {
+        if let Some(at) = ws.iter().position(|w| *w == "tab") && (matches!(first, "go" | "switch" | "open" | "tab" | "show" | "jump") || at == 1 && ws.len() == 2) {
             let rest: Vec<&str> = ws[at + 1..].iter().copied().filter(|w| *w != "number").collect();
             let ordinal = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"].iter().position(|o| at > 0 && ws[at - 1] == *o).map(|i| i as u32 + 1);
             let n = match rest.as_slice() { [] => ordinal, ["to" | "too"] => Some(2), ["for"] => Some(4), r => number(r).filter(|(_, used)| *used == r.len()).map(|n| n.0) };
@@ -1018,11 +1083,11 @@ impl Brain {
             return self.focus(rest, first != "show", cx);
         }
         if let Some(rest) = after(toks, &["get", "move"]) && let Some(at) = ["out of the way", "out of my way"].iter().find_map(|p| ends(rest, p)) { return self.window_op(WindowOp::Minimize, &rest[..at], cx); }
-        if let Some(rest) = after(toks, &["get"]) && let Some(at) = ["open", "going", "running"].iter().find_map(|p| ends(rest, p)) { return self.want(&rest[..at], cx); }
-        if let Some(rest) = after(toks, &["i need", "i want", "give me", "get me", "let me have", "let me use", "use"]) { return self.want(rest, cx); }
-        if let Some(rest) = after(toks, &["go back to", "go to", "goto", "take me to", "head to", "navigate to"]) { return self.focus(rest, false, cx); }
-        if let Some(rest) = after(toks, &["open", "launch", "fire up", "pull up", "load up", "load"]) { return self.open(rest, ACT, cx); }
-        if let Some(rest) = after(toks, &["run", "start up", "start", "visit"]) { return self.open(rest, 0.85, cx); }
+        if let Some(rest) = after(toks, &["get", "id like", "i want", "i need"]) && let Some(at) = ["open", "going", "running", "up"].iter().find_map(|p| ends(rest, p)) { return self.want(&rest[..at], cx); }
+        if let Some(rest) = after(toks, &["go back to", "go to", "goto", "take me to", "get me to", "bring me to", "head to", "head over to", "go over to", "go into", "navigate to"]) { return self.focus(rest, false, cx); }
+        if let Some(rest) = after(toks, &["i need", "i want", "give me", "get me", "let me have", "let me use", "use"]) { return self.want(rest, cx).or_else(|| volume_grammar(&words(rest))); }
+        if let Some(rest) = after(toks, &["open", "launch", "fire up", "pull up", "load up", "load", "pop open"]) { return self.open(rest, ACT, cx); }
+        if let Some(rest) = after(toks, &["run", "start up", "start", "visit", "opening", "browse", "check out", "check"]) { return self.open(rest, 0.85, cx); }
 
         // One guess is enough: repaired words must fit a phrase exactly.
         if !cx.guessed && ws.len() <= 9 && let Some((d, s)) = PHRASES.nearest(&phrase) && !matches!(d, Do::Ctl(_) | Do::Again | Do::Noise) {

@@ -3,7 +3,7 @@ use crate::agent::{self, Agent, Event, Usage};
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use serde_json::{Value, json};
-use skyfall_brain::{Brain, Input, Recent, Store};
+use skyfall_brain::{Brain, Command, Input, Plan, Recent, Store};
 use skyfall_core::{metrics::Metrics, ui::*, *};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, RwLock, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc};
@@ -13,6 +13,8 @@ const HISTORY: usize = 200;
 const MAX_AGENT_ACTIONS: u32 = 150;
 /// Claude has gone quiet for this long while no tool of ours is running.
 const STALL: Duration = Duration::from_secs(120);
+/// Marks that show the user something go away after this long.
+const POINT: Duration = Duration::from_secs(45);
 /// Resume a task paused by speech that never became a command.
 const HOLD: Duration = Duration::from_secs(5);
 /// The microphone stays open this long after the talk key is released.
@@ -61,9 +63,12 @@ struct Inner {
     recent: Recent,
     /// Which Claude process is current; output from older ones is ignored.
     session_gen: u64,
-    last_partial: Option<Resolution>,
-    /// Utterance, actions already run while the user was still talking, and the message that shows the request.
-    early: Option<(u64, Vec<Action>, u64)>,
+    last_partial: Option<Plan>,
+    early: Option<Early>,
+    /// The latest request was spoken, so answers and problems are spoken too.
+    by_voice: bool,
+    /// The window that marks for the user point into, where it was, and since when.
+    pointing: Option<(i64, Rect, Instant)>,
     turn: Option<Turn>,
     /// Actions of the latest task, for "save as workflow".
     done: Vec<Action>,
@@ -83,19 +88,22 @@ struct Inner {
     /// Cost reported so far by the current session, which counts up.
     session_cost: f64,
 }
+/// What was already started while the user was still talking.
+struct Early { utterance: u64, ran: Vec<Action>, shown: u64, broken: Arc<AtomicBool> }
 #[derive(Default)]
 struct Money { usage: Option<Usage>, cost: f64, last_limit: Option<(i64, String)> }
 struct Unsure { utterance: u64, text: String, confidence: f32, alternatives: Vec<String>, since: Instant }
 
 /// One Claude turn. Tool calls run under this permit, so calls from a stopped turn can never act.
-struct Turn { permit: Permit, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, retried: bool }
+struct Turn { permit: Permit, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, /** Text that may still turn out to be just `ok`. */ held: String, retried: bool }
 #[derive(Clone, Copy)]
 struct Shot { origin: (i32, i32), scale: f32, size: (u32, u32) }
 
 #[derive(Default)]
 struct Approvals { waiting: Option<(ApprovalInfo, Option<bool>)> }
 
-struct Job { actions: Vec<Action>, label: String, permit: Permit, received: Instant, origin: Origin }
+/// `broken`: an earlier command of the same sentence did not work, so the keyboard may be in the wrong window.
+struct Job { actions: Vec<Action>, label: String, permit: Permit, received: Instant, origin: Origin, broken: Arc<AtomicBool> }
 
 pub struct Hooks {
     pub emit: Box<dyn Fn(UiEvent) + Send + Sync>,
@@ -315,7 +323,7 @@ impl Runtime {
         self.close_approval(false);
         let turn = lock(&self.inner).turn.is_some();
         if turn && let Some(s) = lock(&self.session).clone() && s.interrupt().is_err() { self.drop_session(); }
-        { let mut i = lock(&self.inner); i.held_by = None; i.flinch = None; i.clarify = None; i.unsure = None; }
+        { let mut i = lock(&self.inner); i.held_by = None; i.flinch = None; i.clarify = None; i.unsure = None; i.pointing = None; }
         self.emit(UiEvent::Overlay { marks: vec![] });
         self.set_state(TaskState::Cancelled);
     }
@@ -341,6 +349,9 @@ impl Runtime {
     fn watchdog(self: &Arc<Self>) {
         if lock(&self.inner).flinch.is_some_and(|(_, t)| t.elapsed() > FLINCH) { self.unflinch(None); }
         if lock(&self.inner).unsure.as_ref().is_some_and(|u| u.since.elapsed() > SECOND_OPINION) { self.settle_unsure(); }
+        let pointing = lock(&self.inner).pointing;
+        if let Some((hwnd, rect, since)) = pointing
+            && (since.elapsed() > POINT || !self.view().windows.iter().any(|w| w.hwnd == hwnd && w.foreground && w.rect == rect)) { self.stop_pointing(); }
         let (hold, stalled, idle) = {
             let i = lock(&self.inner);
             (i.held_by.is_some_and(|(_, t)| t.elapsed() > HOLD),
@@ -359,6 +370,17 @@ impl Runtime {
             self.set_state(if listening { TaskState::Listening } else { TaskState::Idle });
         }
     }
+
+    fn stop_pointing(&self) {
+        if lock(&self.inner).pointing.take().is_some() { self.emit(UiEvent::Overlay { marks: vec![] }); }
+    }
+    /// Only what the user asked for by voice is answered by voice.
+    fn speak(&self, text: &str) {
+        let on = { let i = lock(&self.inner); i.by_voice && i.settings.speak_replies };
+        if on && let Some(v) = self.voice() { v.speak(text); }
+    }
+    /// Something the user has to know: shown, and spoken if they are talking to Skyfall.
+    fn trouble(&self, text: &str) { self.say("notice", text); self.speak(text); }
 
     // ---- voice ------------------------------------------------------------------------------------
 
@@ -465,24 +487,32 @@ impl Runtime {
         // The one word that must not wait for the end of the sentence.
         if matches!(r, Resolution::Control { control: Control::Stop }) { self.pause(); }
         if matches!(r, Resolution::Escalate { .. }) { self.prewarm(); }
-        let run = {
-            let mut i = lock(&self.inner);
-            // Two identical readings in a row, so one unstable hypothesis cannot act.
-            let stable = i.last_partial.as_ref() == Some(&r);
-            i.last_partial = Some(r.clone());
-            let fresh = i.early.as_ref().is_none_or(|(u, ..)| *u != utterance);
-            match r {
-                Resolution::Act { actions, label, early: true, .. } if stable && fresh && i.settings.mode == Mode::Execute => {
-                    Some((actions, label))
-                }
-                _ => None,
-            }
-        };
-        if let Some((actions, label)) = run {
+        let plan = self.plan(text, 1.0, true);
+        let mut i = lock(&self.inner);
+        let before = i.last_partial.replace(plan.clone()).unwrap_or_default();
+        if i.settings.mode != Mode::Execute || matches!(r, Resolution::Control { .. }) { return; }
+        let old = i.early.as_ref().filter(|e| e.utterance == utterance);
+        let whole = plan.commands.len() == 1 && plan.rest.is_none();
+        // Two identical readings in a row, so one unstable hypothesis cannot act; and in order, so nothing overtakes a doubtful command.
+        let ready: Vec<Command> = pending(plan.commands, old.map_or(&[], |e| &e.ran)).into_iter().take_while(|c| {
+            c.early && before.commands.iter().any(|b| b.actions == c.actions)
+                && (c.settled || whole && matches!(&r, Resolution::Act { actions, early: true, .. } if *actions == c.actions))
+        }).collect();
+        let first = old.is_none();
+        if ready.is_empty() { return; }
+        i.by_voice = true;
+        if first {
+            drop(i);
             let shown = self.say("user", text);
-            lock(&self.inner).early = Some((utterance, actions.clone(), shown));
-            self.queue(actions, label, received, Origin::User);
+            i = lock(&self.inner);
+            i.early = Some(Early { utterance, ran: vec![], shown, broken: Arc::default() });
         }
+        let Some(e) = &mut i.early else { return };
+        e.ran.extend(ready.iter().flat_map(|c| c.actions.clone()));
+        let broken = e.broken.clone();
+        drop(i);
+        self.metrics.record("early.start", received.elapsed());
+        for c in ready { self.queue(c.actions, c.label, received, Origin::User, &broken); }
     }
 
     // ---- understanding ----------------------------------------------------------------------------
@@ -504,37 +534,54 @@ impl Runtime {
         r
     }
 
+    /// The commands in a sentence, and what is left for the AI.
+    fn plan(&self, text: &str, asr_confidence: f32, partial: bool) -> Plan {
+        let ctx = self.view();
+        let recent = lock(&self.inner).recent.clone();
+        self.brain.read().unwrap_or_else(|e| e.into_inner()).plan(&Input { text, alternatives: &[], partial, asr_confidence, ctx: &ctx, recent: &recent })
+    }
+
     pub fn submit(self: &Arc<Self>, text: &str) { self.handle(text, &[], 1.0, None) }
 
     fn handle(self: &Arc<Self>, text: &str, alternatives: &[String], confidence: f32, utterance: Option<u64>) {
         let received = Instant::now();
         let text = text.trim();
         if text.is_empty() { return; }
-        let (already, shown) = {
+        let early = {
             let mut i = lock(&self.inner);
             i.last_partial = None;
-            i.early.take().filter(|(u, ..)| Some(*u) == utterance).map(|(_, a, id)| (a, Some(id))).unwrap_or_default()
+            i.early.take().filter(|e| Some(e.utterance) == utterance)
         };
+        let (ran, shown, broken) = early.map_or_else(Default::default, |e| (e.ran, Some(e.shown), e.broken));
         let r = self.resolve(text, alternatives, confidence, false);
         match shown { Some(id) => self.restate(id, "user", text), None if !matches!(r, Resolution::Nothing) => { self.say("user", text); } None => {} }
-        let clarify = lock(&self.inner).clarify.take();
+        if matches!(r, Resolution::Nothing) { return; }
+        self.stop_pointing();
+        let clarify = { let mut i = lock(&self.inner); i.by_voice = utterance.is_some(); i.clarify.take() };
         match r {
             Resolution::Nothing => {}
             Resolution::Control { control } => self.control(control, utterance.is_some()),
-            Resolution::Act { mut actions, label, .. } => {
-                actions.retain(|a| !already.contains(a));
-                if !actions.is_empty() { self.queue(actions, label, received, Origin::User); }
+            Resolution::Act { actions, label, .. } => {
+                for c in pending(vec![Command { actions, label, early: false, settled: true }], &ran) { self.queue(c.actions, c.label, received, Origin::User, &broken); }
             }
             Resolution::Clarify { question, options } => {
-                if let Some(v) = self.voice() && utterance.is_some() { v.speak(&question); }
+                self.speak(&question);
                 lock(&self.inner).clarify = Some((question.clone(), options.clone()));
                 self.emit(UiEvent::Clarify { question, options });
             }
             Resolution::RunWorkflow { name } => if let Err(e) = self.run_workflow(&name) { self.say("notice", &format!("{e:#}")); },
             Resolution::Escalate { text } => {
-                let mut t = text;
+                let plan = if clarify.is_none() && self.settings().mode == Mode::Execute { self.plan(&text, confidence, false) } else { Plan::default() };
+                let known: Vec<String> = plan.commands.iter().map(|c| c.label.clone()).collect();
+                for c in pending(plan.commands, &ran) { self.queue(c.actions, c.label, received, Origin::User, &broken); }
+                let mut t = match (known.is_empty(), plan.rest) {
+                    (false, None) => return,
+                    // The first commands run while the AI is already reading the rest.
+                    (false, Some(rest)) => format!("{rest}\n(Part of: {text})\n<done>{}</done>", known.join("; ")),
+                    (true, _) if ran.is_empty() => text,
+                    (true, _) => format!("{text}\n<done>{}</done>", ran.iter().map(describe).collect::<Vec<_>>().join("; ")),
+                };
                 if let Some((q, _)) = clarify { t = format!("{t}\n(This answers your question: {q})"); }
-                if !already.is_empty() { t = format!("{t}\n(Skyfall already did this part: {})", serde_json::to_string(&already).unwrap_or_default()); }
                 self.ask_ai(&t);
             }
         }
@@ -546,7 +593,10 @@ impl Runtime {
             Control::Pause => self.pause(),
             Control::Resume => self.resume(),
             Control::StopListening => self.set_listening(false),
-            Control::Mode(m) => { self.set_mode(m); self.say("notice", &format!("{m:?} mode.")); }
+            Control::Mode(m) => {
+                self.set_mode(m);
+                self.step(Step { id: self.id(), label: format!("{m:?} mode"), status: StepStatus::Done, detail: None, ms: None, tier: 1 });
+            }
             Control::Deny => self.close_approval(false),
             Control::Approve => {
                 // A video or a person nearby can say "yes" too; only an enrolled voice may approve.
@@ -559,8 +609,8 @@ impl Runtime {
 
     // ---- acting -------------------------------------------------------------------------------------
 
-    fn queue(&self, actions: Vec<Action>, label: String, received: Instant, origin: Origin) {
-        let _ = self.jobs.send(Job { actions, label, permit: self.user_gate.permit(), received, origin });
+    fn queue(&self, actions: Vec<Action>, label: String, received: Instant, origin: Origin, broken: &Arc<AtomicBool>) {
+        let _ = self.jobs.send(Job { actions, label, permit: self.user_gate.permit(), received, origin, broken: broken.clone() });
     }
 
     fn run_job(self: &Arc<Self>, job: Job) {
@@ -571,13 +621,19 @@ impl Runtime {
         for (n, a) in job.actions.iter().enumerate() {
             let label = if job.actions.len() == 1 { job.label.clone() } else { describe(a) };
             let received = (n == 0).then_some(job.received);
-            if let Err(e) = self.perform(a, job.origin, &job.permit, label, 1, received) { result = Err(e); break; }
+            // "Open Notepad and type hello" must not type into something else when Notepad did not open.
+            if uses_front(a) && job.broken.load(SeqCst) { result = Err(anyhow!("Skipped \"{label}\", because the step before it did not work.")); break; }
+            match self.perform(a, job.origin, &job.permit, label, 1, received) {
+                Ok(o) => if !o.verified && matches!(a, Action::LaunchApp { .. } | Action::FocusWindow { .. } | Action::OpenUrl { .. } | Action::OpenPath { .. }) { job.broken.store(true, SeqCst); }
+                Err(e) => { job.broken.store(true, SeqCst); result = Err(e); break; }
+            }
         }
-        if let Err(e) = &result && !e.is::<Halt>() { self.say("notice", &format!("{e:#}")); }
+        if let Err(e) = &result && !e.is::<Halt>() { self.trouble(&format!("{e:#}")); }
         { let mut i = lock(&self.inner); i.recent.push(job.label.clone(), job.actions); }
         if own_state {
             let _ = self.store.add_task(&job.label, if result.is_ok() { "completed" } else { "failed" });
-            self.set_state(if result.is_ok() { TaskState::Completed } else { TaskState::Failed });
+            // The AI may have started on the rest of the sentence meanwhile.
+            if lock(&self.inner).turn.is_none() { self.set_state(if result.is_ok() { TaskState::Completed } else { TaskState::Failed }); }
         }
     }
 
@@ -669,8 +725,7 @@ impl Runtime {
 
     /// The user may have typed into Skyfall's bar; "copy" or "minimize this" means the app behind it.
     fn give_focus_back(&self, a: &Action, permit: &Permit) -> Result<()> {
-        let needs_front = matches!(a, Action::Hotkey { .. } | Action::TypeText { .. } | Action::Window { hwnd: None, .. });
-        if !needs_front || !(self.hooks.own_focused)() { return Ok(()); }
+        if !uses_front(a) || !(self.hooks.own_focused)() { return Ok(()); }
         let ctx = self.desktop.context();
         let w = ctx.windows.iter().find(|w| !w.minimized).context("no window is open to do that in")?;
         self.desktop.execute(&Action::FocusWindow { hwnd: w.hwnd, title: w.title.clone() }, permit)?;
@@ -695,7 +750,7 @@ impl Runtime {
         drop(g);
         self.set_state(TaskState::AwaitingApproval);
         self.emit(UiEvent::Approval { id, reason: reason.clone(), detail });
-        if let Some(v) = self.voice() && self.settings().speak_replies { v.speak(&format!("{reason}?")); }
+        self.speak(&format!("{reason}?"));
         let deadline = Instant::now() + Duration::from_secs(300);
         let answer = loop {
             let g = lock(&self.approvals);
@@ -746,7 +801,7 @@ impl Runtime {
                 *hwnd = ctx.windows.iter().find(|w| w.title == *title).with_context(|| format!("the window \"{title}\" is not open"))?.hwnd;
             }
         }
-        self.queue(actions, item.key, Instant::now(), Origin::Workflow);
+        self.queue(actions, item.key, Instant::now(), Origin::Workflow, &Arc::default());
         Ok(())
     }
 
@@ -819,7 +874,7 @@ impl Runtime {
         {
             let mut i = lock(&self.inner);
             i.done.clear();
-            i.turn = Some(Turn { permit: self.agent_gate.permit(), request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, message: None, retried });
+            i.turn = Some(Turn { permit: self.agent_gate.permit(), request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, message: None, held: String::new(), retried });
         }
         self.set_state(TaskState::Preparing);
         let sent = self.ensure_session().and_then(|s| match self.out_of_allowance(&*s) { Some(why) => bail!(why), None => s.send(&self.frame(text)) });
@@ -837,7 +892,7 @@ impl Runtime {
     }
     fn fail(&self, why: &str) {
         lock(&self.inner).turn = None;
-        self.say("notice", why);
+        self.trouble(why);
         self.set_state(TaskState::Failed);
     }
 
@@ -856,20 +911,27 @@ impl Runtime {
         }
         match e {
             Event::TextDelta(d) => {
-                let current = { let i = lock(&self.inner); match &i.turn { Some(t) if !t.permit.cancelled() => t.message, _ => return } };
+                let current = {
+                    let mut i = lock(&self.inner);
+                    let Some(t) = i.turn.as_mut().filter(|t| !t.permit.cancelled()) else { return };
+                    if t.message.is_none() { t.held.push_str(&d); if silent(&t.held) { return; } }
+                    t.message.ok_or_else(|| std::mem::take(&mut t.held))
+                };
                 match current {
-                    Some(id) => self.append(id, &d),
-                    None => { let id = self.say("assistant", &d); if let Some(t) = &mut lock(&self.inner).turn { t.message = Some(id); } }
+                    Ok(id) => self.append(id, &d),
+                    Err(text) => { let id = self.say("assistant", &text); if let Some(t) = &mut lock(&self.inner).turn { t.message = Some(id); } }
                 }
             }
             Event::Text(t) => {
-                let (live, shown) = { let mut i = lock(&self.inner); i.turn.as_mut().map_or((false, false), |x| (!x.permit.cancelled(), x.message.take().is_some())) };
-                if live && !shown { self.say("assistant", &t); }
-                if live && self.settings().speak_replies && let Some(v) = self.voice() { v.speak(&t); }
+                let (live, shown) = { let mut i = lock(&self.inner); i.turn.as_mut().map_or((false, false), |x| { x.held.clear(); (!x.permit.cancelled(), x.message.take().is_some()) }) };
+                if !live || silent(&t) { return; }
+                if !shown { self.say("assistant", &t); }
+                self.speak(&t);
             }
             Event::TurnDone(r) => {
                 let Some(turn) = lock(&self.inner).turn.take() else { return };
-                self.emit(UiEvent::Overlay { marks: vec![] });
+                // Marks meant for the user stay until they act on them.
+                if lock(&self.inner).pointing.is_none() { self.emit(UiEvent::Overlay { marks: vec![] }); }
                 if turn.permit.cancelled() { return; }
                 self.metrics.record("claude.turn", turn.started.elapsed());
                 let _ = self.store.add_task(&turn.request, if r.is_ok() { "completed" } else { "failed" });
@@ -979,12 +1041,15 @@ impl Runtime {
                 text(Value::from(hits).to_string())
             }
             "highlight" => {
-                let i = lock(&self.inner);
+                let ctx = self.desktop.context();
+                let mut i = lock(&self.inner);
+                let on = i.elements.as_ref().and_then(|(h, _)| ctx.windows.iter().find(|w| w.hwnd == *h));
                 let els = i.elements.as_ref().map(|(_, v)| v.as_slice()).unwrap_or_default();
                 let marks = args["marks"].as_array().into_iter().flatten().map(|m| {
                     let e = els.iter().find(|e| Some(u64::from(e.id)) == m["element"].as_u64()).context("unknown element id; inspect first")?;
                     Ok(Mark { rect: e.rect, shape: m["shape"].as_str().unwrap_or("box").into(), label: m["label"].as_str().map(|l| clip(l, 80)) })
                 }).collect::<Result<Vec<_>>>()?;
+                i.pointing = on.filter(|_| !marks.is_empty()).map(|w| (w.hwnd, w.rect, Instant::now()));
                 drop(i);
                 let n = marks.len();
                 self.emit(UiEvent::Overlay { marks });
@@ -1034,6 +1099,19 @@ impl Runtime {
         Ok(vec![json!({"type": "text", "text": json!({"results": results, "not_run": skipped, "front_window": front}).to_string()})])
     }
 }
+
+/// Acts on whatever has the keyboard.
+fn uses_front(a: &Action) -> bool { matches!(a, Action::Hotkey { .. } | Action::TypeText { .. } | Action::Window { hwnd: None, .. }) }
+/// The commands that have not been started yet.
+fn pending(commands: Vec<Command>, ran: &[Action]) -> Vec<Command> {
+    let mut ran = ran.to_vec();
+    commands.into_iter().filter_map(|mut c| {
+        c.actions.retain(|a| ran.iter().position(|r| r == a).map(|n| ran.remove(n)).is_none());
+        (!c.actions.is_empty()).then_some(c)
+    }).collect()
+}
+/// The AI says `ok` when a task is done and there is nothing to tell. Also true for the beginning of it.
+fn silent(text: &str) -> bool { "ok".starts_with(text.trim().trim_end_matches(['.', '!']).to_lowercase().as_str()) }
 
 #[derive(Debug)]
 pub struct Denied(pub String);
