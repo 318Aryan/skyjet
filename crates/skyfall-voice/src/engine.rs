@@ -10,6 +10,12 @@ const FRAME: usize = 512;
 const FRAME_MS: u64 = 32;
 /// Audio kept from before the detector opened, so the first syllable is not clipped.
 const PRE_ROLL: usize = 16 * 300;
+/// The detector stays shut on faint or muffled speech, so it alone hears such sound raised to this loudness. Raising
+/// louder sound too made it miss speech in noise. The recogniser does not care about loudness.
+const AUDIBLE: f32 = 0.06;
+const MOST_GAIN: f32 = 10.0;
+/// Per frame, so that the gain returns within a second or two after something loud.
+const LOUDNESS_FADES: f32 = 0.98;
 /// The detector needs this much speech before it opens.
 const VAD_ONSET_MS: u64 = 50;
 
@@ -242,7 +248,7 @@ struct Pipeline {
     /// Loaded when a voice has to be checked or learned, which most people never ask for.
     speaker: OnceLock<Speaker>,
     hotwords: String, vocabulary: Vec<String>, busy: bool,
-    pending: Vec<f32>, clock: u64, floor: f32, recent: VecDeque<f32>,
+    pending: Vec<f32>, clock: u64, floor: f32, /** Recent loudness, for the detector's gain. */ loud: f32, recent: VecDeque<f32>,
     speakers: VecDeque<echo::Level>, speakers_pending: Vec<f32>, mic: Vec<echo::Level>,
     turn: Turn, heard: Vec<f32>, fixed: Fixed, reading: Vec<Word>,
     /// Decode of everything said, valid until the voice returns.
@@ -279,7 +285,7 @@ impl Pipeline {
         let (sh, em) = (shared.clone(), emit.clone());
         thread::Builder::new().name("voice-second".into()).spawn(move || second_opinion(&sh, &em, &jobs))?;
         let _ = second.send(second_model(&cfg));
-        let me = Self { shared, emit, second, vad, model, speaker: OnceLock::new(), hotwords: String::new(), vocabulary: vec![], busy: false, pending: vec![], clock: 0, floor: 0.002,
+        let me = Self { shared, emit, second, vad, model, speaker: OnceLock::new(), hotwords: String::new(), vocabulary: vec![], busy: false, pending: vec![], clock: 0, floor: 0.002, loud: 0.0,
             recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, confirmed: false, next_look: 0, doubt: false, unsure: 0, sent: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, enrolling: None };
         // Needed at once: a broken file should show now, not as commands that nobody accepts.
         if cfg.verify_speaker && me.shared.profile.read().unwrap().is_some() { let _ = me.speaker.set(Speaker::load(&Path::new(&cfg.model_dir).join("speaker.onnx"))?); }
@@ -348,7 +354,9 @@ impl Pipeline {
         let level = rms(f);
         // -60 dB to -10 dB fills the waveform.
         (self.emit)(VoiceEvent::Level { rms: ((level.max(1e-6).log10() * 20.0 + 60.0) / 50.0).clamp(0.0, 1.0) });
-        self.vad.accept_waveform(f);
+        self.loud = level.max(self.loud * LOUDNESS_FADES);
+        let gain = (AUDIBLE / self.loud.max(1e-6)).clamp(1.0, MOST_GAIN);
+        self.vad.accept_waveform(&f.iter().map(|v| (v * gain).clamp(-1.0, 1.0)).collect::<Vec<_>>());
         while !self.vad.is_empty() { self.vad.pop() }
         let voice = self.vad.detected();
         if !voice { self.floor += (level - self.floor) * if level < self.floor { 0.3 } else { 0.03 } }

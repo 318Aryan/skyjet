@@ -575,6 +575,535 @@
     "pipeline_realtime": 13.0
   },
   "eval": {
+    "after": {
+      "held": {
+        "latency": {
+          "_conditions": {
+            "other_programs_cpu_percent": 2.0,
+            "own_cpu_cores": 0.552,
+            "peak_ram_mb": 1455.0,
+            "power": {
+              "battery_percent": 99,
+              "plugged_in": true
+            }
+          },
+          "indian_english final_after_end_complete": {
+            "median_of_each_round": [
+              517.0,
+              477.0
+            ],
+            "missed": 0,
+            "n": 14,
+            "p50": 477.0,
+            "p95": 742.0,
+            "p99": 742.0
+          },
+          "indian_english first_partial": {
+            "median_of_each_round": [
+              258.0,
+              264.0
+            ],
+            "missed": 0,
+            "n": 16,
+            "p50": 264.0,
+            "p95": 558.0,
+            "p99": 558.0
+          },
+          "indian_english first_partial_queue_and_decode": {
+            "median_of_each_round": [
+              87.0,
+              91.0
+            ],
+            "missed": 0,
+            "n": 16,
+            "p50": 89.0,
+            "p95": 144.0,
+            "p99": 144.0
+          },
+          "indian_english speech_start": {
+            "median_of_each_round": [
+              112.0,
+              102.0
+            ],
+            "missed": 0,
+            "n": 16,
+            "p50": 112.0,
+            "p95": 151.0,
+            "p99": 151.0
+          },
+          "real_stop interruption": {
+            "median_of_each_round": [
+              464.0,
+              464.0
+            ],
+            "missed": 0,
+            "n": 32,
+            "p50": 464.0,
+            "p95": 957.0,
+            "p99": 1091.0
+          },
+          "real_stop speech_start": {
+            "median_of_each_round": [
+              122.0,
+              261.0
+            ],
+            "missed": 0,
+            "n": 32,
+            "p50": 252.0,
+            "p95": 702.0,
+            "p99": 711.0
+          },
+          "real_word final_after_end_complete": {
+            "median_of_each_round": [
+              263.0,
+              271.0
+            ],
+            "missed": 0,
+            "n": 22,
+            "p50": 263.0,
+            "p95": 332.0,
+            "p99": 346.0
+          },
+          "real_word first_partial": {
+            "median_of_each_round": [
+              271.0,
+              290.0
+            ],
+            "missed": 0,
+            "n": 24,
+            "p50": 274.0,
+            "p95": 405.0,
+            "p99": 409.0
+          },
+          "real_word first_partial_queue_and_decode": {
+            "median_of_each_round": [
+              96.0,
+              95.0
+            ],
+            "missed": 0,
+            "n": 24,
+            "p50": 96.0,
+            "p95": 138.0,
+            "p99": 159.0
+          },
+          "real_word speech_start": {
+            "median_of_each_round": [
+              111.0,
+              121.0
+            ],
+            "missed": 0,
+            "n": 24,
+            "p50": 113.0,
+            "p95": 182.0,
+            "p99": 202.0
+          },
+          "synthetic final_after_end_complete": {
+            "median_of_each_round": [
+              266.0,
+              268.0
+            ],
+            "missed": 0,
+            "n": 14,
+            "p50": 266.0,
+            "p95": 358.0,
+            "p99": 358.0
+          },
+          "synthetic first_partial": {
+            "median_of_each_round": [
+              296.0,
+              295.0
+            ],
+            "missed": 0,
+            "n": 20,
+            "p50": 296.0,
+            "p95": 400.0,
+            "p99": 408.0
+          },
+          "synthetic first_partial_queue_and_decode": {
+            "median_of_each_round": [
+              86.0,
+              85.0
+            ],
+            "missed": 0,
+            "n": 20,
+            "p50": 86.0,
+            "p95": 105.0,
+            "p99": 108.0
+          },
+          "synthetic speech_start": {
+            "median_of_each_round": [
+              123.0,
+              121.0
+            ],
+            "missed": 0,
+            "n": 20,
+            "p50": 123.0,
+            "p95": 182.0,
+            "p99": 182.0
+          }
+        },
+        "quality": {
+          "_conditions": {
+            "other_programs_cpu_percent": 16.0,
+            "own_cpu_cores": 1.952,
+            "peak_ram_mb": 1482.0,
+            "power": {
+              "battery_percent": 90,
+              "plugged_in": true
+            }
+          },
+          "hinglish clean": {
+            "all_words_right": 0,
+            "clips": 15,
+            "nothing_recognised": 0,
+            "wer": 0.701,
+            "wer_by_sound": 0.556
+          },
+          "hinglish muffled": {
+            "all_words_right": 0,
+            "clips": 8,
+            "nothing_recognised": 1,
+            "wer": 0.835,
+            "wer_by_sound": 0.788
+          },
+          "indian_english clean": {
+            "all_words_right": 20,
+            "clips": 24,
+            "nothing_recognised": 0,
+            "wer": 0.027,
+            "wer_by_sound": 0.023
+          },
+          "indian_english incomplete": {
+            "all_words_right": 7,
+            "clips": 8,
+            "nothing_recognised": 0,
+            "wer": 0.06,
+            "wer_by_sound": 0.04
+          },
+          "indian_english muffled": {
+            "all_words_right": 6,
+            "clips": 12,
+            "nothing_recognised": 1,
+            "wer": 0.206,
+            "wer_by_sound": 0.206
+          },
+          "indian_english noise_10dB": {
+            "all_words_right": 7,
+            "clips": 8,
+            "nothing_recognised": 0,
+            "wer": 0.027,
+            "wer_by_sound": 0.014
+          },
+          "indian_english noise_5dB": {
+            "all_words_right": 4,
+            "clips": 8,
+            "nothing_recognised": 0,
+            "wer": 0.243,
+            "wer_by_sound": 0.23
+          },
+          "indian_english over_talk_-10dB": {
+            "all_words_right": 3,
+            "clips": 8,
+            "nothing_recognised": 0,
+            "wer": 0.149,
+            "wer_by_sound": 0.135
+          },
+          "indian_english restarted": {
+            "all_words_right": 8,
+            "clips": 8,
+            "nothing_recognised": 0,
+            "wer": 0.0,
+            "wer_by_sound": 0.0
+          },
+          "indian_english reverberant": {
+            "all_words_right": 7,
+            "clips": 8,
+            "nothing_recognised": 0,
+            "wer": 0.027,
+            "wer_by_sound": 0.014
+          },
+          "real_stop clean": {
+            "all_words_right": 12,
+            "clips": 12,
+            "nothing_recognised": 0,
+            "wer": 0.0,
+            "wer_by_sound": 0.0
+          },
+          "real_word clean": {
+            "all_words_right": 11,
+            "clips": 12,
+            "nothing_recognised": 1,
+            "wer": 0.083,
+            "wer_by_sound": 0.083
+          },
+          "real_word muffled": {
+            "all_words_right": 0,
+            "clips": 12,
+            "nothing_recognised": 11,
+            "wer": 1.0,
+            "wer_by_sound": 1.0
+          },
+          "real_word noise_10dB": {
+            "all_words_right": 11,
+            "clips": 12,
+            "nothing_recognised": 1,
+            "wer": 0.083,
+            "wer_by_sound": 0.083
+          },
+          "synthetic clean": {
+            "all_words_right": 21,
+            "clips": 32,
+            "nothing_recognised": 1,
+            "wer": 0.196,
+            "wer_by_sound": 0.137
+          }
+        },
+        "rejection": {
+          "_conditions": {
+            "other_programs_cpu_percent": 8.0,
+            "own_cpu_cores": 1.562,
+            "peak_ram_mb": 1476.0,
+            "power": {
+              "battery_percent": 94,
+              "plugged_in": true
+            }
+          },
+          "by_sound": {
+            "background_talk_-10dB": {
+              "clips": 8,
+              "interruptions": 8,
+              "speech_start": 8
+            },
+            "background_talk_-15dB": {
+              "clips": 8,
+              "interruptions": 8,
+              "speech_start": 8
+            },
+            "background_talk_-20dB": {
+              "clips": 8,
+              "interruptions": 8,
+              "speech_start": 8
+            },
+            "click": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 0
+            },
+            "cough": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 3
+            },
+            "fan": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 0
+            },
+            "knock": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 0
+            },
+            "laugh": {
+              "clips": 8,
+              "interruptions": 1,
+              "speech_start": 2
+            },
+            "sneeze": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 4
+            },
+            "typing": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 0
+            }
+          },
+          "clips": 80,
+          "false_commands_when_idle": 1,
+          "hold_until_rejected_ms": {
+            "count": 7,
+            "max_ms": 4474.7348999999995,
+            "name": "ms",
+            "p50_ms": 1912.9221,
+            "p95_ms": 4474.7348999999995,
+            "p99_ms": 4474.7348999999995
+          },
+          "interruptions": 25,
+          "speech_start": 33,
+          "stop_over_talk_-10dB": {
+            "clips": 16,
+            "heard": 9
+          }
+        },
+        "latency_first_run": {
+          "indian_english final_after_end_complete": {
+            "median_of_each_round": [
+              1198.0,
+              636.0
+            ],
+            "missed": 0,
+            "n": 14,
+            "p50": 767.0,
+            "p95": 1786.0,
+            "p99": 1786.0
+          },
+          "indian_english first_partial": {
+            "median_of_each_round": [
+              312.0,
+              264.0
+            ],
+            "missed": 0,
+            "n": 16,
+            "p50": 288.0,
+            "p95": 583.0,
+            "p99": 583.0
+          },
+          "indian_english first_partial_queue_and_decode": {
+            "median_of_each_round": [
+              157.0,
+              93.0
+            ],
+            "missed": 0,
+            "n": 16,
+            "p50": 103.0,
+            "p95": 186.0,
+            "p99": 186.0
+          },
+          "indian_english speech_start": {
+            "median_of_each_round": [
+              111.0,
+              102.0
+            ],
+            "missed": 0,
+            "n": 16,
+            "p50": 111.0,
+            "p95": 152.0,
+            "p99": 152.0
+          },
+          "real_stop interruption": {
+            "median_of_each_round": [
+              488.0,
+              482.0
+            ],
+            "missed": 0,
+            "n": 32,
+            "p50": 488.0,
+            "p95": 1069.0,
+            "p99": 1097.0
+          },
+          "real_stop speech_start": {
+            "median_of_each_round": [
+              122.0,
+              261.0
+            ],
+            "missed": 0,
+            "n": 32,
+            "p50": 252.0,
+            "p95": 701.0,
+            "p99": 711.0
+          },
+          "real_word final_after_end_complete": {
+            "median_of_each_round": [
+              301.0,
+              271.0
+            ],
+            "missed": 0,
+            "n": 22,
+            "p50": 271.0,
+            "p95": 572.0,
+            "p99": 617.0
+          },
+          "real_word first_partial": {
+            "median_of_each_round": [
+              250.0,
+              295.0
+            ],
+            "missed": 0,
+            "n": 24,
+            "p50": 267.0,
+            "p95": 403.0,
+            "p99": 447.0
+          },
+          "real_word first_partial_queue_and_decode": {
+            "median_of_each_round": [
+              91.0,
+              100.0
+            ],
+            "missed": 0,
+            "n": 24,
+            "p50": 97.0,
+            "p95": 141.0,
+            "p99": 141.0
+          },
+          "real_word speech_start": {
+            "median_of_each_round": [
+              111.0,
+              121.0
+            ],
+            "missed": 0,
+            "n": 24,
+            "p50": 111.0,
+            "p95": 181.0,
+            "p99": 201.0
+          },
+          "synthetic final_after_end_complete": {
+            "median_of_each_round": [
+              311.0,
+              268.0
+            ],
+            "missed": 0,
+            "n": 14,
+            "p50": 269.0,
+            "p95": 901.0,
+            "p99": 901.0
+          },
+          "synthetic first_partial": {
+            "median_of_each_round": [
+              300.0,
+              292.0
+            ],
+            "missed": 0,
+            "n": 20,
+            "p50": 300.0,
+            "p95": 448.0,
+            "p99": 594.0
+          },
+          "synthetic first_partial_queue_and_decode": {
+            "median_of_each_round": [
+              98.0,
+              91.0
+            ],
+            "missed": 0,
+            "n": 20,
+            "p50": 97.0,
+            "p95": 132.0,
+            "p99": 198.0
+          },
+          "synthetic speech_start": {
+            "median_of_each_round": [
+              121.0,
+              121.0
+            ],
+            "missed": 0,
+            "n": 20,
+            "p50": 121.0,
+            "p95": 181.0,
+            "p99": 181.0
+          },
+          "_conditions": {
+            "other_programs_cpu_percent": 6.0,
+            "own_cpu_cores": 0.681,
+            "peak_ram_mb": 1456.0,
+            "power": {
+              "battery_percent": 97,
+              "plugged_in": true
+            }
+          }
+        }
+      }
+    },
     "baseline": {
       "tune": {
         "latency": {
@@ -740,6 +1269,370 @@
             "n": 30,
             "p50": 111.0,
             "p95": 162.0
+          }
+        }
+      }
+    },
+    "before": {
+      "held": {
+        "latency": {
+          "_conditions": {
+            "other_programs_cpu_percent": 6.0,
+            "own_cpu_cores": 1.957,
+            "peak_ram_mb": 1586.0,
+            "power": {
+              "battery_percent": 98,
+              "plugged_in": true
+            }
+          },
+          "indian_english final_after_end_complete": {
+            "median_of_each_round": [
+              1191.0,
+              623.0
+            ],
+            "missed": 0,
+            "n": 14,
+            "p50": 677.0,
+            "p95": 1701.0,
+            "p99": 1701.0
+          },
+          "indian_english first_partial": {
+            "median_of_each_round": [
+              292.0,
+              251.0
+            ],
+            "missed": 0,
+            "n": 16,
+            "p50": 267.0,
+            "p95": 573.0,
+            "p99": 573.0
+          },
+          "indian_english first_partial_queue_and_decode": {
+            "median_of_each_round": [
+              144.0,
+              81.0
+            ],
+            "missed": 0,
+            "n": 16,
+            "p50": 94.0,
+            "p95": 171.0,
+            "p99": 171.0
+          },
+          "indian_english speech_start": {
+            "median_of_each_round": [
+              111.0,
+              102.0
+            ],
+            "missed": 0,
+            "n": 16,
+            "p50": 111.0,
+            "p95": 152.0,
+            "p99": 152.0
+          },
+          "real_stop interruption": {
+            "median_of_each_round": [
+              526.0,
+              436.0
+            ],
+            "missed": 0,
+            "n": 32,
+            "p50": 494.0,
+            "p95": 1005.0,
+            "p99": 1289.0
+          },
+          "real_stop speech_start": {
+            "median_of_each_round": [
+              252.0,
+              263.0
+            ],
+            "missed": 0,
+            "n": 32,
+            "p50": 263.0,
+            "p95": 702.0,
+            "p99": 711.0
+          },
+          "real_word final_after_end_complete": {
+            "median_of_each_round": [
+              272.0,
+              264.0
+            ],
+            "missed": 0,
+            "n": 22,
+            "p50": 271.0,
+            "p95": 456.0,
+            "p99": 535.0
+          },
+          "real_word first_partial": {
+            "median_of_each_round": [
+              262.0,
+              276.0
+            ],
+            "missed": 0,
+            "n": 24,
+            "p50": 276.0,
+            "p95": 394.0,
+            "p99": 466.0
+          },
+          "real_word first_partial_queue_and_decode": {
+            "median_of_each_round": [
+              93.0,
+              84.0
+            ],
+            "missed": 0,
+            "n": 24,
+            "p50": 86.0,
+            "p95": 147.0,
+            "p99": 159.0
+          },
+          "real_word speech_start": {
+            "median_of_each_round": [
+              111.0,
+              131.0
+            ],
+            "missed": 0,
+            "n": 24,
+            "p50": 121.0,
+            "p95": 182.0,
+            "p99": 202.0
+          },
+          "synthetic final_after_end_complete": {
+            "median_of_each_round": [
+              579.0,
+              316.0
+            ],
+            "missed": 0,
+            "n": 14,
+            "p50": 325.0,
+            "p95": 916.0,
+            "p99": 916.0
+          },
+          "synthetic first_partial": {
+            "median_of_each_round": [
+              308.0,
+              303.0
+            ],
+            "missed": 0,
+            "n": 20,
+            "p50": 308.0,
+            "p95": 423.0,
+            "p99": 451.0
+          },
+          "synthetic first_partial_queue_and_decode": {
+            "median_of_each_round": [
+              106.0,
+              91.0
+            ],
+            "missed": 0,
+            "n": 20,
+            "p50": 104.0,
+            "p95": 150.0,
+            "p99": 170.0
+          },
+          "synthetic speech_start": {
+            "median_of_each_round": [
+              122.0,
+              122.0
+            ],
+            "missed": 0,
+            "n": 20,
+            "p50": 122.0,
+            "p95": 181.0,
+            "p99": 181.0
+          }
+        },
+        "quality": {
+          "_conditions": {
+            "other_programs_cpu_percent": 11.0,
+            "own_cpu_cores": 4.306,
+            "peak_ram_mb": 1609.0,
+            "power": {
+              "battery_percent": 63,
+              "plugged_in": true
+            }
+          },
+          "hinglish clean": {
+            "all_words_right": 0,
+            "clips": 15,
+            "nothing_recognised": 0,
+            "wer": 0.653,
+            "wer_by_sound": 0.472
+          },
+          "hinglish muffled": {
+            "all_words_right": 0,
+            "clips": 8,
+            "nothing_recognised": 2,
+            "wer": 0.941,
+            "wer_by_sound": 0.847
+          },
+          "indian_english clean": {
+            "all_words_right": 20,
+            "clips": 24,
+            "nothing_recognised": 0,
+            "wer": 0.027,
+            "wer_by_sound": 0.023
+          },
+          "indian_english incomplete": {
+            "all_words_right": 7,
+            "clips": 8,
+            "nothing_recognised": 0,
+            "wer": 0.06,
+            "wer_by_sound": 0.04
+          },
+          "indian_english muffled": {
+            "all_words_right": 4,
+            "clips": 12,
+            "nothing_recognised": 5,
+            "wer": 0.495,
+            "wer_by_sound": 0.495
+          },
+          "indian_english noise_10dB": {
+            "all_words_right": 7,
+            "clips": 8,
+            "nothing_recognised": 0,
+            "wer": 0.027,
+            "wer_by_sound": 0.014
+          },
+          "indian_english noise_5dB": {
+            "all_words_right": 4,
+            "clips": 8,
+            "nothing_recognised": 1,
+            "wer": 0.257,
+            "wer_by_sound": 0.243
+          },
+          "indian_english over_talk_-10dB": {
+            "all_words_right": 3,
+            "clips": 8,
+            "nothing_recognised": 0,
+            "wer": 0.189,
+            "wer_by_sound": 0.108
+          },
+          "indian_english restarted": {
+            "all_words_right": 8,
+            "clips": 8,
+            "nothing_recognised": 0,
+            "wer": 0.0,
+            "wer_by_sound": 0.0
+          },
+          "indian_english reverberant": {
+            "all_words_right": 7,
+            "clips": 8,
+            "nothing_recognised": 0,
+            "wer": 0.027,
+            "wer_by_sound": 0.014
+          },
+          "real_stop clean": {
+            "all_words_right": 11,
+            "clips": 12,
+            "nothing_recognised": 1,
+            "wer": 0.083,
+            "wer_by_sound": 0.083
+          },
+          "real_word clean": {
+            "all_words_right": 11,
+            "clips": 12,
+            "nothing_recognised": 1,
+            "wer": 0.083,
+            "wer_by_sound": 0.083
+          },
+          "real_word muffled": {
+            "all_words_right": 0,
+            "clips": 12,
+            "nothing_recognised": 12,
+            "wer": 1.0,
+            "wer_by_sound": 1.0
+          },
+          "real_word noise_10dB": {
+            "all_words_right": 10,
+            "clips": 12,
+            "nothing_recognised": 1,
+            "wer": 0.167,
+            "wer_by_sound": 0.167
+          },
+          "synthetic clean": {
+            "all_words_right": 22,
+            "clips": 32,
+            "nothing_recognised": 0,
+            "wer": 0.186,
+            "wer_by_sound": 0.147
+          }
+        },
+        "rejection": {
+          "_conditions": {
+            "other_programs_cpu_percent": 8.0,
+            "own_cpu_cores": 3.208,
+            "peak_ram_mb": 1585.0,
+            "power": {
+              "battery_percent": 96,
+              "plugged_in": true
+            }
+          },
+          "by_sound": {
+            "background_talk_-10dB": {
+              "clips": 8,
+              "interruptions": 8,
+              "speech_start": 8
+            },
+            "background_talk_-15dB": {
+              "clips": 8,
+              "interruptions": 8,
+              "speech_start": 8
+            },
+            "background_talk_-20dB": {
+              "clips": 8,
+              "interruptions": 8,
+              "speech_start": 8
+            },
+            "click": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 0
+            },
+            "cough": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 3
+            },
+            "fan": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 0
+            },
+            "knock": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 0
+            },
+            "laugh": {
+              "clips": 8,
+              "interruptions": 1,
+              "speech_start": 2
+            },
+            "sneeze": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 4
+            },
+            "typing": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 0
+            }
+          },
+          "clips": 80,
+          "false_commands_when_idle": 2,
+          "hold_until_rejected_ms": {
+            "count": 7,
+            "max_ms": 3818.2734,
+            "name": "ms",
+            "p50_ms": 1524.066,
+            "p95_ms": 3818.2734,
+            "p99_ms": 3818.2734
+          },
+          "interruptions": 25,
+          "speech_start": 33,
+          "stop_over_talk_-10dB": {
+            "clips": 16,
+            "heard": 10
           }
         }
       }
@@ -1569,6 +2462,37 @@
       "wer": 0.07042253521126761
     }
   },
+  "second_model": {
+    "held": {
+      "english_clips": 70,
+      "english_clips_that_loaded_it": 1,
+      "hinglish_loaded": {
+        "answer_after_speech_end": {
+          "count": 11,
+          "max_ms": 3648.863525390625,
+          "name": "ms",
+          "p50_ms": 1417.62255859375,
+          "p95_ms": 3648.863525390625,
+          "p99_ms": 3648.863525390625
+        },
+        "answered_in_time": 10,
+        "asked": 11
+      },
+      "hinglish_not_loaded": {
+        "answer_after_speech_end": {
+          "count": 9,
+          "max_ms": 4422.30126953125,
+          "name": "ms",
+          "p50_ms": 1717.8812255859375,
+          "p95_ms": 4422.30126953125,
+          "p99_ms": 4422.30126953125
+        },
+        "answered_in_time": 7,
+        "asked": 9
+      },
+      "other_programs_cpu_percent": 4.0
+    }
+  },
   "second_opinion": {
     "asked": 39,
     "decode": {
@@ -1899,5 +2823,51 @@
     "false_interruptions": 0,
     "user_heard": 5,
     "user_talking_over_it": 12
+  },
+  "engine_memory_mb": {
+    "columns": [
+      "resident",
+      "private"
+    ],
+    "before": {
+      "idle": [
+        1439,
+        1363
+      ],
+      "peak_english": [
+        1531,
+        1486
+      ],
+      "peak_hinglish": [
+        1580,
+        1555
+      ],
+      "after_hinglish": [
+        1580,
+        1555
+      ]
+    },
+    "after": {
+      "idle": [
+        710,
+        622
+      ],
+      "peak_english": [
+        734,
+        655
+      ],
+      "peak_hinglish": [
+        1448,
+        1375
+      ],
+      "after_hinglish": [
+        1407,
+        1325
+      ],
+      "five_minutes_later": [
+        713,
+        631
+      ]
+    }
   }
 }
