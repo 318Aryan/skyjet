@@ -40,8 +40,10 @@ Open **Settings, AI providers** (setup shows the same page), connect one or more
 |---|---|---|
 | Claude plan | **Connect Claude**: signs you in through Anthropic's own [Claude Code](https://code.claude.com), unmodified | Included in a paid Claude plan, within its limits |
 | ChatGPT plan | **Connect ChatGPT**: signs you in in your browser through OpenAI's own [Codex](https://developers.openai.com/codex), unmodified | Included in ChatGPT plans, within their limits |
-| Anthropic API key | Paste a key from the [Claude Console](https://platform.claude.com/settings/keys) | Billed by Anthropic for what you use. Max, Ultra and Team plans [include monthly API credits](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers) |
+| Anthropic API key | Paste a key from the [Claude Console](https://platform.claude.com/settings/keys) | Billed by Anthropic for what you use. The [monthly API credits](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers) of Max, Ultra and Team plans do not cover Claude Code, which Skyfall uses, so do not count on them |
 | OpenAI API key | Paste a key from the [OpenAI platform](https://platform.openai.com/api-keys) | Billed by OpenAI for what you use, separately from any ChatGPT plan |
+
+A key needs Claude Code or Codex too. When you connect a plan, Skyfall installs the program; with a key, the page links to it.
 
 The page shows the account, how much of a plan's allowance is used, when it resets, and the last limit message. When an allowance runs
 out, Skyfall stops and tells you. It goes on with paid credits only if you switch that on.
@@ -49,10 +51,11 @@ out, Skyfall stops and tells you. It goes on with paid credits only if you switc
 **What the companies allow.** This is our reading, not legal advice:
 
 - [Anthropic](https://code.claude.com/docs/en/legal-and-compliance) lets products run the unmodified Claude Code when each person signs in with
-  their own account through Anthropic's own sign-in, under its commercial terms. It tells developers to use API keys, and describes plan
-  sign-in as meant for ordinary, individual use.
+  their own account through Anthropic's own sign-in, under its commercial terms. It tells developers to use API keys, does not let other apps offer their own Claude
+  sign-in, and describes plan sign-in as meant for ordinary, individual use.
 - [OpenAI](https://learn.chatgpt.com/docs/app-server) allows ChatGPT sign-in through Codex in local and open-source apps, and has never allowed it in
-  commercial or hosted services. If you build a paid or hosted product from Skyfall, remove that option.
+  commercial or hosted services. If you build a paid or hosted product from Skyfall, remove that option. It now recommends its newer
+  "Sign in with ChatGPT", which Skyfall does not use yet.
 
 Skyfall never sees your passwords or sign-in tokens. It is an independent project, not made or endorsed by Anthropic or OpenAI.
 
@@ -88,7 +91,7 @@ There is no Skyfall account, server or telemetry. You can switch screenshots off
 | Problem | Try this |
 |---|---|
 | "Claude Code is not signed in" | Settings, AI providers, **Connect Claude**. The page updates by itself after you sign in |
-| Claude Code or Codex was installed but is not found | Press **Check again** in Settings, AI providers. If it stays that way, restart Skyfall |
+| Claude Code or Codex was installed but is not found | Open another page in Settings and come back to AI providers. If it stays that way, restart Skyfall |
 | "Your plan's allowance is used up" | Wait for the reset time shown there, select another provider, or allow paid credits |
 | Voice is off | Settings, Voice shows what is missing. A stopped download continues where it left off |
 | The download fails | Your network may block `github.com`. Developers can run `scripts\get-models.ps1` elsewhere and copy the folder to `%LOCALAPPDATA%\app.skyfall.desktop\models` |
@@ -100,21 +103,22 @@ There is no Skyfall account, server or telemetry. You can switch screenshots off
 | Anything else | Look in `%LOCALAPPDATA%\app.skyfall.desktop\skyfall.log`, then [open an issue](../../issues). Remove private details first |
 
 **Uninstall** from Windows Settings, Apps. Your settings and models stay in `%LOCALAPPDATA%\app.skyfall.desktop`; delete that folder to remove them.
-If you saved an API key, remove it in Settings first.
+If you saved an API key or a voice profile, delete it in Settings first: those are kept elsewhere.
 
 ## Build from source
 
 Install these once:
 
 ```powershell
-winget install Rustlang.Rustup OpenJS.NodeJS.LTS Git.Git
+winget install Rustlang.Rustup OpenJS.NodeJS.LTS Git.Git pnpm.pnpm
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-npm install -g pnpm
 ```
 
-Open a new terminal in the project folder and run:
+Open a new terminal, so that it finds them. Get the code with the address under **Code** on the GitHub page, then build:
 
 ```powershell
+git clone <address> skyfall
+cd skyfall
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 ```
 

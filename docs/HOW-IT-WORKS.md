@@ -62,7 +62,7 @@ also works for pages in Chrome and Edge, and falls back to mouse and keyboard in
 |---|---|
 | **does it** | Open and switch apps, type, scroll, click ordinary buttons, change the volume, create folders |
 | **asks you first** | Buttons that send, post, buy, pay, delete, overwrite, install, run or confirm; controls without a name; shortcuts it does not know; Enter and line breaks wherever they could send or submit; starting programs; copying to another computer; system settings; terminals; links that look disguised |
-| **refuses** | Acting in apps you blocked, clicking its own approval button |
+| **refuses** | Acting in apps you blocked, typing into password fields, clicking its own approval button |
 
 Touching the mouse or keyboard takes control back at once; Skyfall carries on about a second after you stop.
 
@@ -98,7 +98,7 @@ The first request costs the most because Skyfall's instructions are stored for t
 filling in a form, came to $0.006 together. These are what the same work would cost with an API key.
 
 With a Claude subscription there is no charge per request, but tasks count towards your plan's limits. Anthropic's prices in December 2026, per
-million tokens: Haiku 5.5 $0.10 in and $0.50 out, Sonnet 5.6 $2 and $10, Opus 5.6 $4 and $20. Check the
+million tokens: Haiku 5.5 $0.10 in and $0.50 out (more for requests over 100,000 tokens), Sonnet 5.6 $2 and $10, Opus 5.6 $4 and $20. Check the
 [current list](https://platform.claude.com/docs/en/about-claude/pricing), and set a spending limit in the Console if you use a key.
 
 ## Limits you should know

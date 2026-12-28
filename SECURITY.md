@@ -28,9 +28,9 @@ Settings to stop screenshots.
 
 ## What is stored
 
-In `%LOCALAPPDATA%\app.skyfall.desktop`: settings, the memory you can see and edit in Settings, your last 1000 requests as you gave them ("Wipe memory" in Settings deletes them), a list of actions without typed
-text or link parameters, and an error log. No microphone audio and no screenshots. A voice profile, if you make one,
-is a numeric fingerprint and can be deleted. An API key, if you use one, is in Windows Credential Manager.
+In `%LOCALAPPDATA%\app.skyfall.desktop`: settings, the memory you can see and edit in Settings, your last 1000 requests as you gave them, a list of actions without typed
+text or link parameters, and an error log. "Wipe memory" in Settings deletes the memory, the requests and the list of actions. No microphone audio
+and no screenshots. A voice profile, if you make one, is a numeric fingerprint in `%LOCALAPPDATA%\Skyfall\voice_profile.json`; Settings, Voice deletes it. An API key, if you use one, is in Windows Credential Manager.
 
 ## AI accounts and keys
 

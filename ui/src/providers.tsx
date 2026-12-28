@@ -10,7 +10,7 @@ const GROUPS: Group[] = [
     name: 'Claude', maker: 'Anthropic', program: 'Claude Code', plan: 'claude_code', key: 'api',
     hint: 'Needs a paid Claude plan. You sign in with Anthropic, in Claude Code’s own window.',
     signOut: 'Sign out of Claude Code? Other programs on this PC that use it are signed out too.',
-    keyHint: 'Max, Ultra and Team plans include monthly API credits that work here.',
+    keyHint: 'A Claude Console key is separate from a Claude plan and has its own bill.',
     terms: 'Anthropic allows your own plan in the unmodified Claude Code, for ordinary personal use, and asks developers of apps to use API keys.',
     pages: { keys: 'claude_keys', install: 'claude_install', terms: 'claude_terms' },
   },
