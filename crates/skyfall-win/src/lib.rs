@@ -307,6 +307,8 @@ impl Desktop for WinDesktop {
                 win::ensure_user_window(win::hwnd(*hwnd))?;
                 win::ensure_controllable(win::hwnd(*hwnd))?;
                 let acted = self.uia.set_text(*hwnd, *element, text.clone(), permit)?;
+                // Typed line breaks press Enter, which may send, and nobody was asked about that.
+                ensure!(!text.contains(['\n', '\r', '\t']) || matches!(acted, uia::Acted::Done { .. }), "this field only takes typed text, where a line break may send it; click it and use type_text, which asks the user first");
                 self.element(*hwnd, acted, permit, |_| {
                     ensure!(self.uia.is_focused(*hwnd, *element), "that field did not accept the keyboard focus");
                     input::hotkey(&["ctrl".into(), "a".into()], permit)?;

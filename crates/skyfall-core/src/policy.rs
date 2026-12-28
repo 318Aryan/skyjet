@@ -121,8 +121,9 @@ pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permiss
         Click { .. } | InvokeElement { .. } | Drag { .. } => presses(t).map_or(Verdict::Allow, |r| ask(format!("Click {r}{}", on(&t.window)))),
         // A tab moves to the next field, which may be a password field nobody checked.
         TypeText { text } | SetElementText { text, .. } if text.contains('\t') => deny("typed text cannot contain tabs; fill one field at a time"),
-        // A newline submits in most places, so typed text can send a message or run a command by itself.
-        TypeText { text } | SetElementText { text, .. } if text.contains(['\n', '\r']) && !harmless_enter(t) =>
+        // A newline submits in most places, so typed text can send a message or run a command by itself. Setting a field's
+        // value presses nothing; where that does not work, a text with line breaks is refused instead of typed.
+        TypeText { text } if text.contains(['\n', '\r']) && !harmless_enter(t) =>
             ask(format!("Type text with a line break, which may send or submit it{}", on(&t.window))),
         Hotkey { keys } => judge_hotkey(keys, t, &on(&t.window)),
         _ => Verdict::Allow,
@@ -207,7 +208,7 @@ mod tests {
         assert!(asks(agent(Action::TypeText { text: "hi\n".into() }, &at("slack", "Slack", "edit", "Message"))));
         let shop = at("chrome", "Checkout", "edit", "Coupon code");
         assert!(asks(agent(key("enter"), &shop)) && asks(agent(Action::TypeText { text: "x\n".into() }, &shop)));
-        assert!(asks(agent(Action::SetElementText { hwnd: 1, element: 1, text: "hi\n".into() }, &shop)));
+        assert_eq!(agent(Action::SetElementText { hwnd: 1, element: 1, text: "a\nb".into() }, &shop), Verdict::Allow);
         assert!(denies(agent(Action::SetElementText { hwnd: 1, element: 1, text: "a\tb".into() }, &shop)));
         for (app, name) in [("explorer", "Address"), ("searchhost", "Search box")] { assert!(asks(agent(Action::TypeText { text: "cmd /c x\n".into() }, &at(app, "x", "edit", name))), "{app}"); }
         for t in [at("chrome", "YouTube", "combobox", "Search"), at("msedge", "New tab", "edit", "Address and search bar"), at("chrome", "Shop", "hyperlink", "Next page")] { assert_eq!(agent(key("enter"), &t), Verdict::Allow); }
