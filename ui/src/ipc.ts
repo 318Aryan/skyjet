@@ -61,6 +61,7 @@ export type UiEvent =
   | ({ type: 'clarify' } & Clarify)
   | { type: 'level'; rms: number }
   | { type: 'overlay'; marks: Mark[] }
+  | { type: 'pointer'; x: number; y: number; to: [number, number] | null; press: boolean }
   | { type: 'settings'; settings: Settings }
 
 export type Snapshot = {

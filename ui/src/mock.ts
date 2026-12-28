@@ -111,6 +111,7 @@ if (scene === 'listening') {
   setInterval(() => emit({ type: 'level', rms: Math.max(0, Math.sin(t++ / 3) * Math.sin(t / 11)) ** 2 * 0.9 }), 33)
 }
 if (scene === 'clarify') setTimeout(() => emit({ type: 'clarify', question: 'Which report?', options: ['Q3 report.docx', 'Q3 report final.docx', 'Quarterly report 2025.pdf'] }), 100)
+if (scene === 'pointer') setTimeout(() => { state('executing', task); const go = (x: number, y: number, press = true) => emit({ type: 'pointer', x, y, to: null, press }); go(200, 120); setTimeout(() => go(640, 300), 700); setTimeout(() => go(420, 420), 1400) }, 100)
 if (scene === 'guide') setTimeout(() => {
   state('executing', task)
   emit({ type: 'overlay', marks: [

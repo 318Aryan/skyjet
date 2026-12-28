@@ -26,6 +26,8 @@ const HANDS_OFF: Duration = Duration::from_secs(1);
 const POINT: Duration = Duration::from_secs(45);
 /// Browsers describe the new place about 0.6 s after scrolling. Nothing new by the end of the second wait means that nothing moved.
 const GLIDE: (Duration, Duration, Duration) = (Duration::from_millis(500), Duration::from_millis(700), Duration::from_millis(250));
+/// Guesses per utterance, because each one that turns out wrong costs a little allowance.
+const GUESSES: u8 = 2;
 /// Resume a task paused by speech that never became a command.
 const HOLD: Duration = Duration::from_secs(5);
 /// The microphone stays open this long after the talk key is released.
@@ -73,6 +75,9 @@ struct Inner {
     session_gen: u64,
     last_partial: Option<Plan>,
     early: Option<Early>,
+    guess: Option<Guess>,
+    /// How many guesses this utterance has had.
+    guesses: (u64, u8),
     /// The last left click of a task.
     clicked: Option<Instant>,
     /// Paused because the user took the mouse or keyboard.
@@ -103,6 +108,8 @@ struct Inner {
     session_cost: f64,
 }
 /// What was already started while the user was still talking.
+/// A request the AI already thinks about although the sentence may go on. It can neither act nor speak until the words are final.
+struct Guess { utterance: u64, text: String }
 struct Early { utterance: u64, ran: Vec<Action>, shown: u64, broken: Arc<AtomicBool> }
 #[derive(Default)]
 struct Money { usage: Option<Usage>, cost: f64, last_limit: Option<(i64, String)> }
@@ -343,7 +350,7 @@ impl Runtime {
         // Taken out first: inside the condition the lock would still be held when `drop_session` wants it.
         let session = lock(&self.session).clone();
         if turn && session.is_some_and(|s| s.interrupt().is_err()) { self.drop_session(); }
-        { let mut i = lock(&self.inner); i.held_by = None; i.flinch = None; i.hands = false; i.clarify = None; i.unsure = None; i.pointing = None; }
+        { let mut i = lock(&self.inner); i.held_by = None; i.flinch = None; i.hands = false; i.clarify = None; i.unsure = None; i.pointing = None; i.guess = None; }
         self.emit(UiEvent::Overlay { marks: vec![] });
         self.set_state(TaskState::Cancelled);
     }
@@ -474,6 +481,7 @@ impl Runtime {
             VoiceEvent::Rejected { utterance, reason } => {
                 tracing::debug!(utterance, reason, "speech rejected");
                 self.emit(UiEvent::Partial { text: String::new() });
+                self.drop_guess();
                 self.unflinch(Some(utterance));
                 self.release_hold(utterance);
             }
@@ -539,6 +547,7 @@ impl Runtime {
         if matches!(r, Resolution::Control { control: Control::Stop }) { self.hold(utterance); }
         if matches!(r, Resolution::Escalate { .. }) { self.prewarm(); }
         let plan = self.plan(text, 1.0, true);
+        if plan.commands.is_empty() { self.guess(utterance, text, paused); }
         let mut i = lock(&self.inner);
         let before = i.last_partial.replace(plan.clone()).unwrap_or_default();
         if i.settings.mode != Mode::Execute || matches!(r, Resolution::Control { .. }) { return; }
@@ -565,6 +574,50 @@ impl Runtime {
         drop(i);
         self.metrics.record("early.start", received.elapsed());
         for c in ready { self.queue(c.actions, c.label, received, Origin::User, &broken); }
+    }
+
+    /// Lets the AI start on a request in the pause after it, which saves the time until the words are confirmed.
+    fn guess(self: &Arc<Self>, utterance: u64, text: &str, paused: bool) {
+        let stale = lock(&self.inner).guess.as_ref().is_some_and(|g| !same_words(&g.text, text));
+        if stale { self.drop_guess(); }
+        if !paused || text.split_whitespace().count() < 3 { return; }
+        // Starting the AI here would keep the next words waiting.
+        if !lock(&self.session).as_ref().is_some_and(|s| s.alive()) { return; }
+        {
+            let mut i = lock(&self.inner);
+            if i.guesses.0 != utterance { i.guesses = (utterance, 0); }
+            if i.turn.is_some() || i.early.is_some() || i.clarify.is_some() || i.guess.is_some() || i.guesses.1 == GUESSES || self.agent_gate.is_paused() { return; }
+        }
+        let Resolution::Escalate { text: request } = self.resolve(text, &[], 1.0, false) else { return };
+        { let mut i = lock(&self.inner); i.guess = Some(Guess { utterance, text: text.to_owned() }); i.guesses.1 += 1; }
+        self.agent_gate.set_paused(true);
+        self.start_turn(&request, false, true);
+    }
+    /// The words turned out otherwise.
+    fn drop_guess(&self) {
+        if lock(&self.inner).guess.take().is_none() { return; }
+        self.agent_gate.cancel_all();
+        let session = lock(&self.session).clone();
+        if session.is_some_and(|s| s.interrupt().is_err()) { self.drop_session(); }
+    }
+    /// True if the AI is already at work on exactly these words; it may go ahead now.
+    fn confirm_guess(&self, utterance: Option<u64>, text: &str, alternatives: &[String], confidence: f32) -> bool {
+        let right = lock(&self.inner).guess.as_ref().is_some_and(|g| Some(g.utterance) == utterance && same_words(&g.text, text))
+            && matches!(self.resolve(text, alternatives, confidence, false), Resolution::Escalate { .. }) && self.plan(text, confidence, false).commands.is_empty();
+        if !right { self.drop_guess(); return false; }
+        self.say("user", text);
+        self.stop_pointing();
+        self.begin(text);
+        self.set_state(TaskState::Preparing);
+        let started = { let mut i = lock(&self.inner); i.guess = None; i.turn.as_ref().map(|t| t.started) };
+        self.agent_gate.set_paused(false);
+        if let Some(t) = started { self.metrics.record("claude.head_start", t.elapsed()); }
+        started.is_some()
+    }
+    /// What the AI says to a guess stays unheard until the words are certain. shortcut: gives up after 6 s, longer than any second opinion takes.
+    fn wait_for_words(&self) {
+        let since = Instant::now();
+        while lock(&self.inner).guess.is_some() && since.elapsed() < Duration::from_secs(6) { std::thread::sleep(Duration::from_millis(5)); }
     }
 
     // ---- understanding ----------------------------------------------------------------------------
@@ -604,6 +657,7 @@ impl Runtime {
             i.last_partial = None;
             i.early.take().filter(|e| Some(e.utterance) == utterance)
         };
+        if self.confirm_guess(utterance, text, alternatives, confidence) { return; }
         let (ran, shown, broken) = early.map_or_else(Default::default, |e| (e.ran, Some(e.shown), e.broken));
         let r = self.resolve(text, alternatives, confidence, false);
         match shown { Some(id) => self.restate(id, "user", text), None if !matches!(r, Resolution::Nothing) => { self.say("user", text); } None => {} }
@@ -811,9 +865,8 @@ impl Runtime {
                 _ => {}
             }
         }
-        if origin == Origin::Agent && let Some(e) = before.element.filter(|_| matches!(a, Action::Click { .. } | Action::InvokeElement { .. } | Action::SetElementText { .. })) {
-            self.emit(UiEvent::Overlay { marks: vec![Mark { rect: e.rect, shape: "box".into(), label: None }] });
-        }
+        // Drawn while the action goes ahead: nobody waits for the picture.
+        if origin == Origin::Agent && let Some((x, y, to, press)) = pointer(a, before.element.as_ref()) { self.emit(UiEvent::Pointer { x, y, to, press }); }
         let waiting = Instant::now();
         permit.check()?;
         if waiting.elapsed() > STALE { bail!("the task was paused just before this step, so it was not done; look again"); }
@@ -986,18 +1039,20 @@ impl Runtime {
             std::thread::sleep(Duration::from_millis(10));
         }
         self.begin(text);
-        self.start_turn(text, false);
+        self.start_turn(text, false, false);
     }
 
-    fn start_turn(self: &Arc<Self>, text: &str, retried: bool) {
+    fn start_turn(self: &Arc<Self>, text: &str, retried: bool, guess: bool) {
         let now = Instant::now();
         {
             let mut i = lock(&self.inner);
             i.done.clear();
             i.turn = Some(Turn { permit: self.agent_gate.permit(), request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, message: None, held: String::new(), retried });
         }
-        self.set_state(TaskState::Preparing);
+        if !guess { self.set_state(TaskState::Preparing); }
         let sent = self.ensure_session().and_then(|s| match self.out_of_allowance(&*s) { Some(why) => bail!(why), None => s.send(&self.frame(text)) });
+        // The same request fails again, and then visibly, once the words are final.
+        if guess && sent.is_err() { self.drop_guess(); lock(&self.inner).turn = None; return; }
         if let Err(e) = sent { self.fail(&format!("{e:#}")); }
     }
 
@@ -1065,6 +1120,7 @@ impl Runtime {
                 }
             }
         }
+        if matches!(e, Event::TextDelta(_) | Event::Text(_) | Event::TurnDone(_)) { self.wait_for_words(); }
         match e {
             Event::TextDelta(d) => {
                 let current = {
@@ -1125,7 +1181,7 @@ impl Runtime {
                 if t.actions == 0 && !t.retried {
                     self.set_state(TaskState::Executing);
                     self.set_state(TaskState::Recovering);
-                    self.start_turn(&t.request, true);
+                    self.start_turn(&t.request, true, false);
                 } else {
                     self.fail(&format!("{} closed unexpectedly. {}", self.who(), err.lines().last().unwrap_or("")));
                 }
@@ -1329,6 +1385,26 @@ fn silent(text: &str) -> bool { "ok".starts_with(text.trim().trim_end_matches(['
 pub struct Denied(pub String);
 impl std::fmt::Display for Denied { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "Not allowed: {}", self.0) } }
 impl std::error::Error for Denied {}
+
+/// The final reading often differs only in capitals and punctuation.
+fn same_words(a: &str, b: &str) -> bool {
+    let w = |s: &str| s.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).map(str::to_lowercase).collect::<Vec<_>>();
+    w(a) == w(b)
+}
+
+/// Where the AI's pointer goes for an action, and whether it presses there.
+fn pointer(a: &Action, e: Option<&UiElement>) -> Option<(i32, i32, Option<(i32, i32)>, bool)> {
+    let middle = || e.map(|e| e.rect).filter(|r| r.w > 0 && r.h > 0).map(|r| (r.x + r.w / 2, r.y + r.h / 2));
+    match a {
+        Action::Click { x, y, .. } => Some((*x, *y, None, true)),
+        Action::MoveCursor { x, y } | Action::Scroll { x, y, .. } => Some((*x, *y, None, false)),
+        Action::Drag { from, to } => Some((from.0, from.1, Some(*to), true)),
+        Action::InvokeElement { .. } | Action::SetElementText { .. } => middle().map(|(x, y)| (x, y, None, true)),
+        // A long page is no place to point at.
+        Action::TypeText { .. } if e.is_some_and(|e| e.role != "document") => middle().map(|(x, y)| (x, y, None, false)),
+        _ => None,
+    }
+}
 
 /// Contains words of the user's own, which a pause does not end: "search for cats ... and dogs".
 fn open_ended(actions: &[Action]) -> bool {

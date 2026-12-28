@@ -831,6 +831,74 @@ fn a_step_under_way_does_not_go_on_after_the_person_took_over() {
     let said = match h.join().unwrap() { Ok(v) => text(&v), Err(e) => e.to_string() };
     assert!(r.acts() == 0 && said.contains("look again"), "{said}");
 }
+/// An AI that only notes what it is told.
+#[derive(Default)]
+struct Notes { sent: Mutex<Vec<String>>, stopped: AtomicU64 }
+impl Agent for Notes {
+    fn send(&self, t: &str) -> Result<()> { lock(&self.sent).push(t.into()); Ok(()) }
+    fn interrupt(&self) -> Result<()> { self.stopped.fetch_add(1, SeqCst); Ok(()) }
+    fn usage(&self) -> Option<Usage> { None }
+    fn alive(&self) -> bool { true }
+    fn kill(&self) {}
+}
+#[test]
+fn the_ai_starts_in_the_pause_but_does_nothing_until_the_words_are_final() {
+    let r = rig();
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    let hear = |utterance, text: &str, paused| r.rt.on_voice(VoiceEvent::Partial { utterance, text: text.into(), audio_lag_ms: 0.0, paused });
+    let end = |utterance, text: &str| r.rt.on_voice(VoiceEvent::Final { utterance, text: text.into(), confidence: 0.95, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
+    let sent = || lock(&ai.sent).len();
+    let ask = "summarise this page in three points";
+    hear(1, ask, false);
+    assert_eq!(sent(), 0, "still talking");
+    hear(1, ask, true);
+    assert_eq!(sent(), 1);
+    let h = r.act(json!({"kind": "launch_app", "app_id": "Notepad", "name": "Notepad"}));
+    let g = lock(&r.rt.inner).session_gen;
+    let rt = r.rt.clone();
+    let talk = std::thread::spawn(move || rt.on_agent(Event::Text("Here it is.".into()), g));
+    std::thread::sleep(Duration::from_millis(80));
+    assert_eq!(r.acts(), 0, "nothing is done on a guess");
+    let heard = || lock(&r.rt.inner).messages.iter().map(|m| m.text.clone()).collect::<Vec<_>>();
+    assert!(heard().is_empty(), "nothing is said on a guess");
+    end(1, "Summarise this page in three points.");
+    h.join().unwrap().unwrap(); talk.join().unwrap();
+    assert_eq!((r.acts(), sent(), ai.stopped.load(SeqCst)), (1, 1, 0), "the same request goes on");
+    assert_eq!(heard(), ["Summarise this page in three points.", "Here it is."]);
+    r.rt.on_agent(Event::TurnDone(Ok(())), g);
+
+    // The sentence went on: the guess is stopped and the whole request asked.
+    hear(2, ask, true);
+    assert_eq!(sent(), 2);
+    let h = r.act(json!({"kind": "launch_app", "app_id": "Notepad", "name": "Notepad"}));
+    std::thread::sleep(Duration::from_millis(30));
+    hear(2, &format!("{ask} and send them"), false);
+    assert!(h.join().unwrap().is_err() && r.acts() == 1, "the guess never acts");
+    assert_eq!(ai.stopped.load(SeqCst), 1);
+    r.rt.on_agent(Event::TurnDone(Ok(())), g);
+    end(2, &format!("{ask} and send them"));
+    until("the whole request", || sent() == 3);
+    assert!(lock(&ai.sent)[2].contains("and send them"));
+    r.rt.on_agent(Event::TurnDone(Ok(())), g);
+
+    // Rejected speech leaves nothing behind.
+    hear(3, ask, true);
+    r.rt.on_voice(VoiceEvent::Rejected { utterance: 3, reason: "playback".into() });
+    assert!(lock(&r.rt.inner).guess.is_none() && !r.rt.agent_gate.is_paused());
+}
+#[test]
+fn the_ai_shows_where_it_acts() {
+    let r = rig();
+    r.turn();
+    *lock(&r.fake.element) = button("Next");
+    r.act(json!({"kind": "click", "x": 5, "y": 7})).join().unwrap().unwrap();
+    let at = lock(&r.events).iter().find_map(|e| match e { UiEvent::Pointer { x, y, press, .. } => Some((*x, *y, *press)), _ => None });
+    assert_eq!(at, Some((5, 7, true)));
+    let field = UiElement { role: "edit".into(), rect: Rect { x: 10, y: 20, w: 100, h: 40 }, ..Default::default() };
+    assert_eq!(pointer(&Action::TypeText { text: "x".into() }, Some(&field)), Some((60, 40, None, false)));
+    assert_eq!(pointer(&hotkey("tab"), Some(&field)), None);
+}
 #[test]
 fn voice_that_is_switched_off_does_not_listen() {
     let r = rig();

@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react'
-import { watchOrigin, type Point } from './ipc'
-import { plain, toCss, visible } from './logic'
+import { useEffect, useRef, useState } from 'react'
+import { watchOrigin, type Point, type UiEvent } from './ipc'
+import { glide, plain, toCss, visible } from './logic'
 import { useSkyfall } from './shared'
 
 export function Overlay() {
-  const { s } = useSkyfall()
   const [origin, setOrigin] = useState<Point | null>(null)
+  const [pointer, setPointer] = useState<Extract<UiEvent, { type: 'pointer' }> | null>(null)
+  const { s } = useSkyfall((e) => { if (e.type === 'pointer') setPointer(e) })
+  const working = s.state !== 'idle' && s.state !== 'listening' && s.state !== 'completed' && s.state !== 'failed' && s.state !== 'cancelled'
+  useEffect(() => { if (!working) setPointer(null) }, [working])
   const [, redraw] = useState(0)
 
   useEffect(() => {
@@ -48,6 +51,36 @@ export function Overlay() {
           </div>
         )
       })}
+      {origin && pointer && <Pointer origin={origin} at={pointer} />}
     </>
+  )
+}
+
+/** The AI's own pointer: glides to where it acts and shows the press. The person's pointer stays theirs. */
+function Pointer({ origin, at }: { origin: Point; at: { x: number; y: number; to: [number, number] | null; press: boolean } }) {
+  const el = useRef<HTMLDivElement>(null)
+  const last = useRef<Point | null>(null)
+  useEffect(() => {
+    const css = (x: number, y: number) => ({ x: (x - origin.x) / devicePixelRatio, y: (y - origin.y) / devicePixelRatio })
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const stops = [css(at.x, at.y), ...(at.to ? [css(...at.to)] : [])]
+    // It appears a little below its first target, so that it is seen coming.
+    let from = last.current ?? { x: stops[0]!.x + 60, y: stops[0]!.y + 80 }
+    let gone = false
+    ;(async () => {
+      for (const [i, to] of stops.entries()) {
+        const move = el.current!.animate({ translate: [`${from.x}px ${from.y}px`, `${to.x}px ${to.y}px`] }, { duration: still ? 0 : glide(from, to), easing: 'cubic-bezier(0.3, 0, 0.1, 1)', fill: 'forwards' })
+        await move.finished.catch(() => {})
+        if (gone) return
+        last.current = from = to
+        if (at.press && i === 0) el.current?.querySelector('i')?.animate({ scale: [0.2, 1.5], opacity: [0.75, 0] }, { duration: 420, easing: 'ease-out' })
+      }
+    })()
+    return () => { gone = true; const now = el.current && getComputedStyle(el.current).translate.split(' ').map(parseFloat); if (now?.length === 2) last.current = { x: now[0]!, y: now[1]! } }
+  }, [at, origin])
+  return (
+    <div ref={el} className="pointer" aria-hidden="true"><i />
+      <svg width="26" height="28" viewBox="0 0 26 28"><path d="M3 2.5 22.5 13.2 13.6 15.6 9.2 24.2Z" /></svg>
+    </div>
   )
 }

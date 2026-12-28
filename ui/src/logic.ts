@@ -61,6 +61,7 @@ export function reduce(s: State, e: UiEvent | { type: 'snapshot'; snapshot: Snap
     case 'settings':
       return { ...s, settings: e.settings }
     case 'level':
+    case 'pointer':
       return s
   }
 }
@@ -76,6 +77,8 @@ export const armed = (shownAt: number, now: number) => now - shownAt >= APPROVAL
 export const toCss = (r: Rect, origin: Point, scale: number): Rect => ({
   x: (r.x - origin.x) / scale, y: (r.y - origin.y) / scale, w: r.w / scale, h: r.h / scale,
 })
+/** Longer ways take longer, but never as long as to hold the eye up. */
+export const glide = (from: Point, to: Point) => Math.round(Math.min(320, 90 + Math.hypot(to.x - from.x, to.y - from.y) * 0.28))
 export const visible = (r: Rect, w: number, h: number) => r.x < w && r.y < h && r.x + r.w > 0 && r.y + r.h > 0
 
 type Keys = Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey' | 'code'>

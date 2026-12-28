@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { accelerator, armed, ending, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets } from './logic'
+import { accelerator, armed, ending, glide, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null, tier: 1 } as const
@@ -66,6 +66,8 @@ test('each request keeps its own steps and replies in order', () => {
   const t = turns([m(1, 'notice'), m(2, 'user'), m(5, 'assistant'), m(7, 'user')], [st(3), st(4), st(6), st(8)])
   expect(t.map((x) => [x.ask, x.items.map((i) => ('steps' in i ? i.steps.map((y) => y.id) : i.message.id))])).toEqual([[null, [1]], ['2', [[3, 4], 5, [6]]], ['7', [[8]]]])
 })
+
+test('the pointer takes longer over a longer way, up to a limit', () => expect([[0, 0], [300, 400], [3000, 0]].map(([x, y]) => glide({ x: 0, y: 0 }, { x: x!, y: y! }))).toEqual([90, 230, 320]))
 
 test('a message stays long enough to read, but not for ever', () => expect(['Done', 'x'.repeat(200), 'x'.repeat(5000)].map(reading)).toEqual([3220, 14_000, 30_000]))
 

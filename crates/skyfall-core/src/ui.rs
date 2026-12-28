@@ -18,6 +18,8 @@ pub enum UiEvent {
     Level { rms: f32 },
     /// Replaces the overlay's contents. Empty clears it. Physical virtual-desktop pixels.
     Overlay { marks: Vec<Mark> },
+    /// Where the AI is about to act, for the pointer drawn on the overlay. `to` is the end of a drag. Physical virtual-desktop pixels.
+    Pointer { x: i32, y: i32, to: Option<(i32, i32)>, press: bool },
     Settings { settings: Box<Settings> },
 }
 
