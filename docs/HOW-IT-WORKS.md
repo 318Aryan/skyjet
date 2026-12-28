@@ -70,7 +70,17 @@ The emergency stop has its own thread and its own key, takes no locks, and ends 
 
 ## What it uses
 
-@@RESOURCES@@
+Memory of the whole app, including the browser engine that draws its window and Claude Code:
+
+| State | Memory |
+|---|---|
+| Voice switched off | 0.4 GB |
+| Voice ready | 1.1 GB |
+| Voice ready, after a request to Claude | 1.4 GB |
+| The same with the second speech model loaded | 2.1 GB |
+
+The second speech model leaves memory five minutes after it was last needed. You can switch it off in Settings, Voice.
+Speech recognition used about half of one processor core on average while clips were played to it. The bar can be used about 1.2 s after start.
 
 ## What it costs
 
