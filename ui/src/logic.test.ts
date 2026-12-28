@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { accelerator, armed, initial, reduce, summary, swell, target, toCss, ms, turns, visible } from './logic'
+import { accelerator, armed, initial, reduce, summary, swell, target, toCss, ms, turns, visible, resets } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null, tier: 1 } as const
@@ -82,3 +82,8 @@ test('the voice line rises faster than it falls and settles', () => {
 })
 
 test('a very short time is not shown as nothing', () => expect([0.003, 0, 12.4, 1446].map(ms)).toEqual(['under 1 ms', '0 ms', '12 ms', '1.4 s']))
+
+test('a passed reset is not shown as upcoming', () => {
+  expect(resets(100, 101_000)).toBe('has reset')
+  expect(resets(7300, 100_000)).toMatch(/^resets /)
+})

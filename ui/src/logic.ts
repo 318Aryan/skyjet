@@ -25,6 +25,13 @@ function upsert<T extends { id: number }>(list: T[], item: T): T[] {
   return i < 0 ? [...list, item].slice(-KEEP) : list.with(i, item)
 }
 
+/** `at` is Unix seconds. */
+export function resets(at: number, now = Date.now()) {
+  const h = (at * 1000 - now) / 3.6e6
+  const d = new Date(at * 1000)
+  return h <= 0 ? 'has reset' : `resets ${d.toLocaleString([], h < 20 ? { timeStyle: 'short' } : { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`
+}
+
 export function reduce(s: State, e: UiEvent | { type: 'snapshot'; snapshot: Snapshot }): State {
   switch (e.type) {
     case 'snapshot':

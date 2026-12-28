@@ -20,11 +20,16 @@ export type VoiceConfig = {
   verify_speaker: boolean
   voice_rate: number
 }
+/** On a plan: `claude_code`, `chatgpt`. Billed by use: `api` (Anthropic), `openai_api`. */
+export type Provider = 'claude_code' | 'api' | 'chatgpt' | 'openai_api'
 export type Settings = {
   theme: string
   mode: Mode
   model: string
-  provider: string
+  /** Empty: the model Codex recommends. */
+  openai_model: string
+  provider: Provider
+  paid_extra: boolean
   shortcut: string
   stop_shortcut: string
   listen_shortcut: string
@@ -78,6 +83,7 @@ export type Diagnostics = {
   memory_mb: number
   voice: { ready: boolean; model: string | null; error: string | null }
   claude: { found: boolean; version: string | null; error: string | null }
+  codex: string | null
   monitors: Monitor[]
 }
 
@@ -88,7 +94,20 @@ export type SetupStatus = {
   download: { active: boolean; done: number; total: number; doing: string; error: string | null }
   voice: Diagnostics['voice']
 }
-export type ClaudeStatus = { version: string | null; sign_in: { signed_in: boolean | null; method: string | null; plan: string | null } }
+export type ProviderStatus = {
+  installed: boolean
+  connected: boolean
+  account: string | null
+  plan: string | null
+  problem: string | null
+  /** `resets_at` is Unix seconds. */
+  usage: { windows: { label: string; used_percent: number | null; resets_at: number | null }[]; exhausted: boolean; paid: boolean } | null
+  /** Estimated dollars since Skyfall started; only for keys. */
+  cost: number | null
+  last_limit: [number, string] | null
+}
+export type Connecting = { provider: Provider; stage: 'install' | 'sign_in' | 'done' | 'failed'; error: string | null }
+export type Page = `${'claude' | 'openai'}_${'keys' | 'install' | 'terms'}`
 
 export type Which = 'open' | 'listen' | 'stop'
 
@@ -122,13 +141,16 @@ export type Commands = {
   enroll_voice(): void
   delete_voice(): void
   voice_enrolled(): boolean
-  set_api_key(a: { key: string }): void
-  has_api_key(): boolean
-  clear_api_key(): void
-  claude_sign_in(): void
-  claude_status(): ClaudeStatus
-  install_claude(): void
-  open_page(a: { page: 'keys' | 'install' | 'terms' }): void
+  provider_status(a: { provider: Provider }): ProviderStatus
+  /** Installs what is missing and opens the provider's own sign-in. Follow it with `connecting`. */
+  connect(a: { provider: Provider }): void
+  connecting(): Connecting | null
+  cancel_connect(): void
+  disconnect(a: { provider: Provider }): void
+  set_api_key(a: { provider: Provider; key: string }): void
+  /** Id and name. */
+  openai_models(): [string, string][]
+  open_page(a: { page: Page }): void
   setup_status(): SetupStatus
   download_models(a: { optional: boolean }): void
   cancel_download(): void

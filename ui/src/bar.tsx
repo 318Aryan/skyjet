@@ -100,7 +100,7 @@ export function Bar() {
         </Scroll>
         <footer className="foot">
           {settings && <ModePicker value={settings.mode} onChange={(mode) => save({ mode })} />}
-          {settings && <ModelPicker value={settings.model} onChange={(model) => save({ model })} />}
+          {settings && <ModelPicker settings={settings} save={save} />}
           <span className="spacer" />
           {talk.length > 0 && <button className="tool" aria-label="New conversation" title="New conversation" disabled={busy} onClick={async () => { if (await run(call('new_conversation'))) reload() }}><Icon name="fresh" /></button>}
           <button className="tool" aria-label="Settings" title="Settings" onClick={() => run(call('open_settings'))}><Icon name="settings" /></button>

@@ -1,0 +1,176 @@
+import { useEffect, useRef, useState } from 'react'
+import { call, type Connecting, type Page, type Provider, type ProviderStatus } from './ipc'
+import { resets } from './logic'
+import { Switch, type Props } from './settings'
+import { Confirm, Icon, ModelPicker, type Run } from './shared'
+
+type Group = { name: string; maker: string; program: string; plan: Provider; key: Provider; hint: string; signOut: string; keyHint: string; terms: string; pages: { keys: Page; install: Page; terms: Page } }
+const GROUPS: Group[] = [
+  {
+    name: 'Claude', maker: 'Anthropic', program: 'Claude Code', plan: 'claude_code', key: 'api',
+    hint: 'Needs a paid Claude plan. You sign in with Anthropic, in Claude Code’s own window.',
+    signOut: 'Sign out of Claude Code? Other programs on this PC that use it are signed out too.',
+    keyHint: 'Max, Ultra and Team plans include monthly API credits that work here.',
+    terms: 'Anthropic allows your own plan in the unmodified Claude Code, for ordinary personal use, and asks developers of apps to use API keys.',
+    pages: { keys: 'claude_keys', install: 'claude_install', terms: 'claude_terms' },
+  },
+  {
+    name: 'ChatGPT', maker: 'OpenAI', program: 'Codex', plan: 'chatgpt', key: 'openai_api',
+    hint: 'You sign in with OpenAI in your browser, through OpenAI’s Codex program.',
+    signOut: 'Disconnect ChatGPT from Skyfall? Codex elsewhere on this PC stays signed in.',
+    keyHint: 'An OpenAI key is separate from a ChatGPT plan and has its own bill.',
+    terms: 'OpenAI allows this sign-in in local and open-source apps like this one, not in commercial or hosted ones.',
+    pages: { keys: 'openai_keys', install: 'openai_install', terms: 'openai_terms' },
+  },
+]
+const busy = (c: Connecting | null) => c?.stage === 'install' || c?.stage === 'sign_in'
+
+export function Providers({ settings, save, run }: Props) {
+  const [now, setNow] = useState<Connecting | null>(null)
+  const waiting = busy(now)
+  useEffect(() => {
+    let current = true
+    const look = () => call('connecting').then((c) => { if (current) setNow(c) }, () => {})
+    look()
+    const t = waiting ? setInterval(look, 700) : undefined
+    return () => { current = false; clearInterval(t) }
+  }, [waiting])
+
+  const onPlan = settings.provider === 'claude_code' || settings.provider === 'chatgpt'
+  return (
+    <>
+      <p className="lead">Used for tasks with several steps. Everyday commands work without any of this. Skyfall uses only the one you select.</p>
+      {GROUPS.map((g) => (
+        <section key={g.plan} aria-labelledby={`p-${g.plan}`}>
+          <h2 id={`p-${g.plan}`}>{g.name} <small>by {g.maker}</small></h2>
+          <Plan g={g} settings={settings} save={save} run={run} now={now} connect={async () => { if (await run(call('connect', { provider: g.plan }))) setNow({ provider: g.plan, stage: 'sign_in', error: null }) }} />
+          <Key g={g} settings={settings} save={save} run={run} now={now} />
+        </section>
+      ))}
+      <section>
+        <div className="field"><div><span>Model</span><small>Smaller models answer sooner. Larger ones manage harder tasks.</small></div><ModelPicker settings={settings} save={save} /></div>
+        <Switch label="Go on with paid credits when my plan runs out" hint="Off: Skyfall stops and tells you, even if your account has credits. Skyfall never moves from a plan to an API key by itself." checked={settings.paid_extra} disabled={!onPlan} onChange={(paid_extra) => save({ paid_extra })} />
+      </section>
+    </>
+  )
+}
+
+/** Loads again when a sign-in ends or `nudge` changes. */
+function useStatus(run: Run, provider: Provider, now: Connecting | null) {
+  const [st, setSt] = useState<ProviderStatus | null>(null)
+  const [checking, setChecking] = useState(true)
+  const alive = useRef(true)
+  const load = async () => {
+    setChecking(true)
+    await run(call('provider_status', { provider }).then((s) => { if (alive.current) setSt(s) }))
+    if (alive.current) setChecking(false)
+  }
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+  const settled = now?.provider === provider && !busy(now) ? now.stage : ''
+  useEffect(() => { load() }, [provider, settled])
+  return [st, checking, load] as const
+}
+
+type RowProps = Props & { g: Group; now: Connecting | null }
+
+function Pick({ provider, title, tag, connected, settings, save, children }: { provider: Provider; title: string; tag: string; connected: boolean; children: React.ReactNode } & Pick<Props, 'settings' | 'save'>) {
+  const on = settings.provider === provider
+  return (
+    <div className="provider" data-on={on && connected}>
+      <label>
+        <input type="radio" name="provider" checked={on && connected} disabled={!connected} onChange={() => save({ provider })} />
+        <span className="text"><b>{title}</b><small>{tag}</small></span>
+      </label>
+      <div className="about">{children}</div>
+    </div>
+  )
+}
+
+function Plan({ g, settings, save, run, now, connect }: RowProps & { connect: () => void }) {
+  const [st, checking, reload] = useStatus(run, g.plan, now)
+  const mine = now?.provider === g.plan ? now : null
+  const waiting = busy(mine)
+  const plan = st?.plan && `${st.plan[0]!.toUpperCase()}${st.plan.slice(1)} plan`
+  return (
+    <Pick provider={g.plan} title={`My ${g.name} plan`} tag="Included in your subscription" connected={!!st?.connected} settings={settings} save={save}>
+      {!st ? <p className="hint">Checking</p> : waiting ? (
+        <>
+          <p role="status">{mine!.stage === 'install' ? `Installing ${g.program}. Follow the window that opened.` : `Finish signing in ${g.plan === 'chatgpt' ? 'in your browser' : 'in the window that opened'}. This page updates by itself.`}</p>
+          <button onClick={() => run(call('cancel_connect'))}>Cancel</button>
+        </>
+      ) : st.connected ? (
+        <>
+          <p className="ok" role="status"><Icon name="check" />{['Connected', st.account, plan].filter(Boolean).join(', ')}</p>
+          <Usage st={st} />
+          <div className="row gap">
+            <button disabled={checking} onClick={reload}>{checking ? 'Checking' : 'Check again'}</button>
+            <button onClick={connect}>Switch account</button>
+            <Confirm label="Disconnect" ask={g.signOut} action="Disconnect" onConfirm={() => run(call('disconnect', { provider: g.plan })).then(reload)} />
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="row gap">
+            <button className="primary" onClick={connect}>{st.installed ? `Connect ${g.name}` : `Install ${g.program} and connect ${g.name}`}</button>
+            {!st.installed && <button className="link" onClick={() => run(call('open_page', { page: g.pages.install }))}>Install it yourself</button>}
+          </div>
+          <p className="hint">{g.hint}</p>
+        </>
+      )}
+      {(mine?.error || st?.problem) && !waiting && <p className="why" role="alert"><Icon name="warning" />{mine?.error ?? st?.problem}</p>}
+      <p className="hint">{g.terms} <button className="link" onClick={() => run(call('open_page', { page: g.pages.terms }))}>Read the terms</button></p>
+    </Pick>
+  )
+}
+
+function Key({ g, settings, save, run, now }: RowProps) {
+  const [st, , reload] = useStatus(run, g.key, now)
+  const [key, setKey] = useState('')
+  const [saving, setSaving] = useState(false)
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setSaving(true)
+    if (await run(call('set_api_key', { provider: g.key, key: key.trim() }))) { setKey(''); await reload() }
+    setSaving(false)
+  }
+  return (
+    <Pick provider={g.key} title={`${g.maker} API key`} tag={`Billed separately by ${g.maker}, by use`} connected={!!st?.connected} settings={settings} save={save}>
+      {!st ? <p className="hint">Checking</p> : st.connected ? (
+        <>
+          <p className="ok"><Icon name="check" />Key saved in Windows Credential Manager</p>
+          {!st.installed && <p className="why"><Icon name="warning" />This also needs {g.program}. <button className="link" onClick={() => run(call('open_page', { page: g.pages.install }))}>Install it</button></p>}
+          <Usage st={st} />
+          <Confirm label="Remove key" ask="Remove the saved key?" action="Remove" onConfirm={() => run(call('disconnect', { provider: g.key })).then(reload)} />
+        </>
+      ) : (
+        <>
+          <form className="row gap" onSubmit={submit}>
+            <input type="password" aria-label={`${g.maker} API key`} placeholder="Paste a key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+            <button disabled={!key.trim() || saving}>{saving ? 'Checking' : 'Save and use'}</button>
+            <button type="button" className="link" onClick={() => run(call('open_page', { page: g.pages.keys }))}>Get a key</button>
+          </form>
+          <p className="hint">{g.keyHint}</p>
+        </>
+      )}
+    </Pick>
+  )
+}
+
+function Usage({ st }: { st: ProviderStatus }) {
+  const u = st.usage
+  return (
+    <>
+      {u?.windows.map((w) => (
+        <div className="allow" key={w.label}>
+          <span>{w.label}</span>
+          {w.used_percent !== null && <progress max={100} value={w.used_percent} aria-label={`${w.label}, used`} />}
+          <small>{[w.used_percent !== null && `${Math.round(w.used_percent)}% used`, w.resets_at && resets(w.resets_at)].filter(Boolean).join(', ')}</small>
+        </div>
+      ))}
+      {u?.exhausted && <p className="why"><Icon name="warning" />{u.paid ? 'Your allowance is used up. Your account has paid credits, which Skyfall uses only if you allow it below.' : 'Your allowance is used up.'}</p>}
+      {st.connected && st.usage === null && st.cost === null && <p className="hint">Usage appears here after the first request.</p>}
+      {st.cost !== null && st.cost > 0 && <p className="hint">About ${st.cost < 0.01 ? 'less than 0.01' : st.cost.toFixed(2)} since Skyfall started. This is an estimate, not your bill.</p>}
+      {st.last_limit && <p className="hint">Last limit message, {new Date(st.last_limit[0] * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}: {st.last_limit[1]}</p>}
+    </>
+  )
+}

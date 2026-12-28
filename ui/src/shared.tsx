@@ -53,7 +53,7 @@ export type Run = ReturnType<typeof useSkyfall>['run']
 
 /** Glyphs from Segoe Fluent Icons, which ships with Windows 11. */
 const GLYPHS = {
-  mic: '\ue720', pause: '\ue769', play: '\ue768', stop: '\ue71a', down: '\ue70d', check: '\ue73e', history: '\ue81c', fresh: '\ue710', info: '\ue946', keyboard: '\ue765', lock: '\ue72e', memory: '\ue8f1', pulse: '\ue9d9', warning: '\ue7ba', settings: '\ue713', close: '\ue711', hide: '\ue921', power: '\ue7e8', remove: '\ue74d',
+  mic: '\ue720', pause: '\ue769', play: '\ue768', stop: '\ue71a', down: '\ue70d', check: '\ue73e', history: '\ue81c', fresh: '\ue710', info: '\ue946', keyboard: '\ue765', lock: '\ue72e', memory: '\ue8f1', pulse: '\ue9d9', warning: '\ue7ba', settings: '\ue713', close: '\ue711', hide: '\ue921', power: '\ue7e8', remove: '\ue74d', ai: '\ue99a',
 }
 export const Icon = ({ name }: { name: keyof typeof GLYPHS }) => <span className="icon" aria-hidden="true">{GLYPHS[name]}</span>
 
@@ -94,13 +94,20 @@ export function Text({ value, onCommit, ...rest }: { value: string; onCommit: (v
 
 const MODELS = [['claude-opus-5-6', 'Opus 5.6'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']]
 
-export function ModelPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function ModelPicker({ settings, save }: { settings: Settings; save: (p: Partial<Settings>) => void }) {
+  const openai = settings.provider === 'chatgpt' || settings.provider === 'openai_api'
+  const [codex, setCodex] = useState<string[][]>([])
+  useEffect(() => { if (openai) call('openai_models').then(setCodex, () => {}) }, [openai])
+  const value = openai ? settings.openai_model : settings.model
+  const onChange = (v: string) => save(openai ? { openai_model: v } : { model: v })
+  const models = openai ? [['auto', 'Recommended'], ...codex] : MODELS
   const [editing, setEditing] = useState(false)
-  const custom = editing || !MODELS.some(([id]) => id === value)
+  const known = value || 'auto'
+  const custom = editing || !models.some(([id]) => id === known)
   return (
     <span className="row">
-      <select aria-label="Model" value={custom ? '' : value} onChange={(e) => { setEditing(!e.target.value); if (e.target.value) onChange(e.target.value) }}>
-        {MODELS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      <select aria-label="Model" value={custom ? '' : known} onChange={(e) => { setEditing(!e.target.value); if (e.target.value) onChange(e.target.value === 'auto' ? '' : e.target.value) }}>
+        {models.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         <option value="">Custom</option>
       </select>
       {custom && <Text aria-label="Custom model name" size={18} value={value} autoFocus={editing} onCommit={(v) => { setEditing(false); onChange(v) }} />}

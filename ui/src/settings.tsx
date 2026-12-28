@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { call, type Diagnostics as Diag, type LogEntry, type MemoryItem, type Settings, type Which } from './ipc'
 import { accelerator, ms, target } from './logic'
+import { Providers } from './providers'
 import { Models } from './setup'
-import { Confirm, Icon, Keys, ModelPicker, MODES, Segment, STATUS, Text, useSkyfall, type Run } from './shared'
+import { Confirm, Icon, Keys, MODES, Segment, STATUS, Text, useSkyfall, type Run } from './shared'
 
 export type Props = { settings: Settings; save: (p: Partial<Settings>) => void; run: Run }
 
-const TABS = [['General', General, 'settings'], ['Shortcuts', Shortcuts, 'keyboard'], ['Voice', Voice, 'mic'], ['Privacy', Privacy, 'lock'], ['Memory', Memory, 'memory'], ['Diagnostics', Diagnostics, 'pulse']] as const
+const TABS = [['General', General, 'settings'], ['AI providers', Providers, 'ai'], ['Shortcuts', Shortcuts, 'keyboard'], ['Voice', Voice, 'mic'], ['Privacy', Privacy, 'lock'], ['Memory', Memory, 'memory'], ['Diagnostics', Diagnostics, 'pulse']] as const
 const wanted = new URLSearchParams(location.search).get('tab')
 
 export function SettingsWindow() {
@@ -118,8 +119,6 @@ function Shortcuts({ settings, save, run }: Props) {
 }
 
 function General({ settings, save, run }: Props) {
-  const [hasKey, reload] = useLoad(run, () => call('has_api_key'))
-  const [key, setKey] = useState('')
   return (
     <>
       <section>
@@ -127,20 +126,7 @@ function General({ settings, save, run }: Props) {
         <Field label="Mode" hint="Ask answers. Guide points at the screen. Execute acts. Workflow repeats saved steps."><Segment label="Mode" value={settings.mode} options={MODES} onChange={(mode) => save({ mode })} /></Field>
       </section>
       <section>
-        <h2>Claude</h2>
-        <Field label="Connection" hint="Install, sign in or change how Skyfall reaches Claude."><button onClick={() => run(call('open_setup'))}>Set up Claude</button></Field>
-        <Field label="Model"><ModelPicker value={settings.model} onChange={(model) => save({ model })} /></Field>
-        <Field label="Connect through"><Segment label="Connect through" value={settings.provider} options={[['claude_code', 'Claude Code'], ['api', 'API key']]} onChange={(provider) => save({ provider })} /></Field>
-        {(settings.provider === 'api' || hasKey) && (
-          <Field label="API key" hint="Kept in Windows Credential Manager.">
-            {hasKey ? <><span>Saved</span><Confirm label="Remove key" ask="Remove the saved key?" action="Remove" onConfirm={() => run(call('clear_api_key')).then(reload)} /></> : (
-              <form className="row" onSubmit={async (e) => { e.preventDefault(); if (await run(call('set_api_key', { key: key.trim() }))) { setKey(''); reload() } }}>
-                <input type="password" aria-label="API key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
-                <button disabled={!key.trim()}>Save key</button>
-              </form>
-            )}
-          </Field>
-        )}
+        <Field label="First-launch setup" hint="Go through voice, AI and shortcuts again."><button onClick={() => run(call('open_setup'))}>Open setup</button></Field>
       </section>
     </>
   )
@@ -320,6 +306,7 @@ function Diagnostics({ settings, run }: Props) {
   const rows: [string, boolean, string][] = [
     ['Voice', d.voice.ready, d.voice.ready ? `Ready${d.voice.model ? `, ${d.voice.model}` : ''}` : d.voice.error ?? 'Not running'],
     ['Claude Code', d.claude.found, d.claude.found ? `Found${d.claude.version ? `, ${d.claude.version}` : ''}` : `Not found. Local commands still work. ${d.claude.error ?? ''}`],
+    ['Codex', !!d.codex, d.codex ? `Found, ${d.codex}` : 'Not found. Only needed for ChatGPT.'],
     ...([['Talk shortcut', 'listen', settings.listen_shortcut], ['Bar shortcut', 'open', settings.shortcut], ['Emergency stop', 'stop', settings.stop_shortcut]] as const).filter(() => active).map(([name, id, keys]): [string, boolean, string] =>
       [name, active![id], active![id] ? `${keys} is active` : `${keys} is not active, because another app is using it. Choose a different one in Shortcuts.`]),
   ]

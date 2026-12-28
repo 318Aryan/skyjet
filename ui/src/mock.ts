@@ -1,5 +1,5 @@
 // Development only: stands in for the Rust side in a plain browser. `?s=running|approval|clarify|done|guide&theme=dark`
-import type { Commands, Settings, Snapshot, Step, UiEvent } from './ipc'
+import type { Commands, Connecting, Provider, ProviderStatus, Settings, Snapshot, Step, UiEvent } from './ipc'
 
 const q = new URLSearchParams(location.search)
 const scene = q.get('s')
@@ -8,7 +8,7 @@ const on = new Set<(e: UiEvent) => void>()
 const emit = (e: UiEvent) => on.forEach((f) => f(e))
 
 const settings: Settings = {
-  theme: q.get('theme') ?? 'system', mode: 'execute', model: q.get('model') ?? 'claude-opus-5-6', provider: q.get('provider') ?? 'claude_code',
+  theme: q.get('theme') ?? 'system', mode: 'execute', model: q.get('model') ?? 'claude-opus-5-6', openai_model: '', provider: (q.get('provider') ?? 'claude_code') as Provider, paid_extra: false,
   shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', listen_shortcut: 'Ctrl+Alt+S', listen_mode: q.get('listen') ?? 'toggle', voice_enabled: true, speak_replies: true, screen_capture: true, listen_on_open: true,
   voice: { model_dir: '', input_device: null, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, voice_rate: 1.1 },
   blocked_apps: ['1password', 'bitwarden', 'keepass'], private_apps: ['1password', 'bitwarden', 'keepass', 'protonpass'], onboarded: true,
@@ -38,7 +38,15 @@ let memory = [
   { kind: 'alias', id: 1, key: 'the deck', value: 'C:\\Work\\Q3 review.pptx' }, { kind: 'alias', id: 2, key: 'music', value: 'Spotify' },
   { kind: 'workflow', id: 3, key: 'Morning setup', value: '[]' },
 ]
-let enrolled = false, hasKey = false, nextId = 100
+let enrolled = false, nextId = 100
+const soon = (h: number) => Math.round(Date.now() / 1000 + h * 3600)
+const status = (p: Partial<ProviderStatus>): ProviderStatus => ({ installed: true, connected: false, account: null, plan: null, problem: null, usage: null, cost: null, last_limit: null, ...p })
+const providers: Record<Provider, ProviderStatus> = {
+  claude_code: q.has('noclaude') ? status({ installed: false }) : q.has('out') ? status({}) : status({ connected: true, account: 'sam@flipi.example', plan: 'pro', usage: { windows: [{ label: '5 hours', used_percent: 34, resets_at: soon(3) }, { label: 'Week', used_percent: 12, resets_at: soon(90) }], exhausted: false, paid: false } }),
+  chatgpt: q.has('full') ? status({ connected: true, account: 'sam@flipi.example', plan: 'plus', usage: { windows: [{ label: 'Week', used_percent: 100, resets_at: soon(50) }], exhausted: true, paid: true }, last_limit: [soon(-1), 'You have reached your usage limit.'] }) : status({ installed: !q.has('noclaude') }),
+  api: status(q.has('key') ? { connected: true, cost: 0.42 } : {}), openai_api: status({}),
+}
+let signing: Connecting | null = null
 const m = (name: string, p50_ms: number, p95_ms: number, p99_ms: number) => ({ name, count: 412, p50_ms, p95_ms, p99_ms, max_ms: p99_ms * 1.4 })
 const wait = (t: number) => new Promise((r) => setTimeout(r, t))
 const state = (s: Snapshot['state'], t: string | null) => emit({ type: 'state', state: s, task: t, listening: false, speaking: false })
@@ -62,8 +70,7 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   recent_tasks: () => (q.has('fresh') ? [] : ['Open Calculator', 'Find the cheapest flight from Delhi to Mumbai on Friday', 'Volume 30']),
   check_shortcut: ({ keys }) => { if (keys === 'Ctrl+S') throw `${keys} is used inside many apps and would stop working there. Add Alt or Shift.` },
   shortcut_status: () => ({ open: true, listen: !q.has('taken'), stop: true }),
-  quit: () => {}, claude_sign_in: () => {}, install_claude: () => {}, open_page: () => {}, open_setup: () => {}, finish_setup: () => { document.title = 'finished' }, rehearse: ({ on: go }) => { if (go) setTimeout(() => emit({ type: 'partial', text: 'open calculator' }), 300) },
-  claude_status: () => q.has('noclaude') ? { version: null, sign_in: { signed_in: false, method: null, plan: null } } : { version: '2.1.358 (Claude Code)', sign_in: q.has('out') ? { signed_in: false, method: 'none', plan: null } : { signed_in: true, method: 'claude.ai', plan: 'pro' } },
+  quit: () => {}, open_page: () => {}, open_setup: () => {}, finish_setup: () => { document.title = 'finished' }, rehearse: ({ on: go }) => { if (go) setTimeout(() => emit({ type: 'partial', text: 'open calculator' }), 300) },
   setup_status: () => ({ required_bytes: models === 'none' ? 515315391 : 0, optional_bytes: models === 'none' ? 475271763 : 0, download: { active: models === 'busy', done: 310e6, total: 990587154, doing: 'Downloading', error: null }, voice: { ready: models === 'done', model: null, error: null } }),
   download_models: () => { models = 'busy'; setTimeout(() => { models = 'done' }, 2500) }, cancel_download: () => { models = 'none' },
   set_bar_size: () => {}, hide_bar: () => { document.title = 'hidden' }, open_settings: () => {},
@@ -78,12 +85,17 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   diagnostics: () => ({
     metrics: [m('dispatch', 12, 38, 71), m('first_partial', 188, 274, 341), m('intent', 0.6, 2.1, 4.8), m('interruption', 96, 160, 204), m('shortcut', 21, 44, 63), m('stop', 3, 9, 14)],
     cpu_percent: 0.4, memory_mb: 212, voice: { ready: true, model: 'Parakeet TDT 0.6B v3', error: null },
-    claude: { found: true, version: '3.0.4', error: null },
+    claude: { found: true, version: '3.0.4', error: null }, codex: '0.180.0',
     monitors: [{ index: 0, rect: { x: 0, y: 0, w: 2560, h: 1440 }, scale: 1.5, primary: true }, { index: 1, rect: { x: -1920, y: 120, w: 1920, h: 1080 }, scale: 1, primary: false }],
   }),
   input_devices: () => [{ id: 'a', name: 'Headset (Jabra Evolve2)' }, { id: 'b', name: 'Microphone Array' }],
   enroll_voice: async () => { await wait(1500); enrolled = true }, delete_voice: () => { enrolled = false }, voice_enrolled: () => enrolled,
-  set_api_key: () => { hasKey = true }, has_api_key: () => hasKey, clear_api_key: () => { hasKey = false },
+  provider_status: async ({ provider }) => { await wait(120); return providers[provider as Provider] },
+  connect: ({ provider }) => { signing = { provider, stage: 'sign_in', error: null }; setTimeout(() => { if (signing) { providers[provider as Provider] = status({ connected: true, account: 'sam@flipi.example', plan: 'plus' }); signing = { provider, stage: 'done', error: null }; settings.provider = provider; emit({ type: 'settings', settings: { ...settings } }) } }, 2500) },
+  connecting: () => signing, cancel_connect: () => { signing = null },
+  disconnect: ({ provider }) => { providers[provider as Provider] = status({}) },
+  set_api_key: ({ provider }) => { providers[provider as Provider] = status({ connected: true }); emit({ type: 'settings', settings: { ...settings, provider } }) },
+  openai_models: () => [['gpt-6.3-astra', 'GPT-6.3-Astra'], ['gpt-6-luna', 'GPT-6-Luna']],
 }
 
 export const call = async (cmd: keyof Commands, args: unknown): Promise<any> => api[cmd](args)

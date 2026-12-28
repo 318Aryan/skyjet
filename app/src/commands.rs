@@ -153,7 +153,7 @@ pub fn open_page(page: String) -> R<()> {
         "claude_terms" => "https://code.claude.com/docs/en/legal-and-compliance",
         "openai_keys" => "https://platform.openai.com/api-keys",
         "openai_install" => "https://learn.chatgpt.com/docs/codex/cli",
-        "openai_terms" => "https://learn.chatgpt.com/docs/pricing",
+        "openai_terms" => "https://learn.chatgpt.com/docs/app-server",
         _ => return Err("unknown page".into()),
     };
     Command::new("explorer.exe").arg(url).spawn().map(|_| ()).map_err(e)

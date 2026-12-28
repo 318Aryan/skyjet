@@ -274,21 +274,28 @@ dd { overflow-wrap: anywhere; }
 .where tbody small { display: block; font-weight: 400; }
 .where + .hint { margin-top: 18px; }
 .gap { margin: 12px 0; }
-.setup form input { width: 260px; }
 .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .link:hover:not(:disabled) { background: none; }
 .ok, .checks li { display: flex; align-items: center; gap: 10px; }
 .ok .icon { color: var(--accent); }
-.choices { display: grid; gap: 8px; margin: 10px 0 14px; }
-.choices label { display: flex; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
-.choices label:has(:checked) { border-color: var(--accent); background: var(--raised); }
-.choices b { font-weight: 600; }
-.choices small { display: block; }
+.page h2 small { font-weight: 400; }
+.provider { margin-top: 10px; padding: 14px 16px 6px; border: 1px solid var(--line); border-radius: 12px; }
+.provider[data-on='true'] { border-color: var(--accent); background: var(--raised); }
+.provider > label { display: flex; gap: 12px; }
+.provider b { font-weight: 600; }
+.provider label small { display: block; }
+.provider .about { padding-left: 25px; }
+.provider .about > * { margin: 8px 0; }
+.provider .about .row { flex-wrap: wrap; }
+.provider input[type='password'] { width: 220px; }
+.allow { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 12px; font-size: 13px; }
 input[type='radio'], .tick input { accent-color: var(--accent); margin-top: 3px; flex: none; }
+
+.download progress { margin-top: 10px; }
 .download { padding: 6px 0 12px; }
-.download progress { width: 100%; height: 6px; margin-top: 10px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; }
-.download progress::-webkit-progress-bar { background: var(--line); }
-.download progress::-webkit-progress-value { background: var(--accent); transition: width 300ms linear; }
+progress { width: 100%; height: 6px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; }
+progress::-webkit-progress-bar { background: var(--line); }
+progress::-webkit-progress-value { background: var(--accent); transition: width 300ms linear; }
 .tick { display: flex; gap: 10px; margin-top: 12px; }
 .try { display: flex; align-items: center; gap: 16px; margin: 10px 0; padding: 14px 16px; border-radius: 14px; background: var(--base); }
 .try > div { flex: 1; min-width: 0; }
