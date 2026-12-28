@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { call, type Diagnostics as Diag, type LogEntry, type MemoryItem, type Settings, type Which } from './ipc'
 import { accelerator, ms, target } from './logic'
+import { Models } from './setup'
 import { Confirm, Icon, Keys, ModelPicker, MODES, Segment, STATUS, Text, useSkyfall, type Run } from './shared'
 
-type Props = { settings: Settings; save: (p: Partial<Settings>) => void; run: Run }
+export type Props = { settings: Settings; save: (p: Partial<Settings>) => void; run: Run }
 
 const TABS = [['General', General, 'settings'], ['Shortcuts', Shortcuts, 'keyboard'], ['Voice', Voice, 'mic'], ['Privacy', Privacy, 'lock'], ['Memory', Memory, 'memory'], ['Diagnostics', Diagnostics, 'pulse']] as const
 const wanted = new URLSearchParams(location.search).get('tab')
@@ -38,7 +39,7 @@ export function SettingsWindow() {
 }
 
 /** Loads on mount; `reload` after a change. */
-function useLoad<T>(run: Run, load: () => Promise<T>, key?: string) {
+export function useLoad<T>(run: Run, load: () => Promise<T>, key?: string) {
   const [data, setData] = useState<T | null>(null)
   const reload = () => run(load().then(setData))
   useEffect(() => {
@@ -50,11 +51,11 @@ function useLoad<T>(run: Run, load: () => Promise<T>, key?: string) {
   return [data, reload] as const
 }
 
-const Field = ({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) => (
+export const Field = ({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) => (
   <div className="field"><div><span>{label}</span>{hint && <small>{hint}</small>}</div><div className="row">{children}</div></div>
 )
 
-const Switch = ({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) => (
+export const Switch = ({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) => (
   <label className="field"><span className="text"><span>{label}</span>{hint && <small>{hint}</small>}</span><input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /></label>
 )
 
@@ -71,7 +72,7 @@ function Slider({ label, value, min, max, low, high, onCommit }: { label: string
   )
 }
 
-function Shortcut({ label, hint, which, value, active, onChange }: { label: string; hint: string; which: Which; value: string; active?: boolean; onChange: (v: string) => void }) {
+export function Shortcut({ label, hint, which, value, active, onChange }: { label: string; hint: string; which: Which; value: string; active?: boolean; onChange: (v: string) => void }) {
   const [on, setOn] = useState(false)
   const [why, setWhy] = useState('')
   async function key(e: React.KeyboardEvent) {
@@ -127,6 +128,7 @@ function General({ settings, save, run }: Props) {
       </section>
       <section>
         <h2>Claude</h2>
+        <Field label="Connection" hint="Install, sign in or change how Skyfall reaches Claude."><button onClick={() => run(call('open_setup'))}>Set up Claude</button></Field>
         <Field label="Model"><ModelPicker value={settings.model} onChange={(model) => save({ model })} /></Field>
         <Field label="Connect through"><Segment label="Connect through" value={settings.provider} options={[['claude_code', 'Claude Code'], ['api', 'API key']]} onChange={(provider) => save({ provider })} /></Field>
         {(settings.provider === 'api' || hasKey) && (
@@ -144,10 +146,22 @@ function General({ settings, save, run }: Props) {
   )
 }
 
+export function Microphone({ settings: { voice: v }, save, run }: Props) {
+  const [devices] = useLoad(run, () => call('input_devices'))
+  return (
+    <Field label="Microphone">
+      <select aria-label="Microphone" value={v.input_device ?? ''} onChange={(e) => save({ voice: { ...v, input_device: e.target.value || null } })}>
+        <option value="">Windows default</option>
+        {v.input_device && !devices?.some((d) => d.id === v.input_device) && <option value={v.input_device}>{devices ? 'Disconnected microphone' : 'Loading'}</option>}
+        {devices?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+      </select>
+    </Field>
+  )
+}
+
 function Voice({ settings, save, run }: Props) {
   const v = settings.voice
   const voice = (p: Partial<Settings['voice']>) => save({ voice: { ...v, ...p } })
-  const [devices] = useLoad(run, () => call('input_devices'))
   const [enrolled, reload] = useLoad(run, () => call('voice_enrolled'))
   const [agreed, setAgreed] = useState(false)
   const [recording, setRecording] = useState(false)
@@ -163,13 +177,8 @@ function Voice({ settings, save, run }: Props) {
       <section>
         <Switch label="Voice commands" checked={settings.voice_enabled} onChange={(voice_enabled) => save({ voice_enabled })} />
         <Switch label="Listen when Skyfall opens" checked={settings.listen_on_open} disabled={!settings.voice_enabled} onChange={(listen_on_open) => save({ listen_on_open })} />
-        <Field label="Microphone">
-          <select aria-label="Microphone" value={v.input_device ?? ''} onChange={(e) => voice({ input_device: e.target.value || null })}>
-            <option value="">Windows default</option>
-            {v.input_device && !devices?.some((d) => d.id === v.input_device) && <option value={v.input_device}>{devices ? 'Disconnected microphone' : 'Loading'}</option>}
-            {devices?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-        </Field>
+        <Models />
+        <Microphone settings={settings} save={save} run={run} />
         <Slider label="Interruption sensitivity" min={0} max={1} low="Harder" high="Easier" value={v.sensitivity} onCommit={(sensitivity) => voice({ sensitivity })} />
         <Switch label="Second recognition pass" hint="Checks unclear speech with a larger model. Uses more memory." checked={v.secondary_enabled} onChange={(secondary_enabled) => voice({ secondary_enabled })} />
       </section>

@@ -246,7 +246,7 @@ fn browser_page_and_media() {
     for x in &all { println!("{}{} {:?} = {:?} pw={}", "  ".repeat(x.depth as usize), x.role, x.name, x.value, x.is_password); }
 
     let name = r.find(e.0, "Name field", |x| x.role == "edit" && x.name.starts_with("Name"));
-    r.sure(Action::SetElementText { hwnd: e.0, element: name.id, text: "Aryan ünï".into() });
+    r.sure(Action::SetElementText { hwnd: e.0, element: name.id, text: "Zoë ünï".into() });
     let secret = r.find(e.0, "password field", |x| x.is_password);
     assert!(secret.value.is_none(), "{secret:?}");
     let agree = r.find(e.0, "checkbox", |x| x.role == "checkbox");

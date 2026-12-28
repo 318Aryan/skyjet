@@ -37,6 +37,8 @@ export type Settings = {
   voice: VoiceConfig
   blocked_apps: string[]
   private_apps: string[]
+  /** The first-launch setup has been finished or skipped. */
+  onboarded: boolean
 }
 
 export type Message = { id: number; role: 'user' | 'assistant' | 'notice'; text: string }
@@ -79,6 +81,15 @@ export type Diagnostics = {
   monitors: Monitor[]
 }
 
+export type SetupStatus = {
+  /** Still to download; 0 when it is there. */
+  required_bytes: number
+  optional_bytes: number
+  download: { active: boolean; done: number; total: number; doing: string; error: string | null }
+  voice: Diagnostics['voice']
+}
+export type ClaudeStatus = { version: string | null; sign_in: { signed_in: boolean | null; method: string | null; plan: string | null } }
+
 export type Which = 'open' | 'listen' | 'stop'
 
 export type Commands = {
@@ -114,6 +125,16 @@ export type Commands = {
   set_api_key(a: { key: string }): void
   has_api_key(): boolean
   clear_api_key(): void
+  claude_sign_in(): void
+  claude_status(): ClaudeStatus
+  install_claude(): void
+  open_page(a: { page: 'keys' | 'install' | 'terms' }): void
+  setup_status(): SetupStatus
+  download_models(a: { optional: boolean }): void
+  cancel_download(): void
+  rehearse(a: { on: boolean }): void
+  open_setup(): void
+  finish_setup(): void
 }
 
 const mock = import.meta.env.DEV && !('__TAURI_INTERNALS__' in globalThis) ? import('./mock') : null

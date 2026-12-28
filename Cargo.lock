@@ -3307,6 +3307,7 @@ dependencies = [
  "keyring",
  "serde",
  "serde_json",
+ "sha2",
  "skyfall-brain",
  "skyfall-core",
  "skyfall-voice",

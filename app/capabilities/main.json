@@ -1,5 +1,5 @@
 {
   "identifier": "main",
-  "windows": ["bar", "settings", "overlay-*"],
+  "windows": ["bar", "settings", "setup", "overlay-*"],
   "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

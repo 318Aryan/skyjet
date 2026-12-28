@@ -3,7 +3,7 @@ use crate::{App, shell};
 use serde_json::{Value, json};
 use skyfall_core::ui::Settings;
 use std::process::Command;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 type R<T> = Result<T, String>;
 fn e(x: impl std::fmt::Display) -> String { format!("{x:#}") }
@@ -29,7 +29,7 @@ pub fn save_settings(app: AppHandle, a: State<App>, settings: Settings) -> R<()>
     shell::apply_shortcuts(&app, &old, &settings).map_err(e)?;
     a.rt.save_settings(settings.clone()).map_err(e)?;
     if old.theme != settings.theme { shell::set_theme(&app, &settings.theme); }
-    if old.voice != settings.voice && let Some(v) = a.voice.get() { v.configure(settings.voice.clone()); }
+    if old.voice != settings.voice && let (Some(v), Some(cfg)) = (a.voice.get(), crate::voice_config(&a)) { v.configure(cfg); }
     Ok(())
 }
 
@@ -109,9 +109,8 @@ fn usage() -> (f32, f64) {
 }
 
 #[tauri::command(async)]
-pub fn input_devices(a: State<App>) -> R<Value> {
-    let v = a.voice.get().ok_or("voice is not running")?;
-    serde_json::to_value(v.input_devices().map_err(e)?).map_err(e)
+pub fn input_devices() -> R<Value> {
+    serde_json::to_value(skyfall_voice::input_devices().map_err(e)?).map_err(e)
 }
 #[tauri::command(async)] pub fn enroll_voice(a: State<App>) -> R<()> { a.voice.get().ok_or("voice is not running")?.enroll_speaker(12.0).map_err(e) }
 #[tauri::command(async)] pub fn delete_voice(a: State<App>) -> R<()> { a.voice.get().ok_or("voice is not running")?.delete_speaker().map_err(e) }
@@ -123,7 +122,79 @@ pub fn read_key() -> Option<String> { key().ok()?.get_password().ok() }
 pub fn set_api_key(key: String) -> R<()> {
     let k = key.trim();
     if k.is_empty() || k.chars().any(|c| c.is_whitespace() || c.is_control()) { return Err("that does not look like an API key".into()); }
+    if accepted(k) == Some(false) { return Err("Anthropic did not accept this key. Copy it again from the Console.".into()); }
     self::key()?.set_password(k).map_err(e)
+}
+/// Lists models, which is free. `None` when Anthropic could not be reached. The key goes through stdin, never the command line.
+fn accepted(key: &str) -> Option<bool> {
+    use std::{io::Write, os::windows::process::CommandExt, process::Stdio};
+    if key.contains(['"', '\\']) { return Some(false); }
+    let curl = std::path::PathBuf::from(std::env::var_os("SystemRoot")?).join("System32\\curl.exe");
+    let mut c = Command::new(curl).args(["-s", "-m", "10", "-o", "NUL", "-w", "%{http_code}", "-K", "-", "https://api.anthropic.com/v1/models"])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn().ok()?;
+    write!(c.stdin.take()?, "header = \"x-api-key: {key}\"\nheader = \"anthropic-version: 2023-06-01\"\n").ok()?;
+    match String::from_utf8_lossy(&c.wait_with_output().ok()?.stdout).trim() { "200" => Some(true), "401" | "403" => Some(false), _ => None }
+}
+
+#[tauri::command(async)]
+pub fn setup_status(a: State<App>) -> Value {
+    let dir = crate::model_dir(&a.rt.settings().voice.model_dir, &a.data).unwrap_or_else(|| a.data.join("models"));
+    let parts = crate::models::parts();
+    let bytes = |optional: bool| parts.iter().filter(|p| p.optional == optional && !dir.join(&p.to).exists()).map(|p| p.bytes).sum::<u64>();
+    json!({"required_bytes": bytes(false), "optional_bytes": bytes(true), "download": crate::models::progress(),
+           "voice": *a.voice_status.lock().unwrap_or_else(|p| p.into_inner())})
+}
+#[tauri::command(async)]
+pub fn download_models(app: AppHandle, a: State<App>, optional: bool) {
+    let dir = crate::model_dir(&a.rt.settings().voice.model_dir, &a.data).unwrap_or_else(|| a.data.join("models"));
+    std::thread::spawn(move || match crate::models::download(&dir, optional) {
+        Ok(()) => {
+            let st = app.state::<App>();
+            if optional {
+                let mut s = st.rt.settings();
+                s.voice.secondary_enabled = true;
+                let _ = st.rt.save_settings(s);
+                if let (Some(v), Some(cfg)) = (st.voice.get(), crate::voice_config(&st)) { v.configure(cfg); }
+            }
+            crate::start_voice(app.clone());
+        }
+        Err(e) => tracing::warn!("models: {e:#}"),
+    });
+}
+#[tauri::command(async)] pub fn cancel_download() { crate::models::cancel() }
+#[tauri::command(async)]
+pub fn claude_status() -> Value {
+    let v = crate::claude::cli_version();
+    json!({"version": v.ok(), "sign_in": crate::claude::sign_in()})
+}
+/// Installs Claude Code from Anthropic's WinGet package, in a window the user can read and close.
+#[tauri::command(async)]
+pub fn install_claude() -> R<()> {
+    use std::os::windows::process::CommandExt;
+    let winget = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Microsoft\\WindowsApps\\winget.exe");
+    Command::new(winget).args(["install", "--id", "Anthropic.ClaudeCode", "--exact", "--source", "winget"]).creation_flags(0x10).spawn().map(|_| ())
+        .map_err(|_| "Windows Package Manager was not found. Use the instructions link instead.".into())
+}
+/// Only these pages: the interface never passes an address.
+#[tauri::command(async)]
+pub fn open_page(page: String) -> R<()> {
+    let url = match page.as_str() {
+        "keys" => "https://platform.claude.com/settings/keys",
+        "install" => "https://code.claude.com/docs/en/setup",
+        "terms" => "https://code.claude.com/docs/en/legal-and-compliance",
+        _ => return Err("unknown page".into()),
+    };
+    Command::new("explorer.exe").arg(url).spawn().map(|_| ()).map_err(e)
+}
+/// Lets the user try the microphone; nothing they say is acted on.
+#[tauri::command(async)]
+pub fn rehearse(a: State<App>, on: bool) { a.rt.rehearse(on) }
+#[tauri::command] pub fn open_setup(app: AppHandle) -> R<()> { shell::open_setup(&app).map_err(e) }
+#[tauri::command(async)]
+pub fn finish_setup(app: AppHandle, a: State<App>) -> R<()> {
+    a.rt.save_settings(Settings { onboarded: true, ..a.rt.settings() }).map_err(e)?;
+    shell::close_setup(&app);
+    Ok(())
 }
 #[tauri::command(async)] pub fn has_api_key() -> bool { read_key().is_some() }
 #[tauri::command(async)]

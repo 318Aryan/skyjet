@@ -55,16 +55,18 @@ pub struct Settings {
     pub blocked_apps: Vec<String>,
     /// Blacked out of every screenshot.
     pub private_apps: Vec<String>,
+    /// The first-launch setup has been finished or skipped.
+    pub onboarded: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         let private = ["1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "protonpass"].map(String::from).to_vec();
         Self {
-            theme: "system".into(), mode: Mode::Execute, model: "claude-opus-5-6".into(), provider: "claude_code".into(),
+            theme: "system".into(), mode: Mode::Execute, model: "claude-sonnet-5-6".into(), provider: "api".into(),
             shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),
-            voice_enabled: true, speak_replies: true, screen_capture: true, listen_on_open: true,
-            voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private,
+            voice_enabled: true, speak_replies: true, screen_capture: true, listen_on_open: false,
+            voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private, onboarded: false,
         }
     }
 }

@@ -4,6 +4,7 @@
 mod claude;
 mod commands;
 mod mcp;
+mod models;
 mod runtime;
 mod shell;
 
@@ -17,9 +18,11 @@ use tauri::{Emitter, Manager};
 
 pub struct App {
     pub rt: Arc<Runtime>,
+    pub data: PathBuf,
     pub voice: Arc<OnceLock<Arc<VoiceEngine>>>,
     pub voice_status: Arc<Mutex<serde_json::Value>>,
     pub stop: Mutex<Option<StopThread>>,
+    pub voice_started: AtomicBool,
     /// The bar has been given its first position; after that the user's own placement is kept.
     pub placed: AtomicBool,
     /// The listening shortcut brought the bar up, so it goes away again by itself.
@@ -55,13 +58,15 @@ fn main() {
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
             commands::snapshot, commands::submit, commands::set_listening, commands::control, commands::approve, commands::set_bar_size, commands::hide_bar, commands::quit,
-            commands::open_settings, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
+            commands::open_settings, commands::setup_status, commands::download_models, commands::cancel_download, commands::claude_status, commands::install_claude,
+            commands::open_page, commands::rehearse, commands::open_setup, commands::finish_setup, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
             commands::enroll_voice, commands::delete_voice, commands::voice_enrolled, commands::set_api_key, commands::has_api_key, commands::clear_api_key,
             commands::claude_sign_in, commands::check_shortcut, commands::shortcut_status, commands::recent_tasks, commands::new_conversation,
         ])
         .on_window_event(|w, e| {
             // Closing the bar hides it; the tray keeps Skyfall running.
+            if w.label() == "setup" && matches!(e, tauri::WindowEvent::Destroyed) { shell::setup_closed(w.app_handle()); }
             if w.label() != "bar" { return; }
             match e {
                 tauri::WindowEvent::CloseRequested { api, .. } => { api.prevent_close(); shell::hide_bar(w.app_handle()); }
@@ -75,7 +80,8 @@ fn main() {
 }
 
 fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
-    let data = app.path().app_local_data_dir()?;
+    // The override keeps a test or portable copy away from the installed one.
+    let data = std::env::var_os("SKYFALL_DATA_DIR").map_or_else(|| app.path().app_local_data_dir(), |d| Ok(d.into()))?;
     std::fs::create_dir_all(&data)?;
     let log = std::fs::File::create(data.join("skyfall.log"))?;
     tracing_subscriber::fmt().with_ansi(false).with_writer(Mutex::new(log))
@@ -102,31 +108,43 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     let r2 = rt.clone();
     desktop.on_apps_changed(move || r2.refresh_brain());
 
-    let state = App { rt: rt.clone(), voice: Arc::default(), voice_status: Arc::new(Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null}))), stop: Mutex::new(None), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default() };
-    let (slot, status) = (state.voice.clone(), state.voice_status.clone());
+    let state = App { rt: rt.clone(), data, voice: Arc::default(), voice_status: Arc::new(Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null}))), stop: Mutex::new(None), voice_started: Default::default(), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default() };
     app.manage(state);
     if let Some(n) = rt.store.notice() { rt.say("notice", &n); }
     shell::build(app)?;
-    if rt.settings().voice_enabled { let app = app.clone(); std::thread::spawn(move || start_voice(app, rt, data, slot, status)); }
+    if rt.settings().voice_enabled { let app = app.clone(); std::thread::spawn(move || start_voice(app)); }
     Ok(())
 }
 
 pub fn model_dir(configured: &str, data: &std::path::Path) -> Option<PathBuf> {
     let beside = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("models")));
     [(!configured.is_empty()).then(|| configured.into()), Some(data.join("models")), beside, option_env!("SKYFALL_DEV_MODELS").map(Into::into)]
-        .into_iter().flatten().find(|p: &PathBuf| p.is_dir())
+        .into_iter().flatten().find(|p: &PathBuf| models::complete(p))
 }
 
-fn start_voice(app: tauri::AppHandle, rt: Arc<Runtime>, data: PathBuf, slot: Arc<OnceLock<Arc<VoiceEngine>>>, status: Arc<Mutex<serde_json::Value>>) {
+/// The voice settings with the folder the models are really in. `None` until they are downloaded.
+pub fn voice_config(st: &App) -> Option<skyfall_core::VoiceConfig> {
+    let mut cfg = st.rt.settings().voice;
+    let dir = model_dir(&cfg.model_dir, &st.data)?;
+    cfg.secondary_enabled &= dir.join("hinglish").is_dir();
+    cfg.model_dir = dir.to_string_lossy().into_owned();
+    Some(cfg)
+}
+
+/// Loads the models and then stays, passing on what the voice engine hears. Does nothing when it is already running.
+fn start_voice(app: tauri::AppHandle) {
+    let st = app.state::<App>();
+    let (rt, slot, status) = (st.rt.clone(), st.voice.clone(), st.voice_status.clone());
     let set = |v| *status.lock().unwrap_or_else(|e| e.into_inner()) = v;
-    let mut cfg = rt.settings().voice;
-    let Some(dir) = model_dir(&cfg.model_dir, &data) else {
-        let m = format!("speech models are not installed. Run scripts\\get-models.ps1, which puts them in {}", data.join("models").display());
-        set(serde_json::json!({"ready": false, "model": null, "error": m}));
-        rt.say("notice", &format!("Voice is off: {m}. Typing works."));
+    let Some(cfg) = voice_config(&st) else {
+        set(serde_json::json!({"ready": false, "model": null, "error": "The voice models are not downloaded yet."}));
+        if rt.settings().onboarded { rt.say("notice", "Voice is off because its models are not downloaded. Open Settings, Voice to get them. Typing works."); }
         return;
     };
-    cfg.model_dir = dir.to_string_lossy().into_owned();
+    if st.voice_started.swap(true, Relaxed) { return; }
+    // Otherwise unclear speech would wait for a second model that is not there.
+    let mut s = rt.settings();
+    if s.voice.secondary_enabled != cfg.secondary_enabled { s.voice.secondary_enabled = cfg.secondary_enabled; let _ = rt.save_settings(s); }
     let (tx, rx) = mpsc::channel::<VoiceEvent>();
     match VoiceEngine::start(cfg, move |e| { let _ = tx.send(e); }) {
         Ok(v) => {
@@ -140,6 +158,7 @@ fn start_voice(app: tauri::AppHandle, rt: Arc<Runtime>, data: PathBuf, slot: Arc
             for e in rx { rt.on_voice(e); }
         }
         Err(e) => {
+            st.voice_started.store(false, Relaxed);
             set(serde_json::json!({"ready": false, "model": null, "error": format!("{e:#}")}));
             rt.say("notice", &format!("Voice is off: {e:#}. Typing works."));
         }

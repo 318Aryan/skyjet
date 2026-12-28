@@ -55,8 +55,7 @@ pub fn build(app: &AppHandle) -> Result<()> {
         Ok(t) => *st.stop.lock().unwrap_or_else(|p| p.into_inner()) = Some(t),
         Err(e) => warn("EMERGENCY STOP", &s.stop_shortcut, e),
     }
-    show_bar(app);
-    Ok(())
+    if s.onboarded { show_bar(app); Ok(()) } else { open_setup(app) }
 }
 
 pub fn set_theme(app: &AppHandle, theme: &str) {
@@ -77,6 +76,7 @@ fn stop_thread(app: &AppHandle, keys: &str) -> Result<skyfall_win::hotkeys::Stop
 pub fn quit(app: &AppHandle) {
     app.state::<App>().rt.halt();
     crate::claude::kill_all();
+    crate::models::cancel();
     app.exit(0);
 }
 
@@ -208,10 +208,20 @@ pub fn set_bar_size(app: &AppHandle, width: u32, height: u32) -> Result<()> {
     Ok(())
 }
 
-pub fn open_settings(app: &AppHandle) -> Result<()> {
-    if let Some(w) = app.get_webview_window("settings") { w.unminimize()?; w.show()?; w.set_focus()?; return Ok(()); }
-    WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html?w=settings".into()))
-        .title("Skyfall Settings").inner_size(920.0, 680.0).min_inner_size(680.0, 480.0).center()
+pub fn open_settings(app: &AppHandle) -> Result<()> { page(app, "settings", "Skyfall Settings") }
+pub fn open_setup(app: &AppHandle) -> Result<()> { hide_bar(app); page(app, "setup", "Set up Skyfall") }
+/// Also runs when the user closes the setup window themselves.
+pub fn setup_closed(app: &AppHandle) {
+    let rt = app.state::<App>().rt.clone();
+    std::thread::spawn(move || rt.rehearse(false));
+    show_bar(app);
+}
+pub fn close_setup(app: &AppHandle) { if let Some(w) = app.get_webview_window("setup") { let _ = w.destroy(); } }
+
+fn page(app: &AppHandle, name: &str, title: &str) -> Result<()> {
+    if let Some(w) = app.get_webview_window(name) { w.unminimize()?; w.show()?; w.set_focus()?; return Ok(()); }
+    WebviewWindowBuilder::new(app, name, WebviewUrl::App(format!("index.html?w={name}").into()))
+        .title(title).inner_size(920.0, 680.0).min_inner_size(680.0, 480.0).center()
         // Shown once it has something to show, so it never flashes white.
         .visible(false).on_page_load(|w, p| if p.event() == PageLoadEvent::Finished { let _ = w.show(); let _ = w.set_focus(); }).build()?;
     Ok(())

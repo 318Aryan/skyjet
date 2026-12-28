@@ -17,6 +17,15 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico", "icons/icon.png"],
-    "windows": { "nsis": { "installMode": "currentUser" } }
+    "publisher": "Skyfall contributors",
+    "copyright": "MIT License",
+    "shortDescription": "Tell your PC what to do, by voice or text",
+    "category": "Productivity",
+    "licenseFile": "../LICENSE",
+    "resources": { "../LICENSE": "LICENSE.txt", "../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt" },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": { "installMode": "currentUser", "installerIcon": "icons/icon.ico" }
+    }
   }
 }

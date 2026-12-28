@@ -53,15 +53,24 @@ pub struct Session {
 }
 
 pub fn find_cli() -> Option<std::path::PathBuf> {
-    let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from);
-    let native = home.map(|h| h.join(".local\\bin"));
-    std::env::split_paths(&std::env::var_os("PATH")?).chain(native).map(|d| d.join("claude.exe")).find(|p| p.is_file())
+    // Besides PATH, the places its installers use: a new install is not on this process's PATH yet.
+    let known = [("USERPROFILE", ".local\\bin"), ("LOCALAPPDATA", "Microsoft\\WinGet\\Links"), ("APPDATA", "npm\\node_modules\\@anthropic-ai\\claude-code\\bin")];
+    let known = known.into_iter().filter_map(|(v, d)| Some(std::path::PathBuf::from(std::env::var_os(v)?).join(d)));
+    std::env::split_paths(&std::env::var_os("PATH")?).chain(known).map(|d| d.join("claude.exe")).find(|p| p.is_file())
 }
 
 pub fn cli_version() -> Result<String> {
     let exe = find_cli().context("Claude Code (claude.exe) was not found. Install it from https://claude.com/claude-code and sign in")?;
     let out = Command::new(exe).arg("--version").creation_flags(CREATE_NO_WINDOW).output()?;
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+/// Asks Claude Code whether it is signed in. Only these three fields are read; it also reports the account, which is dropped here.
+pub fn sign_in() -> Value {
+    let Some(exe) = find_cli() else { return json!({"signed_in": false, "method": null, "plan": null}) };
+    let out = Command::new(exe).args(["auth", "status"]).env_remove("ANTHROPIC_API_KEY").stdin(Stdio::null()).creation_flags(CREATE_NO_WINDOW).output();
+    let v: Value = out.ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or_default();
+    json!({"signed_in": v["loggedIn"].as_bool(), "method": v["authMethod"], "plan": v["subscriptionType"]})
 }
 
 /// Every Claude process lives in this job: closing Skyfall or the emergency stop takes them all down.
@@ -124,7 +133,9 @@ impl Session {
         });
         std::thread::Builder::new().name("claude-out".into()).spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if let Some(e) = serde_json::from_str(&line).ok().and_then(|v| parse(&v)) { on(e); }
+                let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+                if v["type"] == "result" { let u = &v["usage"]; tracing::info!("claude turn: estimated ${}, input {}, cache read {}, cache write {}, output {}", v["total_cost_usd"], u["input_tokens"], u["cache_read_input_tokens"], u["cache_creation_input_tokens"], u["output_tokens"]); }
+                if let Some(e) = parse(&v) { on(e); }
             }
             on(Event::Exited(err_tail.join().unwrap_or_default().trim().to_owned()));
         })?;

@@ -7,7 +7,7 @@ pub mod speaker;
 mod tts;
 mod turn;
 
-pub use audio::InputDevice;
+pub use audio::{InputDevice, input_devices};
 pub use engine::{UNCERTAIN, VoiceEngine};
 
 pub const MODEL_NAME: &str = "Parakeet TDT 0.6B v3";

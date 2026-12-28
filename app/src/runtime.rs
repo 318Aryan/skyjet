@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use skyfall_brain::{Brain, Input, Recent, Store};
 use skyfall_core::{metrics::Metrics, ui::*, *};
 use std::collections::VecDeque;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, RwLock, atomic::{AtomicU64, Ordering::SeqCst}, mpsc};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, RwLock, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc};
 use std::time::{Duration, Instant};
 
 const HISTORY: usize = 200;
@@ -120,6 +120,8 @@ pub struct Runtime {
     ids: AtomicU64,
     /// Counts presses of the talk key, so a late release cannot end a newer press.
     talks: AtomicU64,
+    /// Setup is trying the microphone: speech is shown and never acted on.
+    pub rehearsal: AtomicBool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
@@ -134,7 +136,7 @@ impl Runtime {
             user_gate: Gate::new(), agent_gate: Gate::new(), hooks,
             inner: Mutex::new(Inner { settings, ..Default::default() }),
             agent_lane: Mutex::new(()), approvals: Mutex::default(), answered: Condvar::new(),
-            session: Mutex::new(None), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1), talks: AtomicU64::new(0),
+            session: Mutex::new(None), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1), talks: AtomicU64::new(0), rehearsal: AtomicBool::new(false),
         });
         let weak = Arc::downgrade(&rt);
         std::thread::Builder::new().name("commands".into()).spawn(move || {
@@ -262,6 +264,12 @@ impl Runtime {
     }
     pub fn listening(&self) -> bool { lock(&self.inner).listening }
 
+    pub fn rehearse(self: &Arc<Self>, on: bool) {
+        if self.rehearsal.swap(on, SeqCst) == on && !on { return; }
+        self.emit(UiEvent::Partial { text: String::new() });
+        self.set_listening(on);
+    }
+
     /// Push-to-talk: listens while the key is down.
     pub fn talk(self: &Arc<Self>, down: bool) {
         if down { self.talks.fetch_add(1, SeqCst); self.set_listening(true); return; }
@@ -341,6 +349,15 @@ impl Runtime {
 
     /// Called from one dedicated thread, never from an audio thread.
     pub fn on_voice(self: &Arc<Self>, e: VoiceEvent) {
+        if self.rehearsal.load(SeqCst) {
+            match e {
+                VoiceEvent::Level { rms } => self.emit(UiEvent::Level { rms }),
+                VoiceEvent::Partial { text, .. } | VoiceEvent::Final { text, .. } => self.emit(UiEvent::Partial { text }),
+                VoiceEvent::Error { message } => { self.say("notice", &format!("Voice: {message}")); }
+                _ => {}
+            }
+            return;
+        }
         match e {
             VoiceEvent::Level { rms } => self.emit(UiEvent::Level { rms }),
             VoiceEvent::Ready => {}
@@ -820,6 +837,7 @@ impl Runtime {
                 let _ = self.store.add_task(&turn.request, if r.is_ok() { "completed" } else { "failed" });
                 match r {
                     Ok(()) => { self.set_state(TaskState::Executing); self.set_state(TaskState::Completed) }
+                    Err(m) if m.contains("/login") => self.fail("Claude Code is not signed in. Open Settings, General, and select Set up Claude."),
                     Err(m) => self.fail(&format!("Claude: {m}")),
                 }
             }

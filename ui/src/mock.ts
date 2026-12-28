@@ -3,6 +3,7 @@ import type { Commands, Settings, Snapshot, Step, UiEvent } from './ipc'
 
 const q = new URLSearchParams(location.search)
 const scene = q.get('s')
+let models = q.get('models') ?? 'done'
 const on = new Set<(e: UiEvent) => void>()
 const emit = (e: UiEvent) => on.forEach((f) => f(e))
 
@@ -10,7 +11,7 @@ const settings: Settings = {
   theme: q.get('theme') ?? 'system', mode: 'execute', model: q.get('model') ?? 'claude-opus-5-6', provider: q.get('provider') ?? 'claude_code',
   shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', listen_shortcut: 'Ctrl+Alt+S', listen_mode: q.get('listen') ?? 'toggle', voice_enabled: true, speak_replies: true, screen_capture: true, listen_on_open: true,
   voice: { model_dir: '', input_device: null, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, voice_rate: 1.1 },
-  blocked_apps: ['1password', 'bitwarden', 'keepass'], private_apps: ['1password', 'bitwarden', 'keepass', 'protonpass'],
+  blocked_apps: ['1password', 'bitwarden', 'keepass'], private_apps: ['1password', 'bitwarden', 'keepass', 'protonpass'], onboarded: true,
 }
 const steps: Step[] = [
   { id: 2, label: 'Open Notepad', status: 'done', detail: null, ms: 412, tier: 1 },
@@ -61,7 +62,10 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   recent_tasks: () => (q.has('fresh') ? [] : ['Open Calculator', 'Find the cheapest flight from Delhi to Mumbai on Friday', 'Volume 30']),
   check_shortcut: ({ keys }) => { if (keys === 'Ctrl+S') throw `${keys} is used inside many apps and would stop working there. Add Alt or Shift.` },
   shortcut_status: () => ({ open: true, listen: !q.has('taken'), stop: true }),
-  quit: () => {},
+  quit: () => {}, claude_sign_in: () => {}, install_claude: () => {}, open_page: () => {}, open_setup: () => {}, finish_setup: () => { document.title = 'finished' }, rehearse: ({ on: go }) => { if (go) setTimeout(() => emit({ type: 'partial', text: 'open calculator' }), 300) },
+  claude_status: () => q.has('noclaude') ? { version: null, sign_in: { signed_in: false, method: null, plan: null } } : { version: '2.1.358 (Claude Code)', sign_in: q.has('out') ? { signed_in: false, method: 'none', plan: null } : { signed_in: true, method: 'claude.ai', plan: 'pro' } },
+  setup_status: () => ({ required_bytes: models === 'none' ? 515315391 : 0, optional_bytes: models === 'none' ? 475271763 : 0, download: { active: models === 'busy', done: 310e6, total: 990587154, doing: 'Downloading', error: null }, voice: { ready: models === 'done', model: null, error: null } }),
+  download_models: () => { models = 'busy'; setTimeout(() => { models = 'done' }, 2500) }, cancel_download: () => { models = 'none' },
   set_bar_size: () => {}, hide_bar: () => { document.title = 'hidden' }, open_settings: () => {},
   save_settings: ({ settings }) => emit({ type: 'settings', settings }),
   memory_list: ({ kind }) => memory.filter((x) => x.kind === kind),
