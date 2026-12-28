@@ -199,9 +199,20 @@ pub fn focus(h: HWND, permit: &Permit) -> Result<bool> {
         // Windows only lets the process that sent the last input take the foreground; an empty event qualifies.
         crate::input::nudge();
         let _ = unsafe { SetForegroundWindow(h) };
-        if crate::poll(Duration::from_millis(250), || foreground() == h && !minimized(h)) { return Ok(true); }
+        if crate::poll(Duration::from_millis(250), || foreground() == h && !minimized(h)) { wake(h); return Ok(true); }
     }
     Ok(false)
+}
+
+/// Browsers and Electron apps, whose pages Chromium draws.
+pub fn is_chromium(h: HWND) -> bool { class(h).starts_with("Chrome_WidgetWin") }
+
+/// Chromium neither draws nor describes a page while its window is covered, and one that opened behind others can
+/// stay blank even after it came to the front. Changing nothing about its frame makes it look again.
+pub fn wake(h: HWND) {
+    if is_chromium(h) {
+        let _ = unsafe { SetWindowPos(h, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_ASYNCWINDOWPOS) };
+    }
 }
 
 pub fn work_area(h: HWND) -> Result<Rect> {

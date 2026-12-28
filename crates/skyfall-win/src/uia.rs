@@ -329,9 +329,11 @@ impl State {
         // Browsers and Electron apps build their page tree only after the first question, and slowly on a busy computer.
         // Some have none at all, so a window is waited for only so often.
         let waits = self.waits.entry(hwnd).or_insert(3);
-        let web = *waits > 0 && win::class(win::hwnd(hwnd)).starts_with("Chrome_WidgetWin");
+        let web = *waits > 0 && win::is_chromium(win::hwnd(hwnd));
         if web { *waits -= 1; }
         let page = |v: &[Row]| v.iter().position(|e| e.0.role == "document").is_some_and(|i| v.get(i + 1).is_some_and(|n| n.0.depth > v[i].0.depth));
+        // Someone else may have brought it to the front.
+        if web && !page(&r) && win::foreground() == win::hwnd(hwnd) { win::wake(win::hwnd(hwnd)); }
         while web && !page(&r) && start.elapsed() < PAGE_BUDGET {
             std::thread::sleep(Duration::from_millis(60));
             r = self.walk(hwnd, Instant::now() + INSPECT_BUDGET)?;

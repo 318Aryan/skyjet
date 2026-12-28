@@ -138,11 +138,12 @@ pub fn hotkey(names: &[String], permit: &Permit) -> Result<()> {
     let mut vks: Vec<u16> = vec![];
     for n in names { for vk in keys_for(n)? { if !vks.contains(&vk) { vks.push(vk); } } }
     ensure!(!vks.is_empty(), "no keys given");
-    key_target()?;
+    let target = key_target()?;
     wait_for_free_modifiers(permit)?;
     let _guard = Release;
     for vk in &vks { down(*vk, permit)?; }
     vks.iter().rev().for_each(|vk| up(*vk));
+    handled(target);
     Ok(())
 }
 
@@ -184,6 +185,13 @@ fn settle(target: HWND) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Lets the app act on a key or click, so that whoever looks next does not see the state from before it.
+fn handled(target: HWND) {
+    std::thread::sleep(Duration::from_millis(1));
+    // The input went out either way; a busy or closed app is no failure of it.
+    let _ = settle(target);
 }
 
 /// Splits text into runs of at most `max` characters that also end after Enter or Tab, which may move the focus.
@@ -263,6 +271,7 @@ pub fn click(x: i32, y: i32, button: MouseButton, count: u8, permit: &Permit) ->
         down(vk, permit)?;
         up(vk);
     }
+    handled(window_at(x, y));
     Ok(())
 }
 

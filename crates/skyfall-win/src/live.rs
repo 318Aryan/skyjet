@@ -2,6 +2,7 @@
 //! Run with: cargo test -p skyfall-win live -- --ignored --test-threads=1
 use super::*;
 use std::{path::PathBuf, process::{Child, Command}};
+use ::windows::{Win32::UI::WindowsAndMessaging::*, core::w};
 
 const S: Duration = Duration::from_secs(1);
 
@@ -518,4 +519,69 @@ fn the_model_follows_the_front_window() {
     r.run(keys("ctrl+s"));
     drop(n);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A plain window of our own over the whole main screen, which leaves the keyboard where it is.
+struct Cover(i64);
+impl Cover {
+    fn new() -> Self {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || unsafe {
+            let m = shot::monitors().into_iter().find(|m| m.primary).unwrap().rect;
+            let h = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, w!("STATIC"), w!("skyfall test cover"), WS_POPUP, m.x, m.y, m.w, m.h, None, None, None, None).unwrap();
+            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+            tx.send(win::id(h)).unwrap();
+            let mut msg = MSG::default();
+            while IsWindow(Some(h)).as_bool() && GetMessageW(&mut msg, None, 0, 0).0 > 0 { DispatchMessageW(&msg); }
+        });
+        Self(rx.recv().unwrap())
+    }
+}
+impl Drop for Cover {
+    fn drop(&mut self) { let _ = unsafe { PostMessageW(Some(win::hwnd(self.0)), WM_CLOSE, Default::default(), Default::default()) }; }
+}
+
+#[test]
+#[ignore = "only a part of the next one"]
+fn nudge_from_another_process() { input::nudge(); }
+
+#[test]
+#[ignore = "opens Edge behind a window of its own"]
+fn a_page_opened_behind_others_appears() {
+    let r = Rig::new();
+    let mut shown = [0, 0];
+    for by_focus in [true, false, true, false, true, false] {
+        let dir = scratch("behind");
+        let cover = Cover::new();
+        // For a while after an input, Windows lets no app but the one that got or sent it open in front.
+        assert!(Command::new(std::env::current_exe().unwrap()).args(["--ignored", "live::nudge_from_another_process"]).stdout(std::process::Stdio::null()).status().unwrap().success());
+        let e = edge(&dir, PAGE);
+        let h = win::hwnd(e.0);
+        std::thread::sleep(S);
+        let drawn = || win::children(h).into_iter().any(|c| win::class(c) == "Chrome_RenderWidgetHostHWND");
+        println!("covered: page drawn {}, Edge in front {}", drawn(), win::foreground() == h);
+        // Now and then Edge draws before it is covered, which shows nothing.
+        if drawn() { continue; }
+        let _ = unsafe { SetWindowPos(win::hwnd(cover.0), Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+        let t = Instant::now();
+        if by_focus {
+            r.focus(e.0);
+            assert!(poll(2 * S, drawn), "focusing left the page blank");
+            println!("drawn {:?} after focusing", t.elapsed());
+        } else {
+            // Brought to the front by somebody else.
+            input::nudge();
+            let _ = unsafe { SetForegroundWindow(h) };
+            std::thread::sleep(S);
+            println!("in front {}, page drawn without help {}", win::foreground() == h, drawn());
+        }
+        let t = Instant::now();
+        let all = r.d.inspect(e.0).unwrap();
+        println!("read in {:?}", t.elapsed());
+        assert!(all.iter().any(|x| x.name == "Press me"), "the page is missing: {all:#?}");
+        shown[by_focus as usize] += 1;
+        drop(e);
+        poll(5 * S, || std::fs::remove_dir_all(&dir).is_ok());
+    }
+    assert!(shown.iter().all(|n| *n > 0), "Edge did not open behind often enough: {shown:?}");
 }
