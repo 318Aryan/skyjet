@@ -95,6 +95,8 @@ fn front_of(all: &[WindowInfo]) -> Option<&WindowInfo> {
 }
 
 impl State {
+    fn new() -> Self { Self { asked: None, private: None, allowed: 0, waiting: 0, running: false, version: 1, windows: Track::new(1), front: None, failed: None, dirty: None, touched: None } }
+
     /// The front window, if it may be read.
     fn target(&self, all: &[WindowInfo]) -> Option<i64> {
         front_of(all).filter(|w| match &self.private { Some(p) => !is_private(&w.app, p), None => w.hwnd == self.allowed }).map(|w| w.hwnd)
@@ -106,9 +108,9 @@ impl State {
     }
 
     /// When to read next; None if there is no need.
-    fn due(&self) -> Option<Instant> {
-        let Some(f) = &self.front else { return Some(Instant::now()) };
-        if self.waiting > 0 && self.current(f.hwnd).is_none() { return Some(Instant::now()); }
+    fn due(&self, now: Instant) -> Option<Instant> {
+        let Some(f) = &self.front else { return Some(now) };
+        if self.waiting > 0 && self.current(f.hwnd).is_none() { return Some(now); }
         let wanted = match self.dirty { Some((first, last)) => (last + QUIET).min(first + RESTLESS), None if f.speaks => f.done + RECHECK, None => return None };
         // At most about a tenth of the time goes into reading, however restless the window is.
         Some(wanted.max(f.done + (f.done - f.started) * 9))
@@ -130,8 +132,7 @@ impl Drop for Touched<'_> {
 
 impl Scene {
     pub fn new(book: Book) -> Self {
-        let state = State { asked: None, private: None, allowed: 0, waiting: 0, running: false, version: 1, windows: Track::new(1), front: None, failed: None, dirty: None, touched: None };
-        Self(Arc::new(Shared { state: Mutex::new(state), news: Condvar::new(), uia: Uia::new(book) }))
+        Self(Arc::new(Shared { state: Mutex::new(State::new()), news: Condvar::new(), uia: Uia::new(book) }))
     }
 
     fn ask(&self, s: &mut State) {
@@ -238,7 +239,7 @@ fn keep(shared: &Arc<Shared>) {
             s = shared.lock();
         }
         let now = Instant::now();
-        let due = following.and_then(|h| Some((h, s.due()?)));
+        let due = following.and_then(|h| Some((h, s.due(now)?)));
         if let Some((h, _)) = due.filter(|d| d.1 <= now) {
             s.dirty = None;
             drop(s);
@@ -286,6 +287,20 @@ mod tests {
         assert_eq!(t.since(3), (vec![], vec![], vec![]));
         assert!(put(&mut t, 4, (100..1200).map(|i| (i, "x")).collect()) && put(&mut t, 5, list(&[(7, "z")])));
         assert_eq!((t.began, t.since(4)), (5, (vec![&(7, "z")], vec![], vec![])), "too many to list");
+    }
+
+    #[test]
+    fn a_window_is_read_at_once_when_unread_or_asked_for_and_otherwise_rarely() {
+        let mut s = State::new();
+        let now = Instant::now();
+        assert_eq!(s.due(now), Some(now), "never read: due now, not a moment later");
+        s.front = Some(Front { hwnd: 1, rows: Track::new(2), started: now - ms(20), done: now - ms(10), speaks: false });
+        assert!(s.due(now).is_none() && s.current(1).is_some(), "still, and just read");
+        s.touched = Some(now);
+        s.dirty = Some((now, now));
+        assert!(s.current(1).is_none() && s.due(now).unwrap() == now + ms(80), "nobody waits, so at most a tenth of the time");
+        s.waiting = 1;
+        assert_eq!(s.due(now), Some(now));
     }
 
     #[test]
