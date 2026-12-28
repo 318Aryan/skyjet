@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { accelerator, armed, initial, reduce, summary, swell, target, toCss, turns, visible } from './logic'
+import { accelerator, armed, initial, reduce, summary, swell, target, toCss, ms, turns, visible } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null, tier: 1 } as const
@@ -80,3 +80,5 @@ test('the voice line rises faster than it falls and settles', () => {
   for (let i = 0; i < 60; i++) v = swell(v, 0, 33)
   expect(v).toBeLessThan(0.004)
 })
+
+test('a very short time is not shown as nothing', () => expect([0.003, 0, 12.4, 1446].map(ms)).toEqual(['under 1 ms', '0 ms', '12 ms', '1.4 s']))

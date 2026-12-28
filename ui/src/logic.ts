@@ -79,7 +79,7 @@ export function accelerator(e: Keys): string | null {
     .filter(Boolean).join('+')
 }
 
-export const ms = (n: number) => (n < 1000 ? `${Math.round(n)} ms` : `${(n / 1000).toFixed(1)} s`)
+export const ms = (n: number) => (n > 0 && n < 1 ? 'under 1 ms' : n < 1000 ? `${Math.round(n)} ms` : `${(n / 1000).toFixed(1)} s`)
 
 const TARGETS: [RegExp, number][] = [[/partial/, 300], [/shortcut|hotkey/, 50], [/intent/, 100], [/dispatch/, 100], [/stop/, 100]]
 export const target = (metric: string) => TARGETS.find(([re]) => re.test(metric))?.[1] ?? null

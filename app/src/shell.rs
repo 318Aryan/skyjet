@@ -146,7 +146,8 @@ fn bar(app: &AppHandle) -> Option<WebviewWindow> { app.get_webview_window("bar")
 pub fn bar_visible(app: &AppHandle) -> bool { bar(app).is_some_and(|b| b.is_visible().unwrap_or(false)) }
 
 fn toggle_bar(app: &AppHandle) {
-    match bar(app) { Some(b) if b.is_visible().unwrap_or(false) => hide_bar(app), _ => show_bar(app) }
+    // A bar the talk key brought up does not have the keyboard yet: give it that before hiding it.
+    if bar_visible(app) && !app.state::<App>().summoned.load(Relaxed) { hide_bar(app) } else { show_bar(app) }
 }
 
 /// Shows or hides the bar natively: Tauri's own `show` always takes the keyboard.

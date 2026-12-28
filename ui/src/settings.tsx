@@ -335,7 +335,7 @@ function Diagnostics({ settings, run }: Props) {
               const t = target(m.name)
               const over = (n: number) => t !== null && n >= t
               const cell = (n: number) => <td className={over(n) ? 'bad' : ''}>{ms(n)}{over(n) && <span className="sr"> over target</span>}</td>
-              return <tr key={m.name}><th scope="row">{m.name.replace(/_/g, ' ')}</th>{cell(m.p50_ms)}{cell(m.p95_ms)}{cell(m.p99_ms)}<td>{t ? `under ${t} ms` : 'none'}</td><td>{m.count}</td></tr>
+              return <tr key={m.name}><th scope="row">{m.name.replace(/[_.]/g, ' ')}</th>{cell(m.p50_ms)}{cell(m.p95_ms)}{cell(m.p99_ms)}<td>{t ? `under ${t} ms` : 'none'}</td><td>{m.count}</td></tr>
             })}</tbody>
           </table>
         ) : <p className="hint">Nothing measured yet. Give Skyfall a command, then refresh.</p>}
