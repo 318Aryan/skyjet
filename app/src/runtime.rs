@@ -25,7 +25,7 @@ const HANDS_OFF: Duration = Duration::from_secs(1);
 /// Marks that show the user something go away after this long.
 const POINT: Duration = Duration::from_secs(45);
 /// Browsers describe the new place about 0.6 s after scrolling. Nothing new by the end of the second wait means that nothing moved.
-const GLIDE: (Duration, Duration) = (Duration::from_millis(500), Duration::from_millis(700));
+const GLIDE: (Duration, Duration, Duration) = (Duration::from_millis(500), Duration::from_millis(700), Duration::from_millis(250));
 /// Resume a task paused by speech that never became a command.
 const HOLD: Duration = Duration::from_secs(5);
 /// The microphone stays open this long after the talk key is released.
@@ -1256,7 +1256,12 @@ impl Runtime {
         let results = json!({"results": results, "not_run": skipped, "front_window": front});
         let scrolled = actions.iter().any(|a| matches!(a, Action::Scroll { .. }));
         if scrolled { std::thread::sleep(GLIDE.0); }
-        let news = self.news(if scrolled { GLIDE.1 } else { Duration::ZERO }, NEXT_LOOKS, Duration::from_secs(3)).unwrap_or_default();
+        let mut news = self.news(if scrolled { GLIDE.1 } else { Duration::ZERO }, NEXT_LOOKS, Duration::from_secs(3)).unwrap_or_default();
+        // The first change may be a place it only glides past.
+        if scrolled && !news.is_empty() {
+            std::thread::sleep(GLIDE.2);
+            news += &self.news(Duration::ZERO, NEXT_LOOKS, Duration::from_secs(3)).unwrap_or_default();
+        }
         let more = scrolled && lock(&self.inner).elements.as_ref().is_some_and(|(_, els)| els.iter().any(|e| e.role == "document" && e.value.as_ref().is_some_and(|v| v.ends_with(skyfall_core::MORE_BELOW))));
         let more = if more { "The page still continues below.\n" } else if scrolled && news.is_empty() { "Nothing new came into view.\n" } else { "" };
         Ok(vec![json!({"type": "text", "text": format!("{results}\n{more}{news}").trim_end()})])
