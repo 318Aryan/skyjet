@@ -2,7 +2,8 @@
 
 ## Shape
 
-One process, `skyfall.exe`, plus a Claude Code child process only while a reasoning task needs one.
+One process, `skyfall.exe`, plus a Claude Code or Codex child process while the AI is needed. Which one depends on the
+provider chosen in Settings.
 
 ```
  mic ─► skyfall-voice ─► VoiceEvent ─┐
@@ -10,7 +11,7 @@ One process, `skyfall.exe`, plus a Claude Code child process only while a reason
  text ──────────────────────────► runtime ──► skyfall-brain (Tier 1 + 2, local)
                                      │              │ Escalate
                                      │              ▼
-                                     │         Claude Code CLI ──stdio MCP──► skyfall.exe --mcp
+                                     │         Claude Code / Codex ─stdio MCP─► skyfall.exe --mcp
                                      │                                             │ named pipe
                                      ▼                                             ▼
                               policy::judge ◄───────────────── every tool call ────┘
@@ -46,6 +47,16 @@ One process, `skyfall.exe`, plus a Claude Code child process only while a reason
 - **Freeze first, decide after.** The start of any voice silently freezes the running task. Words turn that into an
   interruption; a cough or a rejected sound lets the task continue. After three needless freezes within 20 s
   (a television, a crowded room) Skyfall waits for words before it freezes again.
+- **The AI sees the front window without asking.** `skyfall-win` follows the front window through UI Automation events and
+  keeps its controls under lasting ids. The first message to the AI carries them, and each result carries only what
+  changed, which saves a round trip on most steps. It stops 30 s after the last question. Private apps are never read.
+- **Judged again at the last moment.** If time passed since the target was looked up, or a control was read anew, the
+  target is looked up and judged once more right before the input. If it is something else now, the step is refused.
+- **Enter is a decision.** A line break or Enter sends, submits or starts programs in most places, so the AI may press it
+  without a question only where it is known to be harmless.
+- **The hand on the mouse wins.** Raw input tells real input from Skyfall's own. Touching the mouse or keyboard pauses the AI
+  at once, and it goes on from the current screen a second after the last touch.
+- **Text only.** Skyfall never speaks. A finished task shows a tick; words appear only for answers, questions and problems.
 - **Synchronous desktop trait.** Windows calls block, so they run on worker threads and never on audio or UI threads.
 
 ## Known limits
@@ -53,7 +64,7 @@ One process, `skyfall.exe`, plus a Claude Code child process only while a reason
 - An unelevated process cannot control elevated windows, the UAC prompt or the lock screen (Windows UIPI).
 - Risk detection for clicks relies on accessible names. Unnamed controls ask instead of assuming.
 - UI Automation can hang on a hung app; calls carry timeouts.
-- Claude replies take seconds, not milliseconds. Tier 1 exists so that common commands never wait for it.
+- AI steps take about a second each, not milliseconds. Tier 1 exists so that common commands never wait for them.
 
 ## Reference projects
 

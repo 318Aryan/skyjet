@@ -31,8 +31,10 @@ What works today. Anything planned or known to be weak is listed at the end, and
 
 ## Staying in control
 
+- **Take over any time:** touch the mouse or keyboard and Skyfall lets go; it carries on a second after you stop.
 - **Emergency stop** (`Ctrl+Alt+Backspace`) runs on its own thread and works when the rest of Skyfall is stuck.
-- Pause, resume and stop by button or voice. Approval before sending, buying, deleting for good and similar actions.
+- Pause, resume and stop by button or voice. Approval before sending, buying, deleting for good and similar actions, with
+  the full text shown before it is typed anywhere it could be sent.
 - Marks that show you where to click stay until the window changes.
 - Private apps are blacked out of screenshots; blocked apps are never touched. A log lists every action.
 - **Shortcuts are checked before they are saved:** against each other, Windows, common in-app keys and other running apps.

@@ -8,10 +8,13 @@ Windows 11. Yours will differ.
 1. You speak or type. Speech becomes text on your PC, and the text is refined several times a second while you talk.
 2. The local engine looks for a command it knows. If it finds one, it acts. No model or internet is involved.
    A sentence can hold several: each clear, easily undone command starts while you are still talking.
-3. What is left goes to Claude or ChatGPT, together with a note of what is already done. It asks Skyfall for one step at a time: read this window, press this button.
+3. What is left goes to Claude or ChatGPT, together with a note of what is already done, the titles of your
+   open windows and the contents of the one in front (never of a private app). It asks Skyfall for steps: press this button, fill in this field.
+   Each answer tells it only what changed on the screen, so it rarely has to look again.
 4. Before **every** step, from any source, fixed rules decide: allow, ask you first, or refuse. Then the stop switch is checked, and
    Windows is told to act.
-5. Skyfall checks what changed. If it could not confirm a step, it says "Not confirmed" instead of "Done".
+5. Skyfall checks what changed. A finished task shows a tick, or "Done, not confirmed" if a step could not be checked. Answers and
+   questions appear as text; Skyfall never speaks.
 
 ## Voice engine
 
@@ -58,8 +61,10 @@ also works for pages in Chrome and Edge, and falls back to mouse and keyboard in
 | Skyfall… | Examples |
 |---|---|
 | **does it** | Open and switch apps, type, scroll, click ordinary buttons, change the volume, create folders |
-| **asks you first** | Buttons that send, post, buy, pay, delete, install or confirm; system settings; terminals; links that look disguised |
+| **asks you first** | Buttons that send, post, buy, pay, delete, install or confirm; Enter and line breaks wherever they could send or submit; system settings; terminals; links that look disguised |
 | **refuses** | Acting in apps you blocked, clicking its own approval button |
+
+Touching the mouse or keyboard takes control back at once; Skyfall carries on about a second after you stop.
 
 The emergency stop has its own thread and its own key, takes no locks, and ends Claude at once.
 
@@ -69,7 +74,7 @@ The emergency stop has its own thread and its own key, takes no locks, and ends 
 
 ## What it costs
 
-Skyfall itself, everyday commands, and speech recognition are free. Only the AI costs money.
+Skyfall itself, everyday commands and speech recognition are free. Only the AI costs money.
 
 @@COSTS@@
 
@@ -80,7 +85,8 @@ million tokens: Haiku 5.5 $0.10 in and $0.50 out, Sonnet 5.6 $2 and $10, Opus 5.
 ## Limits you should know
 
 **Understanding**
-- Nearby talk can be taken as a request while the microphone is on, and then goes to Claude as text. Hold to talk avoids this.
+- Nearby talk can be taken as a request while the microphone is on, and then goes to the AI as text. Hold to talk or a voice profile avoids
+  this. Without a voice profile no voice can approve a step.
 - Without echo cancellation in the PC's audio driver, speaking over loud speakers is often missed.
 - Hindi and Hinglish work for common commands, not for free conversation. No native Hindi speaker has reviewed the test phrases.
 - Muffled speech and rooms with several speakers are the weakest cases. See [BENCHMARKS.md](../BENCHMARKS.md).
