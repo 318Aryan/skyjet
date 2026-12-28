@@ -12,7 +12,8 @@ What works today. Anything planned or known to be weak is listed at the end, and
 
 - **From any app:** press `Ctrl+Alt+S` to start listening and again to stop, or switch to hold-to-talk in Settings. The app you
   are using keeps the keyboard. If the bar was hidden it appears, and leaves again when nothing is happening.
-- **Words appear as you speak.** Say "open YouTube and then…" and YouTube opens while you are still talking, because it is
+- **An orb, not a window.** It moves with your voice, opens into a small bar under the pointer and closes by itself. What Skyfall has to say appears in a card below it and leaves once you had time to read it.
+- **Words appear as you speak, and commands run at once.** A short pause after "open YouTube" is enough. Say "open YouTube and then…" and YouTube opens while you are still talking, because it is
   clear and easily undone. The rest of the sentence goes on from there, to the AI if it needs one.
 - **Actions, not chat:** a finished task shows a tick. Answers, questions and problems appear as text. Skyfall never speaks.
 - **Everyday speech:** filler words, restarts ("open Chrome, no, Edge"), common mishearings, Hinglish and Devanagari.

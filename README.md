@@ -6,7 +6,7 @@ Everyday commands ("open Calculator", "volume 30", "snap this left") run on your
 tasks ("find last month's invoices and put them in one folder") go to Claude or ChatGPT, which works through a small set of checked actions
 that you can watch, approve and stop.
 
-![The Skyfall bar while idle, listening and working](docs/screens/bar.png)
+![The orb at rest and while you speak, and opened under the pointer](docs/screens/bar.png)
 
 > Skyfall is young software that clicks and types on a real computer. Watch it when something matters, and remember the emergency
 > stop: `Ctrl+Alt+Backspace`.
@@ -64,15 +64,17 @@ Skyfall never sees your passwords or sign-in tokens. It is an independent projec
 | To do this | Use |
 |---|---|
 | Talk from any app | `Ctrl+Alt+S`: press on and off, or hold (you choose) |
-| Show or hide the bar | `Ctrl+Alt+Space` |
+| Show or hide the orb | `Ctrl+Alt+Space` |
 | **Stop everything** | `Ctrl+Alt+Backspace` |
 | Interrupt by voice | Just speak. "Stop", "wait" and "ruko" act on their own |
-| Settings, quit | The buttons in the open panel, or right-click the tray icon |
+| Microphone, stop, settings | Point at the orb: it opens, and closes again 2.5 s after you leave |
+| Type instead | Turn on "Text box" in Settings, General |
+| Quit | Right-click the tray icon |
 
 If another app already uses the talk keys, Skyfall picks free ones and tells you. Things to try: "open Notepad and type hello",
 "Chrome kholo", "work out 47 times 89 in Calculator", "what is on my screen?"
 
-![The open panel, with each request, its steps and its result](docs/screens/panel.png)
+![Skyfall says something, asks before a risky step, and asks what you mean](docs/screens/panel.png)
 ![First-launch setup](docs/screens/setup.png)
 
 ## What stays on your PC
