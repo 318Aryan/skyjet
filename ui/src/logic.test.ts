@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { accelerator, armed, ending, initial, lengthy, reduce, summary, swell, target, toCss, ms, turns, visible, resets } from './logic'
+import { accelerator, armed, ending, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null, tier: 1 } as const
@@ -67,11 +67,7 @@ test('each request keeps its own steps and replies in order', () => {
   expect(t.map((x) => [x.ask, x.items.map((i) => ('steps' in i ? i.steps.map((y) => y.id) : i.message.id))])).toEqual([[null, [1]], ['2', [[3, 4], 5, [6]]], ['7', [[8]]]])
 })
 
-test('the folded activity row never hides a problem', () => {
-  const s = (id: number, status: 'done' | 'failed' | 'unverified') => ({ id, label: '', status, detail: null, ms: null, tier: 1 })
-  expect(summary([s(1, 'done')])).toBe('1 step')
-  expect(summary([s(1, 'done'), s(2, 'failed'), s(3, 'unverified')])).toBe('3 steps, 1 failed, 1 not confirmed')
-})
+test('a message stays long enough to read, but not for ever', () => expect(['Done', 'x'.repeat(200), 'x'.repeat(5000)].map(reading)).toEqual([3220, 14_000, 30_000]))
 
 test('the voice line rises faster than it falls and settles', () => {
   expect(swell(0, 1, 33)).toBeGreaterThan(0.5)

@@ -63,15 +63,6 @@ export const STATUS: Record<StepStatus, string> = {
 }
 export const Keys = ({ keys }: { keys: string }) => <span className="combo">{plain(keys).split('+').map((k) => <kbd key={k}>{k}</kbd>)}</span>
 
-const MEANING: Record<Mode, string> = { ask: 'Answers, never acts', guide: 'Points at the screen, you click', execute: 'Does it for you', workflow: 'Repeats steps you saved' }
-export function ModePicker({ value, onChange }: { value: Mode; onChange: (m: Mode) => void }) {
-  return (
-    <select aria-label="Mode" value={value} onChange={(e) => onChange(e.target.value as Mode)}>
-      <button>{MODES.find(([m]) => m === value)?.[1]}</button>
-      {MODES.map(([m, name]) => <option key={m} value={m}><span className="pick">{name}</span><small> {MEANING[m]}</small></option>)}
-    </select>
-  )
-}
 export const MODES: [Mode, string][] = [['ask', 'Ask'], ['guide', 'Guide'], ['execute', 'Execute'], ['workflow', 'Workflow']]
 
 export function Segment<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {

@@ -28,6 +28,9 @@ const HUSH: f32 = 0.04;
 const FAINT: usize = 8;
 /// This far into a pause a closed sentence gets the second look that lets it end early.
 const CONFIRM_MS: u64 = 260;
+/// Frames of quiet (160 ms) after which the runtime may act on words that could still go on ("open YouTube" + "Music").
+/// Longer than the gaps inside and between words of fluent speech.
+const PAUSE: usize = 5;
 /// A pause after this much audio settles the words so far, for the Final too.
 const SETTLE: usize = 16 * 5_000;
 /// Up to this length a drop in loudness is worth a reading of the whole utterance, which then becomes the Final.
@@ -396,7 +399,8 @@ impl Pipeline {
             None if self.turn.active() => {
                 self.heard.extend_from_slice(f);
                 self.peak = self.peak.max(level);
-                self.hush = if level < self.peak * HUSH { self.hush + 1 } else { 0 };
+                self.hush = if level < self.peak * HUSH || !voice { self.hush + 1 } else { 0 };
+                if self.hush == PAUSE && let Some(h) = self.seen.clone() && self.sure(&h) { self.tell(h.text, true, at) }
                 if voice { self.voiced += 1; self.confirmed = false; if self.hush == 0 { self.seen = None } }
                 let paused = self.voice && !voice;
                 let short = self.heard.len() - self.fixed.settled.1 < SHORT;
@@ -441,9 +445,14 @@ impl Pipeline {
         let rest = if self.voiced < 30 { 1.2 } else { 2.0 };
         self.next_look = self.heard.len() + LOOK_EVERY.max((began.elapsed().as_secs_f32() * rest * asr::RATE as f32) as usize);
         if over { self.seen = Some(whole.clone()) }
-        if whole.confidence < 0.45 && !only_stop(&whole.text) || whole.confidence < 0.35 || whole.text.is_empty() || slip { return }
+        if !self.sure(&whole) || slip { return }
         // The same words again are news too: the runtime acts on what two readings in a row agree on.
         let text = whole.text;
+        self.tell(text, false, at)
+    }
+    fn sure(&self, h: &Hypothesis) -> bool { !h.text.is_empty() && h.confidence >= if only_stop(&h.text) { 0.35 } else { 0.45 } }
+
+    fn tell(&mut self, text: String, paused: bool, at: Instant) {
         let (guarded, playback) = self.scene();
         let owner = self.is_owner();
         let sensitivity = self.shared.config.read().unwrap().sensitivity;
@@ -452,7 +461,7 @@ impl Pipeline {
         // may act on a partial, so a stranger's words stay hidden too.
         if owner && (self.turn.interrupted() || !(guarded || playback)) {
             *self.shared.hint.lock().unwrap() = None;
-            (self.emit)(VoiceEvent::Partial { utterance: self.shared.utterance.load(SeqCst), text, audio_lag_ms: ms(at.elapsed()) });
+            (self.emit)(VoiceEvent::Partial { utterance: self.shared.utterance.load(SeqCst), text, audio_lag_ms: ms(at.elapsed()), paused });
         }
     }
 

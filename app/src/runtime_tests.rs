@@ -95,7 +95,7 @@ fn typed_command_acts_locally_without_claude() {
 #[test]
 fn early_action_is_not_repeated_by_the_final_transcript() {
     let r = rig();
-    for t in ["open", "open gmail", "open gmail"] { r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: t.into(), audio_lag_ms: 0.0 }); }
+    for t in ["open", "open gmail", "open gmail"] { r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: t.into(), audio_lag_ms: 0.0, paused: false }); }
     until("early open", || r.acts() == 1);
     r.rt.on_voice(VoiceEvent::Final { utterance: 1, text: "open gmail".into(), confidence: 0.9, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
     std::thread::sleep(Duration::from_millis(60));
@@ -105,6 +105,27 @@ fn early_action_is_not_repeated_by_the_final_transcript() {
     // A new utterance is a new request.
     r.rt.on_voice(VoiceEvent::Final { utterance: 2, text: "open gmail".into(), confidence: 0.9, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
     until("second open", || r.acts() == 2);
+}
+
+#[test]
+fn a_short_pause_is_enough_to_act_on_a_name_that_could_go_on() {
+    let r = rig();
+    let hear = |text: &str, paused| r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: text.into(), audio_lag_ms: 0.0, paused });
+    for _ in 0..3 { hear("open youtube", false); }
+    std::thread::sleep(Duration::from_millis(60));
+    assert_eq!(r.acts(), 0, "it could become YouTube Music");
+    hear("open youtube", true);
+    until("opened in the pause", || r.acts() == 1);
+    // What follows after all runs too, and nothing runs twice.
+    r.rt.on_voice(VoiceEvent::Final { utterance: 1, text: "open youtube and mute".into(), confidence: 0.9, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
+    until("the rest", || r.acts() == 2);
+    std::thread::sleep(Duration::from_millis(60));
+    assert_eq!(r.acts(), 2);
+    for (n, text) in ["search for cats", "type hello", "close this window", "how do i open youtube", "open"].into_iter().enumerate() {
+        r.rt.on_voice(VoiceEvent::Partial { utterance: 2 + n as u64, text: text.into(), audio_lag_ms: 0.0, paused: true });
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(r.acts(), 2, "these wait for the end: {:?}", r.log());
 }
 
 #[test]
@@ -563,7 +584,7 @@ fn codex_reaches_only_skyfalls_tools() {
 }
 
 impl Rig {
-    fn hear(&self, utterance: u64, text: &str) { self.rt.on_voice(VoiceEvent::Partial { utterance, text: text.into(), audio_lag_ms: 0.0 }); }
+    fn hear(&self, utterance: u64, text: &str) { self.rt.on_voice(VoiceEvent::Partial { utterance, text: text.into(), audio_lag_ms: 0.0, paused: false }); }
     fn heard(&self, utterance: u64, text: &str) { self.rt.on_voice(VoiceEvent::Final { utterance, text: text.into(), confidence: 0.9, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false }); }
     fn log(&self) -> Vec<String> { lock(&self.fake.log).iter().map(describe).collect() }
 }
@@ -692,7 +713,7 @@ fn the_users_own_pause_outlasts_talk_and_a_stop_word_without_a_task_pauses_nothi
         "noise" => VoiceEvent::Rejected { utterance, reason: "noise".into() },
         t => VoiceEvent::Final { utterance, text: t.into(), confidence: 0.95, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false },
     });
-    r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: "stop".into(), audio_lag_ms: 0.0 });
+    r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: "stop".into(), audio_lag_ms: 0.0, paused: false });
     assert!(!r.rt.agent_gate.is_paused(), "no task, nothing to pause");
     r.turn();
     hear(2, "interrupt"); hear(2, "pause");
@@ -774,7 +795,7 @@ fn a_task_stays_held_while_the_person_talks_after_touching_the_mouse() {
     r.rt.on_voice(VoiceEvent::Interruption { utterance: 1, latency_ms: 1.0 });
     for _ in 0..15 {
         std::thread::sleep(Duration::from_millis(100));
-        r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: "no wait do not".into(), audio_lag_ms: 0.0 });
+        r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: "no wait do not".into(), audio_lag_ms: 0.0, paused: false });
         assert!(r.rt.agent_gate.is_paused());
     }
 }

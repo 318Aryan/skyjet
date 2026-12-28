@@ -8,7 +8,8 @@ pub enum VoiceEvent {
     /// Neural VAD opened. Not yet proof that the user is talking to us.
     SpeechStart { utterance: u64 },
     /// Streaming hypothesis. `audio_lag_ms` = now minus capture time of the newest sample decoded.
-    Partial { utterance: u64, text: String, audio_lag_ms: f32 },
+    /// `paused`: the voice has stopped for a moment, so the last word is complete.
+    Partial { utterance: u64, text: String, audio_lag_ms: f32, paused: bool },
     /// Real user speech passed every barge-in test while Skyfall was busy.
     Interruption { utterance: u64, latency_ms: f32 },
     Final { utterance: u64, text: String, confidence: f32, alternatives: Vec<String>, since_speech_end_ms: f32, secondary: bool },

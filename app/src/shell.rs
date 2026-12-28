@@ -10,7 +10,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, ShowWindow};
 
 /// Until the page reports its real size. Mirrors `ui/src/bar.tsx`.
-const WIDTH: f64 = 664.0;
+const WIDTH: f64 = 88.0;
 const BAR: f64 = 88.0;
 const SPARE: [&str; 4] = ["Ctrl+Alt+K", "Ctrl+Alt+J", "Ctrl+Shift+Space", "Ctrl+Alt+F9"];
 const LINGER: std::time::Duration = std::time::Duration::from_secs(4);
@@ -136,7 +136,12 @@ pub fn apply_shortcuts(app: &AppHandle, old: &Settings, new: &Settings) -> Resul
         let mut stop = st.stop.lock().unwrap_or_else(|p| p.into_inner());
         if old.stop_shortcut != new.stop_shortcut || stop.is_none() {
             // The old one stays active until the new one is registered.
-            *stop = Some(stop_thread(app, &new.stop_shortcut).with_context(|| format!("{} cannot be used for emergency stop", new.stop_shortcut))?);
+            match stop_thread(app, &new.stop_shortcut) {
+                Ok(t) => *stop = Some(t),
+                // Taken by another app since the start, which was reported then; other settings can still be saved.
+                Err(_) if old.stop_shortcut == new.stop_shortcut => {}
+                Err(e) => return Err(e.context(format!("{} cannot be used for emergency stop", new.stop_shortcut))),
+            }
         }
         Ok(())
     })();
@@ -210,13 +215,19 @@ fn place(app: &AppHandle, b: &WebviewWindow) {
 
 pub fn set_bar_size(app: &AppHandle, width: u32, height: u32) -> Result<()> {
     let b = bar(app).context("no bar")?;
-    let (width, height) = (width.clamp(200, 3000), height.clamp(40, 4000));
+    let (width, height) = (width.clamp(40, 3000), height.clamp(40, 4000));
     b.set_size(PhysicalSize::new(width, height))?;
-    // Dragged low on the screen, a longer bar would hide its buttons below the edge.
+    // Near the right or lower edge the open bar would reach off the screen, so it moves in, and the orb goes back afterwards.
     if let (Some(m), Ok(p)) = (b.current_monitor()?, b.outer_position()) {
+        let st = app.state::<App>();
+        let mut moved = st.moved.lock().unwrap_or_else(|p| p.into_inner());
+        // Dragged since then, the bar stays where it was put.
+        let home = moved.take().filter(|(_, to)| *to == (p.x, p.y)).map_or((p.x, p.y), |(home, _)| home);
         let area = m.work_area();
-        let lowest = (area.position.y + area.size.height as i32 - height as i32).max(area.position.y);
-        if p.y > lowest { b.set_position(PhysicalPosition::new(p.x, lowest))?; }
+        let fit = |at: i32, start: i32, room: u32, size: u32| at.min((start + room as i32 - size as i32).max(start));
+        let to = (fit(home.0, area.position.x, area.size.width, width), fit(home.1, area.position.y, area.size.height, height));
+        if to != (p.x, p.y) { b.set_position(PhysicalPosition::new(to.0, to.1))?; }
+        if to != home { *moved = Some((home, to)); }
     }
     Ok(())
 }

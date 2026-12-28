@@ -109,7 +109,7 @@ function Shortcuts({ settings, save, run }: Props) {
       <section>
         <Shortcut which="listen" label="Talk to Skyfall" hint={hold ? 'Hold while you speak, let go when you finish.' : 'Press to start listening, press again to stop.'} value={listen_shortcut} active={active?.listen} onChange={(v) => save({ listen_shortcut: v })} />
         <Field label="How it works"><Segment label="How it works" value={listen_mode} options={[['toggle', 'Press on, press off'], ['hold', 'Hold to talk']]} onChange={(v) => save({ listen_mode: v })} /></Field>
-        <Shortcut which="open" label="Show or hide the bar" hint="Brings Skyfall up ready for typing." value={shortcut} active={active?.open} onChange={(v) => save({ shortcut: v })} />
+        <Shortcut which="open" label="Show or hide the bar" hint="Shows the orb, or hides it." value={shortcut} active={active?.open} onChange={(v) => save({ shortcut: v })} />
       </section>
       <section>
         <Shortcut which="stop" label="Emergency stop" hint="Stops every action at once. It runs on its own, so it works even if the rest of Skyfall is stuck." value={stop_shortcut} active={active?.stop} onChange={(v) => save({ stop_shortcut: v })} />
@@ -124,6 +124,8 @@ function General({ settings, save, run }: Props) {
       <section>
         <Field label="Theme"><Segment label="Theme" value={settings.theme} options={[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => save({ theme })} /></Field>
         <Field label="Mode" hint="Ask answers. Guide points at the screen. Execute acts. Workflow repeats saved steps."><Segment label="Mode" value={settings.mode} options={MODES} onChange={(mode) => save({ mode })} /></Field>
+        <Switch label="Text box" hint="Lets you type to Skyfall in the bar as well as talk." checked={settings.typing} onChange={(typing) => save({ typing })} />
+        <Field label="New conversation" hint="Skyfall forgets what you talked about so far."><button onClick={() => run(call('new_conversation'))}>Start new</button></Field>
       </section>
       <section>
         <Field label="First-launch setup" hint="Go through voice, AI and shortcuts again."><button onClick={() => run(call('open_setup'))}>Open setup</button></Field>
@@ -281,7 +283,13 @@ function Memory({ run }: Props) {
               </tr>
             ))}</tbody>
           </table>
-        ) : <p className="hint">{!items ? 'Loading' : workflow ? 'No workflows yet. After a task finishes, open its steps in the bar and choose “Save steps”.' : 'Nothing saved yet. Add the first one below.'}</p>}
+        ) : <p className="hint">{!items ? 'Loading' : workflow ? 'No workflows yet.' : 'Nothing saved yet. Add the first one below.'}</p>}
+        {workflow && (
+          <form className="row add" onSubmit={async (e) => { e.preventDefault(); if (await run(call('save_workflow', { name: key.trim() }))) { setKey(''); reload() } }}>
+            <input type="text" aria-label="Name for the last task" placeholder="Name for the last task" value={key} onChange={(e) => setKey(e.target.value)} />
+            <button disabled={!key.trim()}>Save its steps</button>
+          </form>
+        )}
         {!workflow && (
           <form className="row add" onSubmit={async (e) => { e.preventDefault(); if (await run(call('memory_put', { kind, key: key.trim(), value: value.trim() }))) { setKey(''); setValue(''); reload() } }}>
             <input type="text" aria-label={keyName} placeholder={keyName} value={key} onChange={(e) => setKey(e.target.value)} />

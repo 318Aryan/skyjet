@@ -9,7 +9,7 @@ const emit = (e: UiEvent) => on.forEach((f) => f(e))
 
 const settings: Settings = {
   theme: q.get('theme') ?? 'system', mode: 'execute', model: q.get('model') ?? 'claude-opus-5-6', openai_model: '', provider: (q.get('provider') ?? 'claude_code') as Provider, paid_extra: false,
-  shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', listen_shortcut: 'Ctrl+Alt+S', listen_mode: q.get('listen') ?? 'toggle', voice_enabled: true, screen_capture: true, listen_on_open: true,
+  shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', listen_shortcut: 'Ctrl+Alt+S', listen_mode: q.get('listen') ?? 'toggle', voice_enabled: true, screen_capture: true, listen_on_open: true, typing: q.has('typing'),
   voice: { model_dir: '', input_device: null, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false },
   blocked_apps: ['1password', 'bitwarden', 'keepass'], private_apps: ['1password', 'bitwarden', 'keepass', 'protonpass'], onboarded: true,
 }
@@ -68,7 +68,6 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   control: ({ op }) => state(op === 'stop' ? 'cancelled' : op === 'pause' ? 'paused' : 'executing', task),
   approve: ({ id, allow }) => { document.title = `approve:${allow}`; emit({ type: 'approval_closed', id }); state(allow ? 'executing' : 'cancelled', task) },
   new_conversation: () => { snapshot.messages = []; snapshot.steps = [] },
-  recent_tasks: () => (q.has('fresh') ? [] : ['Open Calculator', 'Find the cheapest flight from Delhi to Mumbai on Friday', 'Volume 30']),
   check_shortcut: ({ keys }) => { if (keys === 'Ctrl+S') throw `${keys} is used inside many apps and would stop working there. Add Alt or Shift.` },
   shortcut_status: () => ({ open: true, listen: !q.has('taken'), stop: true }),
   quit: () => {}, open_page: () => {}, open_setup: () => {}, finish_setup: () => { document.title = 'finished' }, rehearse: ({ on: go }) => { if (go) setTimeout(() => emit({ type: 'partial', text: 'open calculator' }), 300) },

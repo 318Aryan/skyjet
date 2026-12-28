@@ -73,6 +73,8 @@ struct Inner {
     session_gen: u64,
     last_partial: Option<Plan>,
     early: Option<Early>,
+    /// The last left click of a task.
+    clicked: Option<Instant>,
     /// Paused because the user took the mouse or keyboard.
     hands: bool,
     /// The browser window in which the user's last command opened a new tab. Taking it back closes that tab.
@@ -369,7 +371,8 @@ impl Runtime {
     pub fn pause(&self) {
         { let mut i = lock(&self.inner); i.flinch = None; i.held_by = None; i.hands = false; }
         self.user_gate.set_paused(false);
-        self.agent_gate.set_paused(true);
+        // Like a takeover: the half-finished step must not go on later in whatever is in front then.
+        self.agent_gate.take_over();
         self.set_state(TaskState::Paused);
     }
     pub fn resume(&self) {
@@ -457,9 +460,9 @@ impl Runtime {
             // The second opinion is dropped once the user talks again, so the first reading has to do.
             VoiceEvent::SpeechStart { utterance } => { self.settle_unsure(); self.flinch(utterance); self.warm(); }
             VoiceEvent::Error { message } => { self.say("notice", &format!("Voice: {message}")); }
-            VoiceEvent::Partial { utterance, text, audio_lag_ms } => {
+            VoiceEvent::Partial { utterance, text, audio_lag_ms, paused } => {
                 self.metrics.record("partial.lag", Duration::from_secs_f32(audio_lag_ms.max(0.0) / 1e3));
-                self.partial(utterance, &text);
+                self.partial(utterance, &text, paused);
             }
             VoiceEvent::Interruption { utterance, latency_ms } => {
                 self.metrics.record("interruption.recognised", Duration::from_secs_f32(latency_ms.max(0.0) / 1e3));
@@ -525,7 +528,7 @@ impl Runtime {
         if lock(&self.inner).held_by.is_some_and(|(u, _)| u == utterance) { self.let_go(); }
     }
 
-    fn partial(self: &Arc<Self>, utterance: u64, text: &str) {
+    fn partial(self: &Arc<Self>, utterance: u64, text: &str, paused: bool) {
         self.emit(UiEvent::Partial { text: text.to_owned() });
         let received = Instant::now();
         // Still talking, so the task stays held.
@@ -541,10 +544,12 @@ impl Runtime {
         if i.settings.mode != Mode::Execute || matches!(r, Resolution::Control { .. }) { return; }
         let old = i.early.as_ref().filter(|e| e.utterance == utterance);
         let whole = plan.commands.len() == 1 && plan.rest.is_none();
+        // After a short silence the last command is as good as finished. If more follows after all, that runs as well.
+        let last = plan.commands.last().filter(|c| paused && plan.rest.is_none() && !open_ended(&c.actions)).map(|c| c.actions.clone());
         // Two identical readings in a row, so one unstable hypothesis cannot act; and in order, so nothing overtakes a doubtful command.
         let ready: Vec<Command> = pending(plan.commands, old.map_or(&[], |e| &e.ran)).into_iter().take_while(|c| {
-            c.early && before.commands.iter().any(|b| b.actions == c.actions)
-                && (c.settled || whole && matches!(&r, Resolution::Act { actions, early: true, .. } if *actions == c.actions))
+            c.early && (paused || before.commands.iter().any(|b| b.actions == c.actions))
+                && (c.settled || last.as_ref() == Some(&c.actions) || whole && matches!(&r, Resolution::Act { actions, early: true, .. } if *actions == c.actions))
         }).collect();
         let first = old.is_none();
         if ready.is_empty() { return; }
@@ -762,9 +767,12 @@ impl Runtime {
         self.give_focus_back(a, permit)?;
         let mut seen = permit.takeovers();
         let before = self.target(a)?;
+        // Two clicks within a second open a file just as a double-click does.
+        let mut judged = a.clone();
+        if let Action::Click { button: MouseButton::Left, count, .. } = &mut judged && lock(&self.inner).clicked.replace(Instant::now()).is_some_and(|t| t.elapsed() < Duration::from_secs(1)) { *count = (*count).max(2); }
         let mut looked = Some(Instant::now());
         let mut approved = false;
-        match judge(a, origin, mode, &before, &perms) {
+        match judge(&judged, origin, mode, &before, &perms) {
             Verdict::Allow => {}
             Verdict::Deny { reason } => return Err(Denied(reason).into()),
             Verdict::Approve { reason } => {
@@ -789,7 +797,7 @@ impl Runtime {
         // The person may have changed what this step was judged on. Their own command goes on when they let go of the mouse.
         // Opening an app or copying a file does not depend on what is on the screen.
         let on_screen = before.window.is_some() || matches!(a, Action::Click { .. } | Action::Drag { .. } | Action::Hotkey { .. } | Action::TypeText { .. });
-        let step = if origin != Origin::User && on_screen { permit.until_takeover(seen) } else { permit.clone() };
+        let step = if origin == Origin::Agent && on_screen { permit.until_takeover(seen) } else { permit.clone() };
         let permit = &step;
         let by_id = matches!(a, Action::InvokeElement { .. } | Action::SetElementText { .. });
         let _screen = by_id.then(|| lock(&self.screen));
@@ -797,7 +805,7 @@ impl Runtime {
         if by_id || looked.is_none_or(|t| t.elapsed() > STALE) {
             let now = self.target(a)?;
             if !same_target(&before, &now) { bail!("the target changed meanwhile; look again"); }
-            match judge(a, origin, mode, &now, &perms) {
+            match judge(&judged, origin, mode, &now, &perms) {
                 Verdict::Deny { reason } => return Err(Denied(reason).into()),
                 Verdict::Approve { .. } if !approved => bail!("the target changed meanwhile; look again"),
                 _ => {}
@@ -1314,6 +1322,11 @@ fn silent(text: &str) -> bool { "ok".starts_with(text.trim().trim_end_matches(['
 pub struct Denied(pub String);
 impl std::fmt::Display for Denied { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "Not allowed: {}", self.0) } }
 impl std::error::Error for Denied {}
+
+/// Contains words of the user's own, which a pause does not end: "search for cats ... and dogs".
+fn open_ended(actions: &[Action]) -> bool {
+    actions.iter().any(|a| matches!(a, Action::SearchFiles { .. } | Action::OpenPath { .. }) || matches!(a, Action::OpenUrl { url } if url.contains('?')))
+}
 
 fn same_target(a: &Target, b: &Target) -> bool {
     let w = |t: &Target| t.window.as_ref().map(|w| (w.hwnd, w.pid));

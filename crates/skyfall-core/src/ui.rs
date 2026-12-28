@@ -54,6 +54,8 @@ pub struct Settings {
     pub voice_enabled: bool,
     pub screen_capture: bool,
     pub listen_on_open: bool,
+    /// Shows a text box in the bar.
+    pub typing: bool,
     pub voice: VoiceConfig,
     pub blocked_apps: Vec<String>,
     /// Blacked out of every screenshot.
@@ -68,7 +70,7 @@ impl Default for Settings {
         Self {
             theme: "system".into(), mode: Mode::Execute, model: "claude-haiku-5-5".into(), openai_model: String::new(), provider: "api".into(), paid_extra: false,
             shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),
-            voice_enabled: true, screen_capture: true, listen_on_open: false,
+            voice_enabled: true, screen_capture: true, listen_on_open: false, typing: false,
             voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private, onboarded: false,
         }
     }

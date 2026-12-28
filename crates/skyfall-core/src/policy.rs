@@ -50,13 +50,28 @@ const COMMIT_PARTS: &[&str] = &[
     "отправ", "купить", "оплат", "удал", "опублик", "подтверд", "заказ", "принять", "ответить", "перевести", "заменить", "очистить", "установить", "поделиться", "выполнить",
     "भेज", "खरीद", "ख़रीद", "भुगतान", "हटा", "मिटा", "पोस्ट", "पुष्टि", "स्वीकार", "ऑर्डर", "साझा", "प्रकाशित", "अनुमति", "हाँ", "हां",
 ];
-const SETTINGS_APPS: &[&str] = &["systemsettings", "regedit", "mmc", "control", "taskmgr", "secpol", "gpedit", "services"];
-const SHELL_APPS: &[&str] = &["cmd", "powershell", "pwsh", "windowsterminal", "conhost", "wt", "wsl", "bash", "mintty", "powershell_ise"];
+const SETTINGS_APPS: &[&str] = &["systemsettings", "regedit", "mmc", "control", "taskmgr", "secpol", "gpedit", "services", "sechealthui", "msconfig", "optionalfeatures", "rundll32"];
+const SHELL_APPS: &[&str] = &["cmd", "powershell", "pwsh", "windowsterminal", "conhost", "wt", "wsl", "bash", "mintty", "powershell_ise", "openconsole", "alacritty", "wezterm-gui", "wezterm", "kitty", "hyper", "tabby", "putty", "kitty_portable", "mobaxterm", "conemu", "conemu64", "cmder", "warp", "nu", "ubuntu", "debian", "kali"];
 const MESSAGING: &[&str] = &["whatsapp", "slack", "discord", "teams", "ms-teams", "telegram", "signal", "outlook", "olk", "thunderbird", "messenger"];
 const MESSAGING_TITLES: &[&str] = &["gmail", "outlook", "whatsapp", "slack", "discord", "messenger", "telegram", "linkedin", "instagram", "messages", " / x", "chatgpt", "claude"];
 
 fn words(s: &str) -> impl Iterator<Item = String> + '_ {
     s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase)
+}
+
+/// Buttons of only this name: "Open" in a file dialog hands the file over, or starts it.
+const COMMIT_NAMES: &[&str] = &["open", "keep", "keep anyway", "schedule", "öffnen", "ouvrir", "abrir", "apri", "openen", "otwórz", "aç", "открыть", "打开", "打開", "開く", "खोलें"];
+const HARMLESS_NAMES: &[&str] = &["apply filter", "apply filters", "remove filter", "remove filters", "reset filters", "reset zoom", "sort order", "order by", "order history", "call history",
+    "format", "format painter", "number format", "accept cookies", "accept all cookies"];
+
+/// Whether pressing something of this name needs a yes. A long link is a headline, where only the start says what it does.
+fn commits_as(e: &UiElement) -> bool {
+    let whole = words(&e.name).collect::<Vec<_>>().join(" ");
+    if HARMLESS_NAMES.contains(&whole.as_str()) { return false; }
+    let mut said = e.name.split_whitespace();
+    if e.role == "hyperlink" && said.clone().count() > 5 { return commits(&said.by_ref().take(2).collect::<Vec<_>>().join(" ")); }
+    // "Open..." only shows a dialog.
+    commits(&e.name) || whole.starts_with("open file") || COMMIT_NAMES.contains(&whole.as_str()) && !e.name.trim_end().ends_with(['…', '.'])
 }
 
 fn commits(name: &str) -> bool {
@@ -108,10 +123,29 @@ fn runnable(p: &str) -> bool {
         .iter().any(|e| l.rsplit(['\\', '/']).next().is_some_and(|f| f.ends_with(&format!(".{e}"))))
 }
 
+/// Opened by the AI, these can run code of their own or send out what was put into them.
+fn active(p: &str) -> bool {
+    let l = p.to_lowercase();
+    ["htm", "html", "xhtml", "xht", "shtml", "mht", "mhtml", "svg", "docm", "dotm", "xlsm", "xltm", "xlam", "xlsb", "pptm", "potm", "ppsm", "search-ms", "appcontent-ms", "wsb"].iter().any(|e| l.ends_with(&format!(".{e}")))
+}
+
+/// The action with its paths as they are really used, so that a leading space or quote does not hide what they are.
+fn cleaned(a: &Action) -> Action {
+    use Action::*;
+    let mut a = a.clone();
+    let clean = |p: &mut String| if let Ok(c) = clean_path(p) { *p = c.to_string_lossy().into_owned(); };
+    match &mut a {
+        OpenPath { path } | CreateFolder { path } | DeletePath { path, .. } => clean(path),
+        MovePath { from, to } | CopyPath { from, to } => { clean(from); clean(to); }
+        _ => {}
+    }
+    a
+}
+
 fn network_path(p: &str) -> bool { p.replace('/', "\\").starts_with("\\\\") }
 
 /// Folders whose programs Windows starts by itself. A short name such as `STARTU~1` could be one.
-fn autostart(p: &str) -> bool { let l = p.replace('/', "\\").to_lowercase(); l.contains("\\startup") || l.contains("shell:") || l.contains("\\start menu") || l.contains('~') }
+fn autostart(p: &str) -> bool { let l = p.replace('/', "\\").to_lowercase(); l.contains("\\startup") || l.contains("shell:") || l.contains("\\start menu") || l.split('~').skip(1).any(|x| x.starts_with(|c: char| c.is_ascii_digit())) }
 
 /// A control named after a program file. Endings that are also web addresses or source code are left to `open_path`.
 fn names_program(name: &str) -> bool {
@@ -128,6 +162,7 @@ fn plain_address(s: &str) -> bool {
 
 pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permissions) -> Verdict {
     use Action::*;
+    let a = &cleaned(a);
     let deny = |r: &str| Verdict::Deny { reason: r.into() };
     let ask = |r: String| Verdict::Approve { reason: r };
 
@@ -143,7 +178,7 @@ pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permiss
     // These need a yes whoever asked.
     match a {
         DeletePath { permanent: true, path } => return ask(format!("Permanently delete {path}")),
-        OpenPath { path } if clean_path(path).is_ok_and(|p| runnable(&p.to_string_lossy()) || network_path(&p.to_string_lossy())) => return ask(format!("Run or open {path}")),
+        OpenPath { path } if runnable(path) || network_path(path) => return ask(format!("Run or open {path}")),
         _ => {}
     }
     if origin == Origin::User { return Verdict::Allow; }
@@ -160,6 +195,7 @@ pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permiss
     match a {
         // A hijacked model could leak what it read by putting it in a link.
         OpenUrl { url } if url.len() > 200 || url.split('/').nth(2).is_some_and(|h| h.contains('@')) => ask(format!("Open this unusual link: {url}")),
+        OpenPath { path } if active(path) => ask(format!("Open {path}, which can run code of its own")),
         DeletePath { path, .. } => ask(format!("Move {path} to the Recycle Bin")),
         MovePath { from, to } => ask(format!("Move {from} to {to}")),
         Window { op: WindowOp::Close, .. } => ask(format!("Close the window{}", on(&t.window))),
@@ -167,15 +203,16 @@ pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permiss
         CreateFolder { path: to } | CopyPath { to, .. } if network_path(to) || autostart(to) => ask(format!("Write to {to}")),
         CopyPath { from, to } if network_path(from) || runnable(from) || runnable(to) => ask(format!("Copy {from} to {to}")),
         Click { button: MouseButton::Left, count: 2.., .. } if app(t) == "explorer" => ask(format!("Double-click, which may start a program{}", on(&t.window))),
-        Drag { from, to } if (from.0 - to.0).abs().max((from.1 - to.1).abs()) > 9 => drags(t).map_or(Verdict::Allow, |r| ask(format!("Drag {r}{}", on(&t.window)))),
+        // Pressing and letting go on one button is a click however far the pointer went; so is a short drag, except when painting.
+        Drag { from, to } if (from.0 - to.0).abs().max((from.1 - to.1).abs()) > if app(t) == "mspaint" { 3 } else { 40 } && !same_button(t) => drags(t).map_or(Verdict::Allow, |r| ask(format!("Drag {r}{}", on(&t.window)))),
         // A drag presses and lets go too, so one that does not move is a click.
         Click { .. } | InvokeElement { .. } | Drag { .. } => presses(t, !matches!(a, InvokeElement { .. })).map_or(Verdict::Allow, |r| ask(format!("Click {r}{}", on(&t.window)))),
         // A tab moves to the next field, which may be a password field nobody checked.
         TypeText { text } | SetElementText { text, .. } if text.contains('\t') => deny("typed text cannot contain tabs; fill one field at a time"),
-        TypeText { text } | SetElementText { text, .. } if !text.trim().contains('\n') && (text.to_lowercase().contains("\\startup") || text.trim_start().to_lowercase().starts_with("shell:")) =>
+        TypeText { text } | SetElementText { text, .. } if t.element.as_ref().is_none_or(|e| e.role != "document") && autostart(text) =>
             ask(format!("Enter the folder of programs that start with Windows{}", on(&t.window))),
         // A space presses the focused button, and mail and chat apps act on single letters.
-        TypeText { .. } if !in_text(t) && (messaging(t.window.as_ref().unwrap_or(&WindowInfo::default())) || presses(t, false).is_some()) =>
+        TypeText { .. } if !in_text(t) && (on_button(t) || messaging(t.window.as_ref().unwrap_or(&WindowInfo::default())) || presses(t, false).is_some()) =>
             ask(format!("Type where there is no text field{}", on(&t.window))),
         // A newline submits in most places, so typed text can send a message or run a command by itself. Setting a field's
         // value presses nothing; where that does not work, a text with line breaks is refused instead of typed.
@@ -194,8 +231,9 @@ fn presses(t: &Target, click: bool) -> Option<String> {
     let editor = e.role == "document" && EDITORS.contains(&app(t));
     let named = Some(format!("\"{}\"", e.name));
     if editor || FIELDS.contains(&e.role.as_str()) && !commits(&e.name) { return None; }
+    if BROWSERS.contains(&app(t)) && words(&e.name).eq(["accept", "all"].map(String::from)) { return None; }
     // Every press here starts something.
-    if STARTERS.contains(&app(t)) || commits(&e.name) || names_program(&e.name) || app(t) == "explorer" && words(&e.name).any(|w| w == "open") { return named; }
+    if STARTERS.contains(&app(t)) || commits_as(e) || names_program(&e.name) || app(t) == "explorer" && words(&e.name).any(|w| w == "open") { return named; }
     if !e.name.contains(char::is_alphanumeric) { return Some(format!("an unlabelled {}", e.role)); }
     // An app that draws its own buttons shows only this, whatever is under the pointer.
     (click && matches!(e.role.as_str(), "document" | "pane" | "window")).then(|| format!("a spot in \"{}\" where Skyfall cannot see what is there", e.name))
@@ -215,7 +253,14 @@ fn drags(t: &Target) -> Option<String> {
     (!scrolls && app(t) == "explorer" || commits(&e.name) || commits(&end.name)).then(|| format!("\"{}\" to \"{}\"", e.name, end.name))
 }
 
-fn in_text(t: &Target) -> bool { t.element.as_ref().is_some_and(|e| matches!(e.role.as_str(), "edit" | "document" | "combobox")) }
+/// The page of a mail or chat site is no text field: single letters are its shortcuts.
+fn in_text(t: &Target) -> bool {
+    let page = BROWSERS.contains(&app(t)) && t.window.as_ref().is_some_and(messaging);
+    t.element.as_ref().is_some_and(|e| matches!(e.role.as_str(), "edit" | "combobox") || e.role == "document" && !page)
+}
+/// A letter there can press another button of the same dialog, such as Yes.
+fn on_button(t: &Target) -> bool { t.element.as_ref().is_some_and(|e| PRESSABLE.contains(&e.role.as_str()) || matches!(e.role.as_str(), "checkbox" | "radiobutton")) }
+fn same_button(t: &Target) -> bool { on_button(t) && t.drop.as_ref().is_some_and(|d| d.element.as_ref().zip(t.element.as_ref()).is_some_and(|(a, b)| (&a.role, &a.name, a.rect) == (&b.role, &b.name, b.rect))) }
 
 /// Enter submits, runs or sends in most places, so only the places where it is known to do less go without a question.
 /// `typed` is what goes in before it.
@@ -223,14 +268,15 @@ fn harmless_enter(t: &Target, typed: &str) -> bool {
     let (Some(w), Some(e)) = (&t.window, &t.element) else { return false };
     let (browser, name) = (BROWSERS.contains(&w.app.as_str()), e.name.to_lowercase());
     let field = matches!(e.role.as_str(), "edit" | "combobox");
-    if browser && field && ["address and search", "search or enter address", "address bar", "address field"].iter().any(|n| name.contains(n)) {
-        let there = e.value.as_deref().unwrap_or_default();
-        return (there.is_empty() || plain_address(there)) && (!there.is_empty() || !typed.trim().is_empty())
-            && typed.trim().split(['\n', '\r']).all(|l| l.is_empty() || plain_address(l));
+    if browser && field && (["address and search bar", "address bar", "address field", "search or enter web address"].contains(&name.trim()) || name.ends_with("or enter address")) {
+        // Typed text joins what is there, and a second line would go to the page, so only one of the two may be there.
+        let (there, typed) = (e.value.as_deref().unwrap_or_default().trim(), typed.trim_end_matches(['\n', '\r']));
+        return if typed.is_empty() { plain_address(there) } else { there.is_empty() && !typed.contains(['\n', '\r']) && plain_address(typed) };
     }
     if messaging(w) || commits(&e.name) { return false; }
-    // The Start menu, Run and Explorer's address bar start programs.
-    (EDITORS.contains(&w.app.as_str()) && matches!(e.role.as_str(), "edit" | "document")) || (browser && field && words(&name).any(|w| w == "search" || w == "find"))
+    let cell = w.app == "excel" && (e.role == "dataitem" || field && name.trim_end_matches(|c: char| c.is_ascii_digit()).len() < name.len() && !name.contains(' '));
+    // The Start menu, Run and Explorer's address bar start programs; a field in an editor may be the file name in its save dialog.
+    (EDITORS.contains(&w.app.as_str()) && e.role == "document") || cell || (browser && name == "document content") || (browser && field && words(&name).any(|w| w == "search" || w == "find"))
         || (browser && PRESSABLE.contains(&e.role.as_str()) && presses(t, false).is_none())
 }
 const EDITORS: &[&str] = &["notepad", "wordpad", "winword", "excel", "powerpnt", "onenote", "soffice", "notepad++", "obsidian"];
@@ -258,13 +304,13 @@ fn harmless_keys(k: &[String], t: &Target) -> bool {
     let moves = matches!(m, "up" | "down" | "left" | "right" | "arrowup" | "arrowdown" | "arrowleft" | "arrowright" | "home" | "end" | "pageup" | "pgup" | "page_up" | "pagedown" | "pgdn" | "page_down" | "tab" | "esc");
     match (is("ctrl"), is("alt"), is("win"), is("shift")) {
         (false, false, false, _) => moves || matches!(m, "space" | "f1" | "f2" | "f3" | "f6" | "f11" | "capslock" | "printscreen" | "prtsc" | "volumeup" | "volumedown" | "volumemute" | "playpause" | "nexttrack" | "previoustrack")
-            || m == "f5" && (browser || files) || matches!(m, "backspace" | "delete") && in_text(t) && !files
-            || (m.chars().count() == 1 || matches!(m, "plus" | "minus")) && (in_text(t) || !chat),
+            || m == "f5" && (browser || files || app(t) == "powerpnt") || m == "f4" && app(t) == "excel" || matches!(m, "backspace" | "delete") && in_text(t) && !files
+            || (m.chars().count() == 1 || matches!(m, "plus" | "minus")) && (in_text(t) || !chat && !on_button(t)),
         (true, false, false, false) => moves || matches!(m, "a" | "c" | "z" | "y" | "f") || !files && matches!(m, "v" | "x") || in_text(t) && matches!(m, "b" | "i" | "u" | "k" | "backspace" | "delete")
-            || (browser || !chat) && (matches!(m, "t" | "n" | "w" | "l" | "r" | "g" | "h" | "j" | "o" | "p" | "s" | "e" | "+" | "-" | "=" | "plus" | "minus") || m.len() == 1 && m.as_bytes()[0].is_ascii_digit()),
+            || (browser || !chat) && (matches!(m, "t" | "n" | "w" | "l" | "r" | "g" | "h" | "o" | "p" | "s" | "e" | "+" | "-" | "=" | "plus" | "minus") || m.len() == 1 && m.as_bytes()[0].is_ascii_digit()) || browser && m == "j",
         (true, false, false, true) => moves || !files && m == "v" || m == "z" || (browser || files) && matches!(m, "t" | "n" | "r"),
         (false, true, false, _) => moves,
-        (_, false, true, _) => moves || matches!(m, "d" | "e" | "s" | "i" | "m" | "a" | "n" | "v" | "." | "plus" | "minus" | "+" | "-"),
+        (_, false, true, _) => moves || matches!(m, "d" | "e" | "s" | "i" | "m" | "a" | "n" | "v" | "l" | "." | "plus" | "minus" | "+" | "-"),
         _ => false,
     }
 }
@@ -321,13 +367,14 @@ mod tests {
         for v in ["weather in delhi", "example.com/a", "https://example.com/?q=1"] {
             assert_eq!(agent(key("enter"), &bar(v)), Verdict::Allow, "{v}");
             assert_eq!(agent(Action::TypeText { text: format!("{v}\n") }, &bar("")), Verdict::Allow, "{v}");
+            assert!(asks(agent(Action::TypeText { text: format!("{v}\nhello\n") }, &bar(""))) && asks(agent(Action::TypeText { text: format!("{v}\n") }, &bar("a"))), "{v}");
         }
         for v in ["javascript:document.forms[0].submit()", " JavaScript: x", "file:///c:/users", "C:\\x.html", "\\\\evil\\x", "https://bank.example@evil.example/", "bank@evil.example", &format!("https://evil.example/?d={}", "x".repeat(300))] {
             assert!(asks(agent(key("enter"), &bar(v))), "{v}");
             assert!(asks(agent(Action::TypeText { text: format!("{v}\n") }, &bar(""))), "{v}");
         }
         assert!(asks(agent(Action::TypeText { text: ":alert(1)\n".into() }, &bar("javascript"))));
-        assert!(asks(agent(key("enter"), &at("chrome", "Shop", "edit", "Street address"))));
+        for f in ["Street address", "Delivery address field"] { assert!(asks(agent(key("enter"), &at("chrome", "Shop", "edit", f)))); }
     }
 
     #[test]
@@ -344,6 +391,38 @@ mod tests {
         assert_eq!(copy("C:\\d\\a.pdf", "C:\\d\\b.pdf"), Verdict::Allow);
         assert_eq!(agent(click(), &at("chrome", "GitHub", "hyperlink", "example.com")), Verdict::Allow);
         assert_eq!(agent(click(), &at("explorer", "Downloads", "listitem", "Reports")), Verdict::Allow);
+    }
+
+    #[test]
+    fn the_second_round_of_ways_around_is_closed() {
+        let copy = |from: &str, to: &str| agent(Action::CopyPath { from: from.into(), to: to.into() }, &Target::default());
+        for (from, to) in [("C:\\me\\tax.pdf", " \\\\server\\share\\tax.pdf"), ("C:\\me\\tax.pdf", "\"\\\\server\\share\\tax.pdf"), ("C:\\me\\x.bat\"", "C:\\me\\y.txt"), ("C:\\me\\x.bat\\.", "C:\\me\\y.txt"), ("C:\\me\\a.txt", "C:\\PROGRA~1\\a.txt")] { assert!(asks(copy(from, to)), "{from} {to}"); }
+        let press = |t: &Target| agent(Action::InvokeElement { hwnd: 1, element: 1 }, t);
+        for (app, name) in [("chrome", "Open"), ("msedge", "Open file"), ("msedge", "Keep"), ("explorer", "Öffnen"), ("notepad", "打开"), ("notepad", "Open")] { assert!(asks(press(&at(app, "x", "button", name))), "{name}"); }
+        assert_eq!(press(&at("notepad", "a.txt", "menuitem", "Open...")), Verdict::Allow);
+        let name = at("notepad", "Save as", "edit", "File name:");
+        assert!(asks(agent(key("enter"), &name)));
+        for p in ["C:/Users/me/Start Menu/Programs/Startup/x.bat", "C:\\Users\\me\\STARTU~1\\x.txt", "shell:startup"] { assert!(asks(agent(Action::SetElementText { hwnd: 1, element: 1, text: p.into() }, &name)), "{p}"); }
+        let no = at("notepad", "Confirm Save As", "button", "No");
+        assert!(asks(agent(key("y"), &no)) && asks(agent(Action::TypeText { text: "y".into() }, &no)));
+        for p in ["C:\\me\\a.html", "C:\\me\\a.docm"] {
+            assert!(asks(agent(Action::OpenPath { path: p.into() }, &Target::default())), "{p}");
+            assert_eq!(judge(&Action::OpenPath { path: p.into() }, Origin::User, Mode::Execute, &Target::default(), &Permissions::default()), Verdict::Allow);
+        }
+        let mut pay = at("game", "Shop", "button", ""); pay.drop = Some(Box::new(pay.clone()));
+        assert!(asks(agent(Action::Drag { from: (1, 1), to: (90, 1) }, &pay)) && asks(agent(Action::Drag { from: (1, 1), to: (15, 1) }, &at("game", "Shop", "pane", "Shop"))));
+        assert!(asks(agent(key("#"), &at("chrome", "Inbox - Gmail", "document", "Inbox"))) && asks(agent(key("ctrl+j"), &at("winword", "Doc1", "document", "Page"))));
+        assert!(asks(agent(Action::TypeText { text: "x".into() }, &at("alacritty", "~", "pane", ""))));
+        assert!(asks(agent(click(), &at("sechealthui", "Windows Security", "button", "Real-time protection"))));
+    }
+
+    #[test]
+    fn everyday_names_do_not_ask() {
+        for (role, name) in [("hyperlink", "How to buy your first house in 2026"), ("button", "Apply filters"), ("button", "Accept all"), ("button", "Accept all cookies"), ("button", "Reset zoom")] {
+            assert_eq!(agent(click(), &at("chrome", "Videos", role, name)), Verdict::Allow, "{name}");
+        }
+        assert!(asks(agent(click(), &at("chrome", "Shop", "hyperlink", "Buy now and save 20% this week only"))));
+        assert_eq!(agent(key("enter"), &at("excel", "Book1", "dataitem", "B4")), Verdict::Allow);
     }
 
     #[test]

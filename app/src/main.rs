@@ -27,6 +27,8 @@ pub struct App {
     pub voice_status: Arc<Mutex<serde_json::Value>>,
     pub stop: Mutex<Option<StopThread>>,
     pub voice_started: AtomicBool,
+    /// Where the orb was before it had to move in from the edge to open, and where it was moved to.
+    pub moved: Mutex<Option<((i32, i32), (i32, i32))>>,
     /// The bar has been given its first position; after that the user's own placement is kept.
     pub placed: AtomicBool,
     /// The listening shortcut brought the bar up, so it goes away again by itself.
@@ -64,7 +66,7 @@ fn main() {
             commands::open_page, commands::rehearse, commands::open_setup, commands::finish_setup, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
             commands::enroll_voice, commands::delete_voice, commands::voice_enrolled,
-            commands::check_shortcut, commands::shortcut_status, commands::recent_tasks, commands::new_conversation,
+            commands::check_shortcut, commands::shortcut_status, commands::new_conversation,
         ])
         .on_window_event(|w, e| {
             // Closing the bar hides it; the tray keeps Skyfall running.
@@ -116,7 +118,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     let r2 = rt.clone();
     desktop.on_apps_changed(move || r2.refresh_brain());
 
-    let state = App { rt: rt.clone(), data, voice: Arc::default(), voice_status: Arc::new(Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null}))), stop: Mutex::new(None), voice_started: Default::default(), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default() };
+    let state = App { rt: rt.clone(), data, voice: Arc::default(), voice_status: Arc::new(Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null}))), stop: Mutex::new(None), voice_started: Default::default(), moved: Default::default(), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default() };
     app.manage(state);
     if let Some(n) = rt.store.notice() { rt.say("notice", n); }
     shell::build(app)?;

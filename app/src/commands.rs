@@ -40,14 +40,6 @@ pub fn save_settings(app: AppHandle, a: State<App>, settings: Settings) -> R<()>
 #[tauri::command(async)]
 pub fn check_shortcut(app: AppHandle, a: State<App>, which: String, keys: String) -> R<()> { shell::check_shortcut(&app, &a.rt.settings(), &which, &keys).map_err(e) }
 #[tauri::command(async)] pub fn shortcut_status(app: AppHandle) -> Value { shell::shortcut_status(&app) }
-/// The latest different requests, newest first.
-#[tauri::command(async)]
-pub fn recent_tasks(a: State<App>) -> R<Vec<String>> {
-    let mut seen: Vec<String> = vec![];
-    for t in a.rt.store.tasks(40).map_err(e)? { if seen.len() < 4 && t.text.chars().count() <= 80 && !seen.contains(&t.text) { seen.push(t.text); } }
-    Ok(seen)
-}
-
 const KINDS: [&str; 6] = ["alias", "website", "vocabulary", "preference", "correction", "workflow"];
 fn kind(k: &str) -> R<()> { if KINDS.contains(&k) { Ok(()) } else { Err(format!("unknown memory kind {k}")) } }
 

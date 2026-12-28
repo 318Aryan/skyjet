@@ -124,12 +124,5 @@ export function ending(turn?: Turn) {
 /** Shortcut keys as Windows users know them. */
 export const plain = (keys: string) => keys.replace('Super', 'Win')
 
-/** One line for the folded activity row. */
-export function summary(steps: Step[]): string {
-  const count = (...of: Step['status'][]) => steps.filter((s) => of.includes(s.status)).length
-  const parts = [`${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`]
-  if (count('failed')) parts.push(`${count('failed')} failed`)
-  if (count('denied')) parts.push(`${count('denied')} denied`)
-  if (count('unverified')) parts.push(`${count('unverified')} not confirmed`)
-  return parts.join(', ')
-}
+/** How long a message stays: time to notice it, plus an unhurried reading speed. */
+export const reading = (text: string) => Math.min(30_000, 3000 + text.length * 55)

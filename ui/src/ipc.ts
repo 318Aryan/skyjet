@@ -37,6 +37,8 @@ export type Settings = {
   voice_enabled: boolean
   screen_capture: boolean
   listen_on_open: boolean
+  /** A text box in the bar. */
+  typing: boolean
   voice: VoiceConfig
   blocked_apps: string[]
   private_apps: string[]
@@ -119,7 +121,6 @@ export type Commands = {
   hide_bar(): void
   quit(): void
   new_conversation(): void
-  recent_tasks(): string[]
   /** Rejects with the reason the keys cannot be used. */
   check_shortcut(a: { which: Which; keys: string }): void
   shortcut_status(): Record<Which, boolean>
