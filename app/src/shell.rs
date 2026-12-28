@@ -287,7 +287,7 @@ fn overlays(app: &AppHandle) -> Result<()> {
 }
 
 pub fn own_rects(app: &AppHandle) -> Vec<Rect> {
-    ["bar", "settings"].iter().filter_map(|l| app.get_webview_window(l)).filter(|w| w.is_visible().unwrap_or(true)).filter_map(|w| {
+    ["bar", "settings", "setup"].iter().filter_map(|l| app.get_webview_window(l)).filter(|w| w.is_visible().unwrap_or(true)).filter_map(|w| {
         let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
         Some(Rect { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32 })
     }).collect()
