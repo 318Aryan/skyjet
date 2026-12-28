@@ -3,6 +3,11 @@
 What works today. Anything planned or known to be weak is listed at the end, and measured numbers are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Getting started
+
+- **Guided setup** finds or installs Claude Code, checks your API key, downloads and verifies the voice models, tests your
+  microphone and sets your shortcuts. Every step can be skipped and reopened later.
+
 ## Talking to it
 
 - **From any app:** press `Ctrl+Alt+S` to start listening and again to stop, or switch to hold-to-talk in Settings. The app you
@@ -37,7 +42,8 @@ What works today. Anything planned or known to be weak is listed at the end, and
 
 ## Not there yet
 
-- Speech models are fetched by a script, not from inside the app.
+- The installer is not code-signed, so Windows shows a warning.
+- The interface is in English only.
 - Echo cancellation depends on the PC's audio driver. Without it, talking over loud speakers is often missed.
 - Risky buttons are recognised mainly by their English names.
 - Elevated windows cannot be controlled, because Skyfall does not run as administrator.

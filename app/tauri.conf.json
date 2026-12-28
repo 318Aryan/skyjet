@@ -2,8 +2,8 @@
   "productName": "Skyfall",
   "identifier": "app.skyfall.desktop",
   "build": {
-    "beforeBuildCommand": "pnpm --dir ../ui build",
-    "beforeDevCommand": "pnpm --dir ../ui dev",
+    "beforeBuildCommand": { "script": "pnpm build", "cwd": "../ui" },
+    "beforeDevCommand": { "script": "pnpm dev", "cwd": "../ui" },
     "devUrl": "http://localhost:5183",
     "frontendDist": "../ui/dist"
   },

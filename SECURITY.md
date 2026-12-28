@@ -31,9 +31,16 @@ is a numeric fingerprint and can be deleted. An API key, if you use one, is in W
 
 ## Claude sign-in
 
-Skyfall starts the official, unmodified Claude Code program and lets it do its own sign-in. It never reads the
-credentials. Anthropic's terms ask developers who offer products to other people to use API keys; if you distribute
-Skyfall, use the API key option. See <https://code.claude.com/docs/en/legal-and-compliance.md>.
+Skyfall starts the official, unmodified Claude Code program. To see whether it is signed in, it runs `claude auth status` and
+keeps only three answers: signed in or not, by which method, and the plan name. It never reads the credentials or your account
+details. Signing in happens in Claude Code's own window.
+
+An API key you enter is checked against Anthropic's model list, stored in Windows Credential Manager, and passed only to Claude Code.
+
+## Downloads
+
+Speech models come from the sherpa-onnx project's GitHub releases. Each file must match a SHA-256 written into Skyfall
+(`scripts/models.json`) before it is unpacked. A release installer is not code-signed yet, so compare its checksum.
 
 ## Known gaps
 
@@ -41,3 +48,7 @@ Skyfall, use the API key option. See <https://code.claude.com/docs/en/legal-and-
   misleading name can pass.
 - Any program already running as you can control your computer without Skyfall. Skyfall does not defend against that.
 - Elevated windows, the UAC prompt and the lock screen are out of reach by Windows design.
+
+## Reporting a problem
+
+Please do not open a public issue for a security problem. Use **Security, Report a vulnerability** on the GitHub page.

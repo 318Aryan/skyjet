@@ -104,7 +104,7 @@ function Claude({ settings, save, run }: Props) {
               <button disabled={!key.trim() || checking}>{checking ? 'Checking' : 'Save key'}</button>
               <button type="button" className="link" onClick={() => run(call('open_page', { page: 'keys' }))}>Get a key</button>
             </form>
-            <p className="hint">The key is checked with Anthropic and kept in Windows Credential Manager.</p>
+            <p className="hint">Max, Ultra and Team plans include monthly API credits you can use here. The key is checked with Anthropic and kept in Windows Credential Manager.</p>
           </>
         ) : (
           <>
