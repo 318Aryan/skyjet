@@ -98,7 +98,7 @@ fn rig(url: &str) -> Rig {
     let launch = Launch { model: "claude-haiku-5-5", api_key: Some("test-key".into()), pipe: "", token: "", data: std::path::Path::new("") };
     let s = Session::start(launch, url, tool, move |e| lock(&sink).push((Instant::now(), match e {
         Event::TextDelta(t) => format!("delta {t}"), Event::Text(t) => format!("text {t}"), Event::TurnDone(Ok(())) => "done".into(), Event::TurnDone(Err(m)) => format!("failed {m}"),
-        Event::Usage(_) => "usage".into(), Event::Cost(c) => format!("cost {c:.7}"), Event::Exited(_) => "exited".into(),
+        Event::Waiting(m) => format!("waiting {m}"), Event::Usage(_) => "usage".into(), Event::Cost(c) => format!("cost {c:.7}"), Event::Exited(_) => "exited".into(),
     }))).unwrap();
     Rig { s, seen, ran }
 }

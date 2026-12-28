@@ -314,7 +314,7 @@ impl Desktop for WinDesktop {
                     input::hotkey(&["ctrl".into(), "a".into()], permit)?;
                     if text.is_empty() { input::press(VK_DELETE, permit)?; } else { input::type_text(text, permit)?; }
                     let uia = &self.uia;
-                    Ok(poll(Duration::from_millis(500), || uia.focused_text().is_some_and(|t| uia::same_text(&t, text))))
+                    Ok(poll(Duration::from_millis(500), || uia.holds(*hwnd, *element, text) || uia.focused_text().is_some_and(|t| uia::same_text(&t, text))))
                 })?
             }
             Action::Click { x, y, button, count } => {

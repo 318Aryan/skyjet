@@ -686,6 +686,23 @@ fn taking_back_a_link_closes_the_new_tab_once() {
     assert_eq!(r.log(), ["Press ctrl+w", "Press alt+left"]);
 }
 
+#[test]
+fn an_older_command_is_not_taken_back_once_the_ai_has_acted() {
+    let r = rig();
+    let recent = |a: &Action| lock(&r.rt.inner).recent.push("Step".into(), vec![a.clone()]);
+    let scroll = Action::Scroll { x: 5, y: 5, dx: 0, dy: 5 };
+    recent(&scroll);
+    assert!(matches!(r.rt.resolve("no, go back", &[], 1.0, false), Resolution::Act { .. }));
+    r.turn();
+    r.act(json!({"kind": "hotkey", "keys": ["left"]})).join().unwrap().unwrap();
+    assert!(matches!(r.rt.resolve("up", &[], 1.0, false), Resolution::Act { actions, .. } if actions == [hotkey("up")]), "steering goes on without the AI");
+    recent(&scroll);
+    *lock(&r.fake.element) = button("Dark mode");
+    r.act(json!({"kind": "click", "x": 5, "y": 5})).join().unwrap().unwrap();
+    assert!(matches!(r.rt.resolve("no, go back", &[], 1.0, false), Resolution::Escalate { .. }));
+    assert!(!matches!(r.rt.resolve("again", &[], 1.0, false), Resolution::Act { .. }), "repeating would skip the approval rules for the AI");
+}
+
 /// Cannot be interrupted, like Codex before its first turn has begun.
 struct Stubborn;
 impl Agent for Stubborn {

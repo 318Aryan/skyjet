@@ -483,6 +483,19 @@ fn press(ws: &[&str]) -> Option<Found> {
     act(vec![Action::Hotkey { keys }], 0.95, format!("Press {combo}"), false)
 }
 
+/// "left", "up", "jump": in the middle of steering something with the arrow keys, one word is one press.
+fn steer(toks: &[Tok], recent: &Recent) -> Option<Found> {
+    let [way] = after(toks, &["go", "move", "turn"]).unwrap_or(toks) else { return None };
+    // Games jump with the space bar.
+    let space = [key_action("space")];
+    if !recent.fresh().is_some_and(|a| is_arrow(a) || a == space) { return None; }
+    let press = [key_action(if way.norm == "jump" { "space" } else { &way.norm })];
+    if !is_arrow(&press) && press != space { return None; }
+    act(press.to_vec(), 1.0, format!("Press {}", way.norm), false)
+}
+/// A single press of an arrow key, which can neither send nor confirm anything.
+pub fn is_arrow(actions: &[Action]) -> bool { matches!(actions, [Action::Hotkey { keys }] if matches!(keys.as_slice(), [k] if has(&["left", "right", "up", "down"], &k.to_lowercase()))) }
+
 /// The volume to go back to, if the history says what it was.
 fn volume_before(recent: &Recent) -> Option<VolumeOp> {
     let ops: Vec<VolumeOp> = recent.0.iter().flat_map(|r| &r.actions).filter_map(|a| match a { Action::Volume { op } => Some(*op), _ => None }).collect();
@@ -1009,6 +1022,7 @@ impl Brain {
 
     /// Splits compounds. Half a request is never run: either every part is a simple command or Claude gets it all.
     fn whole(&self, toks: Vec<Tok>, cx: Cx) -> Option<Found> {
+        if let Some(f) = steer(&toks, cx.recent) { return Some(f); }
         let toks = strip_wrapping(&toks).to_vec();
         if toks.is_empty() { return found(Resolution::Nothing, false); }
         if let Some(f) = self.workflow(&toks) { return Some(f); }

@@ -31,6 +31,8 @@ pub enum Event {
     Text(String),
     /// The turn ended. `Err` carries the provider's message.
     TurnDone(Result<(), String>),
+    /// The provider does not answer and is being tried again.
+    Waiting(String),
     Usage(Usage),
     /// The CLI's own estimate in dollars for this session so far.
     Cost(f64),

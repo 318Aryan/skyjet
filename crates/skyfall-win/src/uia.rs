@@ -210,6 +210,15 @@ impl Uia {
         }).unwrap_or(false)
     }
 
+    /// Whether the element's own value is this text. A drop-down list has a value but no text to read.
+    pub fn holds(&self, hwnd: i64, id: u32, text: &str) -> bool {
+        let text = text.to_owned();
+        self.call(Duration::from_secs(1), move |s| unsafe {
+            let (e, _) = s.recheck(hwnd, id)?;
+            Ok(!e.CurrentIsPassword()?.as_bool() && same_text(&e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)?.CurrentValue()?.to_string(), &text))
+        }).unwrap_or(false)
+    }
+
     pub fn invoke(&self, hwnd: i64, id: u32, permit: &Permit) -> Result<Acted> { self.act(permit, move |s, live| s.invoke(hwnd, id, live)) }
     pub fn set_text(&self, hwnd: i64, id: u32, text: String, permit: &Permit) -> Result<Acted> { self.act(permit, move |s, live| s.set_text(hwnd, id, &text, live)) }
 }
@@ -516,7 +525,9 @@ impl State {
                 live.check()?;
                 if v.SetValue(&BSTR::from(text)).is_ok() {
                     if e.CurrentIsPassword()?.as_bool() { return Ok(Acted::Done { verified: false, detail: format!("Set \"{name}\"") }); }
-                    if crate::poll(Duration::from_millis(500), || v.CurrentValue().is_ok_and(|now| same_text(&now.to_string(), text))) {
+                    // Drop-down lists in browsers accept a value and ignore it, so they are typed into without a long wait.
+                    let patience = if role(e.CurrentControlType()?) == "combobox" { 150 } else { 500 };
+                    if crate::poll(Duration::from_millis(patience), || v.CurrentValue().is_ok_and(|now| same_text(&now.to_string(), text))) {
                         return Ok(Acted::Done { verified: true, detail: format!("Set \"{name}\"") });
                     }
                 }

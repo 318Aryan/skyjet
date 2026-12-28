@@ -131,6 +131,11 @@ fn taking_back_and_repeating() {
         (up.clone(), "keep scrolling", "scroll:up"), (up.clone(), "more", "scroll:up"), (up, "again", "scroll:up"),
         (key("ctrl+tab"), "more", "key:ctrl+tab"), (Action::Media { op: MediaOp::Next }, "again", "media:next"),
     ] { assert_eq!(after(last.clone(), text), want, "{last:?} {text}"); }
+    // One word is one press, but only in the middle of steering with the arrow keys.
+    for (text, want) in [("left", "key:left"), ("right", "key:right"), ("Up.", "key:up"), ("move left", "key:left"), ("jump", "key:space"), ("again", "key:down")] { assert_eq!(after(key("down"), text), want, "{text}"); }
+    assert_eq!(after(key("space"), "right"), "key:right");
+    for last in [key("enter"), key("ctrl+left")] { assert!(!acts(&after(last, "left"))); }
+    assert!(!acts(&signature(&say(&b, "left"))) && !acts(&signature(&say(&b, "right"))) && !acts(&signature(&say(&b, "jump"))));
     assert_eq!(signature(&say(&b, "undo that")), "key:ctrl+z");
     assert!(!acts(&signature(&say(&b, "I don't like that"))), "a remark");
 }

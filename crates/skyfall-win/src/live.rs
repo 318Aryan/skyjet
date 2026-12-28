@@ -240,7 +240,7 @@ const PAGE: &str = r#"<!doctype html><title>skyfall test page</title><body style
 <label><input type=checkbox>Agree</label><button onclick="this.textContent='Clicked'">Press me</button>
 <div contenteditable role=textbox aria-label=Message style="border:1px solid;min-height:40px">old</div>
 <div role=button aria-label="Fancy" onclick="document.title='fancy done'"><span>icon</span></div>
-<textarea aria-label=Area style="width:90%;height:120px"></textarea><div style="height:4000px"></div><p>Far below</p>"#;
+<select aria-label=Size><option>Small<option>Large</select><textarea aria-label=Area style="width:90%;height:120px"></textarea><div style="height:4000px"></div><p>Far below</p>"#;
 
 /// Ten seconds of barely audible noise.
 fn wav() -> Vec<u8> {
@@ -298,6 +298,10 @@ fn browser_page() {
     assert!(r.d.execute(&Action::InvokeElement { hwnd: e.0, element: again.id }, &r.gate.permit()).is_ok());
     let msg = r.find(e.0, "message box", |x| x.name == "Message");
     r.sure(Action::SetElementText { hwnd: e.0, element: msg.id, text: "typed into a rich box".into() });
+    let size = r.find(e.0, "drop-down list", |x| x.name == "Size");
+    let t = Instant::now();
+    r.sure(Action::SetElementText { hwnd: e.0, element: size.id, text: "Large".into() });
+    println!("chose from a list in {:?}", t.elapsed());
     let fancy = r.find(e.0, "fancy", |x| x.name == "Fancy");
     let (x, y) = fancy.rect.center();
     let hit = r.d.element_at(x, y).unwrap().unwrap();

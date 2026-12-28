@@ -54,6 +54,8 @@ impl Session {
             // A step may wait for the user's approval.
             .env("MCP_TOOL_TIMEOUT", "900000")
             .env("MAX_MCP_OUTPUT_TOKENS", "50000")
+            // Gives up after about half a minute instead of several: nobody expects an old request to be carried out much later.
+            .env("CLAUDE_CODE_MAX_RETRIES", "6")
             // Low was not faster and made more mistakes. As a variable it also beats a level inherited from the user.
             .env("CLAUDE_CODE_EFFORT_LEVEL", "medium")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -104,6 +106,11 @@ fn parse(v: &Value) -> Option<Event> {
         "result" => Some(Event::TurnDone(if v["is_error"] == true || v["subtype"] != "success" {
             Err(v["result"].as_str().or(v["errors"][0].as_str()).or(v["subtype"].as_str()).unwrap_or("unknown error").into())
         } else { Ok(()) })),
+        // It tries again by itself, first after half a second and then ever more slowly. The third time it is no hiccup any more.
+        "system" if v["subtype"] == "api_retry" && v["attempt"] == 3 => Some(Event::Waiting(match v["error_status"].as_i64() {
+            Some(n) => format!("Claude is not answering (error {n}). Trying again…"),
+            None => "Claude cannot be reached. Check the internet connection. Trying again…".into(),
+        })),
         "rate_limit_event" => Some(Event::Usage(usage(&v["rate_limit_info"]))),
         _ => None,
     }
@@ -128,6 +135,9 @@ mod tests {
         let p = |s: &str| parse(&serde_json::from_str(s).unwrap());
         assert!(matches!(p(r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}}"#), Some(Event::TextDelta(t)) if t == "Hi"));
         assert!(matches!(p(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Done."}]}}"#), Some(Event::Text(t)) if t == "Done."));
+        let retry = |n| p(&format!(r#"{{"type":"system","subtype":"api_retry","attempt":{n},"max_retries":6,"retry_delay_ms":2231,"error_status":null,"error":"unknown"}}"#));
+        assert!(retry(1).is_none() && retry(4).is_none(), "said once, and not for a hiccup");
+        assert!(matches!(retry(3), Some(Event::Waiting(t)) if t.contains("internet connection")));
         assert!(p(r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"x","input":{}}]}}"#).is_none());
         assert!(matches!(p(r#"{"type":"result","subtype":"success","is_error":false,"result":"ok"}"#), Some(Event::TurnDone(Ok(())))));
         assert!(matches!(p(r#"{"type":"result","subtype":"error_during_execution"}"#), Some(Event::TurnDone(Err(_)))));

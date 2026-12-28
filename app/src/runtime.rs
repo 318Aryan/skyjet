@@ -1101,6 +1101,7 @@ impl Runtime {
                     }
                 }
             }
+            Event::Waiting(why) => if lock(&self.inner).turn.as_ref().is_some_and(|t| !t.permit.cancelled()) { self.say("notice", &why); },
             Event::Usage(u) => {
                 let s = self.settings();
                 let stop = u.paid && !s.paid_extra && agent::is_plan(&s.provider) && lock(&self.inner).turn.is_some();
@@ -1282,6 +1283,12 @@ impl Runtime {
                 Err(e) if e.downcast_ref() == Some(&Halt::Cancelled) => return Err(e),
                 Err(e) => { results.push(json!({"ok": false, "error": format!("{e:#}")})); break; }
             }
+        }
+        {
+            // "No, go back" now means this and not an older command. Only a lone arrow key is kept, because repeating anything else could get around an approval.
+            let mut i = lock(&self.inner);
+            i.recent = Recent::default();
+            if skyfall_brain::is_arrow(&actions) { i.recent.push(describe(&actions[0]), actions.clone()); }
         }
         let skipped = actions.len() - results.len();
         let front = self.desktop.context().foreground().filter(|w| !self.hidden(&w.app)).map(|w| json!({"hwnd": w.hwnd, "title": w.title}));
