@@ -42,7 +42,12 @@ const inside = [
   ['OpenFst', 'Apache-2.0', 'https://www.openfst.org'], ['kaldifst', 'Apache-2.0', 'https://github.com/k2-fsa/kaldifst'],
   ['kaldi_native_io', 'Apache-2.0', 'https://github.com/csukuangfj/kaldi_native_io'], ['utf8proc', 'MIT', 'https://github.com/JuliaStrings/utf8proc'], ['JSON for Modern C++', 'MIT', 'https://github.com/nlohmann/json'],
   ['simple-sentencepiece', 'Apache-2.0', 'https://github.com/pkufool/simple-sentencepiece'],
+  ['kaldi-hmm-gmm', 'Apache-2.0', 'https://github.com/csukuangfj/kaldi-hmm-gmm'], ['hclust-cpp', 'BSD-2-Clause', 'https://github.com/csukuangfj/hclust-cpp'],
   ['Eigen', 'MPL-2.0', 'https://gitlab.com/libeigen/eigen'], ['KISS FFT', 'BSD-3-Clause', 'https://github.com/mborgerding/kissfft'],
+]
+const also = [
+  ['Rust standard library', 'MIT OR Apache-2.0', 'https://github.com/rust-lang/rust'], ['SQLite', 'public domain', 'https://www.sqlite.org'],
+  ['Microsoft Edge WebView2 loader', 'BSD-3-Clause', 'https://www.nuget.org/packages/Microsoft.Web.WebView2'],
 ]
 const bad = list.filter((p) => !accepted(p.licence))
 if (bad.length) { console.error('Review these licences first:\n' + bad.map((p) => `  ${p.name} ${p.version}: ${p.licence}`).join('\n')); process.exit(1) }
@@ -53,6 +58,15 @@ for (const p of list) for (const f of readdirSync(p.dir)) if (/^(licen[cs]e|copy
   let t; try { t = readFileSync(join(p.dir, f), 'utf8').replace(/\r\n/g, '\n').trim() } catch { continue }
   texts.set(t, [...(texts.get(t) ?? []), `${p.name} ${p.version}`])
 }
+// Texts that do not come with the package. The file name says whose text it is.
+const extra = join(root, 'scripts/licences')
+for (const f of readdirSync(extra)) {
+  const t = readFileSync(join(extra, f), 'utf8').replace(/\r\n/g, '\n').trim(), name = f.replace(/\.txt$/, '')
+  texts.set(t, [...(texts.get(t) ?? []), name])
+}
+const covered = new Set([...texts.values()].flat())
+const bare = list.filter((p) => !covered.has(`${p.name} ${p.version}`) && !covered.has(p.name) && !covered.has(p.name.replace(/-(sys|macros)$/, '')))
+if (bare.length) { console.error('Add the licence text to scripts/licences: ' + bare.map((p) => `${p.name} ${p.version}`).join(', ')); process.exit(1) }
 const models = JSON.parse(readFileSync(join(root, 'scripts/models.json')))
 const line = '='.repeat(78)
 writeFileSync(join(root, 'THIRD-PARTY-NOTICES.txt'), [
@@ -60,7 +74,7 @@ writeFileSync(join(root, 'THIRD-PARTY-NOTICES.txt'), [
   'Source code of every component, including those under MPL-2.0, is available at the address shown.', '',
   ...list.map((p) => `${p.name} ${p.version}  [${p.licence}]  ${p.url}`), '',
   'Inside the sherpa-onnx speech library:', ...inside.map(([n, l, u]) => `${n}  [${l}]  ${u}`), '',
-  'ONNX Runtime contains more components: https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt', '',
+  'Also compiled in:', ...also.map(([n, l, u]) => `${n}  [${l}]  ${u}`), '',
   'Speech models, downloaded by the user during setup and not part of Skyfall:', ...models.map((m) => `${m.name}  [${m.licence}]  ${m.url}`), '',
   ...[...texts].flatMap(([t, who]) => [line, who.join(', '), line, t, '']),
 ].join('\n'))
