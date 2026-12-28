@@ -12,7 +12,8 @@ pub enum UiEvent {
     Message { id: u64, role: &'static str, text: String, delta: bool },
     /// Same `id` again means the step changed status.
     Step { id: u64, label: String, status: StepStatus, detail: Option<String>, ms: Option<f64>, tier: u8 },
-    Approval { id: u64, reason: String, detail: String },
+    /// `at`: the button that sends, where Tab is offered.
+    Approval { id: u64, reason: String, detail: String, at: Option<Rect> },
     ApprovalClosed { id: u64 },
     Clarify { question: String, options: Vec<String> },
     Level { rms: f32 },
@@ -58,6 +59,8 @@ pub struct Settings {
     pub listen_on_open: bool,
     /// Shows a text box in the bar.
     pub typing: bool,
+    /// Shows the words as they are heard.
+    pub captions: bool,
     pub voice: VoiceConfig,
     pub blocked_apps: Vec<String>,
     /// Blacked out of every screenshot.
@@ -72,7 +75,7 @@ impl Default for Settings {
         Self {
             theme: "system".into(), mode: Mode::Execute, model: "claude-haiku-5-5".into(), openai_model: String::new(), provider: "api".into(), paid_extra: false,
             shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),
-            voice_enabled: true, screen_capture: true, listen_on_open: false, typing: false,
+            voice_enabled: true, screen_capture: true, listen_on_open: false, typing: false, captions: false,
             voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private, onboarded: false,
         }
     }

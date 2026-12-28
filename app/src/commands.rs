@@ -17,7 +17,7 @@ pub fn control(a: State<App>, op: String) {
 }
 #[tauri::command(async)] pub fn new_conversation(a: State<App>) -> R<()> { a.rt.new_conversation().map_err(e) }
 #[tauri::command] pub fn approve(a: State<App>, id: u64, allow: bool) { a.rt.answer(id, allow) }
-#[tauri::command] pub fn set_bar_size(app: AppHandle, width: u32, height: u32) -> R<()> { shell::set_bar_size(&app, width, height).map_err(e) }
+#[tauri::command] pub fn set_bar_parts(app: AppHandle, width: u32, height: u32, parts: Vec<skyfall_core::Rect>) -> R<()> { shell::set_bar_parts(&app, width, height, parts).map_err(e) }
 #[tauri::command] pub fn hide_bar(app: AppHandle) { shell::hide_bar(&app) }
 #[tauri::command] pub fn quit(app: AppHandle) { shell::quit(&app) }
 #[tauri::command(async)] pub fn open_settings(app: AppHandle) -> R<()> { shell::open_settings(&app).map_err(e) }

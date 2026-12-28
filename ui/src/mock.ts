@@ -9,7 +9,7 @@ const emit = (e: UiEvent) => on.forEach((f) => f(e))
 
 const settings: Settings = {
   theme: q.get('theme') ?? 'system', mode: 'execute', model: q.get('model') ?? 'claude-opus-5-6', openai_model: '', provider: (q.get('provider') ?? 'claude_code') as Provider, paid_extra: false,
-  shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', listen_shortcut: 'Ctrl+Alt+S', listen_mode: q.get('listen') ?? 'toggle', voice_enabled: true, screen_capture: true, listen_on_open: true, typing: q.has('typing'),
+  shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', listen_shortcut: 'Ctrl+Alt+S', listen_mode: q.get('listen') ?? 'toggle', voice_enabled: true, screen_capture: true, listen_on_open: true, typing: q.has('typing'), captions: q.has('captions'),
   voice: { model_dir: '', input_device: null, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false },
   blocked_apps: ['1password', 'bitwarden', 'keepass'], private_apps: ['1password', 'bitwarden', 'keepass', 'protonpass'], onboarded: true,
 }
@@ -20,11 +20,12 @@ const steps: Step[] = [
   { id: 15, label: 'Create folder Invoices 2026', status: 'unverified', detail: 'The folder did not appear in time', ms: 1530, tier: 3 },
   { id: 16, label: 'Move acme-1042.pdf', status: scene === 'done' ? 'done' : 'running', detail: null, ms: scene === 'done' ? 61 : null, tier: 3 },
 ]
+const goal = 'Sort the invoices'
 const task = 'Move this year’s invoices from Downloads into one folder'
 const live = scene === 'running' || scene === 'approval'
 const snapshot: Snapshot = {
   state: scene === 'running' ? 'executing' : scene === 'approval' ? 'awaiting_approval' : scene === 'done' ? 'completed' : scene === 'listening' ? 'listening' : 'idle',
-  task: live || scene === 'done' ? task : null, listening: scene === 'listening', settings,
+  task: live || scene === 'done' ? goal : null, listening: scene === 'listening', settings,
   messages: live || scene === 'done' ? [
     { id: 1, role: 'user', text: 'Open Notepad' },
     { id: 11, role: 'user', text: task },
@@ -32,7 +33,7 @@ const snapshot: Snapshot = {
     ...(scene === 'done' ? [{ id: 17, role: 'assistant' as const, text: 'All 14 invoices are now in Downloads\\Invoices 2026. Windows was slow to show the new folder, so check that it is there.' }] : []),
   ] : [],
   steps: live || scene === 'done' ? steps : [],
-  approval: scene !== 'approval' ? null : q.has('long') ? { id: 9, reason: 'This sends an email to priya@flipi.example', detail: `Subject: Invoices for 2026\n\nHi Priya,\n\n${'The invoices for this year are now in one folder, sorted by month. Please check the totals before Friday, because the accountant closes the books that evening.\n\n'.repeat(18)}Thanks,\nSam` } : { id: 9, reason: 'This replaces 2 files that already exist', detail: 'Move acme-1042.pdf and acme-1043.pdf to\nC:\\Users\\Sam\\Downloads\\Invoices 2026' },
+  approval: scene !== 'approval' && scene !== 'send' ? null : scene === 'send' ? { id: 9, reason: 'Click "Send" in Inbox', detail: 'In Inbox (chrome)', at: { x: 80, y: 300, w: 120, h: 44 } } : q.has('long') ? { id: 9, reason: 'This sends an email to priya@flipi.example', detail: `Subject: Invoices for 2026\n\nHi Priya,\n\n${'The invoices for this year are now in one folder, sorted by month. Please check the totals before Friday, because the accountant closes the books that evening.\n\n'.repeat(18)}Thanks,\nSam`, at: null } : { id: 9, reason: 'This replaces 2 files that already exist', detail: 'Move acme-1042.pdf and acme-1043.pdf to\nC:\\Users\\Sam\\Downloads\\Invoices 2026', at: null },
 }
 let memory = [
   { kind: 'alias', id: 1, key: 'the deck', value: 'C:\\Work\\Q3 review.pptx' }, { kind: 'alias', id: 2, key: 'music', value: 'Spotify' },
@@ -73,7 +74,7 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   quit: () => {}, open_page: () => {}, open_setup: () => {}, finish_setup: () => { document.title = 'finished' }, rehearse: ({ on: go }) => { if (go) setTimeout(() => emit({ type: 'partial', text: 'open calculator' }), 300) },
   setup_status: () => ({ required_bytes: models === 'none' ? 515315391 : 0, optional_bytes: models === 'none' ? 475271763 : 0, download: { active: models === 'busy', done: 310e6, total: 990587154, doing: 'Downloading', error: null }, voice: { ready: models === 'done', model: null, error: null } }),
   download_models: () => { models = 'busy'; setTimeout(() => { models = 'done' }, 2500) }, cancel_download: () => { models = 'none' },
-  set_bar_size: () => {}, hide_bar: () => { document.title = 'hidden' }, open_settings: () => {},
+  set_bar_parts: () => {}, hide_bar: () => { document.title = 'hidden' }, open_settings: () => {},
   save_settings: ({ settings }) => emit({ type: 'settings', settings }),
   memory_list: ({ kind }) => memory.filter((x) => x.kind === kind),
   memory_put: ({ kind, key, value }) => { const id = nextId++; memory.push({ kind, id, key, value }); return id },

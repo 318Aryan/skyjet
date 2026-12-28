@@ -27,8 +27,8 @@ pub struct App {
     pub voice_status: Arc<Mutex<serde_json::Value>>,
     pub stop: Mutex<Option<StopThread>>,
     pub voice_started: AtomicBool,
-    /// Where the orb was before it had to move in from the edge to open, and where it was moved to.
-    pub moved: Mutex<Option<((i32, i32), (i32, i32))>>,
+    /// The drawn parts of the bar's window, relative to it.
+    pub hits: Mutex<Vec<skyfall_core::Rect>>,
     /// The bar has been given its first position; after that the user's own placement is kept.
     pub placed: AtomicBool,
     /// The listening shortcut brought the bar up, so it goes away again by itself.
@@ -61,7 +61,7 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
-            commands::snapshot, commands::submit, commands::set_listening, commands::control, commands::approve, commands::set_bar_size, commands::hide_bar, commands::quit,
+            commands::snapshot, commands::submit, commands::set_listening, commands::control, commands::approve, commands::set_bar_parts, commands::hide_bar, commands::quit,
             commands::open_settings, commands::setup_status, commands::download_models, commands::cancel_download, providers::provider_status, providers::connect, providers::connecting, providers::cancel_connect, providers::disconnect, providers::set_api_key, providers::openai_models,
             commands::open_page, commands::rehearse, commands::open_setup, commands::finish_setup, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
@@ -82,6 +82,8 @@ fn main() {
         .map(|app| app.run(|_, e| if let tauri::RunEvent::ExitRequested { api, code: None, .. } = e { api.prevent_exit() }));
     if let Err(e) = r { tracing::error!("fatal: {e}"); std::process::exit(1); }
 }
+
+use skyfall_win::watch::Touch;
 
 fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     // The override keeps a test or portable copy away from the installed one.
@@ -108,7 +110,16 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
 
     own(&desktop, &rt.settings());
     let r1 = rt.clone();
-    desktop.on_user_input(move |_| r1.hands());
+    let esc = Mutex::new(None::<std::time::Instant>);
+    desktop.on_user_input(move |t| match t {
+        Touch::Tab { quiet } => { if !r1.approve_by_tab(quiet) { r1.hands(); } }
+        Touch::Esc => {
+            // Twice within a second stops everything, whichever app has the keyboard.
+            let twice = esc.lock().unwrap_or_else(|p| p.into_inner()).replace(std::time::Instant::now()).is_some_and(|t| t.elapsed().as_secs_f32() < 1.0);
+            if twice { let rt = r1.clone(); std::thread::spawn(move || rt.stop_if_busy()); } else { r1.hands(); }
+        }
+        _ => r1.hands(),
+    });
 
     let serve = rt.clone();
     tauri::async_runtime::spawn(async move {
@@ -118,7 +129,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     let r2 = rt.clone();
     desktop.on_apps_changed(move || r2.refresh_brain());
 
-    let state = App { rt: rt.clone(), data, voice: Arc::default(), voice_status: Arc::new(Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null}))), stop: Mutex::new(None), voice_started: Default::default(), moved: Default::default(), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default() };
+    let state = App { rt: rt.clone(), data, voice: Arc::default(), voice_status: Arc::new(Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null}))), stop: Mutex::new(None), voice_started: Default::default(), hits: Default::default(), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default() };
     app.manage(state);
     if let Some(n) = rt.store.notice() { rt.say("notice", n); }
     shell::build(app)?;

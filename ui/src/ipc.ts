@@ -39,6 +39,8 @@ export type Settings = {
   listen_on_open: boolean
   /** A text box in the bar. */
   typing: boolean
+  /** Shows the words as they are heard. */
+  captions: boolean
   voice: VoiceConfig
   blocked_apps: string[]
   private_apps: string[]
@@ -48,7 +50,8 @@ export type Settings = {
 
 export type Message = { id: number; role: 'user' | 'assistant' | 'notice'; text: string }
 export type Step = { id: number; label: string; status: StepStatus; detail: string | null; ms: number | null; tier: number }
-export type Approval = { id: number; reason: string; detail: string }
+/** `at`: the button that sends, where Tab is offered. */
+export type Approval = { id: number; reason: string; detail: string; at: Rect | null }
 export type Clarify = { question: string; options: string[] }
 
 export type UiEvent =
@@ -118,7 +121,7 @@ export type Commands = {
   control(a: { op: 'pause' | 'resume' | 'stop' }): void
   approve(a: { id: number; allow: boolean }): void
   /** Physical pixels. */
-  set_bar_size(a: { width: number; height: number }): void
+  set_bar_parts(a: { width: number; height: number; parts: Rect[] }): void
   hide_bar(): void
   quit(): void
   new_conversation(): void
@@ -168,6 +171,12 @@ export async function call<K extends keyof Commands>(cmd: K, ...[args]: Paramete
 export async function onUiEvent(fn: (e: UiEvent) => void): Promise<() => void> {
   if (import.meta.env.DEV && mock) return (await mock).listen(fn)
   return listen<UiEvent>('skyfall', (e) => fn(e.payload))
+}
+
+/** Whether the pointer is over a drawn part of the bar. */
+export async function onHover(fn: (over: boolean) => void): Promise<() => void> {
+  if (import.meta.env.DEV && mock) return () => {}
+  return listen<boolean>('hover', (e) => fn(e.payload))
 }
 
 export type Point = { x: number; y: number }

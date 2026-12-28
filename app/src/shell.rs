@@ -3,22 +3,25 @@ use crate::App;
 use anyhow::{Context, Result, bail};
 use skyfall_core::{Rect, TaskState, ui::{Settings, UiEvent}};
 use std::{sync::atomic::Ordering::Relaxed, time::Instant};
-use tauri::{image::Image, webview::PageLoadEvent, Theme, AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{image::Image, webview::PageLoadEvent, Theme, AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri::{menu::{Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, ShowWindow};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect, IsWindowVisible, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, ShowWindow};
 
 /// Until the page reports its real size. Mirrors `ui/src/bar.tsx`.
-const WIDTH: f64 = 88.0;
-const BAR: f64 = 88.0;
+const WIDTH: f64 = 520.0;
+const HEIGHT: f64 = 640.0;
 const SPARE: [&str; 4] = ["Ctrl+Alt+K", "Ctrl+Alt+J", "Ctrl+Shift+Space", "Ctrl+Alt+F9"];
 const LINGER: std::time::Duration = std::time::Duration::from_secs(4);
 
 pub fn build(app: &AppHandle) -> Result<()> {
     WebviewWindowBuilder::new(app, "bar", WebviewUrl::App("index.html?w=bar".into()))
-        .title("Skyfall").inner_size(WIDTH, BAR).decorations(false).transparent(true).shadow(false)
+        .title("Skyfall").inner_size(WIDTH, HEIGHT).decorations(false).transparent(true).shadow(false)
         .always_on_top(true).skip_taskbar(true).resizable(false).maximizable(false).visible(false).build()?;
+
+    follow_pointer(app);
 
     let menu = Menu::with_items(app, &[
         &MenuItem::with_id(app, "show", "Open Skyfall", true, None::<&str>)?,
@@ -198,9 +201,42 @@ fn dismiss_later(app: &AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(LINGER);
         let st = app.state::<App>();
-        let folded = bar(&app).and_then(|b| Some(f64::from(b.outer_size().ok()?.height) / b.scale_factor().ok()?)).is_some_and(|h| h < BAR * 1.5);
+        // A card below the orb is the second part.
+        let folded = st.hits.lock().unwrap_or_else(|p| p.into_inner()).len() < 2;
         if st.summoned.load(Relaxed) && st.changes.load(Relaxed) == n && folded { hide_bar(&app); }
     });
+}
+
+/// The bar's window is larger than what it draws, so that nothing jumps when the orb opens. Only the drawn parts may take
+/// the mouse; everywhere else it goes to the app behind. The page hears of the pointer here, because a window that lets
+/// the mouse through is not told when it leaves.
+fn follow_pointer(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut over = None;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            let Some(b) = bar(&app) else { continue };
+            let Ok(h) = b.hwnd() else { continue };
+            let h = HWND(h.0);
+            if !unsafe { IsWindowVisible(h) }.as_bool() { over = None; continue; }
+            let mut p = POINT::default();
+            // Fails while the PC is locked.
+            if unsafe { GetCursorPos(&mut p) }.is_err() { continue; }
+            let now = drawn(&app, h).iter().any(|r| r.contains(p.x, p.y));
+            // Not in the middle of dragging the orb.
+            if over == Some(now) || !now && unsafe { GetAsyncKeyState(0x01) } < 0 { continue; }
+            over = Some(now);
+            let _ = b.set_ignore_cursor_events(!now);
+            let _ = b.emit_to("bar", "hover", now);
+        }
+    });
+}
+/// What the bar shows, on the desktop.
+fn drawn(app: &AppHandle, h: HWND) -> Vec<Rect> {
+    let mut w = RECT::default();
+    if unsafe { GetWindowRect(h, &mut w) }.is_err() { return vec![]; }
+    app.try_state::<App>().map(|st| st.hits.lock().unwrap_or_else(|p| p.into_inner()).iter().map(|r| Rect { x: r.x + w.left, y: r.y + w.top, ..*r }).collect()).unwrap_or_default()
 }
 
 /// Top centre of the monitor the pointer is on, unless the bar is already somewhere on that monitor.
@@ -208,27 +244,20 @@ fn place(app: &AppHandle, b: &WebviewWindow) {
     let Some(m) = app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten()).or_else(|| app.primary_monitor().ok().flatten()) else { return };
     let placed = &app.state::<App>().placed;
     if placed.swap(true, Relaxed) && b.current_monitor().ok().flatten().is_some_and(|now| now.position() == m.position()) { return; }
-    let (p, s, k) = (m.position(), m.size(), m.scale_factor());
+    let (area, k) = (m.work_area(), m.scale_factor());
     let w = b.outer_size().map_or(WIDTH * k, |s| f64::from(s.width));
-    let _ = b.set_position(PhysicalPosition::new(p.x + ((f64::from(s.width) - w) / 2.0) as i32, p.y + (f64::from(s.height) * 0.1) as i32));
+    let _ = b.set_position(PhysicalPosition::new(area.position.x + ((f64::from(area.size.width) - w) / 2.0) as i32, area.position.y));
 }
 
-pub fn set_bar_size(app: &AppHandle, width: u32, height: u32) -> Result<()> {
+/// The page's size in physical pixels, and the parts of it that are drawn. Keeps the middle where it is.
+pub fn set_bar_parts(app: &AppHandle, width: u32, height: u32, parts: Vec<Rect>) -> Result<()> {
+    *app.state::<App>().hits.lock().unwrap_or_else(|p| p.into_inner()) = parts;
     let b = bar(app).context("no bar")?;
-    let (width, height) = (width.clamp(40, 3000), height.clamp(40, 4000));
-    b.set_size(PhysicalSize::new(width, height))?;
-    // Near the right or lower edge the open bar would reach off the screen, so it moves in, and the orb goes back afterwards.
-    if let (Some(m), Ok(p)) = (b.current_monitor()?, b.outer_position()) {
-        let st = app.state::<App>();
-        let mut moved = st.moved.lock().unwrap_or_else(|p| p.into_inner());
-        // Dragged since then, the bar stays where it was put.
-        let home = moved.take().filter(|(_, to)| *to == (p.x, p.y)).map_or((p.x, p.y), |(home, _)| home);
-        let area = m.work_area();
-        let fit = |at: i32, start: i32, room: u32, size: u32| at.min((start + room as i32 - size as i32).max(start));
-        let to = (fit(home.0, area.position.x, area.size.width, width), fit(home.1, area.position.y, area.size.height, height));
-        if to != (p.x, p.y) { b.set_position(PhysicalPosition::new(to.0, to.1))?; }
-        if to != home { *moved = Some((home, to)); }
-    }
+    let (size, was) = (PhysicalSize::new(width.clamp(200, 3000), height.clamp(100, 4000)), b.outer_size()?);
+    if size == was { return Ok(()); }
+    let p = b.outer_position()?;
+    b.set_size(size)?;
+    b.set_position(PhysicalPosition::new(p.x + (was.width as i32 - size.width as i32) / 2, p.y))?;
     Ok(())
 }
 
@@ -298,10 +327,11 @@ fn overlays(app: &AppHandle) -> Result<()> {
 }
 
 pub fn own_rects(app: &AppHandle) -> Vec<Rect> {
-    ["bar", "settings", "setup"].iter().filter_map(|l| app.get_webview_window(l)).filter(|w| w.is_visible().unwrap_or(true)).filter_map(|w| {
+    let shown = bar(app).filter(|b| b.is_visible().unwrap_or(true)).and_then(|b| b.hwnd().ok()).map(|h| drawn(app, HWND(h.0))).unwrap_or_default();
+    ["settings", "setup"].iter().filter_map(|l| app.get_webview_window(l)).filter(|w| w.is_visible().unwrap_or(true)).filter_map(|w| {
         let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
         Some(Rect { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32 })
-    }).collect()
+    }).chain(shown).collect()
 }
 
 pub fn own_focused(app: &AppHandle) -> bool {

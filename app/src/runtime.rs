@@ -26,6 +26,8 @@ const HANDS_OFF: Duration = Duration::from_secs(1);
 const POINT: Duration = Duration::from_secs(45);
 /// Browsers describe the new place about 0.6 s after scrolling. Nothing new by the end of the second wait means that nothing moved.
 const GLIDE: (Duration, Duration, Duration) = (Duration::from_millis(500), Duration::from_millis(700), Duration::from_millis(250));
+/// How long the offer to send must have been visible, and the keyboard quiet, before Tab counts.
+const TAB_AFTER: Duration = Duration::from_secs(1);
 /// Guesses per utterance, because each one that turns out wrong costs a little allowance.
 const GUESSES: u8 = 2;
 /// Resume a task paused by speech that never became a command.
@@ -60,7 +62,7 @@ pub struct Msg { pub id: u64, pub role: &'static str, pub text: String }
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Step { pub id: u64, pub label: String, pub status: StepStatus, pub detail: Option<String>, pub ms: Option<f64>, pub tier: u8 }
 #[derive(Clone, Debug, serde::Serialize)]
-pub struct ApprovalInfo { pub id: u64, pub reason: String, pub detail: String }
+pub struct ApprovalInfo { pub id: u64, pub reason: String, pub detail: String, pub at: Option<Rect> }
 
 #[derive(Default)]
 struct Inner {
@@ -836,7 +838,8 @@ impl Runtime {
                     (Action::TypeText { text } | Action::SetElementText { text, .. }, _) => text.clone(),
                     _ => describe(a),
                 };
-                self.ask_approval(reason, detail, permit)?;
+                let at = before.element.as_ref().filter(|e| matches!(a, Action::InvokeElement { .. } | Action::Click { .. }) && sends(&e.name)).map(|e| e.rect);
+                self.ask_approval(reason, detail, at, permit)?;
                 approved = true;
                 looked = None;
                 if origin == Origin::Agent { self.wait_for_user_hands(permit)?; }
@@ -892,6 +895,16 @@ impl Runtime {
         Ok(())
     }
 
+    /// Tab says yes to sending while the offer stands at the button. Not when the person was typing just before, because then the Tab was meant for their text.
+    pub fn approve_by_tab(&self, quiet: Option<Duration>) -> bool {
+        let offered = { let g = lock(&self.approvals); g.waiting.as_ref().is_some_and(|w| w.0.at.is_some()) && g.since.is_some_and(|t| t.elapsed() > TAB_AFTER) };
+        let meant = offered && quiet.is_none_or(|q| q > TAB_AFTER);
+        if meant { self.close_approval(true); }
+        meant
+    }
+    /// Esc pressed twice.
+    pub fn stop_if_busy(&self) { if self.acting.load(SeqCst) > 0 || lock(&self.inner).turn.is_some() || lock(&self.approvals).waiting.is_some() { self.stop(); } }
+
     /// Do not fight the user for the mouse and keyboard.
     fn wait_for_user_hands(&self, permit: &Permit) -> Result<()> {
         while (self.hooks.since_user_input)().is_some_and(|d| d < Duration::from_millis(700)) {
@@ -901,15 +914,15 @@ impl Runtime {
         Ok(())
     }
 
-    fn ask_approval(&self, reason: String, detail: String, permit: &Permit) -> Result<()> {
+    fn ask_approval(&self, reason: String, detail: String, at: Option<Rect>, permit: &Permit) -> Result<()> {
         let id = self.id();
-        let info = ApprovalInfo { id, reason: reason.clone(), detail: detail.clone() };
+        let info = ApprovalInfo { id, reason: reason.clone(), detail: detail.clone(), at };
         let mut g = lock(&self.approvals);
         if g.waiting.is_some() { return Err(Denied("another approval is already open".into()).into()); }
         (g.waiting, g.since) = (Some((info, None)), Some(Instant::now()));
         drop(g);
         self.set_state(TaskState::AwaitingApproval);
-        self.emit(UiEvent::Approval { id, reason: reason.clone(), detail });
+        self.emit(UiEvent::Approval { id, reason: reason.clone(), detail, at });
         let deadline = Instant::now() + Duration::from_secs(300);
         let answer = loop {
             let g = lock(&self.approvals);
@@ -1304,6 +1317,10 @@ impl Runtime {
     }
 
     fn act(self: &Arc<Self>, args: Value, permit: &Permit) -> Result<Vec<Value>> {
+        if let Some(goal) = args["goal"].as_str().map(str::trim).filter(|g| !g.is_empty()) {
+            let e = { let mut i = lock(&self.inner); i.task = Some(clip(goal, 32)); Self::state_event(&i) };
+            self.emit(e);
+        }
         let middle = self.view().foreground().map(|w| w.rect.center());
         // Without a position a scroll goes to the middle of the front window, which is no place in a screenshot.
         let mut placed = vec![];
@@ -1390,6 +1407,12 @@ impl std::error::Error for Denied {}
 fn same_words(a: &str, b: &str) -> bool {
     let w = |s: &str| s.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).map(str::to_lowercase).collect::<Vec<_>>();
     w(a) == w(b)
+}
+
+/// Only plain sending is offered by Tab. Paying, deleting and everything else needs the Allow button.
+fn sends(name: &str) -> bool {
+    name.split(|c: char| !c.is_alphanumeric()).find(|w| !w.is_empty()).is_some_and(|w| ["send", "reply", "post", "publish", "submit", "comment", "share", "tweet"].contains(&w.to_lowercase().as_str()))
+        && !name.to_lowercase().contains("pay") && !name.to_lowercase().contains("money")
 }
 
 /// Where the AI's pointer goes for an action, and whether it presses there.

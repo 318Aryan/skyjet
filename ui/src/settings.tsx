@@ -125,6 +125,7 @@ function General({ settings, save, run }: Props) {
         <Field label="Theme"><Segment label="Theme" value={settings.theme} options={[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => save({ theme })} /></Field>
         <Field label="Mode" hint="Ask answers. Guide points at the screen. Execute acts. Workflow repeats saved steps."><Segment label="Mode" value={settings.mode} options={MODES} onChange={(mode) => save({ mode })} /></Field>
         <Switch label="Text box" hint="Lets you type to Skyfall in the bar as well as talk." checked={settings.typing} onChange={(typing) => save({ typing })} />
+        <Switch label="Show what I say" hint="Your words appear below the orb while you speak." checked={settings.captions} onChange={(captions) => save({ captions })} />
         <Field label="New conversation" hint="Skyfall forgets what you talked about so far."><button onClick={() => run(call('new_conversation'))}>Start new</button></Field>
       </section>
       <section>

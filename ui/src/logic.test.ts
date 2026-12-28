@@ -18,7 +18,7 @@ test('a step with the same id changes in place', () => {
 })
 
 test('only the matching approval closes', () => {
-  const s = run({ type: 'approval', id: 2, reason: 'Deletes a file', detail: 'a.txt' })
+  const s = run({ type: 'approval', id: 2, reason: 'Deletes a file', detail: 'a.txt', at: null })
   expect(reduce(s, { type: 'approval_closed', id: 1 }).approval?.id).toBe(2)
   expect(reduce(s, { type: 'approval_closed', id: 2 }).approval).toBeNull()
 })

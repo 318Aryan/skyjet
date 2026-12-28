@@ -60,7 +60,7 @@ pub(crate) fn start_history() -> Result<()> {
 
 /// How the person took over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Touch { Mouse, Key }
+pub enum Touch { Mouse, Key, Esc, /** `quiet`: how long the mouse and keyboard had rested before it. */ Tab { quiet: Option<Duration> } }
 
 type Listener = Box<dyn Fn(Touch) + Send + Sync>;
 
@@ -78,9 +78,9 @@ const STEER: i32 = 40;
 const REST: Duration = Duration::from_millis(200);
 const TELL_EVERY: Duration = Duration::from_millis(100);
 
-/// Decides what counts as the person taking over. Looks at a key only to skip modifiers and Skyfall's own shortcuts.
+/// Decides what counts as the person taking over. Looks at a key only to skip modifiers and Skyfall's own shortcuts, and to know Esc and Tab.
 #[derive(Default)]
-struct Judge { moved: (i32, i32), at: Option<Instant>, steering: bool, absolute: Option<(i32, i32)>, own_key: u16 }
+struct Judge { moved: (i32, i32), at: Option<Instant>, steering: bool, absolute: Option<(i32, i32)>, own_key: u16, down: u16 }
 
 impl Judge {
     /// Touchpads report no device, just like injected input, so for the mouse only our tag tells the two apart.
@@ -106,6 +106,12 @@ impl Judge {
         if own.contains(&(modifiers(), k.VKey.into())) { self.own_key = k.VKey; }
         k.VKey != self.own_key
     }
+    /// The first press of a key alone, not its repeats while it is held.
+    fn fresh(&mut self, k: &RAWKEYBOARD, modifiers: impl Fn() -> u32) -> bool {
+        let up = k.Flags & RI_KEY_BREAK as u16 != 0;
+        let again = std::mem::replace(&mut self.down, if up { 0 } else { k.VKey }) == k.VKey;
+        !up && !again && modifiers() == 0
+    }
 }
 
 fn modifiers() -> u32 {
@@ -124,7 +130,14 @@ fn read(msg: &MSG, judge: &mut Judge, shared: &Shared) -> Option<Touch> {
         if raw.header.dwType == RIM_TYPEMOUSE.0 { return judge.mouse(&raw.data.mouse, Instant::now()).then_some(Touch::Mouse); }
         // A key without a device was sent by a program.
         let real = raw.header.dwType == RIM_TYPEKEYBOARD.0 && !raw.header.hDevice.is_invalid();
-        (real && judge.key(&raw.data.keyboard, &shared.own.lock().unwrap_or_else(PoisonError::into_inner), modifiers)).then_some(Touch::Key)
+        if !real { return None; }
+        let k = &raw.data.keyboard;
+        let (fresh, counts) = (judge.fresh(k, modifiers), judge.key(k, &shared.own.lock().unwrap_or_else(PoisonError::into_inner), modifiers));
+        counts.then(|| match VIRTUAL_KEY(k.VKey) {
+            VK_ESCAPE if fresh => Touch::Esc,
+            VK_TAB if fresh => Touch::Tab { quiet: shared.last.lock().unwrap_or_else(PoisonError::into_inner).map(|t| t.elapsed()) },
+            _ => Touch::Key,
+        })
     }
 }
 
@@ -173,7 +186,7 @@ fn listen(shared: &Shared) {
             if let Some(touch) = read(&msg, &mut judge, shared) {
                 let now = Instant::now();
                 *shared.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(now);
-                if let Some(f) = shared.listener.get() && told.is_none_or(|t| now - t > TELL_EVERY) {
+                if let Some(f) = shared.listener.get() && (matches!(touch, Touch::Esc | Touch::Tab { .. }) || told.is_none_or(|t| now - t > TELL_EVERY)) {
                     told = Some(now);
                     let _ = catch_unwind(AssertUnwindSafe(|| f(touch)));
                 }
@@ -215,6 +228,14 @@ mod tests {
         assert!(!j.mouse(&mouse(1, 0, 0), at(3000)) && j.mouse(&mouse(0, 0, 1), at(4000)), "a button at once");
         let touch = |x| RAWMOUSE { usFlags: MOUSE_MOVE_ABSOLUTE, ..mouse(x, 0, 0) };
         assert!(!j.mouse(&touch(30_000), at(5000)) && !j.mouse(&touch(30_100), at(5008)) && j.mouse(&touch(34_000), at(5016)));
+    }
+
+    #[test]
+    fn a_held_key_is_one_press() {
+        let mut j = Judge::default();
+        let mut key = |vk: VIRTUAL_KEY, up: u16, held: u32| j.fresh(&RAWKEYBOARD { VKey: vk.0, Flags: up, ..Default::default() }, || held);
+        assert!(key(VK_ESCAPE, 0, 0) && !key(VK_ESCAPE, 0, 0) && !key(VK_ESCAPE, 1, 0) && key(VK_ESCAPE, 0, 0));
+        assert!(!key(VK_TAB, 0, MOD_ALT.0), "Alt+Tab is no Tab");
     }
 
     #[test]

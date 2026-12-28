@@ -667,9 +667,8 @@ fn touching_the_mouse_takes_over_and_letting_go_gives_back() {
     let h = r.act(json!({"kind": "launch_app", "app_id": "Notepad", "name": "Notepad"}));
     until("acting", || r.rt.acting.load(SeqCst) == 1);
     r.rt.hands();
-    assert!(r.rt.agent_gate.is_paused());
-    assert_eq!(lock(&r.rt.inner).state, TaskState::Paused);
-    // The rig has no user input since, so the watchdog gives control back.
+    // The rig has no user input since, so the watchdog gives control back, at times before the next line runs.
+    assert!(lock(&r.events).iter().any(|e| matches!(e, UiEvent::State { state: TaskState::Paused, .. })));
     until("goes on", || !r.rt.agent_gate.is_paused());
     r.fake.slow.store(false, SeqCst);
     assert!(text(&h.join().unwrap().unwrap()).contains("\"ok\":true"));
@@ -886,6 +885,28 @@ fn the_ai_starts_in_the_pause_but_does_nothing_until_the_words_are_final() {
     hear(3, ask, true);
     r.rt.on_voice(VoiceEvent::Rejected { utterance: 3, reason: "playback".into() });
     assert!(lock(&r.rt.inner).guess.is_none() && !r.rt.agent_gate.is_paused());
+}
+#[test]
+fn tab_sends_only_what_is_offered_and_only_from_a_quiet_keyboard() {
+    let r = rig();
+    r.turn();
+    *lock(&r.fake.element) = Some(UiElement { rect: Rect { x: 1, y: 2, w: 30, h: 10 }, ..button("Send (Ctrl-Enter)").unwrap() });
+    let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
+    until("asked", || r.approval().is_some());
+    assert!(!r.rt.approve_by_tab(None), "too soon to have been read");
+    std::thread::sleep(TAB_AFTER + Duration::from_millis(20));
+    assert!(!r.rt.approve_by_tab(Some(Duration::from_millis(300))), "the person was typing");
+    assert!(r.rt.approve_by_tab(Some(Duration::from_secs(5))));
+    h.join().unwrap().unwrap();
+    assert_eq!(r.acts(), 1);
+    *lock(&r.fake.element) = button("Buy now");
+    let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
+    until("asked again", || r.approval().is_some());
+    std::thread::sleep(TAB_AFTER + Duration::from_millis(20));
+    assert!(!r.rt.approve_by_tab(None), "paying needs the button");
+    r.rt.close_approval(false);
+    assert!(h.join().unwrap().is_err() || r.acts() == 1);
+    assert!(sends("Post") && !sends("Send money") && !sends("Delete") && !sends("Cancel sending"));
 }
 #[test]
 fn the_ai_shows_where_it_acts() {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { watchOrigin, type Point, type UiEvent } from './ipc'
-import { glide, plain, toCss, visible } from './logic'
+import { watchOrigin, type Point, type Rect, type UiEvent } from './ipc'
+import { glide, toCss, visible } from './logic'
 import { useSkyfall } from './shared'
 
 export function Overlay() {
@@ -25,8 +25,7 @@ export function Overlay() {
   const notes = marks.filter((m) => m.shape === 'note')
   return (
     <>
-      {(s.state === 'executing' || s.state === 'recovering') && <div className="edge">Skyfall is working{s.settings && <span>{plain(s.settings.stop_shortcut)} to stop</span>}</div>}
-      <div className="notes">{notes.map((m, i) => <p key={i} className="note">{m.label}</p>)}</div>
+      <div className="notes">{notes.map((m, i) => <Note key={i} text={m.label ?? ''} />)}</div>
       {marks.filter((m) => m.shape !== 'note').map((m, i) => {
         const { x, y, w, h } = m.rect
         const arrow = m.shape === 'arrow'
@@ -51,6 +50,7 @@ export function Overlay() {
           </div>
         )
       })}
+      {origin && s.approval?.at && <Offer rect={toCss(s.approval.at, origin, devicePixelRatio)} reason={s.approval.reason} />}
       {origin && pointer && <Pointer origin={origin} at={pointer} />}
     </>
   )
@@ -80,7 +80,24 @@ function Pointer({ origin, at }: { origin: Point; at: { x: number; y: number; to
   }, [at, origin])
   return (
     <div ref={el} className="pointer" aria-hidden="true"><i />
-      <svg width="26" height="28" viewBox="0 0 26 28"><path d="M3 2.5 22.5 13.2 13.6 15.6 9.2 24.2Z" /></svg>
+      <svg width="24" height="24" viewBox="0 0 24 24"><path d="M4.2 3.4 19.4 8.9Q21 9.6 19.5 10.6L13.4 13.4 10.6 19.5Q9.6 21 8.9 19.4L3.4 4.2Q3.2 3.2 4.2 3.4Z" /></svg>
+    </div>
+  )
+}
+
+/** Lines that begin with a tick are done. */
+const Note = ({ text }: { text: string }) => (
+  <div className="note">{text.split('\n').map((l, i) => { const done = /^\s*(✓|✔|\[x\])\s*/i.exec(l); return <p key={i} data-done={!!done}>{done ? l.slice(done[0].length) : l}</p> })}</div>
+)
+
+/** At the button itself, while Skyfall waits. It never sends by itself: when the ring is full, it goes on waiting. */
+function Offer({ rect, reason }: { rect: Rect; reason: string }) {
+  if (!visible(rect, innerWidth, innerHeight)) return null
+  const word = /"\s*([\p{L}]+)/u.exec(reason)?.[1]?.toLowerCase() ?? 'send'
+  const above = rect.y > 48
+  return (
+    <div className="offer" style={{ left: Math.min(innerWidth - 210, Math.max(8, rect.x + rect.w * 0.45)), top: above ? rect.y - 30 : rect.y + rect.h + 4 }}>
+      <svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" /><circle cx="10" cy="10" r="7.5" pathLength="1" /></svg>Tab to {word} now
     </div>
   )
 }

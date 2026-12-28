@@ -144,7 +144,7 @@ click{x,y,button: left|right|middle,count}; move_cursor{x,y}; scroll{dy} in whee
 create_folder{path}; move_path{from,to}; copy_path{from,to}; delete_path{path,permanent}.\n\
 Enter submits a search in a browser's search or address field; opening the address with open_url needs no Enter. Enter or a typed line break elsewhere asks the user first, so in a dialog press its button instead (to pick a file: put the full path into the file name field, then press Open); set_element_text may contain line breaks. Text cannot contain tabs: fill one field at a time. Double-clicks in File Explorer and unusual shortcuts ask too: use open_path and named controls.\n\
 Returns each result and what changed in the front window.",
-         "inputSchema": {"type": "object", "properties": {"actions": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "object",
+         "inputSchema": {"type": "object", "properties": {"goal": {"type": "string", "description": "2 to 4 words naming the whole task for the user, such as Draft email. First call only."}, "actions": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "object",
             "properties": {
                 "kind": {"enum": ["open_url","launch_app","open_path","search_files","focus_window","previous_window","window","volume","media","hotkey","type_text",
                     "invoke_element","set_element_text","click","move_cursor","scroll","drag","create_folder","move_path","copy_path","delete_path"]},
