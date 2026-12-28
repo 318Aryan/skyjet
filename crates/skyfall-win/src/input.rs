@@ -280,6 +280,8 @@ pub fn click(x: i32, y: i32, button: MouseButton, count: u8, permit: &Permit) ->
 pub fn scroll(x: i32, y: i32, dx: i32, dy: i32, permit: &Permit) -> Result<()> {
     ensure_point(x, y)?;
     wait_for_free_modifiers(permit)?;
+    // A page that stayed blank after its window came to the front does not scroll either.
+    win::wake(window_at(x, y));
     ensure!(move_to(x, y, permit)?, "the pointer did not reach ({x}, {y})");
     for (n, flag, sign) in [(dy, MOUSEEVENTF_WHEEL, -1), (dx, MOUSEEVENTF_HWHEEL, 1)] {
         // Single notches, because some apps ignore the size of a bigger one; in small batches so that it can be stopped.

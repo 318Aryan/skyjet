@@ -10,7 +10,7 @@ pub struct Gate { epoch: AtomicU64, paused: AtomicBool, takeovers: AtomicU64 }
 pub enum Halt { Cancelled, TakenOver }
 
 impl std::fmt::Display for Halt {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(match self { Self::Cancelled => "cancelled", Self::TakenOver => "the person used the mouse or keyboard just now, so this step was not finished; look again before going on" }) }
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(match self { Self::Cancelled => "cancelled", Self::TakenOver => "the person used the mouse or keyboard just now, so this step was not finished; see what is there now, then do the same step again if it is still needed" }) }
 }
 impl std::error::Error for Halt {}
 

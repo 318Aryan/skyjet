@@ -828,7 +828,7 @@ fn a_step_under_way_does_not_go_on_after_the_person_took_over() {
     *lock(&r.fake.element) = button("Buy now");
     r.rt.resume();
     let said = match h.join().unwrap() { Ok(v) => text(&v), Err(e) => e.to_string() };
-    assert!(r.acts() == 0 && said.contains("look again"), "{said}");
+    assert!(r.acts() == 0 && said.contains("see what is there now"), "{said}");
 }
 /// An AI that only notes what it is told.
 #[derive(Default)]
