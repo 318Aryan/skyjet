@@ -11,7 +11,7 @@ use windows::Win32::{
     Security::{GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TokenIntegrityLevel},
     Storage::Packaging::Appx::GetApplicationUserModelId,
     System::Threading::{OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW},
-    UI::WindowsAndMessaging::*,
+    UI::{Input::KeyboardAndMouse::IsWindowEnabled, WindowsAndMessaging::*},
 };
 use windows::core::{BOOL, PWSTR};
 
@@ -101,8 +101,9 @@ pub fn class(h: HWND) -> String {
 pub fn shown(h: HWND) -> bool {
     let mut cloaked = 0u32;
     unsafe {
+        if !IsWindowVisible(h).as_bool() { return false; }
         let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, (&raw mut cloaked).cast(), 4);
-        IsWindowVisible(h).as_bool() && cloaked == 0
+        cloaked == 0
     }
 }
 
@@ -190,6 +191,8 @@ pub fn ensure_user_window(h: HWND) -> Result<()> {
 
 pub fn focus(h: HWND, permit: &Permit) -> Result<bool> {
     ensure_user_window(h)?;
+    permit.check()?;
+    if foreground() == h && !minimized(h) { return Ok(true); }
     for _ in 0..3 {
         permit.check()?;
         if minimized(h) { let _ = unsafe { ShowWindowAsync(h, SW_RESTORE) }; }
@@ -240,7 +243,10 @@ pub fn operate(op: WindowOp, target: Option<i64>, permit: &Permit) -> Result<(bo
         WindowOp::Close => {
             permit.check()?;
             unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) }?;
-            let gone = crate::poll(ms(2000), || unsafe { !IsWindow(Some(h)).as_bool() } || !shown(h));
+            let gone = || unsafe { !IsWindow(Some(h)).as_bool() } || !shown(h);
+            // A disabled window has opened a dialog of its own, such as "save changes?", so there is nothing to wait for.
+            crate::poll(ms(2000), || gone() || !unsafe { IsWindowEnabled(h) }.as_bool());
+            let gone = gone();
             (gone, if gone { format!("Closed {name}") } else { format!("Asked {name} to close; it is still open, perhaps asking to save") })
         }
         WindowOp::SnapLeft | WindowOp::SnapRight => {

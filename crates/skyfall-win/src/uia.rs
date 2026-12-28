@@ -29,7 +29,7 @@ struct Worker { jobs: Sender<Job>, generation: u64 }
 pub struct Uia(Mutex<Worker>);
 
 struct Seen { element: IUIAutomationElement, runtime_id: Vec<i32>, name: String }
-struct State { auto: IUIAutomation, cache: IUIAutomationCacheRequest, visible: IUIAutomationCondition, walker: IUIAutomationTreeWalker, seen: HashMap<i64, Vec<Seen>> }
+struct State { auto: IUIAutomation, cache: IUIAutomationCacheRequest, deep: IUIAutomationCacheRequest, visible: IUIAutomationCondition, walker: IUIAutomationTreeWalker, seen: HashMap<i64, Vec<Seen>> }
 
 /// Set once the caller stopped waiting, so that a late worker does not act behind its back.
 #[derive(Clone)]
@@ -48,6 +48,10 @@ pub enum Acted {
     /// No usable pattern: do it with the mouse or keyboard at this point.
     ByHand { at: (i32, i32), name: String },
 }
+
+/// What the frame of a browser window says about itself.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Browser { pub address: Option<String>, pub tabs: usize }
 
 fn spawn(generation: u64) -> Worker {
     let (jobs, rx) = channel::<Job>();
@@ -122,6 +126,8 @@ impl Uia {
             Ok(e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|v| v.CurrentValue()).ok().map(|v| v.to_string()))
         }).ok().flatten()
     }
+
+    pub fn browser(&self, hwnd: i64) -> Option<Browser> { self.call(Duration::from_secs(2), move |s| s.browser(hwnd)).ok() }
 
     pub fn is_focused(&self, hwnd: i64, id: u32) -> bool {
         self.call(Duration::from_secs(1), move |s| unsafe {
@@ -211,11 +217,13 @@ impl State {
             let cache = auto.CreateCacheRequest()?;
             for p in [
                 UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId, UIA_HasKeyboardFocusPropertyId,
-                UIA_IsPasswordPropertyId, UIA_ValueValuePropertyId, UIA_ToggleToggleStatePropertyId, UIA_RuntimeIdPropertyId,
+                UIA_IsPasswordPropertyId, UIA_ValueValuePropertyId, UIA_ToggleToggleStatePropertyId, UIA_RuntimeIdPropertyId, UIA_IsOffscreenPropertyId,
             ] { cache.AddProperty(p)?; }
+            let deep = cache.Clone()?;
+            deep.SetTreeScope(TreeScope(TreeScope_Element.0 | TreeScope_Children.0))?;
             let visible = auto.CreateAndCondition(&auto.ControlViewCondition()?, &auto.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))?)?;
             let walker = auto.ControlViewWalker()?;
-            Ok(Self { auto, cache, visible, walker, seen: HashMap::new() })
+            Ok(Self { auto, cache, deep, visible, walker, seen: HashMap::new() })
         }
     }
 
@@ -226,7 +234,7 @@ impl State {
         let web = win::class(win::hwnd(hwnd)).starts_with("Chrome_WidgetWin");
         let page = |v: &[UiElement]| v.iter().position(|e| e.role == "document").is_some_and(|i| v.get(i + 1).is_some_and(|n| n.depth > v[i].depth));
         while web && !page(&r.0) && Instant::now() < end {
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(30));
             r = self.walk(hwnd, end)?;
         }
         self.seen.retain(|h, _| unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(win::hwnd(*h))) }.as_bool());
@@ -234,20 +242,43 @@ impl State {
         Ok(r.0)
     }
 
+    /// The visible children, last first. When they did not come along, theirs do.
+    fn children(&self, e: &IUIAutomationElement, cached: bool) -> impl Iterator<Item = IUIAutomationElement> + use<> {
+        let kids = unsafe { if cached { e.GetCachedChildren() } else { e.FindAllBuildCache(TreeScope_Children, &self.visible, &self.deep) } }.ok();
+        let n = kids.as_ref().map_or(0, |k| unsafe { k.Length() }.unwrap_or(0));
+        (0..n).rev().filter_map(move |i| unsafe { kids.as_ref()?.GetElement(i) }.ok()).filter(|k| !unsafe { k.CachedIsOffscreen() }.is_ok_and(|b| b.as_bool()))
+    }
+
+    fn browser(&self, hwnd: i64) -> Result<Browser> {
+        let end = Instant::now() + Duration::from_millis(700);
+        let mut found = Browser::default();
+        let mut stack = vec![(unsafe { self.auto.ElementFromHandleBuildCache(win::hwnd(hwnd), &self.deep) }?, true)];
+        while let Some((e, cached)) = stack.pop() {
+            match unsafe { e.CachedControlType() }.map_or("custom", role) {
+                // The page itself: large, and its own fields must not pass for the address bar.
+                "document" => continue,
+                "tabitem" => { found.tabs += 1; continue; }
+                "edit" | "combobox" if found.address.is_none() => found.address = describe(&e, 0, 0).value,
+                _ => {}
+            }
+            stack.extend(self.children(&e, cached).map(|k| (k, !cached)));
+            if Instant::now() > end { break; }
+        }
+        Ok(found)
+    }
+
     /// Depth-first, so that the order matches how the window reads.
     fn walk(&self, hwnd: i64, end: Instant) -> Result<(Vec<UiElement>, Vec<Seen>)> {
         let (mut out, mut seen) = (vec![], vec![]);
-        let root = unsafe { self.auto.ElementFromHandleBuildCache(win::hwnd(hwnd), &self.cache) }?;
-        let mut stack = vec![(root, 0u8, String::new())];
-        while let Some((e, depth, parent)) = stack.pop() {
+        let root = unsafe { self.auto.ElementFromHandleBuildCache(win::hwnd(hwnd), &self.deep) }?;
+        // The flag says whether the children came along with the element.
+        let mut stack = vec![(root, true, 0u8, String::new())];
+        while let Some((e, cached, depth, parent)) = stack.pop() {
             let d = describe(&e, out.len() as u32 + 1, depth);
             let keep = useful(&d, &parent);
             let (next, name) = if keep { (depth.saturating_add(1), d.name.clone()) } else { (depth, parent) };
-            if let Ok(kids) = unsafe { e.FindAllBuildCache(TreeScope_Children, &self.visible, &self.cache) } {
-                for i in (0..unsafe { kids.Length() }.unwrap_or(0)).rev() {
-                    if let Ok(k) = unsafe { kids.GetElement(i) } { stack.push((k, next, name.clone())); }
-                }
-            }
+            // Two levels per call into the other app; one call per element is what made this slow.
+            stack.extend(self.children(&e, cached).map(|k| (k, !cached, next, name.clone())));
             if keep && let Ok(runtime_id) = runtime_id(&e) {
                 seen.push(Seen { element: e, runtime_id, name: d.name.clone() });
                 out.push(d);

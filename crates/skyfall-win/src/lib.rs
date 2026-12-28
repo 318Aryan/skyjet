@@ -11,11 +11,11 @@ mod uia;
 pub mod watch;
 mod win;
 
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Result, anyhow, bail, ensure};
 use skyfall_core::*;
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, PoisonError, mpsc::{RecvTimeoutError, channel}},
+    sync::{Arc, Mutex, PoisonError, mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel}},
     time::{Duration, Instant},
 };
 use windows::Win32::{
@@ -28,21 +28,27 @@ use windows::Win32::{
 };
 use windows::core::{PWSTR, w};
 
-/// Polls until `ok` or the time is up.
+/// Polls until `ok` or the time is up. The checks are cheap reads of window state, so asking every
+/// millisecond at first notices an effect sooner than Windows would deliver an event about it.
 pub(crate) fn poll(limit: Duration, ok: impl Fn() -> bool) -> bool {
-    let end = Instant::now() + limit;
+    let start = Instant::now();
     loop {
         if ok() { return true; }
-        if Instant::now() >= end { return false; }
-        std::thread::sleep(Duration::from_millis(5));
+        let waited = start.elapsed();
+        if waited >= limit { return false; }
+        std::thread::sleep(Duration::from_millis(if waited < Duration::from_millis(100) { 1 } else { 5 }));
     }
 }
 
 /// Runs a call that may hang on its own thread, which is left behind if it does.
-pub(crate) fn timed<T: Send + 'static>(limit: Duration, late: &str, f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+pub(crate) fn start<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Receiver<Result<T>> {
     let (tx, rx) = channel();
     std::thread::spawn(move || { let _ = tx.send(f()); });
-    rx.recv_timeout(limit).unwrap_or_else(|e| Err(match e {
+    rx
+}
+
+pub(crate) fn timed<T: Send + 'static>(limit: Duration, late: &str, f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    start(f).recv_timeout(limit).unwrap_or_else(|e| Err(match e {
         RecvTimeoutError::Timeout => anyhow!("{late}"),
         RecvTimeoutError::Disconnected => anyhow!("an internal error stopped the action"),
     }))
@@ -82,28 +88,78 @@ impl WinDesktop {
         Ok(Arc::new(Self { apps, uia: uia::Uia::new(), input: Mutex::new(()), person: watch::UserInput::watch()? }))
     }
 
+    /// Calls `f` when the person steers the mouse, clicks, scrolls or presses a key, within milliseconds and then at most
+    /// every 100 ms while it goes on. Skyfall's own input and shortcuts and a knocked mouse do not count.
+    /// `f` runs on the watching thread, so it must not block. Only the first `f` is kept.
+    pub fn on_user_input(&self, f: impl Fn(watch::Touch) + Send + Sync + 'static) { self.person.listen(f); }
+
+    /// The talk, stop and open shortcuts, which are not a takeover. Replaces the earlier list; unreadable ones are skipped.
+    pub fn set_own_shortcuts(&self, shortcuts: &[&str]) {
+        self.person.set_own(shortcuts.iter().filter_map(|s| input::parse_shortcut(s).ok()).map(|(m, k)| (m.0, k)).collect());
+    }
+
     /// Time since the person last touched the mouse or keyboard; None if not since start-up.
     pub fn since_user_input(&self) -> Option<Duration> { self.person.last().map(|t| t.elapsed()) }
 
     /// `f` runs after the first listing of installed apps (at once if that is done) and whenever the list changes.
     pub fn on_apps_changed(&self, f: impl Fn() + Send + Sync + 'static) { self.apps.on_changed(Arc::new(f)); }
 
-    /// Runs `open`, then waits for a matching window to appear, change its title or come to the front.
-    fn open_and_watch(&self, limit: Duration, permit: &Permit, open: impl FnOnce() -> Result<()>, mine: impl Fn(&WindowInfo) -> bool) -> Result<bool> {
-        let before: HashMap<i64, (String, bool)> = win::list().into_iter().map(|w| (w.hwnd, (w.title, w.foreground))).collect();
-        open()?;
-        let start = Instant::now();
-        while start.elapsed() < limit {
+    /// Waits until `seen` returns something, for `limit` after Windows reports that `target` is open.
+    fn open<T>(&self, target: &str, limit: Duration, permit: &Permit, seen: impl Fn(Option<Duration>) -> Option<T>) -> Result<Option<T>> {
+        let reply = apps::shell_open(target, permit);
+        let (start, mut opened) = (Instant::now(), None::<Instant>);
+        loop {
             permit.check()?;
-            let now = win::list().into_iter().find(|w| {
-                before.get(&w.hwnd).is_none_or(|(t, fg)| *t != w.title || (w.foreground && !fg)) && mine(w)
-            });
-            if let Some(w) = now { return Ok(w.foreground || poll(Duration::from_millis(400), || win::foreground() == win::hwnd(w.hwnd)) || win::focus(win::hwnd(w.hwnd), permit)?); }
-            // It was in front already and simply stayed there.
-            if start.elapsed() > Duration::from_millis(1500) && win::list().iter().any(|w| w.foreground && mine(w)) { return Ok(true); }
-            std::thread::sleep(Duration::from_millis(30));
+            if opened.is_none() {
+                match reply.try_recv() {
+                    Ok(r) => { r?; opened = Some(Instant::now()); }
+                    Err(TryRecvError::Disconnected) => bail!("an internal error stopped the action"),
+                    Err(TryRecvError::Empty) => ensure!(start.elapsed() < Duration::from_secs(15), "Windows did not finish opening it (it may be waiting for an administrator prompt)"),
+                }
+            }
+            if let Some(t) = seen(opened.map(|t| t.elapsed())) { return Ok(Some(t)); }
+            if opened.is_some_and(|t| t.elapsed() > limit) { return Ok(None); }
+            std::thread::sleep(Duration::from_millis(5));
         }
-        Ok(false)
+    }
+
+    fn to_front(h: i64, permit: &Permit) -> Result<bool> {
+        Ok(poll(Duration::from_millis(400), || permit.cancelled() || win::foreground() == win::hwnd(h)) || win::focus(win::hwnd(h), permit)?)
+    }
+
+    /// Opens something and waits for a matching window to appear, change its title or come to the front.
+    fn open_and_watch(&self, target: &str, limit: Duration, permit: &Permit, mine: impl Fn(&WindowInfo) -> bool) -> Result<bool> {
+        let before = windows_now();
+        let found = self.open(target, limit, permit, |opened| {
+            let now = win::list();
+            now.iter().find(|w| changed(&before, w) && mine(w))
+                // It was in front already and simply stayed there.
+                .or_else(|| now.iter().find(|w| w.foreground && opened.is_some_and(|t| t > Duration::from_millis(700)) && mine(w))).map(|w| w.hwnd)
+        })?;
+        found.map_or(Ok(false), |h| Self::to_front(h, permit))
+    }
+
+    /// Verified only once a browser shows the address in a tab or window that was not showing it before.
+    fn open_url(&self, url: &str, permit: &Permit) -> Result<(bool, serde_json::Value)> {
+        let Some(browser) = browser() else {
+            self.open(url, Duration::ZERO, permit, |opened| opened)?;
+            return Ok((false, serde_json::Value::Null));
+        };
+        let before = windows_now();
+        // A link goes to the browser window used last.
+        let last = win::list().into_iter().find(|w| w.app == browser && !w.minimized).or_else(|| win::list().into_iter().find(|w| w.app == browser));
+        let old = last.and_then(|w| Some((w.hwnd, self.uia.browser(w.hwnd)?)));
+        // A browser that has to start first needs longer.
+        let limit = Duration::from_secs(if old.is_some() { 4 } else { 10 });
+        let found = self.open(url, limit, permit, |opened| {
+            win::list().iter().filter(|w| w.app == browser && changed(&before, w)).find_map(|w| {
+                let now = self.uia.browser(w.hwnd)?;
+                let how = arrived(old.as_ref().filter(|o| o.0 == w.hwnd).map(|o| &o.1), &now, !before.contains_key(&w.hwnd), url, opened.unwrap_or_default())?;
+                Some((w.hwnd, how))
+            })
+        })?;
+        let Some((hwnd, how)) = found else { return Ok((false, serde_json::Value::Null)) };
+        Ok((Self::to_front(hwnd, permit)?, serde_json::json!({"hwnd": hwnd, "opened_in": how})))
     }
 
     fn type_text(&self, text: &str, permit: &Permit) -> Result<bool> {
@@ -111,12 +167,7 @@ impl WinDesktop {
         let before = count(self.uia.focused_text());
         input::type_text(text, permit)?;
         let Some(before) = before.filter(|_| !text.is_empty()) else { return Ok(false) };
-        let end = Instant::now() + Duration::from_millis(800);
-        while Instant::now() < end {
-            if count(self.uia.focused_text()).is_some_and(|n| n > before) { return Ok(true); }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        Ok(false)
+        Ok(poll(Duration::from_millis(800), || count(self.uia.focused_text()).is_some_and(|n| n > before)))
     }
 
     fn previous_window(&self, permit: &Permit) -> Result<(bool, String)> {
@@ -134,6 +185,30 @@ impl WinDesktop {
             }
         }
     }
+}
+
+type Before = HashMap<i64, (String, bool)>;
+fn windows_now() -> Before { win::list().into_iter().map(|w| (w.hwnd, (w.title, w.foreground))).collect() }
+/// New, renamed or brought to the front.
+fn changed(before: &Before, w: &WindowInfo) -> bool { before.get(&w.hwnd).is_none_or(|(t, front)| *t != w.title || (w.foreground && !front)) }
+
+/// Host of a link or of what an address bar shows, which leaves out the scheme and often "www.".
+fn host(address: &str) -> String {
+    let a = address.trim().to_lowercase();
+    let a = a.split_once("://").map_or(a.as_str(), |(_, rest)| rest);
+    let a = a.split(['/', '?', '#']).next().unwrap_or_default();
+    a.strip_prefix("www.").unwrap_or(a).to_owned()
+}
+
+/// Where a link opened, or None while there is no sign of it.
+fn arrived(old: Option<&uia::Browser>, now: &uia::Browser, new_window: bool, url: &str, waited: Duration) -> Option<&'static str> {
+    let shown = host(now.address.as_deref()?);
+    let how = if new_window { "new_window" }
+        else if old.is_some_and(|o| now.tabs > o.tabs) { "new_tab" }
+        else if old.is_some_and(|o| o.address != now.address) { "same_tab" } else { return None };
+    // Another host is a redirect if it stays; in a new window with several tabs it can be one from the last session.
+    let redirected = waited > Duration::from_millis(1500) && (!new_window || now.tabs <= 1) && shown.contains('.') && !shown.contains(' ');
+    (shown == host(url) || redirected).then_some(how)
 }
 
 /// The window used before the current one. Skyfall's own windows are in neither list, so with
@@ -170,23 +245,24 @@ impl Desktop for WinDesktop {
         let mut data = serde_json::Value::Null;
         let one_at_a_time = || self.input.lock().unwrap_or_else(PoisonError::into_inner);
         let (verified, detail) = match action {
-            Action::OpenUrl { url } => {
-                let (url, browser) = (valid_url(url)?, browser());
-                let ok = self.open_and_watch(Duration::from_secs(3), permit, || apps::shell_open(url, permit), |w| Some(&w.app) == browser.as_ref())?;
+            Action::OpenUrl { url: action_url } => {
+                let url = valid_url(action_url)?;
+                let ok;
+                (ok, data) = self.open_url(url, permit)?;
                 (ok, format!("Opened {url}"))
             }
             Action::LaunchApp { app_id, .. } => {
                 let apps = self.apps();
                 let app = apps.iter().find(|a| a.id == *app_id).ok_or_else(|| anyhow!("that app is not installed"))?;
                 let target = format!("shell:AppsFolder\\{}", app.id);
-                let ok = self.open_and_watch(Duration::from_secs(5), permit, || apps::shell_open(&target, permit), |w| apps::is_window_of(app, w))?;
+                let ok = self.open_and_watch(&target, Duration::from_secs(5), permit, |w| apps::is_window_of(app, w))?;
                 (ok, format!("Opened {}", app.name))
             }
             Action::OpenPath { path } => {
                 let p = files::clean(path)?;
                 ensure!(p.exists(), "{} does not exist", p.display());
                 let name = p.file_stem().unwrap_or(p.as_os_str()).to_string_lossy().to_lowercase();
-                let ok = self.open_and_watch(Duration::from_secs(4), permit, || apps::shell_open(&p.to_string_lossy(), permit), |w| w.title.to_lowercase().contains(&name))?;
+                let ok = self.open_and_watch(&p.to_string_lossy(), Duration::from_secs(4), permit, |w| w.title.to_lowercase().contains(&name))?;
                 (ok, format!("Opened {}", p.display()))
             }
             Action::SearchFiles { query } => {
@@ -288,6 +364,20 @@ mod tests {
         // Skyfall in front: 1 is where the user came from, so 3 is the previous one.
         assert_eq!(pick_previous(&[1, 3], &[w(1, false), w(2, false), w(3, false)]).unwrap().hwnd, 3);
         assert!(pick_previous(&[1], &[w(1, true)]).is_none());
+    }
+
+    #[test]
+    fn a_link_counts_as_open_only_when_the_browser_shows_it() {
+        let b = |a: &str, tabs| uia::Browser { address: Some(a.into()), tabs };
+        let (old, url, soon, late) = (b("news.site/today", 3), "https://www.Example.com/a?b", Duration::from_millis(50), Duration::from_secs(2));
+        assert_eq!(arrived(Some(&old), &b("example.com/a?b", 4), false, url, soon), Some("new_tab"));
+        assert_eq!(arrived(Some(&old), &b("example.com", 3), false, url, soon), Some("same_tab"));
+        assert_eq!(arrived(None, &b("https://example.com/", 1), true, url, soon), Some("new_window"));
+        assert_eq!(arrived(Some(&old), &old, false, url, late), None, "only the title of the old page changed");
+        assert_eq!(arrived(Some(&old), &b("", 4), false, url, late), None, "still an empty tab");
+        assert_eq!((arrived(Some(&old), &b("consent.other.org/x", 4), false, url, soon), arrived(Some(&old), &b("consent.other.org/x", 4), false, url, late)), (None, Some("new_tab")));
+        assert_eq!((arrived(None, &b("old.session.com", 9), true, url, late), arrived(None, &b("sso.example.org", 1), true, url, late)), (None, Some("new_window")), "a restored tab, a redirect");
+        assert_eq!(arrived(Some(&old), &uia::Browser { address: None, tabs: 4 }, false, url, late), None);
     }
 
     #[test]

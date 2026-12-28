@@ -2,15 +2,17 @@
 use crate::input::TAG;
 use anyhow::Result;
 use std::{
-    sync::{Mutex, OnceLock, PoisonError, atomic::{AtomicU64, Ordering::Relaxed}, mpsc::channel},
+    panic::{AssertUnwindSafe, catch_unwind},
+    sync::{Arc, Mutex, OnceLock, PoisonError, mpsc::channel},
     thread::JoinHandle,
     time::{Duration, Instant},
 };
 use windows::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Foundation::{HWND, LPARAM, WPARAM},
     System::Threading::{GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_HIGHEST},
-    UI::{Accessibility::{HWINEVENTHOOK, SetWinEventHook}, WindowsAndMessaging::*},
+    UI::{Accessibility::{HWINEVENTHOOK, SetWinEventHook}, Input::{KeyboardAndMouse::*, *}, WindowsAndMessaging::*},
 };
+use windows::core::w;
 
 /// Newest last, no duplicates.
 static HISTORY: Mutex<Vec<i64>> = Mutex::new(Vec::new());
@@ -56,57 +58,132 @@ pub(crate) fn start_history() -> Result<()> {
     Ok(())
 }
 
-static BASE: OnceLock<Instant> = OnceLock::new();
-/// Microseconds after `BASE`; 0 means never.
-static LAST: AtomicU64 = AtomicU64::new(0);
+/// How the person took over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Touch { Mouse, Key }
 
-fn touched() { if let Some(b) = BASE.get() { LAST.store(b.elapsed().as_micros() as u64 + 1, Relaxed); } }
+type Listener = Box<dyn Fn(Touch) + Send + Sync>;
 
-// Both hooks look only at the "injected" flag and our tag, never at which key it was.
-unsafe extern "system" fn on_key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
-    if code >= 0 {
-        let k = unsafe { &*(l.0 as *const KBDLLHOOKSTRUCT) };
-        if !k.flags.contains(LLKHF_INJECTED) && k.dwExtraInfo != TAG { touched(); }
-    }
-    unsafe { CallNextHookEx(None, code, w, l) }
-}
-unsafe extern "system" fn on_mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
-    if code >= 0 {
-        let m = unsafe { &*(l.0 as *const MSLLHOOKSTRUCT) };
-        if m.flags & LLMHF_INJECTED == 0 && m.dwExtraInfo != TAG { touched(); }
-    }
-    unsafe { CallNextHookEx(None, code, w, l) }
+#[derive(Default)]
+struct Shared {
+    last: Mutex<Option<Instant>>,
+    listener: OnceLock<Listener>,
+    /// Modifiers and key of Skyfall's own shortcuts.
+    own: Mutex<Vec<(u32, u32)>>,
 }
 
-/// Detects physical input while it exists. Keep one at a time, only while Skyfall is acting.
-pub struct UserInput { thread: u32, handle: Option<JoinHandle<()>> }
+/// Net movement in mouse counts that means a hand is steering. A knock on the desk mostly cancels itself out.
+const STEER: i32 = 40;
+/// Movement with a longer gap than this starts counting afresh.
+const REST: Duration = Duration::from_millis(200);
+const TELL_EVERY: Duration = Duration::from_millis(100);
+
+/// Decides what counts as the person taking over. Looks at a key only to skip modifiers and Skyfall's own shortcuts.
+#[derive(Default)]
+struct Judge { moved: (i32, i32), at: Option<Instant>, steering: bool, absolute: Option<(i32, i32)>, own_key: u16 }
+
+impl Judge {
+    /// Touchpads report no device, just like injected input, so for the mouse only our tag tells the two apart.
+    fn mouse(&mut self, m: &RAWMOUSE, now: Instant) -> bool {
+        if m.ulExtraInformation as usize == TAG { return false; }
+        if self.at.replace(now).is_none_or(|t| now - t > REST) { (self.moved, self.steering, self.absolute) = ((0, 0), false, None); }
+        let (mut x, mut y) = (m.lLastX, m.lLastY);
+        if m.usFlags.0 & MOUSE_MOVE_ABSOLUTE.0 != 0 {
+            // Touch screens and remote sessions send positions on a 0..65535 scale; about 1/32 of that is a pixel.
+            let before = self.absolute.replace((x, y)).unwrap_or((x, y));
+            (x, y) = ((x - before.0) / 32, (y - before.1) / 32);
+        }
+        self.moved = (self.moved.0.saturating_add(x), self.moved.1.saturating_add(y));
+        self.steering |= self.moved.0.saturating_abs().max(self.moved.1.saturating_abs()) >= STEER;
+        self.steering || unsafe { m.Anonymous.Anonymous.usButtonFlags } != 0
+    }
+
+    fn key(&mut self, k: &RAWKEYBOARD, own: &[(u32, u32)], modifiers: impl Fn() -> u32) -> bool {
+        let up = k.Flags & RI_KEY_BREAK as u16 != 0;
+        if up && k.VKey == self.own_key { self.own_key = 0; }
+        if up || k.VKey == 0xFF || matches!(VIRTUAL_KEY(k.VKey), VK_SHIFT | VK_CONTROL | VK_MENU | VK_LWIN | VK_RWIN) { return false; }
+        // Kept until the key goes up: it still repeats when the modifiers are let go first.
+        if own.contains(&(modifiers(), k.VKey.into())) { self.own_key = k.VKey; }
+        k.VKey != self.own_key
+    }
+}
+
+fn modifiers() -> u32 {
+    let held = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(k.0.into()) } < 0;
+    [(MOD_SHIFT, held(VK_SHIFT)), (MOD_CONTROL, held(VK_CONTROL)), (MOD_ALT, held(VK_MENU)), (MOD_WIN, held(VK_LWIN) || held(VK_RWIN))]
+        .iter().filter(|(_, on)| *on).fold(0, |all, (m, _)| all | m.0)
+}
+
+fn read(msg: &MSG, judge: &mut Judge, shared: &Shared) -> Option<Touch> {
+    if msg.message != WM_INPUT { return None; }
+    let mut raw = RAWINPUT::default();
+    let mut size = size_of::<RAWINPUT>() as u32;
+    let n = unsafe { GetRawInputData(HRAWINPUT(msg.lParam.0 as _), RID_INPUT, Some((&raw mut raw).cast()), &mut size, size_of::<RAWINPUTHEADER>() as u32) };
+    if n == u32::MAX { return None; }
+    unsafe {
+        if raw.header.dwType == RIM_TYPEMOUSE.0 { return judge.mouse(&raw.data.mouse, Instant::now()).then_some(Touch::Mouse); }
+        // A key without a device was sent by a program.
+        let real = raw.header.dwType == RIM_TYPEKEYBOARD.0 && !raw.header.hDevice.is_invalid();
+        (real && judge.key(&raw.data.keyboard, &shared.own.lock().unwrap_or_else(PoisonError::into_inner), modifiers)).then_some(Touch::Key)
+    }
+}
+
+/// Registers this thread for a copy of all mouse and keyboard input.
+fn register() -> Result<()> {
+    unsafe {
+        let window = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), None, WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None)?;
+        let device = |usage| RAWINPUTDEVICE { usUsagePage: 1, usUsage: usage, dwFlags: RIDEV_INPUTSINK, hwndTarget: window };
+        RegisterRawInputDevices(&[device(2), device(6)], size_of::<RAWINPUTDEVICE>() as u32)?;
+    }
+    Ok(())
+}
+
+/// Notices physical input. Raw input rather than a low-level hook: Windows hands us a copy and never
+/// waits for this thread, so a busy Skyfall cannot make the person's own mouse or keyboard lag.
+/// Windows keeps one such registration per process, so there must be only one of these.
+pub struct UserInput { thread: u32, handle: Option<JoinHandle<()>>, shared: Arc<Shared> }
 
 impl UserInput {
     pub fn watch() -> Result<Self> {
-        BASE.get_or_init(Instant::now);
-        LAST.store(0, Relaxed);
+        let shared = Arc::<Shared>::default();
+        let theirs = shared.clone();
         let (tx, rx) = channel();
-        let handle = std::thread::Builder::new().name("skyfall-takeover".into()).spawn(move || unsafe {
-            // Windows waits for this thread on every input event, so it must not be starved.
-            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-            let hooks = SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), None, 0)
-                .and_then(|k| SetWindowsHookExW(WH_MOUSE_LL, Some(on_mouse), None, 0).inspect_err(|_| { let _ = UnhookWindowsHookEx(k); }).map(|m| [k, m]));
-            match hooks {
-                Ok(hooks) => {
-                    let _ = PeekMessageW(&mut MSG::default(), None, 0, 0, PM_NOREMOVE);
-                    let _ = tx.send(Ok(GetCurrentThreadId()));
-                    pump();
-                    for h in hooks { let _ = UnhookWindowsHookEx(h); }
-                }
-                Err(e) => { let _ = tx.send(Err(e)); }
-            }
+        let handle = std::thread::Builder::new().name("skyfall-takeover".into()).spawn(move || {
+            let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
+            let ready = register();
+            let ok = ready.is_ok();
+            let _ = tx.send(ready.map(|()| unsafe { GetCurrentThreadId() }));
+            if ok { listen(&theirs); }
         })?;
-        Ok(Self { thread: rx.recv()??, handle: Some(handle) })
+        Ok(Self { thread: rx.recv()??, handle: Some(handle), shared })
     }
 
     /// When the person last used the mouse or keyboard, since `watch`.
-    pub fn last(&self) -> Option<Instant> {
-        match LAST.load(Relaxed) { 0 => None, us => Some(*BASE.get()? + Duration::from_micros(us - 1)) }
+    pub fn last(&self) -> Option<Instant> { *self.shared.last.lock().unwrap_or_else(PoisonError::into_inner) }
+    /// Only the first listener is kept.
+    pub(crate) fn listen(&self, f: impl Fn(Touch) + Send + Sync + 'static) { let _ = self.shared.listener.set(Box::new(f)); }
+    pub(crate) fn set_own(&self, shortcuts: Vec<(u32, u32)>) { *self.shared.own.lock().unwrap_or_else(PoisonError::into_inner) = shortcuts; }
+}
+
+fn listen(shared: &Shared) {
+    let (mut judge, mut msg, mut told) = (Judge::default(), MSG::default(), None::<Instant>);
+    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
+        loop {
+            if msg.message == WM_QUIT { return; }
+            if let Some(touch) = read(&msg, &mut judge, shared) {
+                let now = Instant::now();
+                *shared.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(now);
+                if let Some(f) = shared.listener.get() && told.is_none_or(|t| now - t > TELL_EVERY) {
+                    told = Some(now);
+                    let _ = catch_unwind(AssertUnwindSafe(|| f(touch)));
+                }
+            }
+            // Windows frees the input data here.
+            unsafe { DispatchMessageW(&msg) };
+            if !unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() { break; }
+        }
+        // A gaming mouse reports 1000 times a second; handling those in batches keeps this thread cheap.
+        std::thread::sleep(Duration::from_millis(4));
     }
 }
 
@@ -121,17 +198,33 @@ impl Drop for UserInput {
 mod tests {
     use super::*;
 
+    fn mouse(x: i32, extra: usize, buttons: u16) -> RAWMOUSE {
+        let mut m = RAWMOUSE { lLastX: x, ulExtraInformation: extra as u32, ..Default::default() };
+        m.Anonymous.Anonymous.usButtonFlags = buttons;
+        m
+    }
+
     #[test]
-    fn only_physical_input_counts() {
-        BASE.get_or_init(Instant::now);
-        let press = |flags, tag| {
-            LAST.store(0, Relaxed);
-            let k = KBDLLHOOKSTRUCT { flags, dwExtraInfo: tag, ..Default::default() };
-            unsafe { on_key(0, WPARAM(0), LPARAM(&raw const k as isize)) };
-            LAST.load(Relaxed) != 0
-        };
-        assert!(press(KBDLLHOOKSTRUCT_FLAGS(0), 0));
-        assert!(!press(LLKHF_INJECTED, 0) && !press(KBDLLHOOKSTRUCT_FLAGS(0), TAG));
+    fn a_steered_mouse_counts_but_a_knock_or_our_own_input_does_not() {
+        let (mut j, t) = (Judge::default(), Instant::now());
+        let at = |ms| t + Duration::from_millis(ms);
+        assert!(!j.mouse(&mouse(500, TAG, 1), at(0)), "our own");
+        for (i, x) in [12, -9, 15, -14, 6].into_iter().enumerate() { assert!(!j.mouse(&mouse(x, 0, 0), at(i as u64 * 8)), "a knock"); }
+        assert!(!j.mouse(&mouse(30, 0, 0), at(1000)) && !j.mouse(&mouse(30, 0, 0), at(2000)), "two small ones far apart");
+        assert!(j.mouse(&mouse(15, 0, 0), at(2008)) && j.mouse(&mouse(-30, 0, 0), at(2016)), "steering goes on until the hand rests");
+        assert!(!j.mouse(&mouse(1, 0, 0), at(3000)) && j.mouse(&mouse(0, 0, 1), at(4000)), "a button at once");
+        let touch = |x| RAWMOUSE { usFlags: MOUSE_MOVE_ABSOLUTE, ..mouse(x, 0, 0) };
+        assert!(!j.mouse(&touch(30_000), at(5000)) && !j.mouse(&touch(30_100), at(5008)) && j.mouse(&touch(34_000), at(5016)));
+    }
+
+    #[test]
+    fn keys_count_except_modifiers_and_our_own_shortcuts() {
+        let mut j = Judge::default();
+        let own = [(MOD_CONTROL.0, VK_SPACE.0 as u32)];
+        let mut key = |vk: VIRTUAL_KEY, up: u16, held: u32| j.key(&RAWKEYBOARD { VKey: vk.0, Flags: up, ..Default::default() }, &own, || held);
+        assert!(key(VK_A, 0, 0) && !key(VK_A, 1, 0) && !key(VK_CONTROL, 0, 2));
+        assert!(!key(VK_SPACE, 0, 2) && !key(VK_SPACE, 0, 0), "held on after letting go of Ctrl");
+        assert!(!key(VK_SPACE, 1, 0) && key(VK_SPACE, 0, 0) && key(VK_SPACE, 0, 6));
     }
 
     #[test]

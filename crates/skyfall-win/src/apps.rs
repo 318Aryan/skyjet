@@ -3,7 +3,7 @@ use anyhow::{Result, bail, ensure};
 use skyfall_core::{AppEntry, Permit, WindowInfo};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, PoisonError, atomic::{AtomicBool, Ordering::SeqCst}},
+    sync::{Arc, Mutex, PoisonError, atomic::{AtomicBool, Ordering::SeqCst}, mpsc::Receiver},
     time::{Duration, Instant},
 };
 use windows::Win32::{
@@ -126,9 +126,10 @@ fn with_aliases(found: Vec<(AppEntry, Option<String>)>) -> Vec<AppEntry> {
 }
 
 /// Opens a file, link or shell item with its default handler. Never goes through a command interpreter.
-pub fn shell_open(target: &str, permit: &Permit) -> Result<()> {
+/// Returns at once: the window is often there well before Windows reports back.
+pub fn shell_open(target: &str, permit: &Permit) -> Receiver<Result<()>> {
     let (file, permit) = (HSTRING::from(target), permit.clone());
-    crate::timed(Duration::from_secs(15), "Windows did not finish opening it (it may be waiting for an administrator prompt)", move || {
+    crate::start(move || {
         let _sta = crate::sta()?;
         let mut info = SHELLEXECUTEINFOW {
             cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,

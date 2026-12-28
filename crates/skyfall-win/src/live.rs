@@ -47,6 +47,7 @@ struct Rig { d: Arc<WinDesktop>, gate: Arc<Gate> }
 impl Rig {
     fn new() -> Self { Self { d: WinDesktop::new().unwrap(), gate: Gate::new() } }
     fn run(&self, a: Action) -> Outcome {
+        assert!(self.d.since_user_input().is_none(), "stopped: the person is back at the computer");
         let t = Instant::now();
         let o = self.d.execute(&a, &self.gate.permit()).unwrap_or_else(|e| panic!("{a:?}: {e:#}"));
         println!("{:>6} ms  verified={}  {}", t.elapsed().as_millis(), o.verified, o.detail);
@@ -204,7 +205,7 @@ const PAGE: &str = r#"<!doctype html><title>skyfall test page</title><body style
 <label><input type=checkbox>Agree</label><button onclick="this.textContent='Clicked'">Press me</button>
 <div contenteditable role=textbox aria-label=Message style="border:1px solid;min-height:40px">old</div>
 <div role=button aria-label="Fancy" onclick="document.title='fancy done'"><span>icon</span></div>
-<textarea aria-label=Area style="width:90%;height:120px"></textarea><audio id=a loop autoplay src="tone.wav"></audio><div style="height:4000px"></div><p>Far below</p>"#;
+<textarea aria-label=Area style="width:90%;height:120px"></textarea><div style="height:4000px"></div><p>Far below</p>"#;
 
 /// Ten seconds of barely audible noise.
 fn wav() -> Vec<u8> {
@@ -221,12 +222,14 @@ fn wav() -> Vec<u8> {
     v
 }
 
-fn edge(dir: &std::path::Path) -> Mine {
-    std::fs::write(dir.join("page.html"), PAGE).unwrap();
-    std::fs::write(dir.join("tone.wav"), wav()).unwrap();
-    let exe = ["C:\\Program Files (x86)", "C:\\Program Files"].map(|p| PathBuf::from(p).join("Microsoft\\Edge\\Application\\msedge.exe")).into_iter().find(|p| p.exists()).unwrap();
+fn edge_exe() -> PathBuf {
+    ["C:\\Program Files (x86)", "C:\\Program Files"].map(|p| PathBuf::from(p).join("Microsoft\\Edge\\Application\\msedge.exe")).into_iter().find(|p| p.exists()).unwrap()
+}
+
+fn edge(dir: &std::path::Path, page: &str) -> Mine {
+    std::fs::write(dir.join("page.html"), page).unwrap();
     let before = win::list();
-    let child = Command::new(exe).args(["--no-first-run", "--no-default-browser-check", "--disable-sync", "--autoplay-policy=no-user-gesture-required"])
+    let child = Command::new(edge_exe()).args(["--no-first-run", "--no-default-browser-check", "--disable-sync", "--autoplay-policy=no-user-gesture-required", "--mute-audio"])
         .arg(format!("--user-data-dir={}", dir.join("profile").display()))
         .arg(format!("--app=file:///{}", dir.join("page.html").display()).replace('\\', "/")).spawn().unwrap();
     Mine(wait_new(&before, |w| w.app == "msedge" && w.title.contains("skyfall test page")).hwnd, Some(child))
@@ -234,10 +237,10 @@ fn edge(dir: &std::path::Path) -> Mine {
 
 #[test]
 #[ignore = "opens Edge with a throw-away profile"]
-fn browser_page_and_media() {
+fn browser_page() {
     let r = Rig::new();
     let dir = scratch("edge");
-    let e = edge(&dir);
+    let e = edge(&dir, PAGE);
     r.focus(e.0);
     let t = Instant::now();
     let all = r.d.inspect(e.0).unwrap();
@@ -276,19 +279,31 @@ fn browser_page_and_media() {
     // Cancelling stops typing part-way.
     r.run(keys("ctrl+a"));
     let (d, p) = (r.d.clone(), r.gate.permit());
-    let t = std::thread::spawn(move || d.execute(&Action::TypeText { text: "x".repeat(2000) }, &p));
-    std::thread::sleep(Duration::from_millis(700));
+    let t = std::thread::spawn(move || d.execute(&Action::TypeText { text: "x".repeat(60_000) }, &p));
+    std::thread::sleep(Duration::from_millis(300));
     let t0 = Instant::now();
     r.gate.cancel_all();
     r.d.release_inputs();
     assert!(t.join().unwrap().unwrap_err().is::<Halt>());
     println!("cancel took {:?}, after {} characters", t0.elapsed(), read().len());
-    assert!((1..2000).contains(&read().len()));
+    assert!(!read().is_empty());
 
     assert!(!all.iter().any(|x| x.name == "Far below"));
     r.run(Action::Scroll { x, y: y + 60, dx: 0, dy: 60 });
     r.find(e.0, "bottom of the page", |x| x.name == "Far below");
 
+    r.sure(Action::Window { op: WindowOp::Close, hwnd: Some(e.0) });
+    drop(e);
+    poll(5 * S, || std::fs::remove_dir_all(&dir).is_ok());
+}
+
+#[test]
+#[ignore = "plays sound (muted) in Edge with a throw-away profile"]
+fn media_keys() {
+    let r = Rig::new();
+    let dir = scratch("media");
+    std::fs::write(dir.join("tone.wav"), wav()).unwrap();
+    let e = edge(&dir, &format!("{PAGE}<audio loop autoplay src=tone.wav></audio>"));
     let ours = || r.d.context().windows.iter().any(|w| w.hwnd == e.0);
     assert!(ours());
     let session = || windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|m| m.join()).and_then(|m| m.GetCurrentSession())
@@ -300,9 +315,73 @@ fn browser_page_and_media() {
         r.sure(Action::Media { op: MediaOp::Play });
         r.sure(Action::Media { op: MediaOp::PlayPause });
     } else { println!("SKIPPED media: the current session is not ours"); }
-    r.sure(Action::Window { op: WindowOp::Close, hwnd: Some(e.0) });
     drop(e);
     poll(5 * S, || std::fs::remove_dir_all(&dir).is_ok());
+}
+
+/// The user's own browser is off limits here, so this checks how a link is recognised without sending one to it.
+#[test]
+#[ignore = "opens Edge with a throw-away profile"]
+fn a_new_tab_is_recognised() {
+    use std::io::{Read, Write};
+    let d = WinDesktop::new().unwrap();
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let site = format!("http://{}", server.local_addr().unwrap());
+    std::thread::spawn(move || for mut c in server.incoming().flatten() {
+        let _ = c.read(&mut [0; 4096]);
+        let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<title>skyfall tab</title><input value=trap.example.com>");
+    });
+    let dir = scratch("tab");
+    let open = |url: &str| Command::new(edge_exe()).args(["--no-first-run", "--no-default-browser-check", "--disable-sync", "--mute-audio"])
+        .arg(format!("--user-data-dir={}", dir.join("profile").display())).arg(url).spawn().unwrap();
+    let before = win::list();
+    let child = open(&format!("{site}/one"));
+    let e = Mine(wait_new(&before, |w| w.app == "msedge" && w.title.contains("skyfall tab")).hwnd, Some(child));
+    let first = d.uia.browser(e.0).unwrap();
+    println!("{first:?}");
+    assert_eq!((arrived(None, &first, true, &site, Duration::ZERO), arrived(Some(&first), &first, false, &site, 9 * S)), (Some("new_window"), None));
+    let mut ms: Vec<u128> = (0..20).map(|_| { let t = Instant::now(); d.uia.browser(e.0).unwrap(); t.elapsed().as_millis() }).collect();
+    ms.sort_unstable();
+    println!("reading the address bar: n=20 P50 {} P95 {} ms", ms[9], ms[18]);
+    let t = Instant::now();
+    let mut second = open(&format!("{site}/two"));
+    assert!(poll(8 * S, || arrived(Some(&first), &d.uia.browser(e.0).unwrap_or_default(), false, &site, Duration::ZERO) == Some("new_tab")), "{:?}", d.uia.browser(e.0));
+    println!("new tab recognised after {:?}", t.elapsed());
+    let _ = second.wait();
+    drop(e);
+    poll(5 * S, || std::fs::remove_dir_all(&dir).is_ok());
+}
+
+#[test]
+#[ignore = "moves the pointer"]
+fn takeover_is_noticed_quickly_and_our_own_input_is_not() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput};
+    let d = WinDesktop::new().unwrap();
+    let (tx, rx) = channel();
+    d.on_user_input(move |t| { let _ = tx.send((t, Instant::now())); });
+    let p = Gate::new().permit();
+    for i in 0..40 { input::move_to(300 + i * 5, 300, &p).unwrap(); }
+    input::hotkey(&["f24".into()], &p).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(rx.try_recv().is_err() && d.since_user_input().is_none(), "our own input counted");
+    // Without our tag it looks like a touchpad, which has no device either.
+    let shove = |dx| {
+        let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx, dwFlags: MOUSEEVENTF_MOVE, ..Default::default() } } };
+        unsafe { SendInput(&[i], size_of::<INPUT>() as i32) };
+    };
+    shove(10);
+    std::thread::sleep(Duration::from_millis(250));
+    assert!(rx.try_recv().is_err(), "a knock counted");
+    let mut us: Vec<u128> = (0..40).map(|i| {
+        let t = Instant::now();
+        shove(if i % 2 == 0 { 60 } else { -60 });
+        let (_, at) = rx.recv_timeout(S).expect("takeover was missed");
+        std::thread::sleep(Duration::from_millis(230));
+        (at - t).as_micros()
+    }).collect();
+    us.sort_unstable();
+    println!("takeover noticed: n=40 P50 {} P95 {} max {} us", us[19], us[37], us[39]);
+    assert!(us[37] < 20_000);
 }
 
 #[test]

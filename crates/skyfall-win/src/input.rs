@@ -186,18 +186,29 @@ fn settle(target: HWND) -> Result<()> {
     Ok(())
 }
 
+/// Splits text into runs of at most `max` characters that also end after Enter or Tab, which may move the focus.
+fn parts(text: &str, max: usize) -> impl Iterator<Item = &str> {
+    text.split_inclusive(['\n', '\r', '\t']).flat_map(move |line| {
+        let starts: Vec<usize> = line.char_indices().step_by(max).map(|(i, _)| i).chain([line.len()]).collect();
+        (1..starts.len()).map(move |i| &line[starts[i - 1]..starts[i]]).collect::<Vec<_>>()
+    })
+}
+
 pub fn type_text(text: &str, permit: &Permit) -> Result<()> {
     let target = key_target()?;
     wait_for_free_modifiers(permit)?;
     if insert(target, text, permit)? { return Ok(()); }
-    for c in text.replace("\r\n", "\n").chars() {
+    // Browsers queue every key in order. Other apps get one at a time: some drop or repeat characters that come faster.
+    let class = win::class(target);
+    let batch = if class.starts_with("Chrome_WidgetWin") || class == "MozillaWindowClass" { 24 } else { 1 };
+    for part in parts(&text.replace("\r\n", "\n"), batch) {
         ensure!(win::foreground() == target, "the focus moved to another window while typing, so Skyfall stopped");
         // Each character goes out complete, press and release together, so nothing is ever left held.
-        let events: Vec<INPUT> = match c {
-            '\n' | '\r' => [true, false].map(|d| event(VK_RETURN.0, d)).into(),
-            '\t' => [true, false].map(|d| event(VK_TAB.0, d)).into(),
+        let events: Vec<INPUT> = part.chars().flat_map(|c| match c {
+            '\n' | '\r' => [true, false].map(|d| event(VK_RETURN.0, d)).to_vec(),
+            '\t' => [true, false].map(|d| event(VK_TAB.0, d)).to_vec(),
             _ => c.encode_utf16(&mut [0; 2]).iter().flat_map(|u| [key(0, *u, KEYEVENTF_UNICODE), key(0, *u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)]).collect(),
-        };
+        }).collect();
         permit.check()?;
         send(&events)?;
         std::thread::sleep(Duration::from_millis(1));
@@ -259,10 +270,11 @@ pub fn scroll(x: i32, y: i32, dx: i32, dy: i32, permit: &Permit) -> Result<()> {
     wait_for_free_modifiers(permit)?;
     ensure!(move_to(x, y, permit)?, "the pointer did not reach ({x}, {y})");
     for (n, flag, sign) in [(dy, MOUSEEVENTF_WHEEL, -1), (dx, MOUSEEVENTF_HWHEEL, 1)] {
-        for _ in 0..n.unsigned_abs().min(100) {
+        // Single notches, because some apps ignore the size of a bigger one; in small batches so that it can be stopped.
+        for batch in vec![mouse(flag, 0, 0, 120 * n.signum() * sign); n.unsigned_abs().min(100) as usize].chunks(5) {
             permit.check()?;
-            send(&[mouse(flag, 0, 0, 120 * n.signum() * sign)])?;
-            std::thread::sleep(Duration::from_millis(5));
+            send(batch)?;
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
     Ok(())
@@ -277,12 +289,14 @@ pub fn drag(from: (i32, i32), to: (i32, i32), permit: &Permit) -> Result<()> {
     let vk = physical(MouseButton::Left);
     ensure_point(from.0, from.1)?;
     down(vk, permit)?;
-    const STEPS: i32 = 20;
+    const STEPS: i32 = 10;
     for i in 1..=STEPS {
-        std::thread::sleep(Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(2));
         move_to(from.0 + (to.0 - from.0) * i / STEPS, from.1 + (to.1 - from.1) * i / STEPS, permit)?;
     }
-    std::thread::sleep(Duration::from_millis(30));
+    // The app must have seen the pointer arrive; browsers pass that on to the page a moment later.
+    for p in [from, to] { let _ = settle(window_at(p.0, p.1)); }
+    std::thread::sleep(Duration::from_millis(15));
     ensure_point(to.0, to.1)?;
     permit.check()?;
     up(vk);
@@ -302,6 +316,12 @@ mod tests {
                 assert!(n <= 65535);
             }
         }
+    }
+
+    #[test]
+    fn typing_is_split_at_enter_tab_and_length() {
+        assert_eq!(parts("नमस्ते\tab\n\ncdefg", 3).collect::<Vec<_>>(), ["नमस", "्ते", "\t", "ab\n", "\n", "cde", "fg"]);
+        assert_eq!(parts("", 3).count(), 0);
     }
 
     #[test]
