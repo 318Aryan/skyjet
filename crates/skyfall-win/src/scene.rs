@@ -20,6 +20,8 @@ const SILENT: Duration = ms(1000);
 /// How old it may be while the window goes on changing.
 const MOVING: Duration = ms(200);
 /// How long a caller waits for a reading before it does without.
+/// Browsers describe the old place this long after scrolling, measured at up to 650 ms, and never say that it changed.
+const LAG: Duration = ms(800);
 const PATIENCE: Duration = ms(2500);
 const MAX_GONE: usize = 1000;
 
@@ -103,7 +105,7 @@ impl State {
     }
 
     fn current(&self, hwnd: i64) -> Option<&Front> {
-        self.front.as_ref().filter(|f| f.hwnd == hwnd && self.touched.is_none_or(|t| f.started > t)
+        self.front.as_ref().filter(|f| f.hwnd == hwnd && self.touched.is_none_or(|t| f.started > t + LAG || f.started > t && f.done.elapsed() < ms(100))
             && if self.dirty.is_some() { f.done.elapsed() < MOVING } else { f.speaks || f.done.elapsed() < SILENT })
     }
 
@@ -111,7 +113,10 @@ impl State {
     fn due(&self, now: Instant) -> Option<Instant> {
         let Some(f) = &self.front else { return Some(now) };
         if self.waiting > 0 && self.current(f.hwnd).is_none() { return Some(now); }
-        let wanted = match self.dirty { Some((first, last)) => (last + QUIET).min(first + RESTLESS), None if f.speaks => f.done + RECHECK, None => return None };
+        let again = self.touched.map(|t| t + LAG).filter(|t| f.started <= *t);
+        let changed = match self.dirty { Some((first, last)) => Some((last + QUIET).min(first + RESTLESS)), None => f.speaks.then_some(f.done + RECHECK) };
+        // A hair later, so that this reading counts as after the lag.
+        let wanted = match (changed, again.map(|t| t + ms(1))) { (Some(a), Some(b)) => a.min(b), (a, b) => a.or(b)? };
         // At most about a tenth of the time goes into reading, however restless the window is.
         Some(wanted.max(f.done + (f.done - f.started) * 9))
     }
@@ -134,6 +139,9 @@ impl Scene {
     pub fn new(book: Book) -> Self {
         Self(Arc::new(Shared { state: Mutex::new(State::new()), news: Condvar::new(), uia: Uia::new(book) }))
     }
+
+    /// The person used the mouse or keyboard at this moment, so what was read before may be out of date.
+    pub fn person_touched(&self, at: Option<Instant>) { let mut s = self.0.lock(); s.touched = s.touched.max(at); }
 
     fn ask(&self, s: &mut State) {
         s.asked = Some(Instant::now());
@@ -303,6 +311,15 @@ mod tests {
         assert!(s.current(1).is_none() && s.due(now).unwrap() == now + ms(80), "nobody waits, so at most a tenth of the time");
         s.waiting = 1;
         assert_eq!(s.due(now), Some(now));
+        // After the lag it is read once more, asked for or not, and only then trusted for longer.
+        (s.waiting, s.dirty) = (0, None);
+        s.touched = Some(now - ms(30));
+        assert!(s.current(1).is_some() && s.due(now) == Some(now + ms(771)));
+        s.front.as_mut().unwrap().done = now - ms(150);
+        s.front.as_mut().unwrap().started = now - ms(20);
+        assert!(s.current(1).is_none(), "may still show the place from before scrolling");
+        s.touched = Some(now - LAG - ms(30));
+        assert!(s.current(1).is_some() && s.due(now).is_none());
     }
 
     #[test]

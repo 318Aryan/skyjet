@@ -67,6 +67,40 @@ impl Rig {
 }
 
 #[test]
+#[ignore = "scrolls in Edge"]
+fn a_scrolled_page_is_read_anew() {
+    let r = Rig::new();
+    let dir = scratch("scroll");
+    let e = edge(&dir, PAGE);
+    r.focus(e.0);
+    r.find(e.0, "page", |x| x.name == "Press me");
+    let (x, y) = win::list().iter().find(|w| w.hwnd == e.0).unwrap().rect.center();
+    let doc = |all: &[(UiElement, Arc<uia::Seen>)]| (all.iter().any(|x| x.0.name == "Press me"), all.iter().any(|x| x.0.name == "Far below"), all.iter().find(|x| x.0.role == "document").and_then(|x| x.0.value.clone()).is_some_and(|v| v.ends_with(skyfall_core::MORE_BELOW)));
+    // How long the browser goes on describing the old place, asking it directly.
+    for (dy, gap) in [(60, 50), (-60, 50), (60, 1000), (-60, 1000)] {
+        r.run(Action::Scroll { x, y, dx: 0, dy });
+        let t = Instant::now();
+        let mut last = None;
+        while t.elapsed() < 6 * S {
+            let now = doc(&r.d.uia.inspect(e.0).unwrap());
+            if last != Some(now) { println!("dy {dy}, every {gap} ms: after {:?} (top, bottom, more below) = {now:?}", t.elapsed()); last = Some(now); }
+            std::thread::sleep(Duration::from_millis(gap));
+        }
+    }
+    // The same through the live picture.
+    for dy in [60, -60, 60] {
+        let since = r.d.changes(0, &[], Duration::ZERO).unwrap().version;
+        r.run(Action::Scroll { x, y, dx: 0, dy });
+        let t = Instant::now();
+        let c = r.d.changes(since, &[], 5 * S).unwrap();
+        println!("dy {dy}: live picture told of {} new, {} gone after {:?}", c.added.len(), c.removed.len(), t.elapsed());
+        assert!(t.elapsed() < S, "too late");
+        let bottom = c.elements.iter().any(|e| e.name == "Far below");
+        assert_eq!(bottom, dy > 0, "described the old place");
+    }
+}
+
+#[test]
 #[ignore = "types into Notepad"]
 fn notepad_end_to_end() {
     let r = Rig::new();

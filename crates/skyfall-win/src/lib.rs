@@ -346,6 +346,7 @@ impl Desktop for WinDesktop {
 
     fn inspect(&self, hwnd: i64) -> Result<Vec<UiElement>> {
         win::ensure_user_window(win::hwnd(hwnd))?;
+        self.scene.person_touched(self.person.last());
         if let Some(known) = self.scene.inspect(hwnd) { return Ok(known); }
         Ok(self.uia.book.tell(hwnd, &self.uia.inspect(hwnd)?))
     }
@@ -355,7 +356,7 @@ impl Desktop for WinDesktop {
     fn monitors(&self) -> Vec<Monitor> { shot::monitors() }
     fn screenshot(&self, target: ShotTarget, max_edge: u32, excluded: &[String]) -> Result<Screenshot> { shot::take(target, max_edge, excluded, 0)?.1.ok_or_else(|| anyhow!("no picture")) }
     fn screenshot_since(&self, target: ShotTarget, max_edge: u32, excluded: &[String], last: u64) -> Result<(u64, Option<Screenshot>)> { shot::take(target, max_edge, excluded, last) }
-    fn changes(&self, since: u64, private: &[String], wait: Duration) -> Result<Changes> { Ok(self.scene.changes(since, private, wait)) }
+    fn changes(&self, since: u64, private: &[String], wait: Duration) -> Result<Changes> { self.scene.person_touched(self.person.last()); Ok(self.scene.changes(since, private, wait)) }
     fn release_inputs(&self) { input::release_all(); }
 }
 
