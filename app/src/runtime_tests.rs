@@ -70,7 +70,7 @@ impl Rig {
     /// A Claude turn without Claude.
     fn turn(&self) {
         lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
-            last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false });
+            last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false, idle: false });
         self.rt.begin("t");
         lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect::default()), stamp: 0 });
     }
@@ -907,6 +907,42 @@ fn tab_sends_only_what_is_offered_and_only_from_a_quiet_keyboard() {
     r.rt.close_approval(false);
     assert!(h.join().unwrap().is_err() || r.acts() == 1);
     assert!(sends("Post") && !sends("Send money") && !sends("Delete") && !sends("Cancel sending"));
+}
+#[test]
+fn talk_that_is_not_for_skyfall_stays_on_the_pc() {
+    let r = rig();
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    let n = std::cell::Cell::new(0);
+    let say = |text: &str| { n.set(n.get() + 1); r.rt.on_voice(VoiceEvent::Final { utterance: n.get(), text: text.into(), confidence: 0.95, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false }); };
+    let sent = || lock(&ai.sent).len();
+    let end = |text: &str| { let g = lock(&r.rt.inner).session_gen; r.rt.on_agent(Event::Text(text.into()), g); r.rt.on_agent(Event::TurnDone(Ok(())), g); };
+    for t in ["and that was the best goal of the season", "he told me about it yesterday", "where is he going now"] { say(t); }
+    r.rt.on_voice(VoiceEvent::Partial { utterance: 50, text: "we are going there tomorrow".into(), audio_lag_ms: 0.0, paused: true });
+    assert_eq!(sent(), 0);
+    say("summarise this page for me");
+    assert_eq!(sent(), 1);
+    end("skip");
+    say("write that down somewhere she said");
+    assert_eq!(sent(), 2);
+    end("skip");
+    // Twice in vain: now it wants its name.
+    say("make it a bit longer");
+    assert_eq!(sent(), 2);
+    assert!(lock(&r.rt.inner).messages.iter().any(|m| m.text.contains("not for me")));
+    say("Sky fall, what about the second one");
+    assert_eq!(sent(), 3);
+    end("The second one is cheaper.");
+    say("and the third one");
+    assert_eq!(sent(), 4, "a follow-up needs no name");
+    end("ok");
+    // Typing is always meant.
+    r.rt.submit("the blue one instead");
+    assert_eq!(sent(), 5);
+    end("ok");
+    say("open gmail");
+    until("local commands still work", || r.acts() == 1);
+    for (t, want) in [("can you make the title bigger", true), ("isko bada karke dikhao", true), ("what is on my screen", true), ("what is he doing", false), ("so I said no", false)] { assert_eq!(sounds_like_a_request(t), want, "{t}"); }
 }
 #[test]
 fn the_ai_shows_where_it_acts() {

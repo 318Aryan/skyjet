@@ -28,6 +28,10 @@ const POINT: Duration = Duration::from_secs(45);
 const GLIDE: (Duration, Duration, Duration) = (Duration::from_millis(500), Duration::from_millis(700), Duration::from_millis(250));
 /// How long the offer to send must have been visible, and the keyboard quiet, before Tab counts.
 const TAB_AFTER: Duration = Duration::from_secs(1);
+/// How long after a request that led to something Skyfall takes whatever is said as meant for it.
+const ATTENTION: Duration = Duration::from_secs(45);
+/// After this many overheard sentences in a row it wants to hear its name, or a click on the orb.
+const OVERHEARD: u8 = 2;
 /// Guesses per utterance, because each one that turns out wrong costs a little allowance.
 const GUESSES: u8 = 2;
 /// Resume a task paused by speech that never became a command.
@@ -78,6 +82,12 @@ struct Inner {
     last_partial: Option<Plan>,
     early: Option<Early>,
     guess: Option<Guess>,
+    /// Until when speech counts as meant for Skyfall without sounding like a request.
+    attentive: Option<Instant>,
+    /// Requests in a row that were none.
+    overheard: u8,
+    /// The latest request to the AI was spoken.
+    spoken: bool,
     /// How many guesses this utterance has had.
     guesses: (u64, u8),
     /// The last left click of a task.
@@ -118,7 +128,7 @@ struct Money { usage: Option<Usage>, cost: f64, last_limit: Option<(i64, String)
 struct Unsure { utterance: u64, text: String, confidence: f32, alternatives: Vec<String>, since: Instant }
 
 /// One Claude turn. Tool calls run under this permit, so calls from a stopped turn can never act.
-struct Turn { permit: Permit, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, /** Text that may still turn out to be just `ok`. */ held: String, retried: bool }
+struct Turn { permit: Permit, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, /** Text that may still turn out to be just `ok`. */ held: String, retried: bool, /** It had nothing to say. */ idle: bool }
 #[derive(Clone, Copy)]
 struct Shot { origin: (i32, i32), scale: f32, size: (u32, u32), /** What was in the picture, and where that was. */ of: (ShotTarget, Rect), stamp: u64 }
 
@@ -307,6 +317,7 @@ impl Runtime {
             return;
         };
         v.set_listening(on);
+        if on { self.attend(); }
         let (e, was) = { let mut i = lock(&self.inner); i.listening = on; (Self::state_event(&i), i.state) };
         self.emit(e);
         // Switching the microphone must not end a task that has just begun.
@@ -582,7 +593,7 @@ impl Runtime {
     fn guess(self: &Arc<Self>, utterance: u64, text: &str, paused: bool) {
         let stale = lock(&self.inner).guess.as_ref().is_some_and(|g| !same_words(&g.text, text));
         if stale { self.drop_guess(); }
-        if !paused || text.split_whitespace().count() < 3 { return; }
+        if !paused || text.split_whitespace().count() < 3 || !self.meant_for_us(text) { return; }
         // Starting the AI here would keep the next words waiting.
         if !lock(&self.session).as_ref().is_some_and(|s| s.alive()) { return; }
         {
@@ -602,11 +613,28 @@ impl Runtime {
         let session = lock(&self.session).clone();
         if session.is_some_and(|s| s.interrupt().is_err()) { self.drop_session(); }
     }
+    fn attend(&self) { let mut i = lock(&self.inner); i.attentive = Some(Instant::now() + ATTENTION); i.overheard = 0; }
+    /// A television or a person nearby must not reach the AI: that costs allowance and sends their words away.
+    fn meant_for_us(&self, text: &str) -> bool {
+        if names_us(text) { self.attend(); return true; }
+        let i = lock(&self.inner);
+        if i.turn.is_some() && i.guess.is_none() || i.clarify.is_some() || i.attentive.is_some_and(|t| Instant::now() < t) { return true; }
+        i.overheard < OVERHEARD && sounds_like_a_request(text)
+    }
+    /// After a spoken request: did it lead to anything?
+    fn weigh(&self, turn: &Turn) {
+        if !lock(&self.inner).spoken { return; }
+        if turn.actions > 0 { return self.attend(); }
+        if !turn.idle { return; }
+        let n = { let mut i = lock(&self.inner); i.attentive = None; i.overheard = i.overheard.saturating_add(1); i.overheard };
+        if n == OVERHEARD { self.say("notice", "I hear talk that is not for me. Say \"Skyfall\" first, or click the orb."); }
+    }
     /// True if the AI is already at work on exactly these words; it may go ahead now.
     fn confirm_guess(&self, utterance: Option<u64>, text: &str, alternatives: &[String], confidence: f32) -> bool {
         let right = lock(&self.inner).guess.as_ref().is_some_and(|g| Some(g.utterance) == utterance && same_words(&g.text, text))
             && matches!(self.resolve(text, alternatives, confidence, false), Resolution::Escalate { .. }) && self.plan(text, confidence, false).commands.is_empty();
         if !right { self.drop_guess(); return false; }
+        lock(&self.inner).spoken = true;
         self.say("user", text);
         self.stop_pointing();
         self.begin(text);
@@ -662,8 +690,16 @@ impl Runtime {
         if self.confirm_guess(utterance, text, alternatives, confidence) { return; }
         let (ran, shown, broken) = early.map_or_else(Default::default, |e| (e.ran, Some(e.shown), e.broken));
         let r = self.resolve(text, alternatives, confidence, false);
+        if let Some(u) = utterance && matches!(r, Resolution::Escalate { .. }) && shown.is_none() && ran.is_empty() && !self.meant_for_us(text)
+            && self.plan(text, confidence, false).commands.is_empty() {
+            self.metrics.record("overheard", Duration::ZERO);
+            self.release_hold(u);
+            return;
+        }
+        lock(&self.inner).spoken = utterance.is_some();
         match shown { Some(id) => self.restate(id, "user", text), None if !matches!(r, Resolution::Nothing) => { self.say("user", text); } None => {} }
         if matches!(r, Resolution::Nothing) { return; }
+        if utterance.is_some() && !matches!(r, Resolution::Escalate { .. }) { self.attend(); }
         self.stop_pointing();
         let clarify = lock(&self.inner).clarify.take();
         let plan = match &r {
@@ -1060,7 +1096,7 @@ impl Runtime {
         {
             let mut i = lock(&self.inner);
             i.done.clear();
-            i.turn = Some(Turn { permit: self.agent_gate.permit(), request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, message: None, held: String::new(), retried });
+            i.turn = Some(Turn { permit: self.agent_gate.permit(), request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, message: None, held: String::new(), retried, idle: false });
         }
         if !guess { self.set_state(TaskState::Preparing); }
         let sent = self.ensure_session().and_then(|s| match self.out_of_allowance(&*s) { Some(why) => bail!(why), None => s.send(&self.frame(text)) });
@@ -1149,6 +1185,7 @@ impl Runtime {
             }
             Event::Text(t) => {
                 let (live, shown) = { let mut i = lock(&self.inner); i.turn.as_mut().map_or((false, false), |x| { x.held.clear(); (!x.permit.cancelled(), x.message.take().is_some()) }) };
+                if live && silent(&t) && let Some(x) = &mut lock(&self.inner).turn { x.idle = true; }
                 if !live || silent(&t) { return; }
                 if !shown { self.say("assistant", &t); }
             }
@@ -1158,6 +1195,7 @@ impl Runtime {
                 if lock(&self.inner).pointing.is_none() { self.emit(UiEvent::Overlay { marks: vec![] }); }
                 if turn.permit.cancelled() { return; }
                 self.metrics.record("claude.turn", turn.started.elapsed());
+                if r.is_ok() { self.weigh(&turn); }
                 let _ = self.store.add_task(&turn.request, if r.is_ok() { "completed" } else { "failed" });
                 match r {
                     Ok(()) => { self.set_state(TaskState::Executing); self.set_state(TaskState::Completed) }
@@ -1396,7 +1434,26 @@ fn pending(commands: Vec<Command>, ran: &[Action]) -> Vec<Command> {
     }).collect()
 }
 /// The AI says `ok` when a task is done and there is nothing to tell. Also true for the beginning of it.
-fn silent(text: &str) -> bool { "ok".starts_with(text.trim().trim_end_matches(['.', '!']).to_lowercase().as_str()) }
+fn silent(text: &str) -> bool { let t = text.trim().trim_end_matches(['.', '!']).to_lowercase(); ["ok", "skip"].iter().any(|w| w.starts_with(t.as_str())) }
+
+/// Whether words overheard in a room sound like a request to a computer: they begin like one, or name Skyfall.
+fn sounds_like_a_request(text: &str) -> bool {
+    let words: Vec<String> = text.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
+    if names_us(text) { return true; }
+    let polite = ["please", "can", "could", "would", "will", "you", "now", "then", "and", "also", "ok", "okay", "hey", "so", "maybe", "just", "i", "want", "to", "need", "like", "let", "me", "let's"];
+    let rest: Vec<&str> = words.iter().map(String::as_str).skip_while(|w| polite.contains(w)).collect();
+    let Some(first) = rest.first() else { return false };
+    const VERBS: &[&str] = &["open", "close", "write", "type", "click", "press", "search", "find", "show", "make", "create", "add", "move", "delete", "send", "reply", "draft", "read", "summarise",
+        "summarize", "translate", "play", "turn", "set", "scroll", "copy", "paste", "fill", "select", "download", "check", "explain", "change", "remove", "rename", "save", "switch", "start", "put",
+        "attach", "highlight", "compare", "list", "zoom", "undo", "insert", "replace", "sort", "book", "order", "schedule", "calculate", "convert", "launch", "enable", "disable", "choose", "enter"];
+    let two = rest.iter().take(2).copied().collect::<Vec<_>>().join(" ");
+    let (start, whole) = (["where do", "where is", "where can", "how do", "how can", "which button", "what is", "what's on", "what does", "what are"].contains(&two.as_str()), rest.join(" "));
+    // A question counts when it is about the computer.
+    VERBS.contains(first) || start && ["screen", "page", "this", "button", "window", "app", "file", "email", "mail", "tab", "setting", "document"].iter().any(|w| whole.contains(w))
+        // Hindi puts the verb last.
+        || rest.last().is_some_and(|w| ["kholo", "karo", "kardo", "do", "dikhao", "likho", "bhejo", "chalao", "batao", "dhundo", "hatao", "banao", "bandh", "band", "खोलो", "करो", "दो", "दिखाओ", "लिखो", "भेजो", "चलाओ", "बताओ", "हटाओ", "बनाओ"].contains(w)) && rest.len() > 1
+}
+fn names_us(text: &str) -> bool { let t: String = text.chars().filter(|c| c.is_alphabetic()).flat_map(char::to_lowercase).collect(); t.contains("skyfal") || t.contains("स्काईफॉल") || t.contains("स्काइफॉल") }
 
 #[derive(Debug)]
 pub struct Denied(pub String);
