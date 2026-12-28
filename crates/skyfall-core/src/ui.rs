@@ -28,7 +28,7 @@ pub enum StepStatus { Running, Done, Unverified, Failed, Denied, Cancelled }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Mark {
     pub rect: Rect,
-    /// `box` or `arrow` (points at the rect).
+    /// `box`, `arrow` (points at the rect) or `note` (a panel with `label`, on the monitor that `rect` covers).
     pub shape: String,
     pub label: Option<String>,
 }

@@ -92,9 +92,10 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
 
     let store = Arc::new(skyfall_brain::Store::open(data.join("skyfall.db"))?);
     let desktop = WinDesktop::new()?;
-    let (h1, h2, h3, d2) = (app.clone(), app.clone(), app.clone(), desktop.clone());
+    let (h1, h2, h3, d1, d2) = (app.clone(), app.clone(), app.clone(), desktop.clone(), desktop.clone());
+    let own = |d: &WinDesktop, s: &skyfall_core::ui::Settings| d.set_own_shortcuts(&[&s.shortcut, &s.listen_shortcut, &s.stop_shortcut]);
     let hooks = Hooks {
-        emit: Box::new(move |e| { shell::on_event(&h1, &e); let _ = h1.emit("skyfall", e); }),
+        emit: Box::new(move |e| { if let skyfall_core::ui::UiEvent::Settings { settings } = &e { own(&d1, settings); } shell::on_event(&h1, &e); let _ = h1.emit("skyfall", e); }),
         own_rects: Box::new(move || shell::own_rects(&h2)),
         own_focused: Box::new(move || shell::own_focused(&h3)),
         since_user_input: Box::new(move || d2.since_user_input()),
@@ -103,6 +104,10 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     };
     let endpoint = Arc::new(mcp::Endpoint::random()?);
     let rt = Runtime::new(desktop.clone() as Arc<dyn Desktop>, store, endpoint.clone(), hooks)?;
+
+    own(&desktop, &rt.settings());
+    let r1 = rt.clone();
+    desktop.on_user_input(move |_| r1.hands());
 
     let serve = rt.clone();
     tauri::async_runtime::spawn(async move {

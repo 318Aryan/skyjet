@@ -4,7 +4,7 @@ use std::sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}};
 use std::time::Duration;
 
 #[derive(Default, Debug)]
-pub struct Gate { epoch: AtomicU64, paused: AtomicBool }
+pub struct Gate { epoch: AtomicU64, paused: AtomicBool, takeovers: AtomicU64 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Halt { Cancelled }
@@ -27,11 +27,14 @@ impl Gate {
         self.paused.store(false, SeqCst);
     }
     pub fn set_paused(&self, on: bool) { self.paused.store(on, SeqCst); }
+    /// The user took the mouse or keyboard: pauses, and tells a half-finished action not to continue blindly.
+    pub fn take_over(&self) { self.takeovers.fetch_add(1, SeqCst); self.set_paused(true); }
     pub fn is_paused(&self) -> bool { self.paused.load(SeqCst) }
 }
 
 impl Permit {
     pub fn cancelled(&self) -> bool { self.gate.epoch.load(SeqCst) != self.epoch }
+    pub fn takeovers(&self) -> u64 { self.gate.takeovers.load(SeqCst) }
     /// Blocks while paused; errors once cancelled.
     pub fn check(&self) -> Result<(), Halt> {
         loop {

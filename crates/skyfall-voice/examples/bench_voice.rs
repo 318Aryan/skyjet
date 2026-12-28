@@ -554,6 +554,21 @@ fn cutoff(rig: &Rig, all: &[Clip]) -> Result<Value> {
     Ok(v)
 }
 
+/// Which tuning clips get a second opinion, and what both models said. For choosing when to wake the second model.
+fn doubts() -> Result<()> {
+    let rig = Rig::new()?;
+    let base = memory()[1];
+    for c in clips()?.iter().filter(|c| c.split == "tune" && ["indian_english", "real_word"].contains(&c.set.as_str())) {
+        let ev = rig.play(&load(&c.file)?, None, false).1;
+        if memory()[1] > base + 300.0 {
+            println!("{} | {} | {}", c.file, c.text, ev.iter().filter_map(|(_, e)| match e { VoiceEvent::Final { text, confidence, .. } => Some(format!("{confidence:.2} {text}")), _ => None }).collect::<Vec<_>>().join(" -> "));
+            for on in [false, true] { rig.engine.configure(VoiceConfig { model_dir: root().join("models").to_string_lossy().into_owned(), secondary_enabled: on, ..Default::default() }); }
+            std::thread::sleep(Duration::from_millis(1500));
+        }
+    }
+    Ok(())
+}
+
 /// What the engine holds in memory at each stage, resident and private, in MB. `peak` is the highest while speaking.
 fn engine_memory() -> Result<()> {
     let say = |what: &str| println!("{what:<44} {:?}", memory());
@@ -635,6 +650,12 @@ fn eval(split: &str, label: &str, only: &str) -> Result<()> {
 fn first_model() -> Result<()> {
     let o = Offline::load(&root().join("models/speech"), 2, "", true)?;
     let loaded = memory();
+    if std::env::var_os("TRIM").is_some() {
+        unsafe { windows::Win32::System::ProcessStatus::EmptyWorkingSet(windows::Win32::System::Threading::GetCurrentProcess()) }?;
+        println!("trimmed {:?}", memory());
+        let t = Instant::now(); o.decode(&[0.0; 16000], ""); println!("first decode of 1 s {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
+        let t = Instant::now(); o.decode(&[0.0; 16000], ""); println!("second {:.0} ms, {:?}", t.elapsed().as_secs_f64() * 1e3, memory());
+    }
     let x = clips()?.into_iter().filter(|c| c.set == "indian_english" && c.split == "tune").take(3).map(|c| load(&c.file)).collect::<Result<Vec<_>>>()?.concat();
     o.decode(&x[..16000], "");
     let a = cpu();
@@ -707,6 +728,7 @@ fn main() -> Result<()> {
         Some("decode") => decode(),
         Some("model") => first_model(),
         Some("memory") => engine_memory(),
+        Some("doubts") => doubts(),
         Some("say") => say(&a[1..]),
         Some("speakers") => {
             let d = root().join("models/_dl/speaker");

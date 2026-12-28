@@ -594,10 +594,39 @@ fn marks_for_the_user_outlive_the_answer_until_the_window_changes() {
     let r = rig();
     r.turn();
     lock(&r.rt.inner).elements = Some((7, vec![UiElement { id: 1, ..Default::default() }]));
-    r.rt.tool("highlight", json!({"marks": [{"element": 1, "label": "Here"}]})).unwrap();
+    r.rt.tool("highlight", json!({"marks": [{"element": 1, "label": "Here"}, {"note": "1. Open Settings"}]})).unwrap();
     r.rt.on_agent(Event::TurnDone(Ok(())), 0);
     let marks = || lock(&r.events).iter().rev().find_map(|e| match e { UiEvent::Overlay { marks } => Some(marks.len()), _ => None });
-    assert_eq!(marks(), Some(1));
+    assert_eq!(marks(), Some(2));
     lock(&r.fake.windows)[0].rect.x = 50;
     until("cleared", || marks() == Some(0));
+}
+#[test]
+fn touching_the_mouse_takes_over_and_letting_go_gives_back() {
+    let r = rig();
+    r.rt.hands();
+    assert!(!r.rt.agent_gate.is_paused(), "nothing is being done, so there is nothing to take over");
+    r.turn();
+    r.rt.set_state(TaskState::Executing);
+    r.fake.slow.store(true, SeqCst);
+    let h = r.act(json!({"kind": "launch_app", "app_id": "Notepad", "name": "Notepad"}));
+    until("acting", || r.rt.acting.load(SeqCst));
+    r.rt.hands();
+    assert!(r.rt.agent_gate.is_paused());
+    assert_eq!(lock(&r.rt.inner).state, TaskState::Paused);
+    // The rig has no user input since, so the watchdog gives control back.
+    until("goes on", || !r.rt.agent_gate.is_paused());
+    r.fake.slow.store(false, SeqCst);
+    assert!(text(&h.join().unwrap().unwrap()).contains("\"ok\":true"));
+    assert!(!r.rt.acting.load(SeqCst));
+}
+#[test]
+fn taking_back_a_link_closes_the_new_tab_once() {
+    let r = rig();
+    lock(&r.rt.inner).tab = Some((7, Instant::now()));
+    for n in 1..=2 {
+        r.rt.queue(vec![hotkey("alt+left")], "Go back".into(), Instant::now(), Origin::User, &Arc::default());
+        until("done", || r.acts() == n);
+    }
+    assert_eq!(r.log(), ["Press ctrl+w", "Press alt+left"]);
 }

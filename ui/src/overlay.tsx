@@ -24,6 +24,7 @@ export function Overlay() {
       {(s.state === 'executing' || s.state === 'recovering') && <div className="edge">Skyfall is working{s.settings && <span>{s.settings.stop_shortcut} to stop</span>}</div>}
       {marks.map((m, i) => {
         const { x, y, w, h } = m.rect
+        if (m.shape === 'note') return <p key={i} className="note" style={{ top: y + 48 + 12 * i, right: innerWidth - x - w + 24 }}>{m.label}</p>
         const arrow = m.shape === 'arrow'
         const above = y > 80
         const right = x + w / 2 > innerWidth / 2

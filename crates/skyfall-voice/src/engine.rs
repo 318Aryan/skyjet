@@ -40,6 +40,8 @@ const JITTER: usize = 16 * 120;
 /// Below this a Final is uncertain: with the secondary model on, exactly one more Final with `secondary: true` follows
 /// for the same utterance, unless the user speaks again first.
 pub const UNCERTAIN: f32 = 0.80;
+/// Two looks below this, and the second model starts to listen while the user is still talking.
+const DOUBT: f32 = 0.6;
 /// Frames of voice (0.8 s) that are worth a second opinion although no words came out.
 const HINDI: usize = 25;
 /// Cosine similarity needed to count as the enrolled speaker.
@@ -78,7 +80,7 @@ enum Second {
     /// More of an utterance that the first model is unsure about, while it is still being spoken.
     Hear { utterance: u64, pcm: Vec<f32> },
     /// The part of it that was not sent yet, and now the answer is wanted.
-    Decode { utterance: u64, pcm: Vec<f32>, first: Option<Hypothesis>, voice_end: Instant },
+    Decode { utterance: u64, pcm: Vec<f32>, /** Too little to load the model for. */ short: bool, first: Option<Hypothesis>, voice_end: Instant },
 }
 
 struct Shared {
@@ -250,7 +252,7 @@ struct Pipeline {
     /// Newest decode that was clearly speech. The model sometimes returns nothing for one particular length of a clip.
     good: Option<Hypothesis>, confirmed: bool, next_look: usize,
     /// The first model is unsure, so the second one listens along; `sent` samples of `heard` have gone to it.
-    doubt: bool, sent: usize,
+    doubt: bool, unsure: usize, sent: usize,
     /// Loudest frame of the turn, and frames since the sound last rose above the hush.
     peak: f32, hush: usize,
     /// At the last look the microphone was following the speakers.
@@ -280,7 +282,7 @@ impl Pipeline {
         thread::Builder::new().name("voice-second".into()).spawn(move || second_opinion(&sh, &em, &jobs))?;
         let _ = second.send(second_model(&cfg));
         Ok(Self { shared, speech, emit, second, vad, model, speaker, hotwords: String::new(), vocabulary: vec![], busy: false, pending: vec![], clock: 0, floor: 0.002,
-            recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, confirmed: false, next_look: 0, doubt: false, sent: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, enrolling: None })
+            recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, confirmed: false, next_look: 0, doubt: false, unsure: 0, sent: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, enrolling: None })
     }
 
     fn run(&mut self, inbox: &mpsc::Receiver<Msg>) {
@@ -377,7 +379,7 @@ impl Pipeline {
                 self.mic.drain(..self.mic.len().saturating_sub(PRE_ROLL / FRAME));
                 (self.fixed, self.reading) = (Fixed::default(), vec![]);
                 (self.seen, self.good) = (None, None);
-                (self.doubt, self.sent) = (false, 0);
+                (self.doubt, self.unsure, self.sent) = (false, 0, 0);
                 (self.voiced, self.peak, self.hush) = (0, loudest, 0);
                 self.next_look = self.heard.len() + FIRST_LOOK;
             }
@@ -423,7 +425,9 @@ impl Pipeline {
         }
         if !is_noise(&whole.text, whole.confidence) && !whole.text.is_empty() { self.good = Some(whole.clone()) }
         else if over && let Some(good) = &self.good { whole = self.recover(good) }
-        self.doubt |= whole.confidence < UNCERTAIN && (over || self.voiced >= HINDI) && !only_stop(&whole.text)
+        // Half a sentence is often hesitant in English too, so it takes two bad looks in a row.
+        self.unsure = if whole.confidence < DOUBT { self.unsure + 1 } else { 0 };
+        self.doubt |= self.unsure > 1 && self.voiced >= HINDI && !only_stop(&whole.text)
             && self.shared.config.read().unwrap().secondary_enabled && self.speech.audible().is_none();
         self.playback = echo::follows(&self.mic, &self.speakers) > PLAYBACK;
         // The first words are urgent. Later a look that is still running when the voice stops only delays the Final.
@@ -501,7 +505,7 @@ impl Pipeline {
         let heard = std::mem::take(&mut self.heard);
         let voice_end = at - Duration::from_millis(since as u64);
         let second = self.shared.config.read().unwrap().secondary_enabled;
-        let ask = |first| { let _ = self.second.send(Second::Decode { utterance, pcm: heard[self.sent..].to_vec(), first, voice_end }); };
+        let ask = |first| { let _ = self.second.send(Second::Decode { utterance, pcm: heard[self.sent..].to_vec(), short: self.voiced < HINDI, first, voice_end }); };
         let reason = match verdict {
             // Parakeet often stays silent on Hindi, so real talking without words goes to the model that knows it.
             Err(_) if (!sure || h.text.is_empty()) && second && owner && !guarded && !playback && self.voiced >= HINDI => {
@@ -602,9 +606,9 @@ fn second_opinion(shared: &Shared, emit: &Emit, jobs: &mpsc::Receiver<Second>) {
                 helper.hear(utterance, &pcm);
                 if helper.ready(Duration::ZERO, emit) { helper.decode(&|| newest(utterance)); }
             }
-            Second::Decode { utterance, pcm, first, voice_end } => {
+            Second::Decode { utterance, pcm, short, first, voice_end } => {
                 if !newest(utterance) { continue }
-                helper.hear(utterance, &pcm);
+                if !short || helper.model.is_some() { helper.hear(utterance, &pcm) }
                 let in_time = || voice_end.elapsed() < LATE && newest(utterance);
                 let heard = helper.ready(LATE.saturating_sub(voice_end.elapsed()), emit) && helper.decode(&in_time);
                 let better = helper.stream.take().filter(|_| heard).map(Stream::finish).filter(plausible)

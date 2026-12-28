@@ -196,6 +196,7 @@ fn parts(text: &str, max: usize) -> impl Iterator<Item = &str> {
 
 pub fn type_text(text: &str, permit: &Permit) -> Result<()> {
     let target = key_target()?;
+    let hands = permit.takeovers();
     wait_for_free_modifiers(permit)?;
     if insert(target, text, permit)? { return Ok(()); }
     // Browsers queue every key in order. Other apps get one at a time: some drop or repeat characters that come faster.
@@ -210,6 +211,7 @@ pub fn type_text(text: &str, permit: &Permit) -> Result<()> {
             _ => c.encode_utf16(&mut [0; 2]).iter().flat_map(|u| [key(0, *u, KEYEVENTF_UNICODE), key(0, *u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)]).collect(),
         }).collect();
         permit.check()?;
+        ensure!(permit.takeovers() == hands, "the person took over while Skyfall was typing, so it stopped; look at the text before going on");
         send(&events)?;
         std::thread::sleep(Duration::from_millis(1));
         settle(target)?;

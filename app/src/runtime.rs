@@ -13,6 +13,8 @@ const HISTORY: usize = 200;
 const MAX_AGENT_ACTIONS: u32 = 150;
 /// Claude has gone quiet for this long while no tool of ours is running.
 const STALL: Duration = Duration::from_secs(120);
+/// After the user lets go of the mouse and keyboard, the task goes on this much later.
+const HANDS_OFF: Duration = Duration::from_secs(1);
 /// Marks that show the user something go away after this long.
 const POINT: Duration = Duration::from_secs(45);
 /// Resume a task paused by speech that never became a command.
@@ -67,6 +69,10 @@ struct Inner {
     early: Option<Early>,
     /// The latest request was spoken, so answers and problems are spoken too.
     by_voice: bool,
+    /// Paused because the user took the mouse or keyboard.
+    hands: bool,
+    /// The browser window in which the user's last command opened a new tab. Taking it back closes that tab.
+    tab: Option<(i64, Instant)>,
     /// The window that marks for the user point into, where it was, and since when.
     pointing: Option<(i64, Rect, Instant)>,
     turn: Option<Turn>,
@@ -139,6 +145,8 @@ pub struct Runtime {
     ids: AtomicU64,
     /// Counts presses of the talk key, so a late release cannot end a newer press.
     talks: AtomicU64,
+    /// An AI action is being carried out right now.
+    acting: AtomicBool,
     /// Setup is trying the microphone: speech is shown and never acted on.
     pub rehearsal: AtomicBool,
 }
@@ -155,7 +163,7 @@ impl Runtime {
             user_gate: Gate::new(), agent_gate: Gate::new(), hooks,
             inner: Mutex::new(Inner { settings, ..Default::default() }),
             agent_lane: Mutex::new(()), approvals: Mutex::default(), answered: Condvar::new(),
-            session: Mutex::new(None), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1), talks: AtomicU64::new(0), rehearsal: AtomicBool::new(false),
+            session: Mutex::new(None), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1), talks: AtomicU64::new(0), rehearsal: AtomicBool::new(false), acting: AtomicBool::new(false),
         });
         let weak = Arc::downgrade(&rt);
         std::thread::Builder::new().name("commands".into()).spawn(move || {
@@ -323,7 +331,7 @@ impl Runtime {
         self.close_approval(false);
         let turn = lock(&self.inner).turn.is_some();
         if turn && let Some(s) = lock(&self.session).clone() && s.interrupt().is_err() { self.drop_session(); }
-        { let mut i = lock(&self.inner); i.held_by = None; i.flinch = None; i.clarify = None; i.unsure = None; i.pointing = None; }
+        { let mut i = lock(&self.inner); i.held_by = None; i.flinch = None; i.hands = false; i.clarify = None; i.unsure = None; i.pointing = None; }
         self.emit(UiEvent::Overlay { marks: vec![] });
         self.set_state(TaskState::Cancelled);
     }
@@ -334,19 +342,28 @@ impl Runtime {
         self.drop_session();
         self.say("notice", "Emergency stop. Everything was halted.");
     }
+    /// The user touched the mouse or keyboard. Called from the thread that watches them, so it must be quick.
+    pub fn hands(&self) {
+        if !self.acting.load(SeqCst) || self.agent_gate.is_paused() || (self.hooks.own_focused)() || lock(&self.approvals).waiting.is_some() { return; }
+        self.agent_gate.take_over();
+        self.desktop.release_inputs();
+        lock(&self.inner).hands = true;
+        self.set_state(TaskState::Paused);
+    }
     pub fn pause(&self) {
-        lock(&self.inner).flinch = None;
+        { let mut i = lock(&self.inner); i.flinch = None; i.hands = false; }
         self.agent_gate.set_paused(true);
         self.set_state(TaskState::Paused);
     }
     pub fn resume(&self) {
-        { let mut i = lock(&self.inner); i.held_by = None; i.flinch = None; }
+        { let mut i = lock(&self.inner); i.held_by = None; i.flinch = None; i.hands = false; }
         self.agent_gate.set_paused(false);
         let next = if lock(&self.approvals).waiting.is_some() { TaskState::AwaitingApproval } else { TaskState::Executing };
         if lock(&self.inner).state == TaskState::Paused { self.set_state(next); }
     }
 
     fn watchdog(self: &Arc<Self>) {
+        if lock(&self.inner).hands && (self.hooks.since_user_input)().is_none_or(|d| d > HANDS_OFF) { self.resume(); }
         if lock(&self.inner).flinch.is_some_and(|(_, t)| t.elapsed() > FLINCH) { self.unflinch(None); }
         if lock(&self.inner).unsure.as_ref().is_some_and(|u| u.since.elapsed() > SECOND_OPINION) { self.settle_unsure(); }
         let pointing = lock(&self.inner).pointing;
@@ -620,12 +637,18 @@ impl Runtime {
         let own_state = lock(&self.inner).turn.is_none();
         if own_state { self.begin(&job.label); lock(&self.inner).done.clear(); self.set_state(TaskState::Executing); }
         let mut result = Ok(());
-        for (n, a) in job.actions.iter().enumerate() {
+        let tab = lock(&self.inner).tab.take();
+        let mut back = None;
+        // A new tab has no previous page, so going back means closing it, if nothing has happened there since.
+        if job.actions == [hotkey("alt+left")] && let Some((hwnd, at)) = tab
+            && self.view().foreground().is_some_and(|w| w.hwnd == hwnd) && (self.hooks.since_user_input)().is_none_or(|d| d > at.elapsed()) { back = Some(hotkey("ctrl+w")); }
+        for (n, a) in back.iter().chain(job.actions.iter().filter(|_| back.is_none())).enumerate() {
             let label = if job.actions.len() == 1 { job.label.clone() } else { describe(a) };
             let received = (n == 0).then_some(job.received);
             // "Open Notepad and type hello" must not type into something else when Notepad did not open.
             if uses_front(a) && job.broken.load(SeqCst) { result = Err(anyhow!("Skipped \"{label}\", because the step before it did not work.")); break; }
             match self.perform(a, job.origin, &job.permit, label, 1, received) {
+                Ok(o) if o.data["opened_in"] == "new_tab" => lock(&self.inner).tab = o.data["hwnd"].as_i64().map(|h| (h, Instant::now())),
                 Ok(o) => if !o.verified && matches!(a, Action::LaunchApp { .. } | Action::FocusWindow { .. } | Action::PreviousWindow | Action::OpenUrl { .. } | Action::OpenPath { .. }) { job.broken.store(true, SeqCst); }
                 Err(e) => { job.broken.store(true, SeqCst); result = Err(e); break; }
             }
@@ -1047,11 +1070,16 @@ impl Runtime {
                 let mut i = lock(&self.inner);
                 let on = i.elements.as_ref().and_then(|(h, _)| ctx.windows.iter().find(|w| w.hwnd == *h));
                 let els = i.elements.as_ref().map(|(_, v)| v.as_slice()).unwrap_or_default();
+                // A note has no control to sit on, so it goes on the monitor in use.
+                let front = ctx.foreground().map(|w| w.rect.center());
+                let screens = self.desktop.monitors();
+                let screen = screens.iter().find(|m| front.is_some_and(|(x, y)| m.rect.contains(x, y))).or(screens.iter().find(|m| m.primary)).map(|m| m.rect).unwrap_or_default();
                 let marks = args["marks"].as_array().into_iter().flatten().map(|m| {
+                    if let Some(n) = m["note"].as_str() { return Ok(Mark { rect: screen, shape: "note".into(), label: Some(clip(n, 1200)) }); }
                     let e = els.iter().find(|e| Some(u64::from(e.id)) == m["element"].as_u64()).context("unknown element id; inspect first")?;
                     Ok(Mark { rect: e.rect, shape: m["shape"].as_str().unwrap_or("box").into(), label: m["label"].as_str().map(|l| clip(l, 80)) })
                 }).collect::<Result<Vec<_>>>()?;
-                i.pointing = on.filter(|_| !marks.is_empty()).map(|w| (w.hwnd, w.rect, Instant::now()));
+                i.pointing = on.or(ctx.foreground()).filter(|_| !marks.is_empty()).map(|w| (w.hwnd, w.rect, Instant::now()));
                 drop(i);
                 let n = marks.len();
                 self.emit(UiEvent::Overlay { marks });
@@ -1078,6 +1106,8 @@ impl Runtime {
         }).collect::<Result<_>>()?;
         let _lane = lock(&self.agent_lane);
         permit.check()?;
+        lock(&self.inner).tab = None;
+        let _acting = Acting::new(&self.acting);
         let shot = lock(&self.inner).shot;
         for a in &mut actions { to_screen(a, shot)?; }
         self.set_state(TaskState::Executing);
@@ -1102,6 +1132,11 @@ impl Runtime {
     }
 }
 
+/// Set while it lives.
+struct Acting<'a>(&'a AtomicBool);
+impl<'a> Acting<'a> { fn new(b: &'a AtomicBool) -> Self { b.store(true, SeqCst); Self(b) } }
+impl Drop for Acting<'_> { fn drop(&mut self) { self.0.store(false, SeqCst); } }
+fn hotkey(combo: &str) -> Action { Action::Hotkey { keys: combo.split('+').map(String::from).collect() } }
 /// Acts on whatever has the keyboard.
 fn uses_front(a: &Action) -> bool { matches!(a, Action::Hotkey { .. } | Action::TypeText { .. } | Action::Window { hwnd: None, .. }) }
 /// The commands that have not been started yet.
