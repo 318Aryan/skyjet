@@ -27,10 +27,11 @@ Without the models Skyfall still works by typing.
 
 | To do this | Use |
 |---|---|
+| Talk from any app | `Ctrl+Alt+S`: press on, press off, or hold (Settings, Shortcuts) |
 | Show or hide the bar | `Ctrl+Alt+Space` |
 | **Stop everything**, even if the interface has hung | `Ctrl+Alt+Backspace` |
 | Interrupt by voice | Speak. "Stop", "wait" and "ruko" act on their own |
-| Settings, quit | Right-click the tray icon |
+| Settings, quit | The buttons in the open panel, or right-click the tray icon |
 
 Try "open Notepad and type hello", "volume 30", "chrome kholo", or "work out 47 times 89 in Calculator".
 

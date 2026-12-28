@@ -104,7 +104,8 @@ export function Bar() {
           <span className="spacer" />
           {talk.length > 0 && <button className="tool" aria-label="New conversation" title="New conversation" disabled={busy} onClick={async () => { if (await run(call('new_conversation'))) reload() }}><Icon name="fresh" /></button>}
           <button className="tool" aria-label="Settings" title="Settings" onClick={() => run(call('open_settings'))}><Icon name="settings" /></button>
-          <button className="tool" aria-label="Hide Skyfall" title="Hide Skyfall" onClick={() => run(call('hide_bar'))}><Icon name="close" /></button>
+          <button className="tool" aria-label="Hide, keep running" title="Hide, keep running" onClick={() => run(call('hide_bar'))}><Icon name="hide" /></button>
+          <button className="tool" aria-label="Quit Skyfall" title="Quit Skyfall" onClick={() => run(call('quit'))}><Icon name="power" /></button>
         </footer>
       </div>
     </main>

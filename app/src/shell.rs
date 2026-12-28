@@ -12,6 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW,
 /// Until the page reports its real size. Mirrors `ui/src/bar.tsx`.
 const WIDTH: f64 = 592.0;
 const BAR: f64 = 88.0;
+const SPARE: [&str; 4] = ["Ctrl+Alt+K", "Ctrl+Alt+J", "Ctrl+Shift+Space", "Ctrl+Alt+F9"];
 const LINGER: std::time::Duration = std::time::Duration::from_secs(4);
 
 pub fn build(app: &AppHandle) -> Result<()> {
@@ -31,7 +32,7 @@ pub fn build(app: &AppHandle) -> Result<()> {
             "show" => show_bar(app),
             "stop" => app.state::<App>().rt.stop(),
             "settings" => if let Err(e) = open_settings(app) { tracing::error!("settings: {e:#}") },
-            _ => { app.state::<App>().rt.halt(); crate::claude::kill_all(); app.exit(0) }
+            _ => quit(app)
         }).build(app)?;
 
     let st = app.state::<App>();
@@ -39,7 +40,17 @@ pub fn build(app: &AppHandle) -> Result<()> {
     set_theme(app, &s.theme);
     let warn = |what: &str, keys: &str, e: anyhow::Error| { st.rt.say("notice", &format!("The {what} shortcut {keys} is not active: {e:#}. Choose another in Settings, Shortcuts.")); };
     if let Err(e) = register_open(app, &s.shortcut) { warn("open", &s.shortcut, e); }
-    if let Err(e) = register_listen(app, &s.listen_shortcut) { warn("listening", &s.listen_shortcut, e); }
+    if let Err(e) = register_listen(app, &s.listen_shortcut) {
+        // The keys Skyfall chose are taken on this PC, so choose others. Keys the user chose are never changed.
+        let other = (s.listen_shortcut == Settings::default().listen_shortcut).then(|| SPARE.into_iter().find(|k| register_listen(app, k).is_ok())).flatten();
+        match other {
+            Some(k) => {
+                st.rt.save_settings(Settings { listen_shortcut: k.into(), ..s.clone() })?;
+                st.rt.say("notice", &format!("Another app uses {}, so press {k} to talk. You can change it in Settings, Shortcuts.", s.listen_shortcut));
+            }
+            None => warn("listening", &s.listen_shortcut, e),
+        }
+    }
     match stop_thread(app, &s.stop_shortcut) {
         Ok(t) => *st.stop.lock().unwrap_or_else(|p| p.into_inner()) = Some(t),
         Err(e) => warn("EMERGENCY STOP", &s.stop_shortcut, e),
@@ -61,6 +72,12 @@ fn stop_thread(app: &AppHandle, keys: &str) -> Result<skyfall_win::hotkeys::Stop
         let rt = rt.clone();
         std::thread::spawn(move || rt.after_emergency());
     })
+}
+
+pub fn quit(app: &AppHandle) {
+    app.state::<App>().rt.halt();
+    crate::claude::kill_all();
+    app.exit(0);
 }
 
 fn register_open(app: &AppHandle, keys: &str) -> Result<()> {

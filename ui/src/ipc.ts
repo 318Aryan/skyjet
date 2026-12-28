@@ -90,6 +90,7 @@ export type Commands = {
   /** Physical pixels. */
   set_bar_size(a: { width: number; height: number }): void
   hide_bar(): void
+  quit(): void
   new_conversation(): void
   recent_tasks(): string[]
   /** Rejects with the reason the keys cannot be used. */

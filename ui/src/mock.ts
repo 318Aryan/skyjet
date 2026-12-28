@@ -61,6 +61,7 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   recent_tasks: () => (q.has('fresh') ? [] : ['Open Calculator', 'Find the cheapest flight from Delhi to Mumbai on Friday', 'Volume 30']),
   check_shortcut: ({ keys }) => { if (keys === 'Ctrl+S') throw `${keys} is used inside many apps and would stop working there. Add Alt or Shift.` },
   shortcut_status: () => ({ open: true, listen: !q.has('taken'), stop: true }),
+  quit: () => {},
   set_bar_size: () => {}, hide_bar: () => { document.title = 'hidden' }, open_settings: () => {},
   save_settings: ({ settings }) => emit({ type: 'settings', settings }),
   memory_list: ({ kind }) => memory.filter((x) => x.kind === kind),

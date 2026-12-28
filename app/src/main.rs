@@ -54,7 +54,7 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
-            commands::snapshot, commands::submit, commands::set_listening, commands::control, commands::approve, commands::set_bar_size, commands::hide_bar,
+            commands::snapshot, commands::submit, commands::set_listening, commands::control, commands::approve, commands::set_bar_size, commands::hide_bar, commands::quit,
             commands::open_settings, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
             commands::enroll_voice, commands::delete_voice, commands::voice_enrolled, commands::set_api_key, commands::has_api_key, commands::clear_api_key,
