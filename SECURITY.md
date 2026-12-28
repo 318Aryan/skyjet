@@ -20,13 +20,13 @@ Skyfall can click and type on a real computer. The design assumes the model can 
 
 ## What leaves your computer
 
-Speech recognition and local commands stay on this machine. When a request needs the AI, your words, the text Claude
-reads from windows, and screenshots it asks for go to Anthropic or OpenAI, whichever you selected, under your own account. Turn screen capture off in
+Speech recognition and local commands stay on this machine. When a request needs the AI, your words, the titles of
+open windows, the controls and text of the window in front (never of private apps), and what the AI reads or photographs after that go to Anthropic or OpenAI, whichever you selected, under your own account. Turn screen capture off in
 Settings to stop screenshots.
 
 ## What is stored
 
-In `%LOCALAPPDATA%\app.skyfall.desktop`: settings, the memory you can see and edit in Settings, a list of actions without typed
+In `%LOCALAPPDATA%\app.skyfall.desktop`: settings, the memory you can see and edit in Settings, your last 1000 requests as you gave them ("Wipe memory" in Settings deletes them), a list of actions without typed
 text or link parameters, and an error log. No microphone audio and no screenshots. A voice profile, if you make one,
 is a numeric fingerprint and can be deleted. An API key, if you use one, is in Windows Credential Manager.
 
@@ -51,6 +51,8 @@ Speech models come from the sherpa-onnx project's GitHub releases. Each file mus
 
 - Risky buttons are recognised by their accessible name, mostly in English. Unnamed buttons ask; a button with a
   misleading name can pass.
+- Without a voice profile Skyfall obeys any voice it hears in the room. Such a voice can never approve a step, but it can start one.
+- A short link looks ordinary, so a misled AI could still put a few words of what it read into one.
 - Any program already running as you can control your computer without Skyfall. Skyfall does not defend against that.
 - Elevated windows, the UAC prompt and the lock screen are out of reach by Windows design.
 

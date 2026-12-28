@@ -12,7 +12,7 @@ pub mod voice;
 pub use action::*;
 pub use desktop::*;
 pub use intent::{Control, Resolution};
-pub use policy::{Origin, Permissions, Target, Verdict, judge};
+pub use policy::{Origin, Permissions, Target, Verdict, app_key, clean_path, judge, key_name, listed};
 pub use task::{Mode, TaskState};
 pub use voice::{VoiceConfig, VoiceEvent};
 pub use gate::{Gate, Halt, Permit};

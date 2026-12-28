@@ -1,5 +1,6 @@
 //! Decides whether an action may run. This is code, not a prompt: the model cannot talk its way past it.
 use crate::{Action, Mode, UiElement, WindowInfo, WindowOp};
+use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,14 +49,37 @@ fn web_url(u: &str) -> bool {
     l.starts_with("https://") || l.starts_with("http://")
 }
 
+/// One spelling for every way to write a key, so that what is judged is what gets pressed.
+pub fn key_name(name: &str) -> String {
+    let n = name.trim().to_lowercase();
+    match n.as_str() {
+        "control" => "ctrl", "option" => "alt", "meta" | "super" | "windows" | "cmd" => "win", "return" => "enter", "escape" => "esc",
+        "del" => "delete", "ins" => "insert", "apps" => "menu",
+        _ => return n,
+    }.into()
+}
+
+/// Lets `KeePassXC` match an app listed as "KeePass XC".
+pub fn app_key(app: &str) -> String { app.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() }
+pub fn listed(app: &str, list: &[String]) -> bool { let k = app_key(app); list.iter().any(|x| app_key(x) == k) }
+
+/// The path that is really used: absolute and normalized. Shell names such as `::{...}` and relative paths are refused.
+pub fn clean_path(p: &str) -> anyhow::Result<PathBuf> {
+    let p = p.trim_matches(|c: char| c.is_whitespace() || c.is_control() || c == '"');
+    anyhow::ensure!(Path::new(p).is_absolute() && !p.starts_with(r"\\?\") && !p.starts_with(r"\\.\") && !p.contains('"'), "\"{p}\" is not a full path");
+    Ok(std::path::absolute(p)?)
+}
+
 /// Files that execute when "opened".
 fn runnable(p: &str) -> bool {
     let l = p.trim_end_matches(['.', ' ']).to_lowercase();
-    ["exe", "bat", "cmd", "com", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "msi", "msix", "appx", "scr", "reg", "lnk", "url", "pif", "cpl", "jar", "py", "msc", "appref-ms", "application", "chm", "iso", "img", "vhd", "vhdx"]
+    ["exe", "bat", "cmd", "com", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "msi", "msix", "appx", "scr", "reg", "lnk", "url", "pif", "cpl", "jar", "py", "msc", "appref-ms", "application", "chm", "iso", "img", "vhd", "vhdx",
+     "pyw", "pyz", "pyzw", "msp", "mst", "appxbundle", "msixbundle", "appinstaller", "diagcab", "settingcontent-ms", "library-ms", "searchconnector-ms",
+     "ps1xml", "psc1", "ws", "wsc", "sct", "inf", "vb", "gadget", "job", "theme", "themepack", "rdp", "xll", "jnlp", "website", "ahk", "sh"]
         .iter().any(|e| l.rsplit(['\\', '/']).next().is_some_and(|f| f.ends_with(&format!(".{e}"))))
 }
 
-fn network_path(p: &str) -> bool { p.starts_with("\\\\") || p.starts_with("//") }
+fn network_path(p: &str) -> bool { p.replace('/', "\\").starts_with("\\\\") }
 
 pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permissions) -> Verdict {
     use Action::*;
@@ -66,14 +90,14 @@ pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permiss
         return deny("Ask and Guide modes only look and explain. Switch to Execute mode to act");
     }
     if let OpenUrl { url } = a && !web_url(url) { return deny("only http and https links can be opened"); }
-    if let Some(w) = &t.window && origin != Origin::User && perms.blocked_apps.contains(&w.app) {
+    if let Some(w) = &t.window && origin != Origin::User && listed(&w.app, &perms.blocked_apps) {
         return deny("this app is on your blocked list");
     }
 
     // These need a yes whoever asked.
     match a {
         DeletePath { permanent: true, path } => return ask(format!("Permanently delete {path}")),
-        OpenPath { path } if runnable(path) || network_path(path) => return ask(format!("Run or open {path}")),
+        OpenPath { path } if clean_path(path).is_ok_and(|p| runnable(&p.to_string_lossy()) || network_path(&p.to_string_lossy())) => return ask(format!("Run or open {path}")),
         _ => {}
     }
     if origin == Origin::User { return Verdict::Allow; }
@@ -93,39 +117,53 @@ pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permiss
         DeletePath { path, .. } => ask(format!("Move {path} to the Recycle Bin")),
         MovePath { from, to } => ask(format!("Move {from} to {to}")),
         Window { op: WindowOp::Close, .. } => ask(format!("Close the window{}", on(&t.window))),
-        Click { .. } | InvokeElement { .. } => match &t.element {
-            Some(e) if commits(&e.name) => ask(format!("Click \"{}\"{}", e.name, on(&t.window))),
-            Some(e) if e.name.trim().is_empty() && matches!(e.role.as_str(), "button" | "hyperlink" | "menuitem" | "splitbutton") =>
-                ask(format!("Click an unlabelled {}{}", e.role, on(&t.window))),
-            None => ask(format!("Click a spot Skyfall could not identify{}", on(&t.window))),
-            _ => Verdict::Allow,
-        },
+        // A drag presses and lets go too, so one that does not move is a click.
+        Click { .. } | InvokeElement { .. } | Drag { .. } => presses(t).map_or(Verdict::Allow, |r| ask(format!("Click {r}{}", on(&t.window)))),
         // A tab moves to the next field, which may be a password field nobody checked.
-        TypeText { text } if text.contains('\t') => deny("typed text cannot contain tabs; fill one field at a time"),
-        // A newline submits in most chat boxes, so typed text can send a message by itself.
-        TypeText { text } if text.contains(['\n', '\r']) && t.window.as_ref().is_some_and(messaging) =>
-            ask(format!("Type text that may send{}", on(&t.window))),
+        TypeText { text } | SetElementText { text, .. } if text.contains('\t') => deny("typed text cannot contain tabs; fill one field at a time"),
+        // A newline submits in most places, so typed text can send a message or run a command by itself.
+        TypeText { text } | SetElementText { text, .. } if text.contains(['\n', '\r']) && !harmless_enter(t) =>
+            ask(format!("Type text with a line break, which may send or submit it{}", on(&t.window))),
         Hotkey { keys } => judge_hotkey(keys, t, &on(&t.window)),
         _ => Verdict::Allow,
     }
 }
 
+/// Why pressing this needs a yes.
+fn presses(t: &Target) -> Option<String> {
+    match &t.element {
+        Some(e) if commits(&e.name) => Some(format!("\"{}\"", e.name)),
+        Some(e) if e.name.trim().is_empty() && PRESSABLE.contains(&e.role.as_str()) => Some(format!("an unlabelled {}", e.role)),
+        None => Some("a spot Skyfall could not identify".into()),
+        _ => None,
+    }
+}
+const PRESSABLE: &[&str] = &["button", "hyperlink", "menuitem", "splitbutton"];
+
+/// Enter submits, runs or sends in most places, so only the places where it is known to do less go without a question.
+fn harmless_enter(t: &Target) -> bool {
+    let (Some(w), Some(e)) = (&t.window, &t.element) else { return false };
+    if messaging(w) || commits(&e.name) { return false; }
+    let field = matches!(e.role.as_str(), "edit" | "combobox");
+    // The Start menu, Run and Explorer's address bar start programs.
+    let looks_up = words(&e.name).any(|w| matches!(w.as_str(), "search" | "find" | "address")) && BROWSERS.contains(&w.app.as_str());
+    (EDITORS.contains(&w.app.as_str()) && matches!(e.role.as_str(), "edit" | "document")) || (field && looks_up)
+        || (PRESSABLE.contains(&e.role.as_str()) && BROWSERS.contains(&w.app.as_str()) && presses(t).is_none())
+}
+const EDITORS: &[&str] = &["notepad", "wordpad", "winword", "excel", "powerpnt", "onenote", "soffice", "notepad++", "obsidian"];
+const BROWSERS: &[&str] = &["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc"];
+
 fn judge_hotkey(keys: &[String], t: &Target, on: &str) -> Verdict {
-    let k: Vec<String> = keys.iter().map(|k| k.to_lowercase()).collect();
+    let k: Vec<String> = keys.iter().map(|k| key_name(k)).collect();
     let has = |n: &str| k.iter().any(|x| x == n);
     let combo = k.join("+");
-    let win = has("win") || has("meta") || has("super");
-    if win && (has("r") || has("x")) { return Verdict::Approve { reason: format!("Press {combo}, which can run commands") }; }
-    if (has("alt") && has("f4")) || (has("shift") && has("delete")) { return Verdict::Approve { reason: format!("Press {combo}{on}") }; }
-    if has("enter") || has("return") || has("space") {
-        let focused_commit = t.element.as_ref().is_some_and(|e| commits(&e.name));
-        // Ctrl+Enter is "send" almost everywhere; plain Enter is only in messaging windows.
-        let sends = !has("space") && (has("ctrl") || t.window.as_ref().is_some_and(messaging));
-        if focused_commit || sends { return Verdict::Approve { reason: format!("Press {combo}, which may send or submit{on}") }; }
-    }
-    if has("delete") && t.window.as_ref().is_some_and(|w| w.app == "explorer") {
-        return Verdict::Approve { reason: format!("Delete the selected files{on}") };
-    }
+    let ask = |why: &str| Verdict::Approve { reason: format!("Press {combo}{why}{on}") };
+    if has("win") && (has("r") || has("x")) { return ask(", which can run commands"); }
+    if (has("alt") && has("f4")) || (has("shift") && has("delete")) { return ask(""); }
+    // With Ctrl it is "send" almost everywhere.
+    if has("enter") && (has("ctrl") || !harmless_enter(t)) { return ask(", which may send or submit"); }
+    if has("space") && t.element.as_ref().is_some_and(|e| PRESSABLE.contains(&e.role.as_str()) || commits(&e.name)) && presses(t).is_some() { return ask(", which presses this button"); }
+    if has("delete") && t.window.as_ref().is_some_and(|w| w.app == "explorer") { return ask(", which deletes the selected files"); }
     Verdict::Allow
 }
 
@@ -162,11 +200,36 @@ mod tests {
     }
 
     #[test]
-    fn enter_sends_in_chat_only() {
+    fn enter_asks_unless_the_place_is_known_to_be_harmless() {
         assert!(asks(agent(key("enter"), &at("whatsapp", "WhatsApp", "edit", "Type a message"))));
         assert_eq!(agent(key("enter"), &at("notepad", "Untitled", "document", "Text editor")), Verdict::Allow);
         assert!(asks(agent(key("ctrl+enter"), &at("chrome", "Docs", "edit", "Comment"))));
         assert!(asks(agent(Action::TypeText { text: "hi\n".into() }, &at("slack", "Slack", "edit", "Message"))));
+        let shop = at("chrome", "Checkout", "edit", "Coupon code");
+        assert!(asks(agent(key("enter"), &shop)) && asks(agent(Action::TypeText { text: "x\n".into() }, &shop)));
+        assert!(asks(agent(Action::SetElementText { hwnd: 1, element: 1, text: "hi\n".into() }, &shop)));
+        assert!(denies(agent(Action::SetElementText { hwnd: 1, element: 1, text: "a\tb".into() }, &shop)));
+        for (app, name) in [("explorer", "Address"), ("searchhost", "Search box")] { assert!(asks(agent(Action::TypeText { text: "cmd /c x\n".into() }, &at(app, "x", "edit", name))), "{app}"); }
+        for t in [at("chrome", "YouTube", "combobox", "Search"), at("msedge", "New tab", "edit", "Address and search bar"), at("chrome", "Shop", "hyperlink", "Next page")] { assert_eq!(agent(key("enter"), &t), Verdict::Allow); }
+    }
+
+    #[test]
+    fn every_spelling_of_a_key_is_judged_alike() {
+        let t = at("explorer", "Files", "listitem", "a.txt");
+        for k in ["cmd+r", "Windows+R", "shift+del", "control+enter", " enter", "return", "option+f4", "DEL"] { assert!(asks(agent(key(k), &t)), "{k}"); }
+    }
+
+    #[test]
+    fn a_drag_on_the_spot_is_a_click() {
+        let drag = Action::Drag { from: (1, 1), to: (1, 1) };
+        assert!(asks(agent(drag.clone(), &at("chrome", "Shop", "button", "Pay"))));
+        assert_eq!(agent(drag, &at("chrome", "Player", "slider", "Seek")), Verdict::Allow);
+    }
+
+    #[test]
+    fn apps_are_recognised_however_the_user_wrote_them() {
+        let perms = Permissions { blocked_apps: vec!["Proton Pass".into()] };
+        assert!(denies(judge(&click(), Origin::Agent, Mode::Execute, &at("protonpass", "x", "button", "ok"), &perms)));
     }
 
     #[test]
@@ -178,7 +241,7 @@ mod tests {
     fn no_route_to_a_shell() {
         assert!(asks(agent(key("win+r"), &at("explorer", "Desktop", "pane", ""))));
         assert!(asks(agent(Action::TypeText { text: "rm".into() }, &at("windowsterminal", "PowerShell", "edit", ""))));
-        for p in ["C:\\a\\x.EXE", "C:\\a\\x.bat. ", "\\\\evil\\share\\doc.txt"] {
+        for p in ["C:\\a\\x.EXE", "C:\\a\\x.bat. ", "\\\\evil\\share\\doc.txt", "C:\\a\\x.bat\"", "\"\\\\evil\\share\\doc.txt", "C:\\a\\x.bat\t", "C:\\a\\x.bat\\.", "/\\evil/share/x.txt", "C:\\a\\x.pyw"] {
             assert!(asks(judge(&Action::OpenPath { path: p.into() }, Origin::User, Mode::Execute, &Target::default(), &Permissions::default())), "{p}");
         }
         for u in ["file:///c:/x.exe", "ms-settings:", "javascript:alert(1)", "search-ms:query=x"] {

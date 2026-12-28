@@ -63,7 +63,7 @@ pub struct Monitor { pub index: u32, pub rect: Rect, pub scale: f32, pub primary
 #[derive(Clone, Debug)]
 pub struct Screenshot { pub jpeg: Vec<u8>, pub width: u32, pub height: u32, pub origin: (i32, i32), pub scale: f32 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ShotTarget { Monitor { index: u32 }, Window { hwnd: i64 } }
 

@@ -1,6 +1,6 @@
 //! A live picture of the desktop: the windows, and the elements of the one in front.
 //! A thread re-reads the front window when it reports a change. It runs only while somebody keeps asking.
-use crate::{shot::key, uia::{Book, Row, Signal, Uia}, win};
+use crate::{uia::{Book, Row, Signal, Uia}, win};
 use skyfall_core::{Changes, UiElement, WindowInfo};
 use std::{
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
@@ -87,7 +87,7 @@ impl Shared {
     fn wait<'a>(&self, s: MutexGuard<'a, State>, limit: Duration) -> MutexGuard<'a, State> { self.news.wait_timeout(s, limit).unwrap_or_else(PoisonError::into_inner).0 }
 }
 
-fn is_private(app: &str, private: &[String]) -> bool { app.is_empty() || private.iter().any(|p| key(p) == key(app)) }
+fn is_private(app: &str, private: &[String]) -> bool { app.is_empty() || skyfall_core::listed(app, private) }
 
 /// The window the user means by "this one": behind Skyfall's own bar if that has the keyboard.
 fn front_of(all: &[WindowInfo]) -> Option<&WindowInfo> {

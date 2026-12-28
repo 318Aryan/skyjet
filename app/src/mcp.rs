@@ -133,7 +133,7 @@ fn tools() -> Value {
          "inputSchema": {"type": "object", "properties": {"marks": {"type": "array", "items": {"type": "object", "properties": {
             "element": {"type": "integer"}, "shape": {"enum": ["box", "arrow"]}, "label": {"type": "string"},
             "note": {"type": "string", "description": "Panel text; lines separated by \\n"}}}}}, "required": ["marks"]}},
-        {"name": "wait", "description": "Wait for something on screen to finish, up to 5000 ms.",
+        {"name": "wait", "description": "Wait until something in the front window changes, at most ms (up to 5000), and get what changed. act already returns changes; use this only when something is still loading.",
          "inputSchema": {"type": "object", "properties": {"ms": {"type": "integer"}}, "required": ["ms"]}},
         {"name": "act", "description": "Operate the computer. Runs the actions in order and stops at the first failure. Fields by kind:\n\
 open_url{url}; launch_app{name} (an installed app by its name; add app_id only if find_apps gave it); open_path{path}; search_files{query}; focus_window{hwnd,title}; previous_window; \

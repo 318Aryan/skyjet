@@ -58,12 +58,10 @@ impl Drop for Canvas {
     fn drop(&mut self) { unsafe { SelectObject(self.dc, self.old); let _ = DeleteDC(self.dc); let _ = DeleteObject(self.bitmap.into()); } }
 }
 
-/// "Proton Pass" and "protonpass" are the same app.
-pub fn key(app: &str) -> String { app.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() }
 
 /// A window whose app cannot be determined counts as private.
 fn is_private(h: HWND, excluded: &[String]) -> bool {
-    win::owner(h).1.is_none_or(|a| excluded.iter().any(|e| key(e) == key(&a)))
+    win::owner(h).1.is_none_or(|a| skyfall_core::listed(&a, excluded))
 }
 
 /// Areas of private windows, ignoring that something may cover them. Includes their menus and pop-ups.
@@ -150,8 +148,7 @@ mod tests {
 
     #[test]
     fn private_app_names_match_loosely() {
-        assert_eq!(key("Proton Pass"), key("protonpass"));
-        assert_ne!(key("keepass"), key("keepassxc"));
+        assert!(skyfall_core::listed("protonpass", &["Proton Pass".into()]) && !skyfall_core::listed("keepass", &["keepassxc".into()]));
     }
 
     #[test]

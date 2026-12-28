@@ -1,7 +1,7 @@
 //! File search and file operations through the shell.
 use crate::apps::take;
 use anyhow::{Result, anyhow, bail, ensure};
-use skyfall_core::Permit;
+use skyfall_core::{Permit, clean_path as clean};
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
@@ -22,13 +22,6 @@ use windows::core::{HRESULT, HSTRING, PCWSTR, Ref};
 const MAX_HITS: usize = 20;
 /// Enough to rank from.
 const MAX_CANDIDATES: usize = 200;
-
-/// Absolute and normalized. Shell names such as `::{...}` and relative paths are refused.
-pub fn clean(p: &str) -> Result<PathBuf> {
-    let p = p.trim().trim_matches('"');
-    ensure!(Path::new(p).is_absolute() && !p.starts_with(r"\\?\") && !p.starts_with(r"\\.\"), "\"{p}\" is not a full path");
-    Ok(std::path::absolute(p)?)
-}
 
 /// Unlike `Path::exists`, true for broken links as well.
 fn exists(p: &Path) -> bool { p.symlink_metadata().is_ok() }

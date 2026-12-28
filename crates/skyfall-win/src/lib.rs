@@ -263,7 +263,7 @@ impl Desktop for WinDesktop {
                 (ok, format!("Opened {}", app.name))
             }
             Action::OpenPath { path } => {
-                let p = files::clean(path)?;
+                let p = skyfall_core::clean_path(path)?;
                 ensure!(p.exists(), "{} does not exist", p.display());
                 let name = p.file_stem().unwrap_or(p.as_os_str()).to_string_lossy().to_lowercase();
                 let ok = self.open_and_watch(&p.to_string_lossy(), Duration::from_secs(4), permit, |w| w.title.to_lowercase().contains(&name))?;

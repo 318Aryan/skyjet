@@ -1,7 +1,7 @@
 //! Mouse and keyboard through SendInput.
 use crate::win;
 use anyhow::{Result, anyhow, bail, ensure};
-use skyfall_core::{MouseButton, Permit};
+use skyfall_core::{MouseButton, Permit, key_name};
 use std::{sync::atomic::{AtomicBool, Ordering::SeqCst}, time::Duration};
 use windows::Win32::{
     Foundation::{HWND, LPARAM, POINT, WPARAM},
@@ -72,15 +72,15 @@ impl Drop for Release { fn drop(&mut self) { release_all(); } }
 
 /// Virtual keys for one key name; a symbol may need Shift.
 fn keys_for(name: &str) -> Result<Vec<u16>> {
-    let n = name.trim().to_lowercase();
+    let n = key_name(name);
     let named = match n.as_str() {
-        "ctrl" | "control" => VK_CONTROL, "shift" => VK_SHIFT, "alt" | "option" => VK_MENU,
-        "win" | "meta" | "super" | "windows" | "cmd" => VK_LWIN,
-        "enter" | "return" => VK_RETURN, "esc" | "escape" => VK_ESCAPE, "tab" => VK_TAB, "space" => VK_SPACE,
-        "backspace" => VK_BACK, "delete" | "del" => VK_DELETE, "insert" | "ins" => VK_INSERT,
+        "ctrl" => VK_CONTROL, "shift" => VK_SHIFT, "alt" => VK_MENU,
+        "win" => VK_LWIN,
+        "enter" => VK_RETURN, "esc" => VK_ESCAPE, "tab" => VK_TAB, "space" => VK_SPACE,
+        "backspace" => VK_BACK, "delete" => VK_DELETE, "insert" => VK_INSERT,
         "home" => VK_HOME, "end" => VK_END, "pageup" | "pgup" | "page_up" => VK_PRIOR, "pagedown" | "pgdn" | "page_down" => VK_NEXT,
         "up" | "arrowup" => VK_UP, "down" | "arrowdown" => VK_DOWN, "left" | "arrowleft" => VK_LEFT, "right" | "arrowright" => VK_RIGHT,
-        "printscreen" | "prtsc" => VK_SNAPSHOT, "capslock" => VK_CAPITAL, "menu" | "apps" => VK_APPS, "pause" => VK_PAUSE,
+        "printscreen" | "prtsc" => VK_SNAPSHOT, "capslock" => VK_CAPITAL, "menu" => VK_APPS, "pause" => VK_PAUSE,
         "volumeup" => VK_VOLUME_UP, "volumedown" => VK_VOLUME_DOWN, "volumemute" => VK_VOLUME_MUTE,
         "playpause" => VK_MEDIA_PLAY_PAUSE, "nexttrack" => VK_MEDIA_NEXT_TRACK, "previoustrack" => VK_MEDIA_PREV_TRACK,
         "plus" => return keys_for("+"), "minus" => VK_OEM_MINUS,

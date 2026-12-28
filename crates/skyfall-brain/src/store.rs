@@ -22,6 +22,7 @@ pub struct Entry {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Task { pub at: i64, pub text: String, pub state: String }
 
+const KEEP_TASKS: i64 = 1000;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS memory(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL COLLATE NOCASE, value TEXT NOT NULL, UNIQUE(kind, key));
 CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, text TEXT NOT NULL, state TEXT NOT NULL);
@@ -190,7 +191,9 @@ impl Store {
     pub fn add_task(&self, text: &str, state: &str) -> Result<i64> {
         let db = self.db();
         db.execute("INSERT INTO tasks(at, text, state) VALUES(?, ?, ?)", params![now_ms(), text, state])?;
-        Ok(db.last_insert_rowid())
+        let id = db.last_insert_rowid();
+        db.execute("DELETE FROM tasks WHERE id <= ?", [id - KEEP_TASKS])?;
+        Ok(id)
     }
 
     /// Newest first.
