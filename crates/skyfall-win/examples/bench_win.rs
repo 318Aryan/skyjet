@@ -220,7 +220,8 @@ fn model(d: &Arc<WinDesktop>) -> anyhow::Result<()> {
         assert!(c.added.is_empty() && c.removed.is_empty() && c.changed.len() == 1 && c.changed[0].id == id && c.changed[0].name == format!("Changed {i}"), "{c:?}");
     });
     guard()?;
-    assert!(d.changes(0, &["bench_win".into(), "bench_new2".into()], Duration::ZERO)?.elements.is_empty(), "a private window was read");
+    let own = std::env::current_exe()?.file_stem().unwrap().to_string_lossy().into_owned();
+    assert!(d.changes(0, &[own], Duration::ZERO)?.elements.is_empty(), "a private window was read");
     d.changes(v, &[], Duration::ZERO)?;
     println!("model memory: {:.1} MB more than the {before:.1} MB before it", private_mb() - before);
     idle_cpu("CPU while following a still window");
