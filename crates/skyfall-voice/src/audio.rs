@@ -1,6 +1,5 @@
 //! WASAPI in shared, event-driven mode. Windows converts to and from the device format, so everything here is mono.
 use anyhow::{Context, Result, bail};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::{collections::VecDeque, time::{Duration, Instant}};
 use wasapi::*;
 
@@ -61,39 +60,4 @@ pub fn capture(device: Option<&str>, loopback: bool, keep: impl Fn() -> bool, mu
     }
     client.stop_stream()?;
     Ok(())
-}
-
-/// Plays 16-bit mono PCM on the default speakers.
-pub struct Player { client: AudioClient, out: AudioRenderClient, ready: Handle }
-
-impl Player {
-    pub fn new(rate: usize) -> Result<Self> {
-        let mut client = com()?.get_default_device(&Direction::Render).context("no speakers")?.get_iaudioclient()?;
-        client.initialize_client(&WaveFormat::new(16, 16, &SampleType::Int, rate, 1, None), &Direction::Render,
-            &StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: BUFFER / 2 })?;
-        let (ready, out) = (client.set_get_eventhandle()?, client.get_audiorenderclient()?);
-        client.start_stream()?;
-        Ok(Self { client, out, ready })
-    }
-    /// Returns early, with the sound already cut, once `keep` is false.
-    pub fn play(&self, mut pcm: &[u8], keep: impl Fn() -> bool, quiet: &AtomicBool) -> Result<()> {
-        while keep() && !pcm.is_empty() {
-            let n = (self.client.get_available_space_in_frames()? as usize).min(pcm.len() / 2);
-            if n == 0 {
-                if pcm.len() < 2 { break }
-                self.ready.wait_for_event(1000).context("the speakers stopped")?;
-                continue;
-            }
-            let (now, later) = pcm.split_at(n * 2);
-            if quiet.load(Relaxed) { self.out.write_to_device(n, &now.as_chunks().0.iter().flat_map(|s| (i16::from_le_bytes(*s) / 4).to_le_bytes()).collect::<Vec<_>>(), None)? }
-            else { self.out.write_to_device(n, now, None)? }
-            pcm = later;
-        }
-        if !keep() { self.client.stop_stream()? }
-        Ok(())
-    }
-    pub fn drain(&self, keep: impl Fn() -> bool) -> Result<()> {
-        while keep() && self.client.get_current_padding()? > 0 { self.ready.wait_for_event(1000).context("the speakers stopped")?; }
-        Ok(self.client.stop_stream()?)
-    }
 }

@@ -4,7 +4,6 @@ export type State = {
   state: TaskState
   task: string | null
   listening: boolean
-  speaking: boolean
   settings: Settings | null
   messages: Message[]
   steps: Step[]
@@ -14,7 +13,7 @@ export type State = {
   marks: Mark[]
 }
 export const initial: State = {
-  state: 'idle', task: null, listening: false, speaking: false, settings: null,
+  state: 'idle', task: null, listening: false, settings: null,
   messages: [], steps: [], approval: null, clarify: null, partial: '', marks: [],
 }
 

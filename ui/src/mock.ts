@@ -9,8 +9,8 @@ const emit = (e: UiEvent) => on.forEach((f) => f(e))
 
 const settings: Settings = {
   theme: q.get('theme') ?? 'system', mode: 'execute', model: q.get('model') ?? 'claude-opus-5-6', openai_model: '', provider: (q.get('provider') ?? 'claude_code') as Provider, paid_extra: false,
-  shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', listen_shortcut: 'Ctrl+Alt+S', listen_mode: q.get('listen') ?? 'toggle', voice_enabled: true, speak_replies: true, screen_capture: true, listen_on_open: true,
-  voice: { model_dir: '', input_device: null, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, voice_rate: 1.1 },
+  shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', listen_shortcut: 'Ctrl+Alt+S', listen_mode: q.get('listen') ?? 'toggle', voice_enabled: true, screen_capture: true, listen_on_open: true,
+  voice: { model_dir: '', input_device: null, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false },
   blocked_apps: ['1password', 'bitwarden', 'keepass'], private_apps: ['1password', 'bitwarden', 'keepass', 'protonpass'], onboarded: true,
 }
 const steps: Step[] = [
@@ -24,7 +24,7 @@ const task = 'Move this year’s invoices from Downloads into one folder'
 const live = scene === 'running' || scene === 'approval'
 const snapshot: Snapshot = {
   state: scene === 'running' ? 'executing' : scene === 'approval' ? 'awaiting_approval' : scene === 'done' ? 'completed' : scene === 'listening' ? 'listening' : 'idle',
-  task: live || scene === 'done' ? task : null, listening: scene === 'listening', speaking: false, settings,
+  task: live || scene === 'done' ? task : null, listening: scene === 'listening', settings,
   messages: live || scene === 'done' ? [
     { id: 1, role: 'user', text: 'Open Notepad' },
     { id: 11, role: 'user', text: task },
@@ -49,7 +49,7 @@ const providers: Record<Provider, ProviderStatus> = {
 let signing: Connecting | null = null
 const m = (name: string, p50_ms: number, p95_ms: number, p99_ms: number) => ({ name, count: 412, p50_ms, p95_ms, p99_ms, max_ms: p99_ms * 1.4 })
 const wait = (t: number) => new Promise((r) => setTimeout(r, t))
-const state = (s: Snapshot['state'], t: string | null) => emit({ type: 'state', state: s, task: t, listening: false, speaking: false })
+const state = (s: Snapshot['state'], t: string | null) => emit({ type: 'state', state: s, task: t, listening: false })
 
 const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promise<ReturnType<Commands[K]>> } = {
   snapshot: () => snapshot,
@@ -63,7 +63,7 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
     emit({ ...step, status: 'done', ms: 300 })
     state('completed', text)
   },
-  set_listening: ({ on }) => emit({ type: 'state', state: on ? 'listening' : 'idle', task: null, listening: on, speaking: false }),
+  set_listening: ({ on }) => emit({ type: 'state', state: on ? 'listening' : 'idle', task: null, listening: on }),
   control: ({ op }) => state(op === 'stop' ? 'cancelled' : op === 'pause' ? 'paused' : 'executing', task),
   approve: ({ id, allow }) => { document.title = `approve:${allow}`; emit({ type: 'approval_closed', id }); state(allow ? 'executing' : 'cancelled', task) },
   new_conversation: () => { snapshot.messages = []; snapshot.steps = [] },

@@ -26,7 +26,7 @@ denied, do not try another route to the same effect.
 Modes: in Ask mode answer from what you see. In Guide mode use highlight to show the user where to click, one step at a \
 time, and let them do it. In Execute mode do the task.
 
-Your replies may be spoken aloud: one or two short plain sentences, no markdown, no lists unless asked.";
+Your replies are shown as text, never spoken: one or two short plain sentences, no markdown, no lists unless asked.";
 
 pub enum Event {
     TextDelta(String),

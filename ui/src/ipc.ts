@@ -18,7 +18,6 @@ export type VoiceConfig = {
   sensitivity: number
   secondary_enabled: boolean
   verify_speaker: boolean
-  voice_rate: number
 }
 /** On a plan: `claude_code`, `chatgpt`. Billed by use: `api` (Anthropic), `openai_api`. */
 export type Provider = 'claude_code' | 'api' | 'chatgpt' | 'openai_api'
@@ -36,7 +35,6 @@ export type Settings = {
   /** `toggle` or `hold` */
   listen_mode: string
   voice_enabled: boolean
-  speak_replies: boolean
   screen_capture: boolean
   listen_on_open: boolean
   voice: VoiceConfig
@@ -52,7 +50,7 @@ export type Approval = { id: number; reason: string; detail: string }
 export type Clarify = { question: string; options: string[] }
 
 export type UiEvent =
-  | { type: 'state'; state: TaskState; task: string | null; listening: boolean; speaking: boolean }
+  | { type: 'state'; state: TaskState; task: string | null; listening: boolean }
   | { type: 'partial'; text: string }
   | ({ type: 'message'; delta: boolean } & Message)
   | ({ type: 'step' } & Step)
@@ -67,7 +65,6 @@ export type Snapshot = {
   state: TaskState
   task: string | null
   listening: boolean
-  speaking: boolean
   settings: Settings
   messages: Message[]
   steps: Step[]

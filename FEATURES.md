@@ -14,7 +14,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
   are using keeps the keyboard. If the bar was hidden it appears, and leaves again when nothing is happening.
 - **Words appear as you speak.** Say "open YouTube and then…" and YouTube opens while you are still talking, because it is
   clear and easily undone. The rest of the sentence goes on from there, to the AI if it needs one.
-- **Actions, not chat:** a finished task shows a tick and says nothing. Skyfall speaks only to answer, to ask, or when something went wrong.
+- **Actions, not chat:** a finished task shows a tick. Answers, questions and problems appear as text. Skyfall never speaks.
 - **Everyday speech:** filler words, restarts ("open Chrome, no, Edge"), common mishearings, Hinglish and Devanagari.
 - **A second model** checks unclear speech and can correct the first one; a command never runs twice because of it.
 - **Interrupting:** a task freezes the moment a voice starts. Real words pause or replace it; a cough or a click lets it carry on.

@@ -130,8 +130,6 @@ fn the_talk_key_listens_only_while_it_is_held() {
         fn set_busy(&self, _: bool) {}
         fn set_vocabulary(&self, _: Vec<String>) {}
         fn set_endpoint_hint(&self, _: bool) {}
-        fn speak(&self, _: &str) {}
-        fn stop_speaking(&self) {}
         fn end_utterance(&self) { lock(&self.0).push("end") }
         fn verifies_speaker(&self) -> bool { false }
     }
@@ -320,8 +318,6 @@ impl Voice for Link {
     fn set_busy(&self, on: bool) { self.0.set_busy(on) }
     fn set_vocabulary(&self, w: Vec<String>) { self.0.set_vocabulary(w) }
     fn set_endpoint_hint(&self, c: bool) { self.0.set_endpoint_hint(c) }
-    fn speak(&self, _: &str) {}
-    fn stop_speaking(&self) {}
     fn end_utterance(&self) { self.0.end_utterance() }
     fn verifies_speaker(&self) -> bool { false }
 }

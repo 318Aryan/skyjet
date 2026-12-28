@@ -35,8 +35,6 @@ pub trait Voice: Send + Sync {
     fn set_busy(&self, on: bool);
     fn set_vocabulary(&self, words: Vec<String>);
     fn set_endpoint_hint(&self, complete: bool);
-    fn speak(&self, text: &str);
-    fn stop_speaking(&self);
     /// The talk key was released: finish the sentence now instead of waiting for silence.
     fn end_utterance(&self);
     /// True when a voice profile exists and every accepted utterance is checked against it.
@@ -58,7 +56,6 @@ struct Inner {
     state: TaskState,
     task: Option<String>,
     listening: bool,
-    speaking: bool,
     settings: Settings,
     messages: VecDeque<Msg>,
     steps: VecDeque<Step>,
@@ -67,8 +64,6 @@ struct Inner {
     session_gen: u64,
     last_partial: Option<Plan>,
     early: Option<Early>,
-    /// The latest request was spoken, so answers and problems are spoken too.
-    by_voice: bool,
     /// Paused because the user took the mouse or keyboard.
     hands: bool,
     /// The browser window in which the user's last command opened a new tab. Taking it back closes that tab.
@@ -199,7 +194,7 @@ impl Runtime {
         if let Some(v) = self.voice() { v.set_busy(!matches!(next, TaskState::Idle | TaskState::Listening) && !next.terminal()); }
     }
     fn state_event(i: &Inner) -> UiEvent {
-        UiEvent::State { state: i.state, task: i.task.clone(), listening: i.listening, speaking: i.speaking }
+        UiEvent::State { state: i.state, task: i.task.clone(), listening: i.listening }
     }
     fn begin(&self, task: &str) {
         lock(&self.inner).task = Some(task.to_owned());
@@ -237,7 +232,7 @@ impl Runtime {
     pub fn snapshot(&self) -> Value {
         let approval = lock(&self.approvals).waiting.as_ref().map(|w| w.0.clone());
         let i = lock(&self.inner);
-        json!({"state": i.state, "task": i.task, "listening": i.listening, "speaking": i.speaking, "settings": i.settings,
+        json!({"state": i.state, "task": i.task, "listening": i.listening, "settings": i.settings,
                "messages": i.messages, "steps": i.steps, "approval": approval})
     }
 
@@ -327,7 +322,6 @@ impl Runtime {
         let t = Instant::now();
         self.halt();
         self.metrics.record("stop", t.elapsed());
-        if let Some(v) = self.voice() { v.stop_speaking(); }
         self.close_approval(false);
         let turn = lock(&self.inner).turn.is_some();
         if turn && let Some(s) = lock(&self.session).clone() && s.interrupt().is_err() { self.drop_session(); }
@@ -391,13 +385,6 @@ impl Runtime {
     fn stop_pointing(&self) {
         if lock(&self.inner).pointing.take().is_some() { self.emit(UiEvent::Overlay { marks: vec![] }); }
     }
-    /// Only what the user asked for by voice is answered by voice.
-    fn speak(&self, text: &str) {
-        let on = { let i = lock(&self.inner); i.by_voice && i.settings.speak_replies };
-        if on && let Some(v) = self.voice() { v.speak(text); }
-    }
-    /// Something the user has to know: shown, and spoken if they are talking to Skyfall.
-    fn trouble(&self, text: &str) { self.say("notice", text); self.speak(text); }
 
     // ---- voice ------------------------------------------------------------------------------------
 
@@ -417,10 +404,6 @@ impl Runtime {
             VoiceEvent::Ready => {}
             // The second opinion is dropped once the user talks again, so the first reading has to do.
             VoiceEvent::SpeechStart { utterance } => { self.settle_unsure(); self.flinch(utterance); }
-            VoiceEvent::SpeakingStarted | VoiceEvent::SpeakingFinished => {
-                let ev = { let mut i = lock(&self.inner); i.speaking = matches!(e, VoiceEvent::SpeakingStarted); Self::state_event(&i) };
-                self.emit(ev);
-            }
             VoiceEvent::Error { message } => { self.say("notice", &format!("Voice: {message}")); }
             VoiceEvent::Partial { utterance, text, audio_lag_ms } => {
                 self.metrics.record("partial.lag", Duration::from_secs_f32(audio_lag_ms.max(0.0) / 1e3));
@@ -429,7 +412,6 @@ impl Runtime {
             VoiceEvent::Interruption { utterance, latency_ms } => {
                 self.metrics.record("interruption.recognised", Duration::from_secs_f32(latency_ms.max(0.0) / 1e3));
                 let t = Instant::now();
-                if let Some(v) = self.voice() { v.stop_speaking(); }
                 lock(&self.inner).needless = None;
                 if lock(&self.inner).turn.is_some() {
                     self.pause();
@@ -517,7 +499,6 @@ impl Runtime {
         }).collect();
         let first = old.is_none();
         if ready.is_empty() { return; }
-        i.by_voice = true;
         if first {
             drop(i);
             let shown = self.say("user", text);
@@ -574,7 +555,7 @@ impl Runtime {
         match shown { Some(id) => self.restate(id, "user", text), None if !matches!(r, Resolution::Nothing) => { self.say("user", text); } None => {} }
         if matches!(r, Resolution::Nothing) { return; }
         self.stop_pointing();
-        let clarify = { let mut i = lock(&self.inner); i.by_voice = utterance.is_some(); i.clarify.take() };
+        let clarify = lock(&self.inner).clarify.take();
         let plan = match &r {
             Resolution::Act { .. } | Resolution::Escalate { .. } if clarify.is_none() && self.settings().mode == Mode::Execute => self.plan(text, confidence, false),
             _ => Plan::default(),
@@ -593,7 +574,6 @@ impl Runtime {
                 for c in pending(vec![Command { actions, label, early: false, settled: true }], &ran) { self.queue(c.actions, c.label, received, Origin::User, &broken); }
             }
             Resolution::Clarify { question, options } => {
-                self.speak(&question);
                 lock(&self.inner).clarify = Some((question.clone(), options.clone()));
                 self.emit(UiEvent::Clarify { question, options });
             }
@@ -653,7 +633,7 @@ impl Runtime {
                 Err(e) => { job.broken.store(true, SeqCst); result = Err(e); break; }
             }
         }
-        if let Err(e) = &result && !e.is::<Halt>() { self.trouble(&format!("{e:#}")); }
+        if let Err(e) = &result && !e.is::<Halt>() { self.say("notice", &format!("{e:#}")); }
         { let mut i = lock(&self.inner); i.recent.push(job.label.clone(), job.actions); }
         if own_state {
             let _ = self.store.add_task(&job.label, if result.is_ok() { "completed" } else { "failed" });
@@ -775,7 +755,6 @@ impl Runtime {
         drop(g);
         self.set_state(TaskState::AwaitingApproval);
         self.emit(UiEvent::Approval { id, reason: reason.clone(), detail });
-        self.speak(&format!("{reason}?"));
         let deadline = Instant::now() + Duration::from_secs(300);
         let answer = loop {
             let g = lock(&self.approvals);
@@ -917,7 +896,7 @@ impl Runtime {
     }
     fn fail(&self, why: &str) {
         lock(&self.inner).turn = None;
-        self.trouble(why);
+        self.say("notice", why);
         self.set_state(TaskState::Failed);
     }
 
@@ -951,7 +930,6 @@ impl Runtime {
                 let (live, shown) = { let mut i = lock(&self.inner); i.turn.as_mut().map_or((false, false), |x| { x.held.clear(); (!x.permit.cancelled(), x.message.take().is_some()) }) };
                 if !live || silent(&t) { return; }
                 if !shown { self.say("assistant", &t); }
-                self.speak(&t);
             }
             Event::TurnDone(r) => {
                 let Some(turn) = lock(&self.inner).turn.take() else { return };

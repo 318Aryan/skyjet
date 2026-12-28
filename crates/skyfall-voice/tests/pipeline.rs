@@ -100,23 +100,15 @@ fn missing_models_are_an_error_at_start() {
     assert!(VoiceEngine::start(cfg, |_| ()).err().unwrap().to_string().contains("get-models"));
 }
 
-/// Opens the real microphone and speaks aloud. Nothing is stored. Run with `--ignored`.
+/// Opens the real microphone. Nothing is stored. Run with `--ignored`.
 #[test]
-#[ignore = "uses the real microphone and speakers"]
+#[ignore = "uses the real microphone"]
 fn live_devices() {
     let Some((v, rx)) = engine() else { return };
     let count = |ms: u64| { std::thread::sleep(Duration::from_millis(ms)); rx.try_iter().inspect(|e| if !matches!(e, E::Level { .. }) { println!("{e:?}") }).filter(|e| matches!(e, E::Level { .. })).count() };
     println!("{:?}", v.input_devices().unwrap().iter().map(|d| &d.name).collect::<Vec<_>>());
     v.set_listening(true);
     assert!(count(2000) > 30, "no sound arrived");
-    v.speak("This is a short test of my own voice. I will stop speaking in the middle of this second sentence, because I was told to.");
-    let mut events = vec![];
-    while !matches!(events.last(), Some(E::SpeakingStarted)) { events.push(rx.recv_timeout(Duration::from_secs(5)).unwrap()) }
-    count(3500);
-    let t = std::time::Instant::now();
-    v.stop_speaking();
-    loop { if matches!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), E::SpeakingFinished) { break } }
-    println!("speech stopped after {:?}", t.elapsed());
     v.set_listening(false);
     count(500);
     assert_eq!(count(1000), 0, "sound still arrives after listening was switched off");

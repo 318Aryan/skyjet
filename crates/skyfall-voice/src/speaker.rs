@@ -7,7 +7,7 @@ pub struct Speaker(SpeakerEmbeddingExtractor);
 
 impl Speaker {
     pub fn load(model: &Path) -> Result<Self> {
-        SpeakerEmbeddingExtractor::create(&SpeakerEmbeddingExtractorConfig { model: Some(model.to_string_lossy().into_owned()), num_threads: 2, debug: false, provider: Some(crate::asr::provider()) })
+        SpeakerEmbeddingExtractor::create(&SpeakerEmbeddingExtractorConfig { model: Some(model.to_string_lossy().into_owned()), num_threads: 2, debug: false, provider: Some("cpu".into()) })
             .map(Self).context("could not load the speaker model")
     }
     /// Unit-length embedding; `None` when there is too little audio.

@@ -78,7 +78,6 @@ If another app already uses the talk keys, Skyfall picks free ones and tells you
 |---|---|---|
 | Everyday commands, memory, settings | Your PC | Nothing |
 | Speech recognition | Your PC. Audio is never saved or sent | One download |
-| Spoken replies | Your PC, using a Windows voice | Nothing |
 | Longer tasks | Anthropic or OpenAI, over the internet. They receive your words, the window text the AI reads, and screenshots it asks for | A plan or an API key |
 
 There is no Skyfall account, server or telemetry. You can switch screenshots off, black out private apps and block others completely.

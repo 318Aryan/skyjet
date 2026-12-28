@@ -1,4 +1,4 @@
-use crate::{asr::{self, Hypothesis, Offline, Stream, Streaming, Word, read}, audio::{self, InputDevice}, echo::{self, rms}, speaker::{self, Speaker}, tts::Speech, turn::{canonical, is_noise, only_stop, words, Edge, Scene, Turn, VAD_HANGOVER_MS}};
+use crate::{asr::{self, Hypothesis, Offline, Stream, Streaming, Word, read}, audio::{self, InputDevice}, echo::{self, rms}, speaker::{self, Speaker}, turn::{canonical, is_noise, only_stop, words, Edge, Scene, Turn, VAD_HANGOVER_MS}};
 use anyhow::{Context, Result, bail};
 use sherpa_onnx::{SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 use skyfall_core::{VoiceConfig, VoiceEvent};
@@ -40,8 +40,6 @@ const JITTER: usize = 16 * 120;
 /// Below this a Final is uncertain: with the secondary model on, exactly one more Final with `secondary: true` follows
 /// for the same utterance, unless the user speaks again first.
 pub const UNCERTAIN: f32 = 0.80;
-/// Two looks below this, and the second model starts to listen while the user is still talking.
-const DOUBT: f32 = 0.6;
 /// Frames of voice (0.8 s) that are worth a second opinion although no words came out.
 const HINDI: usize = 25;
 /// Cosine similarity needed to count as the enrolled speaker.
@@ -53,10 +51,6 @@ const PLAYBACK: f32 = 0.80;
 const THREADS: i32 = 2;
 /// The second model listens along in pieces of this size.
 const PIECE: usize = 16 * 250;
-/// It takes 0.7 GB, so it is loaded when the first model is in doubt and dropped after this long without use.
-const KEEP: Duration = Duration::from_secs(300);
-/// Past this long after the voice stopped the first reading stands: the model may still be loading, and the runtime waits 4 s.
-const LATE: Duration = Duration::from_millis(3_200);
 
 type Emit = Arc<dyn Fn(VoiceEvent) + Send + Sync>;
 
@@ -79,8 +73,8 @@ enum Second {
     Model(Option<PathBuf>),
     /// More of an utterance that the first model is unsure about, while it is still being spoken.
     Hear { utterance: u64, pcm: Vec<f32> },
-    /// The part of it that was not sent yet, and now the answer is wanted.
-    Decode { utterance: u64, pcm: Vec<f32>, /** Too little to load the model for. */ short: bool, first: Option<Hypothesis>, voice_end: Instant },
+    /// The rest of it (`begun`), or all of it, and now the answer is wanted.
+    Decode { utterance: u64, pcm: Vec<f32>, begun: bool, first: Option<Hypothesis>, voice_end: Instant },
 }
 
 struct Shared {
@@ -96,7 +90,7 @@ struct Shared {
     utterance: AtomicU64,
 }
 
-pub struct VoiceEngine { shared: Arc<Shared>, pipeline: mpsc::Sender<Msg>, speech: Speech, captures: Vec<JoinHandle<()>>, worker: Option<JoinHandle<()>> }
+pub struct VoiceEngine { shared: Arc<Shared>, pipeline: mpsc::Sender<Msg>, captures: Vec<JoinHandle<()>>, worker: Option<JoinHandle<()>> }
 
 impl VoiceEngine {
     /// Returns at once; `Ready` follows when the models are loaded. The microphone stays closed until `set_listening(true)`.
@@ -108,21 +102,20 @@ impl VoiceEngine {
         }
         let emit: Emit = Arc::new(on_event);
         let shared = Arc::new(Shared { config: RwLock::new(cfg), profile: RwLock::new(speaker::load_profile()), listening: false.into(), quit: false.into(), device: 0.into(), hint: Mutex::default(), utterance: 0.into() });
-        let speech = Speech::start(emit.clone())?;
         let (pipeline, inbox) = mpsc::channel();
         let mut captures = Vec::new();
         for source in [Source::Microphone, Source::Speakers] {
             let (shared, emit, tx) = (shared.clone(), emit.clone(), pipeline.clone());
             captures.push(thread::Builder::new().name("voice-capture".into()).spawn(move || supervise(source, &shared, &emit, &tx))?);
         }
-        let (sh, sp) = (shared.clone(), speech.clone());
+        let sh = shared.clone();
         let worker = thread::Builder::new().name("voice-pipeline".into()).spawn(move || {
-            match Pipeline::new(sh, sp, emit.clone()) {
+            match Pipeline::new(sh, emit.clone()) {
                 Ok(mut p) => { emit(VoiceEvent::Ready); p.run(&inbox) }
                 Err(e) => emit(VoiceEvent::Error { message: format!("voice could not start: {e:#}") }),
             }
         })?;
-        Ok(Self { shared, pipeline, speech, captures, worker: Some(worker) })
+        Ok(Self { shared, pipeline, captures, worker: Some(worker) })
     }
 
     fn send(&self, m: Msg) { let _ = self.pipeline.send(m); }
@@ -139,8 +132,6 @@ impl VoiceEngine {
     pub fn set_endpoint_hint(&self, complete: bool) { *self.shared.hint.lock().unwrap() = Some(complete) }
     /// Push-to-talk was released: finish the current utterance now.
     pub fn end_utterance(&self) { self.send(Msg::Release) }
-    pub fn speak(&self, text: impl Into<String>) { self.speech.speak(text.into(), self.shared.config.read().unwrap().voice_rate) }
-    pub fn stop_speaking(&self) { self.speech.stop() }
     pub fn configure(&self, cfg: VoiceConfig) { self.send(Msg::Configure(cfg)) }
     pub fn input_devices(&self) -> Result<Vec<InputDevice>> { audio::input_devices() }
 
@@ -183,7 +174,6 @@ impl VoiceEngine {
 impl Drop for VoiceEngine {
     fn drop(&mut self) {
         self.shared.quit.store(true, SeqCst);
-        self.speech.stop();
         self.send(Msg::Quit);
         self.captures.iter().for_each(|c| c.thread().unpark());
         let me = thread::current().id();
@@ -241,7 +231,7 @@ impl Fixed {
 struct Enrolling { need: usize, voice: Vec<f32>, reply: mpsc::Sender<Result<Vec<f32>>> }
 
 struct Pipeline {
-    shared: Arc<Shared>, speech: Speech, emit: Emit, second: mpsc::Sender<Second>,
+    shared: Arc<Shared>, emit: Emit, second: mpsc::Sender<Second>,
     vad: VoiceActivityDetector, model: Offline, speaker: Speaker,
     hotwords: String, vocabulary: Vec<String>, busy: bool,
     pending: Vec<f32>, clock: u64, floor: f32, recent: VecDeque<f32>,
@@ -252,7 +242,7 @@ struct Pipeline {
     /// Newest decode that was clearly speech. The model sometimes returns nothing for one particular length of a clip.
     good: Option<Hypothesis>, confirmed: bool, next_look: usize,
     /// The first model is unsure, so the second one listens along; `sent` samples of `heard` have gone to it.
-    doubt: bool, unsure: usize, sent: usize,
+    doubt: bool, sent: usize,
     /// Loudest frame of the turn, and frames since the sound last rose above the hush.
     peak: f32, hush: usize,
     /// At the last look the microphone was following the speakers.
@@ -274,15 +264,15 @@ fn load(dir: &Path) -> Result<(VoiceActivityDetector, Offline, Speaker)> {
 fn second_model(cfg: &VoiceConfig) -> Second { Second::Model(cfg.secondary_enabled.then(|| Path::new(&cfg.model_dir).join("hinglish"))) }
 
 impl Pipeline {
-    fn new(shared: Arc<Shared>, speech: Speech, emit: Emit) -> Result<Self> {
+    fn new(shared: Arc<Shared>, emit: Emit) -> Result<Self> {
         let cfg = shared.config.read().unwrap().clone();
         let (vad, model, speaker) = load(Path::new(&cfg.model_dir))?;
         let (second, jobs) = mpsc::channel();
         let (sh, em) = (shared.clone(), emit.clone());
         thread::Builder::new().name("voice-second".into()).spawn(move || second_opinion(&sh, &em, &jobs))?;
         let _ = second.send(second_model(&cfg));
-        Ok(Self { shared, speech, emit, second, vad, model, speaker, hotwords: String::new(), vocabulary: vec![], busy: false, pending: vec![], clock: 0, floor: 0.002,
-            recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, confirmed: false, next_look: 0, doubt: false, unsure: 0, sent: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, enrolling: None })
+        Ok(Self { shared, emit, second, vad, model, speaker, hotwords: String::new(), vocabulary: vec![], busy: false, pending: vec![], clock: 0, floor: 0.002,
+            recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, confirmed: false, next_look: 0, doubt: false, sent: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, enrolling: None })
     }
 
     fn run(&mut self, inbox: &mpsc::Receiver<Msg>) {
@@ -379,7 +369,7 @@ impl Pipeline {
                 self.mic.drain(..self.mic.len().saturating_sub(PRE_ROLL / FRAME));
                 (self.fixed, self.reading) = (Fixed::default(), vec![]);
                 (self.seen, self.good) = (None, None);
-                (self.doubt, self.unsure, self.sent) = (false, 0, 0);
+                (self.doubt, self.sent) = (false, 0);
                 (self.voiced, self.peak, self.hush) = (0, loudest, 0);
                 self.next_look = self.heard.len() + FIRST_LOOK;
             }
@@ -406,8 +396,6 @@ impl Pipeline {
             self.sent = self.heard.len();
         }
         self.voice = voice;
-        // Our own speech gives way at once to someone else's voice, and comes back if that turns out to be nothing.
-        self.speech.duck(self.turn.active() && !self.playback);
     }
 
     /// Decodes what was said so far and reports new words. `over`: the voice seems to have stopped, so this may become the Final. The next look waits longer than this one took, so
@@ -425,10 +413,8 @@ impl Pipeline {
         }
         if !is_noise(&whole.text, whole.confidence) && !whole.text.is_empty() { self.good = Some(whole.clone()) }
         else if over && let Some(good) = &self.good { whole = self.recover(good) }
-        // Half a sentence is often hesitant in English too, so it takes two bad looks in a row.
-        self.unsure = if whole.confidence < DOUBT { self.unsure + 1 } else { 0 };
-        self.doubt |= self.unsure > 1 && self.voiced >= HINDI && !only_stop(&whole.text)
-            && self.shared.config.read().unwrap().secondary_enabled && self.speech.audible().is_none();
+        self.doubt |= whole.confidence < UNCERTAIN && (over || self.voiced >= HINDI) && !only_stop(&whole.text)
+            && self.shared.config.read().unwrap().secondary_enabled;
         self.playback = echo::follows(&self.mic, &self.speakers) > PLAYBACK;
         // The first words are urgent. Later a look that is still running when the voice stops only delays the Final.
         let rest = if self.voiced < 30 { 1.2 } else { 2.0 };
@@ -437,11 +423,11 @@ impl Pipeline {
         if whole.confidence < 0.45 && !only_stop(&whole.text) || whole.confidence < 0.35 || whole.text.is_empty() || slip { return }
         // The same words again are news too: the runtime acts on what two readings in a row agree on.
         let text = whole.text;
-        let (spoken, guarded, playback) = self.scene();
+        let (guarded, playback) = self.scene();
         let owner = self.is_owner();
         let sensitivity = self.shared.config.read().unwrap().sensitivity;
-        if self.turn.partial(&text, &Scene { guarded, spoken: &spoken, playback, owner, sensitivity }) { self.interrupt(at) }
-        // While guarded, only a proven interruption is the user talking; anything else could be our own echo. The runtime
+        if self.turn.partial(&text, &Scene { guarded, playback, owner, sensitivity }) { self.interrupt(at) }
+        // While guarded, only a proven interruption is the user talking; anything else could be a video or someone else. The runtime
         // may act on a partial, so a stranger's words stay hidden too.
         if owner && (self.turn.interrupted() || !(guarded || playback)) {
             *self.shared.hint.lock().unwrap() = None;
@@ -471,12 +457,8 @@ impl Pipeline {
         Hypothesis { text: good.text.clone(), confidence: good.confidence.min(UNCERTAIN - 0.01) }
     }
 
-    /// What Skyfall says, whether words must earn an interruption, and whether the sound comes from the speakers.
-    fn scene(&self) -> (String, bool, bool) {
-        let spoken = self.speech.audible();
-        let guarded = self.busy || spoken.is_some();
-        (spoken.unwrap_or_default(), guarded, echo::follows(&self.mic, &self.speakers) > PLAYBACK)
-    }
+    /// Whether words must earn an interruption, and whether the sound comes from the speakers.
+    fn scene(&self) -> (bool, bool) { (self.busy, echo::follows(&self.mic, &self.speakers) > PLAYBACK) }
 
     fn is_owner(&self) -> bool {
         if !self.shared.config.read().unwrap().verify_speaker { return true }
@@ -485,7 +467,6 @@ impl Pipeline {
     }
 
     fn interrupt(&self, at: Instant) {
-        self.speech.stop();
         let latency_ms = (self.clock - self.turn.started() + VAD_ONSET_MS) as f32 + ms(at.elapsed());
         (self.emit)(VoiceEvent::Interruption { utterance: self.shared.utterance.load(SeqCst), latency_ms });
     }
@@ -496,16 +477,16 @@ impl Pipeline {
         if only_stop(&h.text) && !is_noise(&h.text, h.confidence) { h.confidence = h.confidence.max(UNCERTAIN) }
         let utterance = self.shared.utterance.load(SeqCst);
         let since = (self.clock - self.turn.last_voice() + VAD_HANGOVER_MS) as f32;
-        let (spoken, guarded, playback) = self.scene();
+        let (guarded, playback) = self.scene();
         let owner = self.is_owner();
         let sensitivity = self.shared.config.read().unwrap().sensitivity;
         let sure = !is_noise(&h.text, h.confidence);
         let latency_ms = (self.clock - self.turn.started() + VAD_ONSET_MS) as f32 + ms(at.elapsed());
-        let verdict = self.turn.end(if sure { &h.text } else { "" }, &Scene { guarded, spoken: &spoken, playback, owner, sensitivity });
+        let verdict = self.turn.end(if sure { &h.text } else { "" }, &Scene { guarded, playback, owner, sensitivity });
         let heard = std::mem::take(&mut self.heard);
         let voice_end = at - Duration::from_millis(since as u64);
         let second = self.shared.config.read().unwrap().secondary_enabled;
-        let ask = |first| { let _ = self.second.send(Second::Decode { utterance, pcm: heard[self.sent..].to_vec(), short: self.voiced < HINDI, first, voice_end }); };
+        let ask = |first| { let _ = self.second.send(Second::Decode { utterance, pcm: heard[self.sent..].to_vec(), begun: self.sent > 0, first, voice_end }); };
         let reason = match verdict {
             // Parakeet often stays silent on Hindi, so real talking without words goes to the model that knows it.
             Err(_) if (!sure || h.text.is_empty()) && second && owner && !guarded && !playback && self.voiced >= HINDI => {
@@ -515,10 +496,7 @@ impl Pipeline {
             Err(_) if !sure && !h.text.is_empty() => "unclear sound",
             Err(r) => r,
             Ok(late) => {
-                if late {
-                    self.speech.stop();
-                    (self.emit)(VoiceEvent::Interruption { utterance, latency_ms });
-                }
+                if late { (self.emit)(VoiceEvent::Interruption { utterance, latency_ms }) }
                 let uncertain = second && h.confidence < UNCERTAIN;
                 (self.emit)(VoiceEvent::Final { utterance, text: h.text.clone(), confidence: h.confidence, alternatives: vec![], since_speech_end_ms: since + ms(at.elapsed()), secondary: false });
                 if uncertain { ask(Some(h)) }
@@ -540,7 +518,6 @@ impl Pipeline {
     fn drop_turn(&mut self, reason: &str) {
         if self.turn.active() { (self.emit)(VoiceEvent::Rejected { utterance: self.shared.utterance.load(SeqCst), reason: reason.into() }) }
         self.turn.reset();
-        self.speech.duck(false);
         self.heard.clear();
     }
 }
@@ -552,69 +529,33 @@ fn plausible(h: &Hypothesis) -> bool {
     !is_noise(&h.text, h.confidence) && h.text.chars().filter(|c| c.is_alphabetic()).all(|c| c.is_ascii() || ('\u{900}'..='\u{97f}').contains(&c))
 }
 
-/// The multilingual model and what it has to hear.
-#[derive(Default)]
-struct Helper { dir: Option<PathBuf>, model: Option<Streaming>, loading: Option<mpsc::Receiver<Result<Streaming>>>, stream: Option<Stream>, utterance: u64, waiting: Vec<f32> }
-
-impl Helper {
-    /// Takes more audio of an utterance and starts loading the model if need be.
-    fn hear(&mut self, utterance: u64, pcm: &[f32]) {
-        if self.utterance != utterance { (self.utterance, self.stream) = (utterance, None); self.waiting.clear() }
-        self.waiting.extend_from_slice(pcm);
-        if self.model.is_none() && self.loading.is_none() && let Some(dir) = self.dir.clone() {
-            let (tx, rx) = mpsc::channel();
-            self.loading = Some(rx);
-            // One thread keeps up with speech twice over, and this way it never slows down the first model.
-            thread::spawn(move || { calm(); let _ = tx.send(Streaming::load(&dir, 1)); });
-        }
-    }
-    /// Waits for the model until `patience` runs out.
-    fn ready(&mut self, patience: Duration, emit: &Emit) -> bool {
-        let Some(rx) = &self.loading else { return self.model.is_some() };
-        match rx.recv_timeout(patience) {
-            Ok(Ok(m)) => { self.model = Some(m); self.loading = None }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            // Not tried again until the settings change.
-            failed => { (self.loading, self.dir) = (None, None); emit(VoiceEvent::Error { message: format!("second speech model: {}", failed.map_or_else(|e| e.to_string(), |r| r.err().map_or(String::new(), |e| format!("{e:#}")))) }) }
-        }
-        self.model.is_some()
-    }
-    /// Decodes what is waiting, for as long as `current` holds. True when all of it was heard.
-    fn decode(&mut self, current: &dyn Fn() -> bool) -> bool {
-        let Some(m) = &self.model else { return false };
-        let s = self.stream.get_or_insert_with(|| m.stream("", Some("auto")));
-        std::mem::take(&mut self.waiting).chunks(asr::RATE as usize / 2).all(|c| current() && { s.accept(c); true })
-    }
+/// False as soon as the utterance is out of date.
+fn hear(s: &mut Stream, pcm: &[f32], current: &dyn Fn() -> bool) -> bool {
+    pcm.chunks(asr::RATE as usize / 2).all(|c| current() && { s.accept(c); true })
 }
-
-fn calm() { unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); } }
 
 /// Decodes uncertain utterances with the multilingual model, away from the live path.
 fn second_opinion(shared: &Shared, emit: &Emit, jobs: &mpsc::Receiver<Second>) {
-    calm();
-    let mut helper = Helper::default();
-    loop {
-        let job = match jobs.recv_timeout(KEEP) {
-            Ok(job) => job,
-            Err(mpsc::RecvTimeoutError::Timeout) => { helper = Helper { dir: helper.dir.take(), ..Helper::default() }; continue }
-            Err(_) => return,
-        };
-        let newest = |utterance| shared.utterance.load(SeqCst) == utterance && !shared.quit.load(SeqCst);
+    let mut model: Option<Streaming> = None;
+    let mut live: Option<(u64, Stream)> = None;
+    // One thread keeps up with speech twice over, and this way it never slows down the first model.
+    unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
+    while let Ok(job) = jobs.recv() {
         match job {
-            Second::Model(dir) => helper = Helper { dir, ..Helper::default() },
+            Second::Model(dir) => model = dir.and_then(|d| Streaming::load(&d, 1).inspect_err(|e| emit(VoiceEvent::Error { message: format!("second speech model: {e:#}") })).ok()),
             Second::Hear { utterance, pcm } => {
-                helper.hear(utterance, &pcm);
-                if helper.ready(Duration::ZERO, emit) { helper.decode(&|| newest(utterance)); }
+                let Some(m) = &model else { continue };
+                if live.as_ref().is_none_or(|l| l.0 != utterance) { live = Some((utterance, m.stream("", Some("auto")))) }
+                hear(&mut live.as_mut().unwrap().1, &pcm, &|| shared.utterance.load(SeqCst) == utterance);
             }
-            Second::Decode { utterance, pcm, short, first, voice_end } => {
-                if !newest(utterance) { continue }
-                if !short || helper.model.is_some() { helper.hear(utterance, &pcm) }
-                let in_time = || voice_end.elapsed() < LATE && newest(utterance);
-                let heard = helper.ready(LATE.saturating_sub(voice_end.elapsed()), emit) && helper.decode(&in_time);
-                let better = helper.stream.take().filter(|_| heard).map(Stream::finish).filter(plausible)
+            Second::Decode { utterance, pcm, begun, first, voice_end } => {
+                let current = &|| shared.utterance.load(SeqCst) == utterance && !shared.quit.load(SeqCst);
+                if !current() { continue }
+                let stream = if begun { live.take().filter(|l| l.0 == utterance).map(|l| l.1) } else { model.as_ref().map(|m| m.stream("", Some("auto"))) };
+                let better = stream.and_then(|mut s| hear(&mut s, &pcm, current).then(|| s.finish())).filter(plausible)
                     // Where the first model heard nothing, one word is more likely a laugh than a sentence.
                     .filter(|h| first.is_some() || h.text.split_whitespace().count() > 1);
-                if !newest(utterance) { continue }
+                if !current() { continue }
                 let alternatives = first.iter().map(|h| h.text.clone()).collect();
                 match better.or(first) {
                     Some(h) => emit(VoiceEvent::Final { utterance, text: canonical(h.text), confidence: h.confidence, alternatives, since_speech_end_ms: ms(voice_end.elapsed()), secondary: true }),

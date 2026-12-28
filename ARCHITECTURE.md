@@ -25,7 +25,7 @@ One process, `skyfall.exe`, plus a Claude Code child process only while a reason
 |---|---|
 | `skyfall-core` | Types, the stop gate, the permission policy, task states, metrics. No OS calls. |
 | `skyfall-brain` | Local intent resolution, speech correction, SQLite memory. |
-| `skyfall-voice` | WASAPI capture, voice detection, recognition while you speak, barge-in, speech output. |
+| `skyfall-voice` | WASAPI capture, voice detection, recognition while you speak, barge-in. |
 | `skyfall-win` | App discovery, windows, input, UI Automation, screen capture, volume, media, files. |
 | `app` (Tauri) | Runtime, Claude integration, MCP server, tray, shortcuts, windows. |
 | `ui` (React) | Command bar, panel, settings, overlay. |

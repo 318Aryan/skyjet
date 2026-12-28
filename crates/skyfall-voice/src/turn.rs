@@ -45,21 +45,11 @@ pub fn is_noise(text: &str, confidence: f32) -> bool {
     confidence < if only_stop(text) { 0.35 } else if real_words(text).len() == 1 { 0.72 } else { 0.45 }
 }
 
-/// Do these words come from our own speech? True when most of them appear in it.
-pub fn is_echo(heard: &[String], spoken: &[String]) -> bool {
-    let same = |a: &str, b: &str| a == b || (a.len() > 3 && strsim::jaro_winkler(a, b) > 0.88);
-    let hits = heard.iter().filter(|h| spoken.iter().any(|s| same(h, s))).count();
-    !heard.is_empty() && hits * 10 >= heard.len() * 6
-}
+fn says_stop(heard: &[String]) -> bool { heard.iter().any(|w| is_stop(w)) }
 
-/// A stop word that is not part of our own speech.
-fn says_stop(heard: &[String], spoken: &[String]) -> bool { heard.iter().any(|w| is_stop(w) && !spoken.contains(w)) }
-
-pub struct Scene<'a> {
-    /// Tasks are running or Skyfall is talking, so words must earn the right to interrupt.
+pub struct Scene {
+    /// A task is running, so words must earn the right to interrupt.
     pub guarded: bool,
-    /// What Skyfall is saying or has just said.
-    pub spoken: &'a str,
     /// The microphone is following what the speakers are playing.
     pub playback: bool,
     /// The voice matches the enrolled speaker, or nobody asked for that check.
@@ -132,9 +122,8 @@ impl Turn {
         let real = real_words(text);
         if real.is_empty() { return Err(if text.trim().is_empty() { "no words" } else { "filler" }) }
         if !scene.owner { return Err("other speaker") }
-        if scene.playback && !says_stop(&real, &words(scene.spoken)) { return Err("playback") }
+        if scene.playback && !says_stop(&real) { return Err("playback") }
         if interrupted { return Ok(late) }
-        if is_echo(&real, &words(scene.spoken)) { return Err("own speech") }
         Ok(false)
     }
 
@@ -142,12 +131,12 @@ impl Turn {
         let Some(a) = &mut self.active else { return false };
         if a.text != text { a.text = text.to_owned(); a.complete = None; a.settled = false }
         if a.interrupted || !scene.guarded { return false }
-        let (real, spoken) = (real_words(text), words(scene.spoken));
+        let real = real_words(text);
         // The newest word of a partial may still grow ("wait" -> "waiter"), but a needless stop is cheaper than a late one.
         // Anyone may say stop; whatever they say next still has to pass `end`.
-        let stop = says_stop(&real, &spoken);
+        let stop = says_stop(&real);
         let needed = if last || scene.sensitivity >= 0.75 { 1 } else if scene.sensitivity >= 0.35 { 2 } else { 3 };
-        a.interrupted = stop || (real.len() >= needed && scene.owner && !scene.playback && !is_echo(&real, &spoken));
+        a.interrupted = stop || (real.len() >= needed && scene.owner && !scene.playback);
         a.interrupted
     }
 }
@@ -155,10 +144,10 @@ impl Turn {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn scene(spoken: &str) -> Scene<'_> { Scene { guarded: true, spoken, playback: false, owner: true, sensitivity: 0.5 } }
+    fn scene() -> Scene { Scene { guarded: true, playback: false, owner: true, sensitivity: 0.5 } }
     fn ends_after(text: &str, hint: Option<bool>) -> u64 {
         let mut t = Turn::default();
-        let idle = Scene { guarded: false, ..scene("") };
+        let idle = Scene { guarded: false, ..scene() };
         assert_eq!(t.frame(1000, true), Some(Edge::Start));
         t.partial(text, &idle);
         if let Some(h) = hint { t.hint(h) }
@@ -176,7 +165,7 @@ mod tests {
     #[test]
     fn new_words_cancel_an_old_hint_and_voice_restarts_the_pause() {
         let mut t = Turn::default();
-        let idle = Scene { guarded: false, ..scene("") };
+        let idle = Scene { guarded: false, ..scene() };
         t.frame(0, true);
         t.partial("open", &idle); t.hint(true);
         t.partial("open notepad", &idle);
@@ -202,7 +191,7 @@ mod tests {
         t.release(100, false);
         assert_eq!(t.frame(132, true), Some(Edge::Start));
         assert_eq!(t.frame(220, true), Some(Edge::End));
-        t.end("stop", &scene("")).unwrap();
+        t.end("stop", &scene()).unwrap();
         assert_eq!(t.frame(252, true), None);
         assert_eq!(t.frame(284, false), None);
         assert_eq!(t.frame(316, true), Some(Edge::Start));
@@ -212,7 +201,7 @@ mod tests {
     }
     #[test]
     fn a_closed_sentence_that_a_second_look_confirms_ends_sooner() {
-        let idle = Scene { guarded: false, ..scene("") };
+        let idle = Scene { guarded: false, ..scene() };
         let mut t = Turn::default();
         for (text, may) in [("Turn on Bluetooth.", true), ("Turn on Bluetooth", false), ("Send it to.", false), ("Okay.", false)] {
             t.frame(0, true); t.partial(text, &idle);
@@ -232,37 +221,30 @@ mod tests {
     fn only_real_words_interrupt() {
         let mut t = Turn::default();
         t.frame(0, true);
-        for noise in ["", "uh", "hmm mm", "open"] { assert!(!t.partial(noise, &scene("")), "{noise}") }
-        assert!(t.partial("open the", &scene("")));
-        assert!(!t.partial("open the door", &scene("")), "fires once");
-        assert_eq!(t.end("open the door", &scene("")), Ok(false));
+        for noise in ["", "uh", "hmm mm", "open"] { assert!(!t.partial(noise, &scene()), "{noise}") }
+        assert!(t.partial("open the", &scene()));
+        assert!(!t.partial("open the door", &scene()), "fires once");
+        assert_eq!(t.end("open the door", &scene()), Ok(false));
     }
     #[test]
-    fn stop_words_pass_at_once_unless_we_said_them() {
+    fn stop_words_pass_at_once() {
         for w in ["Stop", "ruko", "Wait.", "रुको"] {
             let mut t = Turn::default();
             t.frame(0, true);
-            assert!(t.partial(w, &Scene { sensitivity: 0.0, playback: true, ..scene("your meeting is at five") }), "{w}");
+            assert!(t.partial(w, &Scene { sensitivity: 0.0, playback: true, ..scene() }), "{w}");
         }
-        let mut t = Turn::default();
-        t.frame(0, true);
-        assert!(!t.partial("stop", &scene("I will stop the music")));
     }
     #[test]
-    fn echo_playback_and_noise_are_rejected() {
-        let say = "I opened Chrome and searched for flights to Mumbai";
+    fn playback_and_noise_are_rejected() {
         let mut t = Turn::default();
         t.frame(0, true);
-        assert!(!t.partial("opened chrome and search", &scene(say)));
-        assert_eq!(t.end("opened chrome and searched for", &scene(say)), Err("own speech"));
+        assert_eq!(t.end("some song lyrics here", &Scene { playback: true, ..scene() }), Err("playback"));
         t.frame(0, true);
-        assert_eq!(t.end("some song lyrics here", &Scene { playback: true, ..scene("") }), Err("playback"));
+        assert_eq!(t.end("um", &scene()), Err("filler"));
         t.frame(0, true);
-        assert_eq!(t.end("um", &scene("")), Err("filler"));
+        assert_eq!(t.end(" ", &scene()), Err("no words"));
         t.frame(0, true);
-        assert_eq!(t.end(" ", &scene("")), Err("no words"));
-        t.frame(0, true);
-        assert!(t.partial("no close that window", &scene(say)));
+        assert!(t.partial("no close that window", &scene()));
     }
     #[test]
     fn a_lone_hesitant_word_is_noise() {
@@ -270,7 +252,7 @@ mod tests {
     }
     #[test]
     fn a_stranger_can_stop_but_not_command() {
-        let stranger = || Scene { owner: false, ..scene("") };
+        let stranger = || Scene { owner: false, ..scene() };
         let mut t = Turn::default();
         t.frame(0, true);
         assert!(!t.partial("delete all my files", &stranger()));
@@ -283,8 +265,8 @@ mod tests {
     fn a_single_word_counts_once_the_turn_is_over() {
         let mut t = Turn::default();
         t.frame(0, true);
-        assert!(!t.partial("mute", &scene("")));
-        assert_eq!(t.end("mute", &scene("")), Ok(true));
+        assert!(!t.partial("mute", &scene()));
+        assert_eq!(t.end("mute", &scene()), Ok(true));
     }
     #[test]
     fn sensitivity_sets_the_number_of_words() {
@@ -292,7 +274,7 @@ mod tests {
             let mut t = Turn::default();
             t.frame(0, true);
             let said = ["close", "close that", "close that window"];
-            assert_eq!(said.iter().position(|p| t.partial(p, &Scene { sensitivity: s, ..scene("") })).unwrap() + 1, n);
+            assert_eq!(said.iter().position(|p| t.partial(p, &Scene { sensitivity: s, ..scene() })).unwrap() + 1, n);
         }
     }
 }

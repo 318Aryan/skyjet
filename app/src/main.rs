@@ -43,8 +43,6 @@ impl Voice for VoiceLink {
     fn set_busy(&self, on: bool) { self.0.set_busy(on) }
     fn set_vocabulary(&self, words: Vec<String>) { self.0.set_vocabulary(words) }
     fn set_endpoint_hint(&self, complete: bool) { self.0.set_endpoint_hint(complete) }
-    fn speak(&self, text: &str) { self.0.speak(text) }
-    fn stop_speaking(&self) { self.0.stop_speaking() }
     fn end_utterance(&self) { self.0.end_utterance() }
     fn verifies_speaker(&self) -> bool { self.0.verifies_speaker() }
 }

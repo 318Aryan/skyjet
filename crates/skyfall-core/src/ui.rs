@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum UiEvent {
-    State { state: TaskState, task: Option<String>, listening: bool, speaking: bool },
+    State { state: TaskState, task: Option<String>, listening: bool },
     Partial { text: String },
     /// `role` is `user`, `assistant` or `notice`. `delta` appends to the message with the same id.
     Message { id: u64, role: &'static str, text: String, delta: bool },
@@ -52,7 +52,6 @@ pub struct Settings {
     /// `toggle` (press to start, press to stop) or `hold` (listen while the keys are down).
     pub listen_mode: String,
     pub voice_enabled: bool,
-    pub speak_replies: bool,
     pub screen_capture: bool,
     pub listen_on_open: bool,
     pub voice: VoiceConfig,
@@ -69,7 +68,7 @@ impl Default for Settings {
         Self {
             theme: "system".into(), mode: Mode::Execute, model: "claude-sonnet-5-6".into(), openai_model: String::new(), provider: "api".into(), paid_extra: false,
             shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),
-            voice_enabled: true, speak_replies: true, screen_capture: true, listen_on_open: false,
+            voice_enabled: true, screen_capture: true, listen_on_open: false,
             voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private, onboarded: false,
         }
     }

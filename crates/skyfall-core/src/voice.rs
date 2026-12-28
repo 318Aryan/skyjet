@@ -9,15 +9,13 @@ pub enum VoiceEvent {
     SpeechStart { utterance: u64 },
     /// Streaming hypothesis. `audio_lag_ms` = now minus capture time of the newest sample decoded.
     Partial { utterance: u64, text: String, audio_lag_ms: f32 },
-    /// Real user speech passed every barge-in test while Skyfall was busy or speaking.
+    /// Real user speech passed every barge-in test while Skyfall was busy.
     Interruption { utterance: u64, latency_ms: f32 },
     Final { utterance: u64, text: String, confidence: f32, alternatives: Vec<String>, since_speech_end_ms: f32, secondary: bool },
     /// Sound that was judged not to be a command (noise, echo, other speaker).
     Rejected { utterance: u64, reason: String },
     /// 0..1 microphone level for the waveform, about 30 per second.
     Level { rms: f32 },
-    SpeakingStarted,
-    SpeakingFinished,
     Error { message: String },
 }
 
@@ -32,11 +30,10 @@ pub struct VoiceConfig {
     pub secondary_enabled: bool,
     /// Only accept the enrolled speaker. Ignored until a voice profile exists.
     pub verify_speaker: bool,
-    pub voice_rate: f32,
 }
 
 impl Default for VoiceConfig {
     fn default() -> Self {
-        Self { model_dir: String::new(), input_device: None, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, voice_rate: 1.1 }
+        Self { model_dir: String::new(), input_device: None, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false }
     }
 }

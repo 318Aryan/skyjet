@@ -57,7 +57,7 @@ export function Bar() {
 
   const talk = useMemo(() => turns(s.messages, s.steps), [s.messages, s.steps])
   const step = s.steps.at(-1)
-  const status = s.speaking ? 'Speaking' : LABEL[s.state]
+  const status = LABEL[s.state]
   const doing = busy ? (s.state === 'executing' && step?.status === 'running' ? step.label : status) : ended ? (ended === 'completed' && step ? step.label : LABEL[ended]) : ''
   const micOff = settings?.voice_enabled === false
 
@@ -79,7 +79,7 @@ export function Bar() {
         {busy && (s.state === 'paused'
           ? <button className="tool" aria-label="Resume" title="Resume" onClick={() => control('resume')}><Icon name="play" /></button>
           : <button className="tool" aria-label="Pause" title="Pause" onClick={() => control('pause')}><Icon name="pause" /></button>)}
-        {(busy || s.speaking) && <button className="round stop" aria-label="Stop" title={`Stop (${settings?.stop_shortcut ?? ''})`} onClick={() => control('stop')}><i /></button>}
+        {busy && <button className="round stop" aria-label="Stop" title={`Stop (${settings?.stop_shortcut ?? ''})`} onClick={() => control('stop')}><i /></button>}
         <button className="tool more" aria-expanded={open} aria-controls="sheet" aria-label="Details" title={open ? 'Close details' : 'Open details'} onClick={() => setOpen(!open)}><Icon name="down" /></button>
         <Horizon state={busy ? s.state : (ended ?? s.state)} listening={s.listening} theme={settings?.theme} />
       </header>

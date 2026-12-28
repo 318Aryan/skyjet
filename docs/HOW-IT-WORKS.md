@@ -21,7 +21,6 @@ Windows 11. Yours will differ.
 | Speech to text | NVIDIA Parakeet TDT 0.6B v3 | Reads the growing sentence again and again, about ten times a second |
 | Unclear speech, Hindi, Hinglish | NVIDIA Nemotron 3.5 ASR | A second opinion when the first model is unsure. Optional |
 | Who is speaking | WeSpeaker ResNet34 | Used only if you record a voice profile |
-| Spoken replies | The voice built into Windows | |
 
 All of them run on the processor through ONNX Runtime and sherpa-onnx. Nothing is sent anywhere and audio is not saved.
 
@@ -70,7 +69,7 @@ The emergency stop has its own thread and its own key, takes no locks, and ends 
 
 ## What it costs
 
-Skyfall itself, everyday commands, speech recognition and spoken replies are free. Only the AI costs money.
+Skyfall itself, everyday commands, and speech recognition are free. Only the AI costs money.
 
 @@COSTS@@
 

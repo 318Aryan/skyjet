@@ -29,10 +29,10 @@ test('a user message ends the transcript and the question', () => {
 })
 
 test('transcript survives state changes only while listening; level changes nothing', () => {
-  const s = run({ type: 'partial', text: 'open' }, { type: 'state', state: 'listening', task: null, listening: true, speaking: false })
+  const s = run({ type: 'partial', text: 'open' }, { type: 'state', state: 'listening', task: null, listening: true })
   expect(s.partial).toBe('open')
   expect(reduce(s, { type: 'level', rms: 0.4 })).toBe(s)
-  expect(reduce(s, { type: 'state', state: 'idle', task: null, listening: false, speaking: false }).partial).toBe('')
+  expect(reduce(s, { type: 'state', state: 'idle', task: null, listening: false }).partial).toBe('')
   expect(reduce(s, { type: 'settings', settings: { theme: 'dark' } as Settings }).settings?.theme).toBe('dark')
 })
 
