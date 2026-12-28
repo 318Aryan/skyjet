@@ -114,10 +114,14 @@ fn spawn(generation: u64, book: Book) -> Worker {
     let (jobs, rx) = channel::<Job>();
     std::thread::spawn(move || {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        match State::new(book) {
-            // Ends when the sender is replaced, or when the process does.
-            Ok(mut s) => while let Ok(job) = rx.recv() { job(&mut s); },
-            Err(e) => tracing::error!("UI Automation is unavailable: {e:#}"),
+        // Seen to fail once with an unspecified error while the app was starting.
+        for tries in 1..=10 {
+            match State::new(book.clone()) {
+                // Ends when the sender is replaced, or when the process does.
+                Ok(mut s) => { while let Ok(job) = rx.recv() { job(&mut s); } return; }
+                Err(e) => tracing::warn!(tries, "UI Automation is unavailable: {e:#}"),
+            }
+            std::thread::sleep(Duration::from_millis(100));
         }
     });
     Worker { jobs, generation }
