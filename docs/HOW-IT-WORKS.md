@@ -1,0 +1,100 @@
+# How Skyfall works
+
+What each part does, where it runs, what it costs and where it falls short. Measured numbers come from one laptop with
+Windows 11. Yours will differ.
+
+## The path of a request
+
+1. You speak or type. Speech becomes text on your PC, and the text is refined several times a second while you talk.
+2. The local engine looks for a command it knows. If it finds one, it acts. No model or internet is involved.
+3. Anything else goes to Claude, which asks Skyfall for one step at a time: read this window, press this button.
+4. Before **every** step, from any source, fixed rules decide: allow, ask you first, or refuse. Then the stop switch is checked, and
+   Windows is told to act.
+5. Skyfall checks what changed. If it could not confirm a step, it says "Not confirmed" instead of "Done".
+
+## Voice engine
+
+| Job | Done by | Notes |
+|---|---|---|
+| Hearing that someone speaks | Silero VAD | Runs on the processor all the time the microphone is on |
+| Speech to text | NVIDIA Parakeet TDT 0.6B v3 | Reads the growing sentence again and again, about ten times a second |
+| Unclear speech, Hindi, Hinglish | NVIDIA Nemotron 3.5 ASR | A second opinion when the first model is unsure. Optional |
+| Who is speaking | WeSpeaker ResNet34 | Used only if you record a voice profile |
+| Spoken replies | The voice built into Windows | |
+
+All of them run on the processor through ONNX Runtime and sherpa-onnx. Nothing is sent anywhere and audio is not saved.
+
+**When you stop talking**, Skyfall waits a short time that depends on the sentence: about a quarter of a second after a complete command,
+longer when it sounds unfinished ("open the…"). Releasing the hold-to-talk key ends the sentence at once.
+
+**When you interrupt**, a running task freezes as soon as a voice starts. Real words pause it. A cough, a laugh or typing
+lets it carry on. After three needless freezes in 20 seconds it waits for words first. Skyfall also compares what the microphone hears
+with what the speakers play, so that a video does not give it commands.
+
+## Claude
+
+Skyfall starts [Claude Code](https://code.claude.com), unmodified, and keeps it running between requests so that answers start sooner. It is started with all of
+Claude Code's own tools switched off, without your project settings, plugins or connectors, and without saving the
+conversation to disk. The only thing Claude can use is Skyfall's own tool server:
+
+| Tool | What it does |
+|---|---|
+| `windows`, `find_apps` | Lists open windows and installed apps |
+| `inspect` | Reads a window's buttons, fields and text through Windows accessibility |
+| `screenshot`, `selected_text` | Looks at a window or screen; reads the selection |
+| `highlight`, `wait` | Draws on the screen; waits for something to finish |
+| `act` | Asks Skyfall to do something. This passes the rules below |
+
+Authentication is Claude Code's business. With an API key, Skyfall passes your key to it. With your existing sign-in, Skyfall
+only asks "are you signed in?". Bedrock, Google Cloud and other providers are not supported in Skyfall's setup.
+
+## Controlling the computer
+
+Skyfall prefers a control's real identity ("the Save button in this window") to a position on the screen. It uses Windows UI Automation first, which
+also works for pages in Chrome and Edge, and falls back to mouse and keyboard input. There is no action that runs a command or script.
+
+| Skyfall… | Examples |
+|---|---|
+| **does it** | Open and switch apps, type, scroll, click ordinary buttons, change the volume, create folders |
+| **asks you first** | Buttons that send, post, buy, pay, delete, install or confirm; system settings; terminals; links that look disguised |
+| **refuses** | Acting in apps you blocked, clicking its own approval button |
+
+The emergency stop has its own thread and its own key, takes no locks, and ends Claude at once.
+
+## What it uses
+
+@@RESOURCES@@
+
+## What it costs
+
+Skyfall itself, everyday commands, speech recognition and spoken replies are free. Only Claude costs money.
+
+@@COSTS@@
+
+With a Claude subscription there is no charge per request, but tasks count towards your plan's limits. Anthropic's prices in December 2026, per
+million tokens: Haiku 5.5 $0.10 in and $0.50 out, Sonnet 5.6 $2 and $10, Opus 5.6 $4 and $20. Check the
+[current list](https://platform.claude.com/docs/en/about-claude/pricing), and set a spending limit in the Console if you use a key.
+
+## Limits you should know
+
+**Understanding**
+- Nearby talk can be taken as a request while the microphone is on, and then goes to Claude as text. Hold to talk avoids this.
+- Without echo cancellation in the PC's audio driver, speaking over loud speakers is often missed.
+- Hindi and Hinglish work for common commands, not for free conversation. No native Hindi speaker has reviewed the test phrases.
+- Muffled speech and rooms with several speakers are the weakest cases. See [BENCHMARKS.md](../BENCHMARKS.md).
+
+**Safety**
+- Risky buttons are recognised by their name, mostly in English. A misleading or foreign name can slip through, so stay with it around
+  payments and important messages.
+- Claude can misread a screen or choose a wrong step. A web page can try to trick it. The rules limit the damage; they do not remove the risk.
+
+**Reach**
+- Windows does not let it control apps that run as administrator, the UAC prompt or the lock screen.
+- Apps that draw their own controls, such as games and some design tools, work only through screenshots and clicks, which is slower and less exact.
+- File search covers your user folder only.
+- Longer tasks need the internet and take seconds per step.
+
+**The project**
+- Tested by its author on one laptop with one screen. Windows 10, ARM and high-end or very small PCs are untested.
+- The installer is not signed and there are no automatic updates.
+- Interface and approval words are in English.

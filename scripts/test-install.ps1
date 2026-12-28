@@ -2,7 +2,7 @@
 #   -Models also downloads the speech models through the app (about 1 GB).
 param([Parameter(Mandatory)][string]$Installer, [switch]$Models, [string]$Work = (Join-Path $env:TEMP "skyfall-install-test-$PID"))
 $ErrorActionPreference = 'Stop'
-if (Get-Process skyfall -ErrorAction SilentlyContinue) { throw 'Skyfall is running. Quit it first' }
+if (Get-Process skyfall* -ErrorAction SilentlyContinue) { throw 'Skyfall is running. Quit it first' }
 $uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Skyfall'
 if (Test-Path $uninstall) { throw 'Skyfall is already installed. This test would remove it' }
 New-Item -ItemType Directory -Force $Work | Out-Null

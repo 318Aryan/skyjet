@@ -6,7 +6,7 @@ Everyday commands ("open Calculator", "volume 30", "snap this left") run on your
 tasks ("find last month's invoices and put them in one folder") go to Claude, which works through a small set of checked actions
 that you can watch, approve and stop.
 
-![Skyfall while idle, listening, working and asking for approval](docs/screens/bar.png)
+![The Skyfall bar while idle, listening and working](docs/screens/bar.png)
 
 > Skyfall is young software that clicks and types on a real computer. Watch it when something matters, and remember the emergency
 > stop: `Ctrl+Alt+Backspace`.
