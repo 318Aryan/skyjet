@@ -90,7 +90,7 @@ export function Models() {
   return (
     <div className="download">
       {need > 0
-        ? <><p>Skyfall needs its speech model once. After that, voice works without the internet.</p>{more > 0 && <label className="tick"><input type="checkbox" checked={hindi} onChange={(e) => setHindi(e.target.checked)} />Also get the Hindi and Hinglish model ({size(more)}). It helps with unclear speech too, and uses about 700 MB more memory.</label>}</>
+        ? <><p>Skyfall needs its speech model once. After that, voice works without the internet.</p>{more > 0 && <label className="tick"><input type="checkbox" checked={hindi} onChange={(e) => setHindi(e.target.checked)} />Also get the Hindi and Hinglish model ({size(more)}). It helps with unclear speech too, and uses about 700 MB more memory while it is needed.</label>}</>
         : <p>The Hindi and Hinglish model is not downloaded. It also helps with unclear speech.</p>}
       <div className="row gap"><button className="primary" onClick={() => call('download_models', { optional: need ? hindi : true })}>Download {size(need + (need && !hindi ? 0 : more))}</button></div>
       {d.error && <p className="why" role="alert"><Icon name="warning" />{d.error}</p>}

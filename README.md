@@ -96,7 +96,7 @@ There is no Skyfall account, server or telemetry. You can switch screenshots off
 | It reacts to other people or a video | Choose hold to talk, turn off "Listen when Skyfall opens", or record a voice profile in Settings, Voice |
 | A shortcut does nothing | Settings, Shortcuts says which one is taken |
 | It cannot click in one window | That app runs as administrator. Windows does not let normal apps control it |
-| It uses a lot of memory | Turn off the second recognition pass in Settings, Voice. This saves about 700 MB |
+| It uses a lot of memory | Turn off the second recognition pass in Settings, Voice. This saves about 700 MB for as long as that model is loaded: from the first unclear phrase until five minutes after the last one |
 | Anything else | Look in `%LOCALAPPDATA%\app.skyfall.desktop\skyfall.log`, then [open an issue](../../issues). Remove private details first |
 
 **Uninstall** from Windows Settings, Apps. Your settings and models stay in `%LOCALAPPDATA%\app.skyfall.desktop`; delete that folder to remove them.

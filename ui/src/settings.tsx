@@ -166,7 +166,7 @@ function Voice({ settings, save, run }: Props) {
         <Models />
         <Microphone settings={settings} save={save} run={run} />
         <Slider label="Interruption sensitivity" min={0} max={1} low="Harder" high="Easier" value={v.sensitivity} onCommit={(sensitivity) => voice({ sensitivity })} />
-        <Switch label="Second recognition pass" hint="Checks unclear speech with a larger model. Uses more memory." checked={v.secondary_enabled} onChange={(secondary_enabled) => voice({ secondary_enabled })} />
+        <Switch label="Second recognition pass" hint="Checks unclear speech with a larger model. Uses about 700 MB more memory until five minutes after it was last needed." checked={v.secondary_enabled} onChange={(secondary_enabled) => voice({ secondary_enabled })} />
       </section>
       <section>
         <h2>Your voice profile</h2>

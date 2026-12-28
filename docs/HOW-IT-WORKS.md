@@ -22,7 +22,7 @@ Windows 11. Yours will differ.
 |---|---|---|
 | Hearing that someone speaks | Silero VAD | Runs on the processor all the time the microphone is on |
 | Speech to text | NVIDIA Parakeet TDT 0.6B v3 | Reads the growing sentence again and again, about ten times a second |
-| Unclear speech, Hindi, Hinglish | NVIDIA Nemotron 3.5 ASR | A second opinion when the first model is unsure. Optional |
+| Unclear speech, Hindi, Hinglish | NVIDIA Nemotron 3.5 ASR | A second opinion when the first model is unsure. Optional; loaded when needed and dropped after five idle minutes |
 | Who is speaking | WeSpeaker ResNet34 | Used only if you record a voice profile |
 
 All of them run on the processor through ONNX Runtime and sherpa-onnx. Nothing is sent anywhere and audio is not saved.
