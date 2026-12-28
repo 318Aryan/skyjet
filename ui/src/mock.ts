@@ -8,15 +8,16 @@ const emit = (e: UiEvent) => on.forEach((f) => f(e))
 
 const settings: Settings = {
   theme: q.get('theme') ?? 'system', mode: 'execute', model: q.get('model') ?? 'claude-opus-5-6', provider: q.get('provider') ?? 'claude_code',
-  shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', voice_enabled: true, speak_replies: true, screen_capture: true, listen_on_open: true,
+  shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', listen_shortcut: 'Ctrl+Alt+S', listen_mode: q.get('listen') ?? 'toggle', voice_enabled: true, speak_replies: true, screen_capture: true, listen_on_open: true,
   voice: { model_dir: '', input_device: null, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, voice_rate: 1.1 },
   blocked_apps: ['1password', 'bitwarden', 'keepass'], private_apps: ['1password', 'bitwarden', 'keepass', 'protonpass'],
 }
 const steps: Step[] = [
-  { id: 1, label: 'Open Downloads', status: 'done', detail: null, ms: 84, tier: 1 },
-  { id: 2, label: 'Search for invoice files', status: 'done', detail: '14 files', ms: 212, tier: 2 },
-  { id: 3, label: 'Create folder Invoices 2026', status: 'unverified', detail: 'The folder did not appear in time', ms: 1530, tier: 3 },
-  { id: 4, label: 'Move acme-1042.pdf', status: scene === 'done' ? 'done' : 'running', detail: null, ms: scene === 'done' ? 61 : null, tier: 3 },
+  { id: 2, label: 'Open Notepad', status: 'done', detail: null, ms: 412, tier: 1 },
+  { id: 12, label: 'Open Downloads', status: 'done', detail: null, ms: 84, tier: 3 },
+  { id: 13, label: 'Search for invoice files', status: 'done', detail: '14 files', ms: 212, tier: 3 },
+  { id: 15, label: 'Create folder Invoices 2026', status: 'unverified', detail: 'The folder did not appear in time', ms: 1530, tier: 3 },
+  { id: 16, label: 'Move acme-1042.pdf', status: scene === 'done' ? 'done' : 'running', detail: null, ms: scene === 'done' ? 61 : null, tier: 3 },
 ]
 const task = 'Move this year’s invoices from Downloads into one folder'
 const live = scene === 'running' || scene === 'approval'
@@ -24,9 +25,10 @@ const snapshot: Snapshot = {
   state: scene === 'running' ? 'executing' : scene === 'approval' ? 'awaiting_approval' : scene === 'done' ? 'completed' : scene === 'listening' ? 'listening' : 'idle',
   task: live || scene === 'done' ? task : null, listening: scene === 'listening', speaking: false, settings,
   messages: live || scene === 'done' ? [
-    { id: 1, role: 'user', text: task },
-    { id: 2, role: 'assistant', text: 'I found 14 invoices dated 2026. I am putting them in Downloads\\Invoices 2026.' },
-    { id: 3, role: 'notice', text: 'Windows was slow to show the new folder, so that step is not confirmed.' },
+    { id: 1, role: 'user', text: 'Open Notepad' },
+    { id: 11, role: 'user', text: task },
+    { id: 14, role: 'assistant', text: 'I found 14 invoices dated 2026. I am putting them in Downloads\\Invoices 2026.' },
+    ...(scene === 'done' ? [{ id: 17, role: 'assistant' as const, text: 'All 14 invoices are now in Downloads\\Invoices 2026. Windows was slow to show the new folder, so check that it is there.' }] : []),
   ] : [],
   steps: live || scene === 'done' ? steps : [],
   approval: scene === 'approval' ? { id: 9, reason: 'This replaces 2 files that already exist', detail: 'Move acme-1042.pdf and acme-1043.pdf to\nC:\\Users\\Sam\\Downloads\\Invoices 2026' } : null,
@@ -55,6 +57,10 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   set_listening: ({ on }) => emit({ type: 'state', state: on ? 'listening' : 'idle', task: null, listening: on, speaking: false }),
   control: ({ op }) => state(op === 'stop' ? 'cancelled' : op === 'pause' ? 'paused' : 'executing', task),
   approve: ({ id, allow }) => { document.title = `approve:${allow}`; emit({ type: 'approval_closed', id }); state(allow ? 'executing' : 'cancelled', task) },
+  new_conversation: () => { snapshot.messages = []; snapshot.steps = [] },
+  recent_tasks: () => (q.has('fresh') ? [] : ['Open Calculator', 'Find the cheapest flight from Delhi to Mumbai on Friday', 'Volume 30']),
+  check_shortcut: ({ keys }) => { if (keys === 'Ctrl+S') throw `${keys} is used inside many apps and would stop working there. Add Alt or Shift.` },
+  shortcut_status: () => ({ open: true, listen: !q.has('taken'), stop: true }),
   set_bar_size: () => {}, hide_bar: () => { document.title = 'hidden' }, open_settings: () => {},
   save_settings: ({ settings }) => emit({ type: 'settings', settings }),
   memory_list: ({ kind }) => memory.filter((x) => x.kind === kind),
@@ -66,8 +72,8 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   clear_log: () => {},
   diagnostics: () => ({
     metrics: [m('dispatch', 12, 38, 71), m('first_partial', 188, 274, 341), m('intent', 0.6, 2.1, 4.8), m('interruption', 96, 160, 204), m('shortcut', 21, 44, 63), m('stop', 3, 9, 14)],
-    cpu_percent: 0.4, memory_mb: 212, voice: { ready: false, model: null, error: 'The speech model is missing. Reinstall Skyfall or set the model folder.' },
-    claude: { found: true, version: '3.0.4', error: null }, stop_shortcut_ok: true,
+    cpu_percent: 0.4, memory_mb: 212, voice: { ready: true, model: 'Parakeet TDT 0.6B v3', error: null },
+    claude: { found: true, version: '3.0.4', error: null },
     monitors: [{ index: 0, rect: { x: 0, y: 0, w: 2560, h: 1440 }, scale: 1.5, primary: true }, { index: 1, rect: { x: -1920, y: 120, w: 1920, h: 1080 }, scale: 1, primary: false }],
   }),
   input_devices: () => [{ id: 'a', name: 'Headset (Jabra Evolve2)' }, { id: 'b', name: 'Microphone Array' }],

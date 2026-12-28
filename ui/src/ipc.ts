@@ -27,6 +27,9 @@ export type Settings = {
   provider: string
   shortcut: string
   stop_shortcut: string
+  listen_shortcut: string
+  /** `toggle` or `hold` */
+  listen_mode: string
   voice_enabled: boolean
   speak_replies: boolean
   screen_capture: boolean
@@ -73,9 +76,10 @@ export type Diagnostics = {
   memory_mb: number
   voice: { ready: boolean; model: string | null; error: string | null }
   claude: { found: boolean; version: string | null; error: string | null }
-  stop_shortcut_ok: boolean
   monitors: Monitor[]
 }
+
+export type Which = 'open' | 'listen' | 'stop'
 
 export type Commands = {
   snapshot(): Snapshot
@@ -86,6 +90,11 @@ export type Commands = {
   /** Physical pixels. */
   set_bar_size(a: { width: number; height: number }): void
   hide_bar(): void
+  new_conversation(): void
+  recent_tasks(): string[]
+  /** Rejects with the reason the keys cannot be used. */
+  check_shortcut(a: { which: Which; keys: string }): void
+  shortcut_status(): Record<Which, boolean>
   open_settings(): void
   save_settings(a: { settings: Settings }): void
   memory_list(a: { kind: string }): MemoryItem[]

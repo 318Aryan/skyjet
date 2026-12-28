@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { call, type Diagnostics as Diag, type LogEntry, type MemoryItem, type Settings } from './ipc'
+import { call, type Diagnostics as Diag, type LogEntry, type MemoryItem, type Settings, type Which } from './ipc'
 import { accelerator, ms, target } from './logic'
-import { Confirm, Icon, ModelPicker, MODES, Segment, STATUS, Text, useSkyfall, type Run } from './shared'
+import { Confirm, Icon, Keys, ModelPicker, MODES, Segment, STATUS, Text, useSkyfall, type Run } from './shared'
 
-type Props = { settings: Settings; save: (p: Partial<Settings>) => void; run: Run; setError: (e: string) => void }
+type Props = { settings: Settings; save: (p: Partial<Settings>) => void; run: Run }
 
-const TABS = [['General', General], ['Voice', Voice], ['Privacy', Privacy], ['Memory', Memory], ['Diagnostics', Diagnostics]] as const
+const TABS = [['General', General, 'settings'], ['Shortcuts', Shortcuts, 'keyboard'], ['Voice', Voice, 'mic'], ['Privacy', Privacy, 'lock'], ['Memory', Memory, 'memory'], ['Diagnostics', Diagnostics, 'pulse']] as const
 const wanted = new URLSearchParams(location.search).get('tab')
 
 export function SettingsWindow() {
@@ -24,14 +24,14 @@ export function SettingsWindow() {
   return (
     <div className="settings">
       <div className="tabs" role="tablist" aria-orientation="vertical" aria-label="Settings" onKeyDown={keys}>
-        {TABS.map(([n], i) => (
-          <button key={n} id={`tab-${i}`} role="tab" aria-selected={i === tab} aria-controls="page" tabIndex={i === tab ? 0 : -1} onClick={() => setTab(i)}>{n}</button>
+        {TABS.map(([n, , icon], i) => (
+          <button key={n} id={`tab-${i}`} role="tab" aria-selected={i === tab} aria-controls="page" tabIndex={i === tab ? 0 : -1} onClick={() => setTab(i)}><Icon name={icon} />{n}</button>
         ))}
       </div>
       <main id="page" className="page" role="tabpanel" aria-labelledby={`tab-${tab}`} key={name}>
         <h1>{name}</h1>
         {error && <p className="error" role="alert"><span>{error}</span><button className="quiet" aria-label="Dismiss" onClick={() => setError('')}><Icon name="close" /></button></p>}
-        {s.settings && <Page settings={s.settings} save={save} run={run} setError={setError} />}
+        {s.settings && <Page settings={s.settings} save={save} run={run} />}
       </main>
     </div>
   )
@@ -71,28 +71,52 @@ function Slider({ label, value, min, max, low, high, onCommit }: { label: string
   )
 }
 
-function Shortcut({ label, value, taken, onChange, setError }: { label: string; value: string; taken: string; onChange: (v: string) => void; setError: (e: string) => void }) {
+function Shortcut({ label, hint, which, value, active, onChange }: { label: string; hint: string; which: Which; value: string; active?: boolean; onChange: (v: string) => void }) {
   const [on, setOn] = useState(false)
-  function key(e: React.KeyboardEvent) {
+  const [why, setWhy] = useState('')
+  async function key(e: React.KeyboardEvent) {
     if (!on || e.key === 'Tab') return
     e.preventDefault()
     if (e.key === 'Escape') return setOn(false)
     const next = accelerator(e.nativeEvent)
     if (!next) return
     setOn(false)
-    if (next === taken) return setError(`${next} is already used by the other shortcut.`)
-    onChange(next)
+    setWhy('')
+    try { await call('check_shortcut', { which, keys: next }) } catch (x) { return setWhy(String(x).replace('Super', 'Win')) }
+    if (next !== value) onChange(next)
   }
+  const problem = why || (active === false ? 'Not active, because another app is using it. Choose different keys.' : '')
   return (
-    <Field label={label}>
-      <button className="keys" aria-label={`${label}: ${value}. Change`} aria-pressed={on} onClick={() => setOn(true)} onKeyDown={key} onKeyUp={(e) => on && e.preventDefault()} onBlur={() => setOn(false)}>
-        {on ? 'Press keys, Esc to cancel' : value.replace('Super', 'Win')}
+    <div className="field">
+      <div><span>{label}</span><small>{hint}</small></div>
+      <button className="keys" aria-label={`${label}: ${value}. Change`} aria-pressed={on} aria-describedby={problem ? `why-${which}` : undefined} onClick={() => { setWhy(''); setOn(true) }} onKeyDown={key} onKeyUp={(e) => on && e.preventDefault()} onBlur={() => setOn(false)}>
+        {on ? 'Press the new keys' : <Keys keys={value} />}
       </button>
-    </Field>
+      {problem && <p className="why" id={`why-${which}`} role="alert"><Icon name="warning" />{problem}</p>}
+    </div>
   )
 }
 
-function General({ settings, save, run, setError }: Props) {
+function Shortcuts({ settings, save, run }: Props) {
+  const { shortcut, listen_shortcut, stop_shortcut, listen_mode } = settings
+  const [active] = useLoad(run, () => call('shortcut_status'), [shortcut, listen_shortcut, stop_shortcut].join())
+  const hold = listen_mode === 'hold'
+  return (
+    <>
+      <p className="lead">These work in every app. Select one, then press the keys you want.</p>
+      <section>
+        <Shortcut which="listen" label="Talk to Skyfall" hint={hold ? 'Hold while you speak, let go when you finish.' : 'Press to start listening, press again to stop.'} value={listen_shortcut} active={active?.listen} onChange={(v) => save({ listen_shortcut: v })} />
+        <Field label="How it works"><Segment label="How it works" value={listen_mode} options={[['toggle', 'Press on, press off'], ['hold', 'Hold to talk']]} onChange={(v) => save({ listen_mode: v })} /></Field>
+        <Shortcut which="open" label="Show or hide the bar" hint="Brings Skyfall up ready for typing." value={shortcut} active={active?.open} onChange={(v) => save({ shortcut: v })} />
+      </section>
+      <section>
+        <Shortcut which="stop" label="Emergency stop" hint="Stops every action at once. It runs on its own, so it works even if the rest of Skyfall is stuck." value={stop_shortcut} active={active?.stop} onChange={(v) => save({ stop_shortcut: v })} />
+      </section>
+    </>
+  )
+}
+
+function General({ settings, save, run }: Props) {
   const [hasKey, reload] = useLoad(run, () => call('has_api_key'))
   const [key, setKey] = useState('')
   return (
@@ -102,12 +126,7 @@ function General({ settings, save, run, setError }: Props) {
         <Field label="Mode" hint="Ask answers. Guide points at the screen. Execute acts. Workflow repeats saved steps."><Segment label="Mode" value={settings.mode} options={MODES} onChange={(mode) => save({ mode })} /></Field>
       </section>
       <section>
-        <h2>Shortcuts</h2>
-        <Shortcut label="Open Skyfall" value={settings.shortcut} taken={settings.stop_shortcut} onChange={(shortcut) => save({ shortcut })} setError={setError} />
-        <Shortcut label="Stop everything" value={settings.stop_shortcut} taken={settings.shortcut} onChange={(stop_shortcut) => save({ stop_shortcut })} setError={setError} />
-      </section>
-      <section>
-        <h2>Model</h2>
+        <h2>Claude</h2>
         <Field label="Model"><ModelPicker value={settings.model} onChange={(model) => save({ model })} /></Field>
         <Field label="Connect through"><Segment label="Connect through" value={settings.provider} options={[['claude_code', 'Claude Code'], ['api', 'API key']]} onChange={(provider) => save({ provider })} /></Field>
         {(settings.provider === 'api' || hasKey) && (
@@ -211,7 +230,7 @@ function Privacy({ settings, save, run }: Props) {
             <div className="scroll" tabIndex={0} role="region" aria-label="Action log">
               <table>
                 <thead><tr><th>Time</th><th>Action</th><th>Result</th><th>Asked by</th></tr></thead>
-                <tbody>{log.map((l, i) => <tr key={i}><td>{new Date(l.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'medium' })}</td><td>{l.label}</td><td>{STATUS[l.status] ?? l.status}</td><td>{l.origin}</td></tr>)}</tbody>
+                <tbody>{log.map((l, i) => <tr key={i}><td>{new Date(l.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'medium' })}</td><td>{l.label}</td><td>{STATUS[l.status] ?? l.status}</td><td>{l.origin === 'claude' ? 'Claude' : l.origin === 'user' || l.origin === 'voice' ? 'You' : l.origin}</td></tr>)}</tbody>
               </table>
             </div>
             <Confirm label="Clear log" ask="Clear the whole action log?" action="Clear" onConfirm={() => run(call('clear_log')).then(reload)} />
@@ -287,11 +306,13 @@ function Memory({ run }: Props) {
 
 function Diagnostics({ settings, run }: Props) {
   const [d, reload] = useLoad<Diag>(run, () => call('diagnostics'))
+  const [active] = useLoad(run, () => call('shortcut_status'))
   if (!d) return <p className="hint">Loading</p>
   const rows: [string, boolean, string][] = [
     ['Voice', d.voice.ready, d.voice.ready ? `Ready${d.voice.model ? `, ${d.voice.model}` : ''}` : d.voice.error ?? 'Not running'],
     ['Claude Code', d.claude.found, d.claude.found ? `Found${d.claude.version ? `, ${d.claude.version}` : ''}` : `Not found. Local commands still work. ${d.claude.error ?? ''}`],
-    ['Stop shortcut', d.stop_shortcut_ok, d.stop_shortcut_ok ? `${settings.stop_shortcut} is active` : `${settings.stop_shortcut} is not working. Another app may use it. Choose a different one in General.`],
+    ...([['Talk shortcut', 'listen', settings.listen_shortcut], ['Bar shortcut', 'open', settings.shortcut], ['Emergency stop', 'stop', settings.stop_shortcut]] as const).filter(() => active).map(([name, id, keys]): [string, boolean, string] =>
+      [name, active![id], active![id] ? `${keys} is active` : `${keys} is not active, because another app is using it. Choose a different one in Shortcuts.`]),
   ]
   return (
     <>

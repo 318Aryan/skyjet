@@ -15,6 +15,8 @@ const MAX_AGENT_ACTIONS: u32 = 150;
 const STALL: Duration = Duration::from_secs(120);
 /// Resume a task paused by speech that never became a command.
 const HOLD: Duration = Duration::from_secs(5);
+/// The microphone stays open this long after the talk key is released.
+const TALK_TAIL: Duration = Duration::from_millis(200);
 /// How long doubtful words wait for the larger speech model.
 const SECOND_OPINION: Duration = Duration::from_secs(4);
 /// Longest silent freeze on a voice that has not said anything yet.
@@ -31,6 +33,8 @@ pub trait Voice: Send + Sync {
     fn set_endpoint_hint(&self, complete: bool);
     fn speak(&self, text: &str);
     fn stop_speaking(&self);
+    /// The talk key was released: finish the sentence now instead of waiting for silence.
+    fn end_utterance(&self);
     /// True when a voice profile exists and every accepted utterance is checked against it.
     fn verifies_speaker(&self) -> bool;
 }
@@ -55,8 +59,8 @@ struct Inner {
     /// Which Claude process is current; output from older ones is ignored.
     session_gen: u64,
     last_partial: Option<Resolution>,
-    /// Actions already run while the user was still talking.
-    early: Option<(u64, Vec<Action>)>,
+    /// Utterance, actions already run while the user was still talking, and the message that shows the request.
+    early: Option<(u64, Vec<Action>, u64)>,
     turn: Option<Turn>,
     /// Actions of the latest task, for "save as workflow".
     done: Vec<Action>,
@@ -114,6 +118,8 @@ pub struct Runtime {
     pub voice: OnceLock<Arc<dyn Voice>>,
     jobs: mpsc::Sender<Job>,
     ids: AtomicU64,
+    /// Counts presses of the talk key, so a late release cannot end a newer press.
+    talks: AtomicU64,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
@@ -128,7 +134,7 @@ impl Runtime {
             user_gate: Gate::new(), agent_gate: Gate::new(), hooks,
             inner: Mutex::new(Inner { settings, ..Default::default() }),
             agent_lane: Mutex::new(()), approvals: Mutex::default(), answered: Condvar::new(),
-            session: Mutex::new(None), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1),
+            session: Mutex::new(None), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1), talks: AtomicU64::new(0),
         });
         let weak = Arc::downgrade(&rt);
         std::thread::Builder::new().name("commands".into()).spawn(move || {
@@ -180,6 +186,11 @@ impl Runtime {
         self.emit(UiEvent::Message { id, role, text: text.to_owned(), delta: false });
         id
     }
+    /// Corrects a message that is already shown.
+    fn restate(&self, id: u64, role: &'static str, text: &str) {
+        if let Some(m) = lock(&self.inner).messages.iter_mut().rev().find(|m| m.id == id) { m.text = text.to_owned(); }
+        self.emit(UiEvent::Message { id, role, text: text.to_owned(), delta: false });
+    }
     fn append(&self, id: u64, text: &str) {
         if let Some(m) = lock(&self.inner).messages.iter_mut().rev().find(|m| m.id == id) { m.text.push_str(text); }
         self.emit(UiEvent::Message { id, role: "assistant", text: text.to_owned(), delta: true });
@@ -199,6 +210,13 @@ impl Runtime {
         let i = lock(&self.inner);
         json!({"state": i.state, "task": i.task, "listening": i.listening, "speaking": i.speaking, "settings": i.settings,
                "messages": i.messages, "steps": i.steps, "approval": approval})
+    }
+
+    /// Starts afresh: Claude forgets the conversation and the panel is empty. A running task is not touched.
+    pub fn new_conversation(&self) -> Result<()> {
+        { let mut i = lock(&self.inner); if i.turn.is_some() { bail!("stop the task first"); } i.messages.clear(); i.steps.clear(); i.clarify = None; }
+        self.drop_session();
+        Ok(())
     }
 
     /// Rebuild the local index after apps, memory or settings changed.
@@ -236,10 +254,25 @@ impl Runtime {
             return;
         };
         v.set_listening(on);
-        let e = { let mut i = lock(&self.inner); i.listening = on; Self::state_event(&i) };
+        let (e, was) = { let mut i = lock(&self.inner); i.listening = on; (Self::state_event(&i), i.state) };
         self.emit(e);
-        self.set_state(if on { TaskState::Listening } else { TaskState::Idle });
-        if on { self.prewarm(); }
+        // Switching the microphone must not end a task that has just begun.
+        if on { self.set_state(TaskState::Listening); self.prewarm(); }
+        else if was == TaskState::Listening || was.terminal() { self.set_state(TaskState::Idle); }
+    }
+    pub fn listening(&self) -> bool { lock(&self.inner).listening }
+
+    /// Push-to-talk: listens while the key is down.
+    pub fn talk(self: &Arc<Self>, down: bool) {
+        if down { self.talks.fetch_add(1, SeqCst); self.set_listening(true); return; }
+        let press = self.talks.load(SeqCst);
+        if let Some(v) = self.voice() { v.end_utterance(); }
+        let rt = self.clone();
+        std::thread::spawn(move || {
+            // The last syllable is still on its way through the audio buffers.
+            std::thread::sleep(TALK_TAIL);
+            if rt.talks.load(SeqCst) == press { rt.set_listening(false); }
+        });
     }
 
     // ---- stop, pause, resume --------------------------------------------------------------------
@@ -405,16 +438,19 @@ impl Runtime {
             // Two identical readings in a row, so one unstable hypothesis cannot act.
             let stable = i.last_partial.as_ref() == Some(&r);
             i.last_partial = Some(r.clone());
-            let fresh = i.early.as_ref().is_none_or(|(u, _)| *u != utterance);
+            let fresh = i.early.as_ref().is_none_or(|(u, ..)| *u != utterance);
             match r {
                 Resolution::Act { actions, label, early: true, .. } if stable && fresh && i.settings.mode == Mode::Execute => {
-                    i.early = Some((utterance, actions.clone()));
                     Some((actions, label))
                 }
                 _ => None,
             }
         };
-        if let Some((actions, label)) = run { self.queue(actions, label, received, Origin::User); }
+        if let Some((actions, label)) = run {
+            let shown = self.say("user", text);
+            lock(&self.inner).early = Some((utterance, actions.clone(), shown));
+            self.queue(actions, label, received, Origin::User);
+        }
     }
 
     // ---- understanding ----------------------------------------------------------------------------
@@ -442,13 +478,13 @@ impl Runtime {
         let received = Instant::now();
         let text = text.trim();
         if text.is_empty() { return; }
-        let already = {
+        let (already, shown) = {
             let mut i = lock(&self.inner);
             i.last_partial = None;
-            i.early.take().filter(|(u, _)| Some(*u) == utterance).map(|(_, a)| a).unwrap_or_default()
+            i.early.take().filter(|(u, ..)| Some(*u) == utterance).map(|(_, a, id)| (a, Some(id))).unwrap_or_default()
         };
         let r = self.resolve(text, alternatives, confidence, false);
-        if !matches!(r, Resolution::Nothing) { self.say("user", text); }
+        match shown { Some(id) => self.restate(id, "user", text), None if !matches!(r, Resolution::Nothing) => { self.say("user", text); } None => {} }
         let clarify = lock(&self.inner).clarify.take();
         match r {
             Resolution::Nothing => {}

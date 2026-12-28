@@ -89,6 +89,8 @@ fn early_action_is_not_repeated_by_the_final_transcript() {
     r.rt.on_voice(VoiceEvent::Final { utterance: 1, text: "open gmail".into(), confidence: 0.9, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
     std::thread::sleep(Duration::from_millis(60));
     assert_eq!(r.acts(), 1);
+    let said: Vec<String> = lock(&r.rt.inner).messages.iter().map(|m| m.text.clone()).collect();
+    assert_eq!(said, ["open gmail"], "the request is shown once, before its step");
     // A new utterance is a new request.
     r.rt.on_voice(VoiceEvent::Final { utterance: 2, text: "open gmail".into(), confidence: 0.9, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
     until("second open", || r.acts() == 2);
@@ -116,6 +118,41 @@ fn doubtful_words_wait_for_the_second_opinion_and_run_once() {
     hear(4, "opaque gee male", 0.5, false);
     r.rt.stop();
     assert!(lock(&r.rt.inner).unsure.is_none());
+}
+
+#[test]
+fn the_talk_key_listens_only_while_it_is_held() {
+    #[derive(Default)]
+    struct Mic(Mutex<Vec<&'static str>>);
+    impl Voice for Mic {
+        fn set_listening(&self, on: bool) { lock(&self.0).push(if on { "on" } else { "off" }) }
+        fn set_busy(&self, _: bool) {}
+        fn set_vocabulary(&self, _: Vec<String>) {}
+        fn set_endpoint_hint(&self, _: bool) {}
+        fn speak(&self, _: &str) {}
+        fn stop_speaking(&self) {}
+        fn end_utterance(&self) { lock(&self.0).push("end") }
+        fn verifies_speaker(&self) -> bool { false }
+    }
+    let r = rig();
+    r.rt.save_settings(Settings { provider: "api".into(), ..r.rt.settings() }).unwrap();
+    let mic = Arc::new(Mic::default());
+    let _ = r.rt.voice.set(mic.clone());
+    r.rt.talk(true);
+    r.rt.talk(false);
+    until("microphone off", || !r.rt.listening());
+    assert_eq!(*lock(&mic.0), ["on", "end", "off"]);
+    // Pressing again within the tail keeps the microphone on.
+    r.rt.talk(true);
+    r.rt.talk(false);
+    r.rt.talk(true);
+    std::thread::sleep(TALK_TAIL * 2);
+    assert!(r.rt.listening());
+    // Releasing the key while the command it gave is starting does not cancel that command.
+    r.rt.begin("open gmail");
+    r.rt.talk(false);
+    until("microphone off", || !r.rt.listening());
+    assert_eq!(lock(&r.rt.inner).state, TaskState::Interpreting);
 }
 
 #[test]
@@ -284,6 +321,7 @@ impl Voice for Link {
     fn set_endpoint_hint(&self, c: bool) { self.0.set_endpoint_hint(c) }
     fn speak(&self, _: &str) {}
     fn stop_speaking(&self) {}
+    fn end_utterance(&self) { self.0.end_utterance() }
     fn verifies_speaker(&self) -> bool { false }
 }
 type Heard = mpsc::Receiver<VoiceEvent>;

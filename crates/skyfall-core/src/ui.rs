@@ -44,6 +44,9 @@ pub struct Settings {
     pub provider: String,
     pub shortcut: String,
     pub stop_shortcut: String,
+    pub listen_shortcut: String,
+    /// `toggle` (press to start, press to stop) or `hold` (listen while the keys are down).
+    pub listen_mode: String,
     pub voice_enabled: bool,
     pub speak_replies: bool,
     pub screen_capture: bool,
@@ -59,7 +62,7 @@ impl Default for Settings {
         let private = ["1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "protonpass"].map(String::from).to_vec();
         Self {
             theme: "system".into(), mode: Mode::Execute, model: "claude-opus-5-6".into(), provider: "claude_code".into(),
-            shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(),
+            shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),
             voice_enabled: true, speak_replies: true, screen_capture: true, listen_on_open: true,
             voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private,
         }

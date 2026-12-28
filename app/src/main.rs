@@ -12,7 +12,7 @@ use skyfall_core::{Desktop, VoiceEvent};
 use skyfall_voice::VoiceEngine;
 use skyfall_win::{WinDesktop, hotkeys::StopThread};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}, mpsc};
 use tauri::{Emitter, Manager};
 
 pub struct App {
@@ -21,7 +21,14 @@ pub struct App {
     pub voice_status: Arc<Mutex<serde_json::Value>>,
     pub stop: Mutex<Option<StopThread>>,
     /// The bar has been given its first position; after that the user's own placement is kept.
-    pub placed: std::sync::atomic::AtomicBool,
+    pub placed: AtomicBool,
+    /// The listening shortcut brought the bar up, so it goes away again by itself.
+    pub summoned: AtomicBool,
+    pub shown: AtomicBool,
+    /// The tray icon is showing that the microphone is on.
+    pub lit: AtomicBool,
+    /// Counts state changes, so the bar only hides after a quiet moment.
+    pub changes: AtomicU64,
 }
 
 struct VoiceLink(Arc<VoiceEngine>);
@@ -32,6 +39,7 @@ impl Voice for VoiceLink {
     fn set_endpoint_hint(&self, complete: bool) { self.0.set_endpoint_hint(complete) }
     fn speak(&self, text: &str) { self.0.speak(text) }
     fn stop_speaking(&self) { self.0.stop_speaking() }
+    fn end_utterance(&self) { self.0.end_utterance() }
     fn verifies_speaker(&self) -> bool { self.0.verifies_speaker() }
 }
 
@@ -50,11 +58,16 @@ fn main() {
             commands::open_settings, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
             commands::enroll_voice, commands::delete_voice, commands::voice_enrolled, commands::set_api_key, commands::has_api_key, commands::clear_api_key,
-            commands::claude_sign_in,
+            commands::claude_sign_in, commands::check_shortcut, commands::shortcut_status, commands::recent_tasks, commands::new_conversation,
         ])
         .on_window_event(|w, e| {
             // Closing the bar hides it; the tray keeps Skyfall running.
-            if w.label() == "bar" && let tauri::WindowEvent::CloseRequested { api, .. } = e { api.prevent_close(); shell::hide_bar(w.app_handle()); }
+            if w.label() != "bar" { return; }
+            match e {
+                tauri::WindowEvent::CloseRequested { api, .. } => { api.prevent_close(); shell::hide_bar(w.app_handle()); }
+                tauri::WindowEvent::Focused(true) => w.state::<App>().summoned.store(false, Relaxed),
+                _ => {}
+            }
         })
         .build(tauri::generate_context!())
         .map(|app| app.run(|_, e| if let tauri::RunEvent::ExitRequested { api, code: None, .. } = e { api.prevent_exit() }));
@@ -89,7 +102,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     let r2 = rt.clone();
     desktop.on_apps_changed(move || r2.refresh_brain());
 
-    let state = App { rt: rt.clone(), voice: Arc::default(), voice_status: Arc::new(Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null}))), stop: Mutex::new(None), placed: Default::default() };
+    let state = App { rt: rt.clone(), voice: Arc::default(), voice_status: Arc::new(Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null}))), stop: Mutex::new(None), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default() };
     let (slot, status) = (state.voice.clone(), state.voice_status.clone());
     app.manage(state);
     if let Some(n) = rt.store.notice() { rt.say("notice", &n); }

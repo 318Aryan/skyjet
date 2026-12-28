@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { accelerator, armed, initial, reduce, summary, swell, target, toCss, visible } from './logic'
+import { accelerator, armed, initial, reduce, summary, swell, target, toCss, turns, visible } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null, tier: 1 } as const
@@ -58,6 +58,13 @@ test('shortcut capture', () => {
 
 test('metric targets', () => {
   expect(['shortcut_to_bar', 'first_partial', 'intent', 'dispatch', 'stop', 'other'].map(target)).toEqual([50, 300, 100, 100, 100, null])
+})
+
+test('each request keeps its own steps and replies in order', () => {
+  const m = (id: number, role: 'user' | 'assistant' | 'notice') => ({ id, role, text: `${id}` })
+  const st = (id: number) => ({ id, label: '', status: 'done' as const, detail: null, ms: 1, tier: 1 })
+  const t = turns([m(1, 'notice'), m(2, 'user'), m(5, 'assistant'), m(7, 'user')], [st(3), st(4), st(6), st(8)])
+  expect(t.map((x) => [x.ask, x.items.map((i) => ('steps' in i ? i.steps.map((y) => y.id) : i.message.id))])).toEqual([[null, [1]], ['2', [[3, 4], 5, [6]]], ['7', [[8]]]])
 })
 
 test('the folded activity row never hides a problem', () => {

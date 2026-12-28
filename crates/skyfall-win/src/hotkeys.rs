@@ -5,7 +5,7 @@ use std::{panic::{AssertUnwindSafe, catch_unwind}, sync::mpsc::{Receiver, Sender
 use windows::Win32::{
     Foundation::{LPARAM, WPARAM},
     System::Threading::{GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL},
-    UI::{Input::KeyboardAndMouse::{MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey}, WindowsAndMessaging::*},
+    UI::{Input::KeyboardAndMouse::{MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey}, WindowsAndMessaging::*},
 };
 
 /// Dropping it unregisters the shortcut.
@@ -26,6 +26,20 @@ impl Drop for StopThread {
         let _ = unsafe { PostThreadMessageW(self.thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
         if let Some(h) = self.handle.take() { let _ = h.join(); }
     }
+}
+
+/// Do two shortcuts use the same keys, however they are written?
+pub fn same_keys(a: &str, b: &str) -> bool {
+    matches!((parse_shortcut(a), parse_shortcut(b)), (Ok(a), Ok(b)) if (a.0.0, a.1) == (b.0.0, b.1))
+}
+
+/// Why these keys must not become a global shortcut even when Windows would allow it.
+pub fn unsuitable(keys: &str) -> Option<String> {
+    let (mods, vk) = match parse_shortcut(keys) { Ok(k) => k, Err(e) => return Some(e.to_string()) };
+    const WINDOWS: [&str; 8] = ["Alt+Tab", "Alt+Escape", "Alt+F4", "Alt+Space", "Ctrl+Escape", "Ctrl+Shift+Escape", "Ctrl+Alt+Delete", "Super+L"];
+    if WINDOWS.iter().any(|w| same_keys(w, keys)) { return Some(format!("{keys} belongs to Windows")); }
+    let typed = (0x30..=0x5A).contains(&vk);
+    (typed && mods == MOD_CONTROL).then(|| format!("{keys} is used inside many apps and would stop working there. Add Alt or Shift"))
 }
 
 type Combo = (i32, u32, u32);
@@ -70,4 +84,16 @@ pub fn spawn_stop_thread(shortcut: &str, on_stop: impl Fn() + Send + 'static) ->
     })?;
     let thread = started.recv()??;
     Ok(StopThread { thread, jobs, handle: Some(handle) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn conflicts_are_found_however_they_are_written() {
+        assert!(same_keys("Ctrl+Alt+S", "alt+ctrl+s"));
+        assert!(!same_keys("Ctrl+Alt+S", "Ctrl+S"));
+        for taken in ["Alt+F4", "Super+L", "Ctrl+Alt+Delete", "Ctrl+S", "Ctrl+C", "S", "Ctrl+Alt"] { assert!(unsuitable(taken).is_some(), "{taken}"); }
+        for fine in ["Ctrl+Alt+S", "Ctrl+Alt+Space", "Ctrl+Alt+Backspace", "Ctrl+Shift+Space", "F9", "Super+Shift+J"] { assert_eq!(unsuitable(fine), None, "{fine}"); }
+    }
 }

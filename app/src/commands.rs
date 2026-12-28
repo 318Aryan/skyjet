@@ -15,6 +15,7 @@ fn e(x: impl std::fmt::Display) -> String { format!("{x:#}") }
 pub fn control(a: State<App>, op: String) {
     match op.as_str() { "pause" => a.rt.pause(), "resume" => a.rt.resume(), _ => a.rt.stop() }
 }
+#[tauri::command(async)] pub fn new_conversation(a: State<App>) -> R<()> { a.rt.new_conversation().map_err(e) }
 #[tauri::command] pub fn approve(a: State<App>, id: u64, allow: bool) { a.rt.answer(id, allow) }
 #[tauri::command] pub fn set_bar_size(app: AppHandle, width: u32, height: u32) -> R<()> { shell::set_bar_size(&app, width, height).map_err(e) }
 #[tauri::command] pub fn hide_bar(app: AppHandle) { shell::hide_bar(&app) }
@@ -26,8 +27,21 @@ pub fn save_settings(app: AppHandle, a: State<App>, settings: Settings) -> R<()>
     // Register new shortcuts first: a shortcut that cannot be claimed must not be saved.
     shell::apply_shortcuts(&app, &old, &settings).map_err(e)?;
     a.rt.save_settings(settings.clone()).map_err(e)?;
+    if old.theme != settings.theme { shell::set_theme(&app, &settings.theme); }
     if old.voice != settings.voice && let Some(v) = a.voice.get() { v.configure(settings.voice.clone()); }
     Ok(())
+}
+
+/// Says why a shortcut cannot be used, before anything is changed.
+#[tauri::command(async)]
+pub fn check_shortcut(app: AppHandle, a: State<App>, which: String, keys: String) -> R<()> { shell::check_shortcut(&app, &a.rt.settings(), &which, &keys).map_err(e) }
+#[tauri::command(async)] pub fn shortcut_status(app: AppHandle) -> Value { shell::shortcut_status(&app) }
+/// The latest different requests, newest first.
+#[tauri::command(async)]
+pub fn recent_tasks(a: State<App>) -> R<Vec<String>> {
+    let mut seen: Vec<String> = vec![];
+    for t in a.rt.store.tasks(40).map_err(e)? { if seen.len() < 4 && t.text.chars().count() <= 80 && !seen.contains(&t.text) { seen.push(t.text); } }
+    Ok(seen)
 }
 
 const KINDS: [&str; 6] = ["alias", "website", "vocabulary", "preference", "correction", "workflow"];
@@ -70,7 +84,7 @@ pub fn diagnostics(a: State<App>) -> Value {
         "metrics": a.rt.metrics.summary(), "cpu_percent": cpu, "memory_mb": mem,
         "voice": *a.voice_status.lock().unwrap_or_else(|p| p.into_inner()),
         "claude": {"found": claude.is_ok(), "version": claude.as_ref().ok(), "error": claude.as_ref().err().map(e)},
-        "stop_shortcut_ok": shell::stop_ok(&a), "monitors": a.rt.desktop.monitors(),
+        "monitors": a.rt.desktop.monitors(),
     })
 }
 

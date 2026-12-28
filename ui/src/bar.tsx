@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
-import { call, type Approval, type Step, type TaskState } from './ipc'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { call, type Approval, type Settings, type Step, type TaskState } from './ipc'
 import { Horizon } from './horizon'
-import { armed, ms, summary } from './logic'
-import { Icon, ModelPicker, MODES, Segment, STATUS, useSkyfall, type Run } from './shared'
+import { armed, ms, summary, turns, type Turn } from './logic'
+import { Icon, Keys, ModelPicker, ModePicker, STATUS, useSkyfall, type Run } from './shared'
 
 const LABEL: Record<TaskState, string> = {
   idle: 'Ready', listening: 'Listening', interpreting: 'Understanding', preparing: 'Preparing', executing: 'Working', paused: 'Paused',
@@ -10,11 +10,11 @@ const LABEL: Record<TaskState, string> = {
 }
 const RESTING: TaskState[] = ['idle', 'listening', 'completed', 'failed', 'cancelled']
 const EXAMPLES = ['Open Calculator', 'What is on my screen?', 'Turn the volume down']
-const WIDTH = 592, BAR = 56, MARGIN = 16, MOVE_MS = 260
+const WIDTH = 632, BAR = 56, MARGIN = 16, MOVE_MS = 260
 
 export function Bar() {
   const [open, setOpen] = useState(false)
-  const { s, save, run, error, setError } = useSkyfall((e) => {
+  const { s, save, run, reload, error, setError } = useSkyfall((e) => {
     if (e.type === 'approval' || e.type === 'clarify' || (e.type === 'message' && e.role !== 'user')) setOpen(true)
   })
   const [text, setText] = useState('')
@@ -55,9 +55,10 @@ export function Bar() {
   }
   const control = (op: 'pause' | 'resume' | 'stop') => run(call('control', { op }))
 
+  const talk = useMemo(() => turns(s.messages, s.steps), [s.messages, s.steps])
   const step = s.steps.at(-1)
   const status = s.speaking ? 'Speaking' : LABEL[s.state]
-  const doing = busy ? (s.state === 'executing' && step?.status === 'running' ? step.label : status) : ended ? (s.state === 'completed' && step ? step.label : status) : ''
+  const doing = busy ? (s.state === 'executing' && step?.status === 'running' ? step.label : status) : ended ? (ended === 'completed' && step ? step.label : LABEL[ended]) : ''
   const micOff = settings?.voice_enabled === false
 
   return (
@@ -69,9 +70,9 @@ export function Bar() {
           onClick={() => run(call('set_listening', { on: !s.listening }))}><Icon name="mic" /></button>
         <form className="command" onSubmit={(e) => { e.preventDefault(); submit(text) }}>
           <input ref={input} type="text" value={text} aria-label="Tell Skyfall what to do" autoComplete="off" maxLength={8000}
-            placeholder={s.partial || doing ? '' : s.listening ? 'Listening' : 'Tell Skyfall what to do'} onChange={(e) => setText(e.target.value)} />
+            placeholder={(s.partial && !open) || doing ? '' : s.listening ? 'Listening' : 'Tell Skyfall what to do'} onChange={(e) => setText(e.target.value)} />
           <div className="live" hidden={!!text}>
-            {s.partial ? <Words text={s.partial} /> : doing && <span key={doing} className="doing" data-state={s.state}>{!busy && s.state === 'completed' && <Icon name="check" />}{doing}</span>}
+            {s.partial && !open ? <Words text={s.partial} /> : doing && <span key={doing} className="doing" data-state={busy ? s.state : ended}>{!busy && ended === 'completed' && <Icon name="check" />}{doing}</span>}
           </div>
         </form>
         <span className="sr" role="status">{status}</span>
@@ -80,20 +81,16 @@ export function Bar() {
           : <button className="tool" aria-label="Pause" title="Pause" onClick={() => control('pause')}><Icon name="pause" /></button>)}
         {(busy || s.speaking) && <button className="round stop" aria-label="Stop" title={`Stop (${settings?.stop_shortcut ?? ''})`} onClick={() => control('stop')}><i /></button>}
         <button className="tool more" aria-expanded={open} aria-controls="sheet" aria-label="Details" title={open ? 'Close details' : 'Open details'} onClick={() => setOpen(!open)}><Icon name="down" /></button>
-        <Horizon state={s.state} listening={s.listening} theme={settings?.theme} />
+        <Horizon state={busy ? s.state : (ended ?? s.state)} listening={s.listening} theme={settings?.theme} />
       </header>
 
       <div id="sheet" ref={sheet} className="sheet" inert={!open}>
         {error && <p className="error" role="alert"><span>{error}</span><button className="quiet" aria-label="Dismiss" onClick={() => setError('')}><Icon name="close" /></button></p>}
         {approval && <ApprovalCard key={approval.id} approval={approval} answer={answer} />}
-        <Scroll className="talk" label="Conversation" dep={[s.messages, clarify, open]} busy={busy}>
-          {!s.messages.length && !clarify && !approval && (
-            <div className="start">
-              <p>Say it, or type it. For example:</p>
-              {EXAMPLES.map((x) => <button key={x} onClick={() => submit(x)}>{x}</button>)}
-            </div>
-          )}
-          {s.messages.map((m) => <p key={m.id} className={m.role}><span className="sr">{m.role === 'user' ? 'You: ' : m.role === 'notice' ? 'Notice: ' : 'Skyfall: '}</span>{m.text}</p>)}
+        <Scroll className="talk" label="Conversation" dep={[s.messages, s.steps, s.partial, clarify, open]} busy={busy}>
+          {!talk.length && !s.partial && !clarify && !approval && <Start settings={settings} submit={submit} />}
+          {talk.map((t, i) => <Request key={t.id} turn={t} live={busy && i === talk.length - 1 ? status : ''} save={s.state === 'completed' && i === talk.length - 1 ? (name) => run(call('save_workflow', { name })) : undefined} />)}
+          {s.partial && <article className="turn"><h2 className="forming"><Words text={s.partial} /></h2></article>}
           {clarify && (
             <div className="clarify" role="group" aria-label={clarify.question}>
               <p>{clarify.question}</p>
@@ -101,11 +98,11 @@ export function Bar() {
             </div>
           )}
         </Scroll>
-        {s.steps.length > 0 && <Activity steps={s.steps} save={s.state === 'completed' ? (name) => run(call('save_workflow', { name })) : undefined} />}
         <footer className="foot">
-          {settings && <Segment label="Mode" value={settings.mode} options={MODES} onChange={(mode) => save({ mode })} />}
+          {settings && <ModePicker value={settings.mode} onChange={(mode) => save({ mode })} />}
           {settings && <ModelPicker value={settings.model} onChange={(model) => save({ model })} />}
           <span className="spacer" />
+          {talk.length > 0 && <button className="tool" aria-label="New conversation" title="New conversation" disabled={busy} onClick={async () => { if (await run(call('new_conversation'))) reload() }}><Icon name="fresh" /></button>}
           <button className="tool" aria-label="Settings" title="Settings" onClick={() => run(call('open_settings'))}><Icon name="settings" /></button>
           <button className="tool" aria-label="Hide Skyfall" title="Hide Skyfall" onClick={() => run(call('hide_bar'))}><Icon name="close" /></button>
         </footer>
@@ -134,31 +131,67 @@ function useSheet(sheet: React.RefObject<HTMLDivElement | null>, open: boolean, 
   return tall
 }
 
-/** True for a moment after a task ends, so the bar can say so and then go quiet. */
+/** How the last task ended, for a moment, so the bar can say so and then go quiet. The runtime itself moves on sooner. */
 function useBriefly(state: TaskState) {
-  const [on, setOn] = useState(false)
+  const [end, setEnd] = useState<TaskState | null>(null)
   useEffect(() => {
-    const over = state === 'completed' || state === 'failed' || state === 'cancelled'
-    setOn(over)
-    if (!over) return
-    const t = setTimeout(() => setOn(false), 2600)
-    return () => clearTimeout(t)
+    if (!RESTING.includes(state)) setEnd(null)
+    else if (state === 'completed' || state === 'failed' || state === 'cancelled') setEnd(state)
   }, [state])
-  return on
+  useEffect(() => {
+    if (!end) return
+    const t = setTimeout(() => setEnd(null), 2600)
+    return () => clearTimeout(t)
+  }, [end])
+  return end
 }
 
 /** Words keep their place as the transcript is revised, so only new ones fade in. */
 const Words = ({ text }: { text: string }) => <span className="words">{text.split(/\s+/).map((w, i) => <span key={i}>{w} </span>)}</span>
 
-function Activity({ steps, save }: { steps: Step[]; save?: (name: string) => Promise<boolean> }) {
-  const [open, setOpen] = useState(false)
+function Start({ settings, submit }: { settings: Settings | null; submit: (t: string) => void }) {
+  const [recent, setRecent] = useState<string[]>([])
+  useEffect(() => { call('recent_tasks').then(setRecent, () => {}) }, [])
   return (
-    <section className="work" aria-label="Actions">
-      <button className="fold" aria-expanded={open} aria-controls="steps" onClick={() => setOpen(!open)}><span>{summary(steps)}</span><Icon name="down" /></button>
-      {open && <div id="steps">
-        <Scroll className="steps" label="Action timeline" dep={[steps]}><ol>{steps.map((x) => <StepRow key={x.id} step={x} />)}</ol></Scroll>
-        {save && <SaveWorkflow save={save} />}
-      </div>}
+    <div className="start">
+      <h2>What should I do?</h2>
+      <ul>{(recent.length ? recent : EXAMPLES).map((x) => <li key={x}><button onClick={() => submit(x)}><Icon name={recent.length ? 'history' : 'play'} />{x}</button></li>)}</ul>
+      {settings?.voice_enabled && <p>{settings.listen_mode === 'hold' ? 'Hold' : 'Press'} <Keys keys={settings.listen_shortcut} /> to talk from any app.</p>}
+    </div>
+  )
+}
+
+/** One request with everything that followed from it. */
+function Request({ turn, live, save }: { turn: Turn; live: string; save?: (name: string) => Promise<boolean> }) {
+  const lastSteps = turn.items.findLast((x) => 'steps' in x)
+  return (
+    <article className="turn">
+      {turn.ask && <h2><span className="sr">You: </span>{turn.ask}</h2>}
+      {turn.items.map((x) => 'steps' in x
+        ? <Steps key={x.id} steps={x.steps} live={!!live && x === lastSteps} save={x === lastSteps ? save : undefined} />
+        : <p key={x.id} className={x.message.role}><span className="sr">{x.message.role === 'notice' ? 'Notice: ' : 'Skyfall: '}</span>{x.message.role === 'notice' && <Icon name="info" />}<span>{x.message.text}</span></p>)}
+      {live && <p className="live-row"><span className="beat" aria-hidden="true" />{live}<Elapsed /></p>}
+    </article>
+  )
+}
+
+/** Seconds since this row appeared. Hidden from screen readers, which would read every tick. */
+function Elapsed() {
+  const [n, setN] = useState(0)
+  useEffect(() => { const t = setInterval(() => setN((x) => x + 1), 1000); return () => clearInterval(t) }, [])
+  return n > 1 && <span className="ms" aria-hidden="true">{n} s</span>
+}
+
+/** Open while it is happening, one line afterwards. */
+function Steps({ steps, live, save }: { steps: Step[]; live: boolean; save?: (name: string) => Promise<boolean> }) {
+  const [chosen, setChosen] = useState<boolean | null>(null)
+  const open = chosen ?? live
+  if (steps.length === 1 && !save) return <ol className="steps"><StepRow step={steps[0]!} /></ol>
+  return (
+    <section aria-label="Actions">
+      <button className="fold" aria-expanded={open} onClick={() => setChosen(!open)}><Icon name="down" />{summary(steps)}</button>
+      {open && <ol className="steps">{steps.map((x) => <StepRow key={x.id} step={x} />)}</ol>}
+      {open && save && <SaveWorkflow save={save} />}
     </section>
   )
 }

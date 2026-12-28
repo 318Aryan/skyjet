@@ -87,6 +87,24 @@ export const target = (metric: string) => TARGETS.find(([re]) => re.test(metric)
 /** Follows the voice: up within a couple of frames, down slowly enough to look like one movement. */
 export const swell = (now: number, heard: number, dt: number) => now + (Math.min(1, heard) - now) * (1 - Math.exp(-dt / (heard > now ? 35 : 180)))
 
+export type Item = { id: number } & ({ message: Message } | { steps: Step[] })
+export type Turn = { id: number; ask: string | null; items: Item[] }
+
+/** The conversation as requests, each with its steps and replies in the order they happened. Ids share one counter. */
+export function turns(messages: Message[], steps: Step[]): Turn[] {
+  const out: Turn[] = []
+  for (const x of [...messages, ...steps].sort((a, b) => a.id - b.id)) {
+    if ('role' in x && x.role === 'user') { out.push({ id: x.id, ask: x.text, items: [] }); continue }
+    if (!out.length) out.push({ id: x.id, ask: null, items: [] })
+    const items = out.at(-1)!.items
+    const last = items.at(-1)
+    if ('role' in x) items.push({ id: x.id, message: x })
+    else if (last && 'steps' in last) last.steps.push(x)
+    else items.push({ id: x.id, steps: [x] })
+  }
+  return out
+}
+
 /** One line for the folded activity row. */
 export function summary(steps: Step[]): string {
   const count = (...of: Step['status'][]) => steps.filter((s) => of.includes(s.status)).length

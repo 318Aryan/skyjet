@@ -45,19 +45,31 @@ export function useSkyfall(onEvent?: (e: UiEvent) => void) {
     dispatch({ type: 'settings', settings: next })
     if (!(await run(call('save_settings', { settings: next })))) dispatch({ type: 'settings', settings: old })
   }
-  return { s, save, run, error, setError }
+  const reload = () => run(call('snapshot').then((snapshot) => dispatch({ type: 'snapshot', snapshot })))
+  return { s, save, run, reload, error, setError }
 }
 
 export type Run = ReturnType<typeof useSkyfall>['run']
 
 /** Glyphs from Segoe Fluent Icons, which ships with Windows 11. */
 const GLYPHS = {
-  mic: '\ue720', pause: '\ue769', play: '\ue768', stop: '\ue71a', down: '\ue70d', check: '\ue73e', settings: '\ue713', close: '\ue711', remove: '\ue74d',
+  mic: '\ue720', pause: '\ue769', play: '\ue768', stop: '\ue71a', down: '\ue70d', check: '\ue73e', history: '\ue81c', fresh: '\ue710', info: '\ue946', keyboard: '\ue765', lock: '\ue72e', memory: '\ue8f1', pulse: '\ue9d9', warning: '\ue7ba', settings: '\ue713', close: '\ue711', remove: '\ue74d',
 }
 export const Icon = ({ name }: { name: keyof typeof GLYPHS }) => <span className="icon" aria-hidden="true">{GLYPHS[name]}</span>
 
 export const STATUS: Record<StepStatus, string> = {
   running: 'Running', done: 'Done', unverified: 'Not confirmed', failed: 'Failed', denied: 'Denied', cancelled: 'Stopped',
+}
+export const Keys = ({ keys }: { keys: string }) => <span className="combo">{keys.replace('Super', 'Win').split('+').map((k) => <kbd key={k}>{k}</kbd>)}</span>
+
+const MEANING: Record<Mode, string> = { ask: 'Answers, never acts', guide: 'Points at the screen, you click', execute: 'Does it for you', workflow: 'Repeats steps you saved' }
+export function ModePicker({ value, onChange }: { value: Mode; onChange: (m: Mode) => void }) {
+  return (
+    <select aria-label="Mode" value={value} onChange={(e) => onChange(e.target.value as Mode)}>
+      <button>{MODES.find(([m]) => m === value)?.[1]}</button>
+      {MODES.map(([m, name]) => <option key={m} value={m}><span className="pick">{name}</span><small> {MEANING[m]}</small></option>)}
+    </select>
+  )
 }
 export const MODES: [Mode, string][] = [['ask', 'Ask'], ['guide', 'Guide'], ['execute', 'Execute'], ['workflow', 'Workflow']]
 
