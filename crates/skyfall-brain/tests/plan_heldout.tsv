@@ -1,0 +1,151 @@
+# category<TAB>expected<TAB>transcript. Blind held-out plans: commands joined by ";", ";>" = the rest goes to the assistant, "-" = nothing local, "|" = whole alternatives.
+multi	url:youtube.com;url:youtube.com/results?search_query=lo-fi+beats+for+studying|url:youtube.com/results?search_query=lo-fi+beats+for+studying	Open YouTube and search for lo-fi beats for studying.
+multi	app:notepad;type:buy milk and eggs	open notepad and type buy milk and eggs
+multi	app:spotify;media:play	Open Spotify and hit play.
+multi	vol:set:40;media:next	set the volume to 40 and skip to the next song
+multi	left:fg;right:notepad	Put Chrome on the left and Notepad on the right.
+multi	min:fg;focus:code	minimize this and switch to vs code
+multi	key:ctrl+t;url:reddit.com|url:reddit.com	Open a new tab and go to Reddit.
+multi	url:github.com;url:mail.google.com	open github and gmail
+multi	app:slack;app:microsoft teams;url:mail.google.com	Open Slack, Teams and Gmail.
+multi	app:calculator;left:fg	open calculator then snap it to the left
+multi	close:slack;close:spotify	Close Slack and Spotify.
+multi	app:google chrome;url:google.com/search?q=cheap+flights+to+Goa|url:google.com/search?q=cheap+flights+to+Goa	Open Chrome and search for cheap flights to Goa.
+multi	key:ctrl+c;focus:notepad;key:ctrl+v	copy this switch to notepad and paste it
+multi	media:pause;min:fg	Pause the video and minimize Chrome.
+multi	path:downloads;max:fg	Open my Downloads folder and maximize it.
+multi	key:ctrl+w;key:ctrl+tab	close this tab and go to the next one
+multi	url:amazon.com;url:amazon.com/s?k=wireless+mouse|url:amazon.com/s?k=wireless+mouse	go to amazon after that search for wireless mouse
+multi	scroll:down;key:ctrl+plus	scroll down a bit and zoom in
+multi	app:obs studio;app:discord;vol:set:20	Launch OBS, open Discord, and turn the volume down to 20.
+filler	app:spotify	um can you like open spotify
+filler	app:notepad	Uh, hey, could you please open Notepad for me?
+filler	vol:down	okay so can you just turn the volume down a little bit
+filler	url:youtube.com	Open, um, open YouTube.
+filler	-	Open Chrome, no, Firefox.
+filler	app:microsoft edge	Open Chrome, no wait, open Edge.
+filler	vol:set:50	set volume to 30 no sorry 50
+filler	key:ctrl+t	I'd like you to, you know, open a new tab.
+filler	media:pause	can you can you pause the music please
+filler	url:google.com/search?q=best+laptops+under+50000	hmm okay so google best laptops under 50000
+filler	focus:slack	Would you mind switching to Slack real quick?
+filler	app:calculator	I kind of need the calculator, could you bring it up?
+filler	min:fg	uh just minimize this window please
+filler	scroll:down	Yeah, so, um, scroll down a little.
+filler	app:visual studio code	open v open vs code
+filler	app:discord;vol:mute	um open discord and uh mute the volume
+filler	left:fg	Move this window to the right, I mean the left.
+filler	url:netflix.com	hey so i was thinking maybe you could open netflix
+cutoff	app:notepad	pen notepad
+cutoff	url:youtube.com|-	en YouTube.
+cutoff	app:spotify	open spoti
+cutoff	-	open the
+cutoff	-	and then
+cutoff	vol:up|-	volume u
+cutoff	-	Set the volume to
+cutoff	scroll:down	croll down
+cutoff	key:ctrl+t|-	new ta
+cutoff	url:youtube.com;url:youtube.com/results?search_query=arijit+singh|url:youtube.com/results?search_query=arijit+singh|-	tube and search for arijit singh
+cutoff	app:calculator	Open calcul
+cutoff	app:google chrome;>|app:google chrome|-	Open Chrome and
+cutoff	app:notepad;>|app:notepad|-	open notepad and type
+cutoff	min:slack|-	mize Slack.
+cutoff	media:pause	ause the music
+cutoff	key:ctrl+w|-	lose this tab
+cutoff	app:whatsapp	Open WhatsA
+cutoff	url:mail.google.com	go to gmai
+cutoff	focus:excel	itch to Excel.
+misheard	url:youtube.com	open you tube
+misheard	app:notepad	Open no pad.
+misheard	app:spotify	open spot if i
+misheard	app:slack|-	Open slag.
+misheard	app:visual studio code	open we s code
+misheard	app:visual studio code	Open VS Coat.
+misheard	url:mail.google.com	open g male
+misheard	app:google chrome	lunch chrome
+misheard	app:figma|-	Open sigma.
+misheard	app:discord	open this cord
+misheard	app:whatsapp	Open what's up.
+misheard	url:chatgpt.com	open chat gbt
+misheard	url:github.com	open get hub
+misheard	vol:up|-	increase the wall um
+misheard	min:fg|-	mini mice this window
+misheard	key:ctrl+t	open a new tap
+misheard	scroll:down|-	school down
+misheard	app:microsoft excel	open x l
+misheard	media:pause	Paws the music.
+hinglish	app:google chrome	chrome kholo
+hinglish	url:youtube.com	YouTube khol do.
+hinglish	vol:up	awaaz badhao
+hinglish	vol:down	volume thoda kam karo
+hinglish	media:pause	gaana roko
+hinglish	media:next	Agla gaana chalao.
+hinglish	close:slack	slack band kar do
+hinglish	min:fg	isko minimize karo
+hinglish	scroll:down	thoda neeche scroll karo
+hinglish	key:ctrl+w	ye tab band karo
+hinglish	key:ctrl+t	ek naya tab kholo
+hinglish	app:notepad;type:hello	notepad kholo aur hello type karo
+hinglish	app:spotify;media:play	Spotify kholo aur gaana chalao.
+hinglish	url:youtube.com/results?search_query=arijit+singh+ke+gaane	youtube pe arijit singh ke gaane search karo
+hinglish	url:google.com/search?q=weather+in+delhi	google pe weather in delhi search karo
+hinglish	vol:set:30	volume 30 kar do
+hinglish	url:mail.google.com;app:calculator	Gmail kholo phir calculator bhi khol do.
+hinglish	-	abhi chrome mat kholo
+hinglish	url:mail.google.com;>	gmail kholo aur rahul ko mail likho
+single	url:google.com/maps/search/?api=1&query=coffee+shops+near+me	find coffee shops near me on google maps
+single	url:en.wikipedia.org/w/index.php?search=Alan+Turing	Look up Alan Turing on Wikipedia.
+single	url:flipkart.com/search?q=running+shoes	search flipkart for running shoes
+single	url:reddit.com/search/?q=mechanical+keyboards	Search Reddit for mechanical keyboards.
+single	url:x.com	take me to twitter
+single	key:ctrl+shift+t	Bring back the tab I just closed.
+single	key:ctrl+3	go to the third tab
+single	key:f5	Reload this page.
+single	key:alt+left	go back a page
+single	key:ctrl+minus	zoom out a bit
+single	key:ctrl+0	Set the zoom back to normal.
+single	key:ctrl+end	scroll all the way to the bottom
+single	scroll:up	scroll up a little
+single	media:previous	Go back to the previous track.
+single	previous	go back to the last window i was in
+single	key:win+d	show me the desktop
+single	key:win+printscreen	Take a screenshot.
+single	right:code	snap vs code to the right
+single	max:fg	Make this window fill the screen.
+mixed	url:mail.google.com;>	Open Gmail and write a mail to Sam.
+mixed	app:slack;>	open slack and tell rahul i'm running ten minutes late
+mixed	app:whatsapp;>	Open WhatsApp and message Priya that I've reached.
+mixed	app:microsoft word;>	open word and write a one page leave application
+mixed	url:youtube.com;>	Open YouTube and summarise the first video on my homepage.
+mixed	app:microsoft excel;>	open excel and make a table of my monthly expenses
+mixed	url:github.com;>	go to github and check if there are any new issues on my repo
+mixed	app:notepad;>	Open Notepad and write a short poem about the monsoon.
+mixed	media:pause;>	pause the music and tell me what this song is about
+mixed	app:visual studio code;>	open vs code and fix the failing test
+mixed	url:calendar.google.com;>	Open Google Calendar and schedule a call with Sam for tomorrow at 4.
+mixed	vol:mute;>	mute the volume and join my next meeting
+mixed	min:fg;>	Minimize this and then read me my latest email.
+mixed	url:linkedin.com;>	open linkedin and reply to priya's message
+mixed	path:downloads;>	open downloads and rename the latest pdf to invoice
+mixed	url:chatgpt.com;>	Open ChatGPT and ask it to explain recursion with an example.
+mixed	app:spotify;>	open spotify and make a playlist of sad hindi songs
+mixed	focus:excel;>	Switch to Excel and add up the numbers in column B.
+negative	-	don't open chrome
+negative	-	Do not close this window.
+negative	-	should i open a new tab for this
+negative	-	How do I take a screenshot on Windows?
+negative	-	If the download finishes, open the folder.
+negative	-	rahul said he'd open slack later
+negative	-	I opened YouTube yesterday and it was really slow.
+negative	-	hey sam can you close the door
+negative	-	delete all the files in downloads
+negative	-	Send the email to Priya.
+negative	-	order the wireless mouse on amazon
+negative	-	What's the volume set to right now?
+negative	-	when the meeting ends unmute the volume
+negative	-	Tell Rahul to open the budget file in Excel.
+negative	-	i was about to close the tab when it crashed
+negative	-	Buy two tickets for the nine o'clock show.
+negative	-	why does spotify keep pausing
+negative	-	no no leave the volume where it is
+negative	-	You don't need to open Notepad anymore.

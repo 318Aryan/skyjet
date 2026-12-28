@@ -1,5 +1,6 @@
 //! WASAPI in shared, event-driven mode. Windows converts to and from the device format, so everything here is mono.
 use anyhow::{Context, Result, bail};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::{collections::VecDeque, time::{Duration, Instant}};
 use wasapi::*;
 
@@ -75,7 +76,7 @@ impl Player {
         Ok(Self { client, out, ready })
     }
     /// Returns early, with the sound already cut, once `keep` is false.
-    pub fn play(&self, mut pcm: &[u8], keep: impl Fn() -> bool) -> Result<()> {
+    pub fn play(&self, mut pcm: &[u8], keep: impl Fn() -> bool, quiet: &AtomicBool) -> Result<()> {
         while keep() && !pcm.is_empty() {
             let n = (self.client.get_available_space_in_frames()? as usize).min(pcm.len() / 2);
             if n == 0 {
@@ -84,7 +85,8 @@ impl Player {
                 continue;
             }
             let (now, later) = pcm.split_at(n * 2);
-            self.out.write_to_device(n, now, None)?;
+            if quiet.load(Relaxed) { self.out.write_to_device(n, &now.as_chunks().0.iter().flat_map(|s| (i16::from_le_bytes(*s) / 4).to_le_bytes()).collect::<Vec<_>>(), None)? }
+            else { self.out.write_to_device(n, now, None)? }
             pcm = later;
         }
         if !keep() { self.client.stop_stream()? }

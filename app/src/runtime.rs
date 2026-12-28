@@ -558,6 +558,17 @@ impl Runtime {
         if matches!(r, Resolution::Nothing) { return; }
         self.stop_pointing();
         let clarify = { let mut i = lock(&self.inner); i.by_voice = utterance.is_some(); i.clarify.take() };
+        let plan = match &r {
+            Resolution::Act { .. } | Resolution::Escalate { .. } if clarify.is_none() && self.settings().mode == Mode::Execute => self.plan(text, confidence, false),
+            _ => Plan::default(),
+        };
+        if !plan.commands.is_empty() {
+            let known: Vec<String> = plan.commands.iter().map(|c| c.label.clone()).collect();
+            for c in pending(plan.commands, &ran) { self.queue(c.actions, c.label, received, Origin::User, &broken); }
+            // The first commands run while the AI is already reading the rest.
+            if let Some(rest) = plan.rest { self.ask_ai(&format!("{rest}\n(Part of: {text})\n<done>{}</done>", known.join("; "))); }
+            return;
+        }
         match r {
             Resolution::Nothing => {}
             Resolution::Control { control } => self.control(control, utterance.is_some()),
@@ -571,16 +582,7 @@ impl Runtime {
             }
             Resolution::RunWorkflow { name } => if let Err(e) = self.run_workflow(&name) { self.say("notice", &format!("{e:#}")); },
             Resolution::Escalate { text } => {
-                let plan = if clarify.is_none() && self.settings().mode == Mode::Execute { self.plan(&text, confidence, false) } else { Plan::default() };
-                let known: Vec<String> = plan.commands.iter().map(|c| c.label.clone()).collect();
-                for c in pending(plan.commands, &ran) { self.queue(c.actions, c.label, received, Origin::User, &broken); }
-                let mut t = match (known.is_empty(), plan.rest) {
-                    (false, None) => return,
-                    // The first commands run while the AI is already reading the rest.
-                    (false, Some(rest)) => format!("{rest}\n(Part of: {text})\n<done>{}</done>", known.join("; ")),
-                    (true, _) if ran.is_empty() => text,
-                    (true, _) => format!("{text}\n<done>{}</done>", ran.iter().map(describe).collect::<Vec<_>>().join("; ")),
-                };
+                let mut t = if ran.is_empty() { text } else { format!("{text}\n<done>{}</done>", ran.iter().map(describe).collect::<Vec<_>>().join("; ")) };
                 if let Some((q, _)) = clarify { t = format!("{t}\n(This answers your question: {q})"); }
                 self.ask_ai(&t);
             }
@@ -624,7 +626,7 @@ impl Runtime {
             // "Open Notepad and type hello" must not type into something else when Notepad did not open.
             if uses_front(a) && job.broken.load(SeqCst) { result = Err(anyhow!("Skipped \"{label}\", because the step before it did not work.")); break; }
             match self.perform(a, job.origin, &job.permit, label, 1, received) {
-                Ok(o) => if !o.verified && matches!(a, Action::LaunchApp { .. } | Action::FocusWindow { .. } | Action::OpenUrl { .. } | Action::OpenPath { .. }) { job.broken.store(true, SeqCst); }
+                Ok(o) => if !o.verified && matches!(a, Action::LaunchApp { .. } | Action::FocusWindow { .. } | Action::PreviousWindow | Action::OpenUrl { .. } | Action::OpenPath { .. }) { job.broken.store(true, SeqCst); }
                 Err(e) => { job.broken.store(true, SeqCst); result = Err(e); break; }
             }
         }

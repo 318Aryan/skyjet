@@ -115,6 +115,27 @@ fn recent_context() {
 }
 
 #[test]
+fn taking_back_and_repeating() {
+    let b = brain();
+    let key = |k: &str| Action::Hotkey { keys: k.split('+').map(String::from).collect() };
+    let after = |a: Action, text: &str| { let mut r = Recent::default(); r.push("Step".into(), vec![a]); signature(&hear(&b, text, false, &r)) };
+    let url = Action::OpenUrl { url: "https://example.com".into() };
+    let focus = Action::FocusWindow { hwnd: 2, title: String::new() };
+    let up = Action::Scroll { x: 0, y: 0, dx: 0, dy: -5 };
+    for (last, text, want) in [
+        (url.clone(), "go back", "key:alt+left"), (url.clone(), "undo that", "key:alt+left"), (url, "no, I don't like that", "key:alt+left"),
+        (focus.clone(), "go back", "previous"), (focus, "no I don't like that", "previous"),
+        (Action::Volume { op: VolumeOp::Up(10) }, "no I don't like that", "vol:down"), (Action::TypeText { text: "x".into() }, "undo that", "key:ctrl+z"),
+        (Action::Window { op: WindowOp::Minimize, hwnd: Some(2) }, "undo that", "restore:notepad"), (key("ctrl+w"), "undo that", "key:ctrl+shift+t"),
+        (Action::Window { op: WindowOp::Close, hwnd: Some(2) }, "no I don't like that", "escalate"), (Action::DeletePath { path: "x".into(), permanent: false }, "no I don't like that", "escalate"),
+        (up.clone(), "keep scrolling", "scroll:up"), (up.clone(), "more", "scroll:up"), (up, "again", "scroll:up"),
+        (key("ctrl+tab"), "more", "key:ctrl+tab"), (Action::Media { op: MediaOp::Next }, "again", "media:next"),
+    ] { assert_eq!(after(last.clone(), text), want, "{last:?} {text}"); }
+    assert_eq!(signature(&say(&b, "undo that")), "key:ctrl+z");
+    assert!(!acts(&signature(&say(&b, "I don't like that"))), "a remark");
+}
+
+#[test]
 fn escalation_keeps_the_whole_corrected_request() {
     let b = brain();
     let text = |t| match say(&b, t) { Resolution::Escalate { text } => text, r => panic!("{t}: {r:?}") };

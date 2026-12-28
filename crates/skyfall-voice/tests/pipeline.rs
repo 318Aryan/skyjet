@@ -61,6 +61,39 @@ fn listens_interrupts_and_ignores_playback() {
     assert!(!v.input_devices().unwrap().iter().any(|d| d.id.is_empty()));
 }
 
+/// Push-to-talk as the app does it: `end_utterance` when the key goes up, the microphone off 200 ms later.
+#[test]
+fn a_released_key_keeps_the_last_word_and_reports_once() {
+    let Some((v, rx)) = engine() else { return };
+    let x = read_wav(&root().join("tests/data/arctic_aup_a0035.wav")).unwrap();
+    let end = x.chunks(160).rposition(|c| c.iter().any(|s| s.abs() > 0.02)).unwrap() * 160 + 160;
+    let press = |said: &[f32], after: &[f32]| {
+        v.feed(said, None, true); v.end_utterance(); v.feed(after, None, true); v.set_listening(false);
+        std::iter::from_fn(|| rx.recv_timeout(Duration::from_secs(4)).ok()).filter(|e| !matches!(e, E::Level { .. })).collect::<Vec<_>>()
+    };
+    let words = |e: &[E]| {
+        assert_eq!(e.iter().filter(|e| matches!(e, E::SpeechStart { .. })).count(), 1, "{e:?}");
+        assert!(matches!(e.last(), Some(E::Final { .. })) && e.iter().filter(|e| matches!(e, E::Final { .. } | E::Rejected { .. })).count() == 1, "{e:?}");
+        match e.last() { Some(E::Final { text, .. }) => split(text), _ => unreachable!() }
+    };
+    let quiet = [0.0; 16_000];
+    let full = words(&press(&[&x[..end], &quiet[..]].concat(), &quiet[..3200]));
+    assert!(full.len() > 4, "{full:?}");
+    // The key goes up with the last word, just before its end, and well after it.
+    assert_eq!(words(&press(&x[..end], &quiet[..3200])), full);
+    assert_eq!(words(&press(&x[..end - 1280], &[&x[end - 1280..end], &quiet[..1920]].concat())), full);
+    assert_eq!(words(&press(&[&x[..end], &quiet[..4800]].concat(), &quiet[..3200])), full);
+    // Still talking when the microphone goes off: one result, and the rest of the sentence starts nothing new.
+    words(&press(&x[..end / 2], &x[end / 2..end / 2 + 3200]));
+    // Too short for a word, and silent.
+    for tap in [&x[8000..8800], &quiet[..800]] {
+        let e = press(tap, &quiet[..3200]);
+        assert!(e.iter().filter(|e| matches!(e, E::Final { .. } | E::Rejected { .. })).count() <= 1, "{e:?}");
+        assert_eq!(e.iter().any(|e| matches!(e, E::SpeechStart { .. })), e.iter().any(|e| matches!(e, E::Final { .. } | E::Rejected { .. })), "{e:?}");
+    }
+}
+fn split(s: &str) -> Vec<String> { s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect() }
+
 #[test]
 fn missing_models_are_an_error_at_start() {
     let cfg = VoiceConfig { model_dir: "Z:/nowhere".into(), ..Default::default() };

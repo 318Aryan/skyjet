@@ -1,9 +1,12 @@
 //! Compares recognisers on this machine. Each model runs in its own child process so its memory is its own.
-//!   bench_voice asr <every-nth-clip> [name] all candidates found in models/_dl -> bench/voice/results.json
-//!   bench_voice pipeline [nth] | barge | video | speakers | second | hinglish | denoise   the whole engine, interruptions, speaker check
-//!   bench_voice early <dir>                how soon re-decoding names the first word
-//!   bench_voice one <dir> <mode> <lang> <n> one candidate, JSON on stdout
-//! Latency is computed on a virtual real-time clock: audio "arrives" at 1x and each block waits for the previous decode.
+//!   bench_voice eval <tune|held> <label> [section]  the whole engine on one split
+//!   bench_voice say <clip>...                     every event for clips in bench/audio
+//!   bench_voice decode                             decode time by thread count
+//!   bench_voice asr <every-nth-clip> [name]        all candidates found in models/_dl
+//!   bench_voice speakers                           speaker check
+//!   bench_voice one <dir> <mode> <lang> <n>        one candidate, JSON on stdout
+//! Every number goes to bench/voice/results.json. Only `synthetic` clips are synthetic voices; all others are real
+//! recordings, of which some conditions (muffled, reverberant, mixed) are processed versions. In `asr`, latency is computed on a virtual real-time clock: audio "arrives" at 1x and each block waits for the previous decode.
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -12,13 +15,13 @@ use skyfall_voice::{UNCERTAIN, VoiceEngine, asr::*};
 use std::{cell::Cell, collections::BTreeMap, path::{Path, PathBuf}, sync::{Arc, Mutex, OnceLock, Weak, mpsc::{Receiver, channel}}, time::{Duration, Instant}};
 
 #[derive(Deserialize, Clone)]
-struct Clip { file: String, set: String, kind: String, #[serde(default)] text: String, #[serde(default)] label: String, #[serde(default)] speaker: String }
+struct Clip { file: String, set: String, split: String, #[serde(default)] text: String, #[serde(default)] label: String, #[serde(default)] speaker: String, #[serde(default)] said: Vec<(f64, f64, bool, String)> }
 
 fn root() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("../..") }
 
 fn clips() -> Result<Vec<Clip>> {
     let mut all = Vec::new();
-    for m in ["manifest_real.json", "manifest_synthetic.json"] {
+    for m in ["manifest.json", "manifest_synthetic.json"] {
         let s = std::fs::read_to_string(root().join("bench/voice").join(m)).context("run fetch_audio.py and synth.ps1 first")?;
         all.extend(serde_json::from_str::<Vec<Clip>>(&s)?);
     }
@@ -58,6 +61,15 @@ fn peak_mb() -> f64 {
     let mut c = PROCESS_MEMORY_COUNTERS::default();
     unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, size_of::<PROCESS_MEMORY_COUNTERS>() as u32) }.ok().ok();
     c.PeakWorkingSetSize as f64 / 1048576.0
+}
+
+/// Resident and private memory of this process now, in MB.
+fn memory() -> [f64; 2] {
+    use windows::Win32::System::{ProcessStatus::*, Threading::GetCurrentProcess};
+    let mut m = PROCESS_MEMORY_COUNTERS_EX::default();
+    let size = std::mem::size_of_val(&m) as u32;
+    unsafe { GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut m).cast(), size) }.ok();
+    [m.WorkingSetSize, m.PrivateUsage].map(|b| (b as f64 / 1048576.0).round())
 }
 
 /// CPU seconds since boot used by the whole machine, available on it, and used by this process.
@@ -102,11 +114,11 @@ fn one(dir: &Path, mode: &str, lang: &str, nth: usize, show: bool) -> Result<Val
     let (mut right, mut wrong) = (vec![], vec![]);
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     let mut jobs = Vec::new();
-    for c in clips()?.into_iter().filter(|c| c.set != "noise_real") {
+    for c in clips()?.into_iter().filter(|c| c.set == "hinglish" && c.split == "tune" || c.set == "indian_english" && c.split == "tune" || c.set == "synthetic") {
         let k = seen.entry(c.set.clone()).or_default(); *k += 1;
         if !(*k - 1).is_multiple_of(nth) { continue }
         let x = load(&c.file)?;
-        if c.set == "arctic_indian_english" {
+        if c.set == "indian_english" {
             for snr in [10.0, 5.0] { jobs.push((format!("{}+pink_{snr}dB", c.set), c.clone(), mix(&x, &pink(x.len()), snr))) }
             jobs.push((format!("{}_quiet_-30dB", c.set), c.clone(), x.iter().map(|v| v * 0.0316).collect()));
         }
@@ -154,57 +166,6 @@ fn one(dir: &Path, mode: &str, lang: &str, nth: usize, show: bool) -> Result<Val
         "confidence_when_right": summarize("p", right), "confidence_when_wrong": summarize("p", wrong), "sets": sets }))
 }
 
-/// How soon can an offline model name the first word of a clip that is still being spoken, and what does each try cost?
-fn early(dir: &Path) -> Result<()> {
-    let m = Offline::load(dir, 4, "", false)?;
-    m.decode(&vec![0.0; 16000], "");
-    let mut cost: BTreeMap<usize, Vec<f64>> = BTreeMap::new();
-    for c in clips()?.into_iter().filter(|c| words(&c.text).len() < 3 || c.set == "arctic_indian_english").step_by(3) {
-        let Ok(x) = load(&c.file) else { continue };
-        let on = (speech_onset(&x) * 16e3) as usize;
-        let from = on.saturating_sub(3200);
-        let mut line = String::new();
-        for t in (200..=1000).step_by(100) {
-            let to = (on + t * 16).min(x.len());
-            let now = Instant::now();
-            let h = m.decode(&x[from..to], "");
-            cost.entry(t).or_default().push(now.elapsed().as_secs_f64() * 1e3);
-            line += &format!(" {t}:{}({:.2})", h.text, h.confidence);
-        }
-        println!("{} |{line}", c.text);
-    }
-    for (t, v) in cost { println!("{t} ms of speech: {:?}", summarize("decode", v)) }
-    Ok(())
-}
-
-/// Clips the first model is unsure of: does the second opinion help, and how long does it take?
-fn second() -> Result<()> {
-    let m = root().join("models");
-    let (a, b) = (Offline::load(&m.join("speech"), 4, "", true)?, Streaming::load(&m.join("hinglish"), 4)?);
-    let (mut ms, mut n, mut sets) = (vec![], 0, BTreeMap::<String, [usize; 7]>::new());
-    for c in clips()?.into_iter().filter(|c| c.kind != "nonspeech") {
-        let x = load(&c.file)?;
-        let h = a.decode(&x, "");
-        let (want, first) = (words(&c.text), words(&h.text));
-        let s = sets.entry(c.set.clone()).or_default();
-        s[0] += 1;
-        if h.confidence >= UNCERTAIN { s[1] += (errors(&want, &first) > 0) as usize; continue }
-        n += 1;
-        let t = Instant::now();
-        let mut st = b.stream("", Some("auto"));
-        st.accept(&x);
-        let g = st.finish();
-        ms.push(t.elapsed().as_secs_f64() * 1e3);
-        eprintln!("{:.2} {} | {} | {:.2} {}", h.confidence, c.text, h.text, g.confidence, g.text);
-        let second = words(&g.text);
-        s[2] += 1; s[3] += want.len(); s[4] += errors(&want, &first); s[5] += errors(&want, &second); s[6] += second.is_empty() as usize;
-    }
-    let out = json!({ "threshold": UNCERTAIN, "asked": n, "decode": summarize("ms", ms), "sets": sets.iter().map(|(k, s)| (k.clone(), json!({ "clips": s[0], "confident_but_wrong": s[1],
-        "asked": s[2], "words": s[3], "errors_first": s[4], "errors_second": s[5], "second_empty": s[6] }))).collect::<serde_json::Map<_, _>>() });
-    println!("{out}");
-    save("second_opinion", out)
-}
-
 fn asr(nth: &str, only: &str) -> Result<()> {
     let dl = root().join("models/_dl");
     let mut out: Vec<Value> = results().get("asr").and_then(|v| v.as_array().cloned()).unwrap_or_default();
@@ -232,195 +193,473 @@ fn asr(nth: &str, only: &str) -> Result<()> {
 fn results() -> Value {
     std::fs::read_to_string(root().join("bench/voice/results.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| json!({}))
 }
-/// One engine over the real pipeline, with every event time-stamped.
-/// `complete` stands in for the runtime: once a partial equals it, the engine is told that the command is complete.
+/// Fixed so that runs can be compared; the real runtime sends the installed apps.
+const VOCABULARY: &[&str] = &["Chrome", "Gmail", "Notepad", "Spotify", "WhatsApp", "YouTube", "Visual Studio Code", "Calculator", "Bluetooth", "Settings", "File Explorer", "Microsoft Edge", "Outlook",
+    "Excel", "PowerPoint", "Word", "Teams", "Slack", "Discord", "Zoom", "Photoshop", "Premiere Pro", "Blender", "OBS Studio", "Steam", "VLC", "Telegram", "Paint", "Snipping Tool", "Terminal", "Rahul", "Priya"];
+
 struct Rig { engine: Arc<VoiceEngine>, complete: Arc<Mutex<String>>, events: Receiver<(Instant, VoiceEvent)>, fed: Cell<usize>, levels: Cell<usize> }
+type Events = Vec<(Instant, VoiceEvent)>;
+
 impl Rig {
-    fn new(secondary: bool) -> Result<Self> {
+    fn new() -> Result<Self> {
         let (tx, events) = channel();
         let model_dir = root().join("models").to_string_lossy().into_owned();
+        // `complete` stands in for the runtime: once a partial equals it, the engine is told that the command is complete.
         let complete = Arc::new(Mutex::new(String::from("-")));
         let (me, want) = (Arc::new(OnceLock::<Weak<VoiceEngine>>::new()), complete.clone());
         let handle = me.clone();
-        let engine = Arc::new(VoiceEngine::start(VoiceConfig { model_dir, secondary_enabled: secondary, ..Default::default() }, move |e| {
+        let engine = Arc::new(VoiceEngine::start(VoiceConfig { model_dir, ..Default::default() }, move |e| {
+            let now = Instant::now();
             if let (VoiceEvent::Partial { text, .. }, Some(v)) = (&e, handle.get().and_then(Weak::upgrade)) && words(text).concat() == *want.lock().unwrap() { v.set_endpoint_hint(true) }
-            let _ = tx.send((Instant::now(), e));
+            let _ = tx.send((now, e));
         })?);
         let _ = me.set(Arc::downgrade(&engine));
         loop {
             match events.recv_timeout(Duration::from_secs(120))?.1 { VoiceEvent::Ready => break, VoiceEvent::Error { message } => anyhow::bail!(message), _ => {} }
         }
+        engine.set_vocabulary(VOCABULARY.iter().map(|s| s.to_string()).collect());
         Ok(Self { engine, complete, events, fed: 0.into(), levels: 0.into() })
     }
-    /// Plays a clip between silences and returns all events after the levels are dropped, with the start time.
-    fn play(&self, x: &[f32], speakers: Option<&[f32]>, realtime: bool) -> (Instant, Vec<(Instant, VoiceEvent)>) {
+    /// Plays a clip between quiet room noise and waits for everything that follows, the second opinion included.
+    /// Returns the time at which the clip began.
+    fn play(&self, x: &[f32], speakers: Option<&[f32]>, realtime: bool) -> (Instant, Events) {
         let room = |n: usize| pink(n).into_iter().map(|v| v * 0.002).collect::<Vec<_>>();
         let start = Instant::now();
-        self.engine.feed(&room(8000), None, realtime);
+        let (before, after) = (if realtime { 4800 } else { 8000 }, 24000);
+        self.engine.feed(&room(before), None, realtime);
         self.engine.feed(x, speakers, realtime);
-        self.engine.feed(&room(27200), None, realtime);
-        self.engine.feed(&vec![0.0; 32000], None, false);
-        // Every 512 samples yield one level, so counting them tells when the pipeline has caught up.
-        self.fed.set(self.fed.get() + 8000 + x.len() + 27200 + 32000);
-        let mut out = Vec::new();
-        while self.levels.get() + 10 < self.fed.get() / 512 {
-            match self.events.recv_timeout(Duration::from_secs(20)).expect("the pipeline stopped") {
-                (_, VoiceEvent::Level { .. }) => self.levels.set(self.levels.get() + 1),
-                e => out.push(e),
+        self.engine.feed(&room(after), None, realtime);
+        self.engine.feed(&vec![0.0; 16000], None, false);
+        self.fed.set(self.fed.get() + before + x.len() + after + 16000);
+        let mut out = Events::new();
+        loop {
+            // Every 512 samples yield one level, so counting them tells when the pipeline has caught up.
+            let caught_up = self.levels.get() + 6 >= self.fed.get() / 512;
+            let waiting = match out.iter().rev().find(|(_, e)| !matches!(e, VoiceEvent::Partial { .. } | VoiceEvent::Interruption { .. })) {
+                Some((_, VoiceEvent::SpeechStart { .. })) => true,
+                Some((_, VoiceEvent::Final { confidence, secondary: false, .. })) => *confidence < UNCERTAIN,
+                _ => false,
+            };
+            if caught_up && !waiting { break }
+            match self.events.recv_timeout(Duration::from_secs(15)) {
+                Ok((_, VoiceEvent::Level { .. })) => self.levels.set(self.levels.get() + 1),
+                Ok(e) => out.push(e),
+                Err(_) => { eprintln!("no end of utterance: {:?}", out.last()); break }
             }
         }
-        (start + Duration::from_millis(500), out)
+        (start + Duration::from_secs_f64(before as f64 / 16e3), out)
+    }
+    /// Lets the engine hear how loud its user normally speaks.
+    fn calibrate(&self, clips: &[Clip]) -> Result<()> {
+        self.engine.set_busy(false);
+        for c in clips.iter().filter(|c| c.set == "indian_english").take(3) { self.play(&load(&c.file)?, None, false); }
+        Ok(())
     }
 }
 
-fn pipeline(nth: usize) -> Result<()> {
-    let rig = Rig::new(false)?;
-    let (mut out, mut all) = (json!({}), clips()?);
-    all.retain(|c| c.kind != "nonspeech");
-    for (set, step, hint) in [("synthetic_commands", nth, false), ("synthetic_commands", nth, true), ("arctic_indian_english", nth * 2, false)] {
-        let (mut first, mut last, mut score, mut lost) = (vec![], vec![], Score::default(), 0);
-        for c in all.iter().filter(|c| c.set == set).step_by(step) {
+/// What the runtime would act on: finals of one clip, where a second opinion replaces the first.
+fn answer(ev: &Events) -> String {
+    let mut by = BTreeMap::new();
+    for (_, e) in ev { if let VoiceEvent::Final { utterance, text, .. } = e { by.insert(*utterance, text.clone()); } }
+    by.into_values().collect::<Vec<_>>().join(" ")
+}
+fn first(ev: &Events, f: fn(&VoiceEvent) -> bool) -> Option<Instant> { ev.iter().find(|(_, e)| f(e)).map(|e| e.0) }
+fn started(ev: &Events) -> Option<Instant> { first(ev, |e| matches!(e, VoiceEvent::SpeechStart { .. })) }
+fn interrupted(ev: &Events) -> Option<Instant> { first(ev, |e| matches!(e, VoiceEvent::Interruption { .. })) }
+
+/// Consonant skeleton, so that "tutorial" equals "\u{91f}\u{94d}\u{92f}\u{942}\u{91f}\u{94b}\u{930}\u{93f}\u{92f}\u{932}": Hinglish has no fixed script or spelling.
+fn sound(word: &str) -> String {
+    let latin: String = word.chars().map(|c| match c {
+        'क' | 'ख' | 'q' => "k", 'ग' | 'घ' => "g", 'च' | 'छ' => "c", 'ज' | 'झ' => "j", 'ट' | 'ठ' | 'त' | 'थ' => "t", 'ड' | 'ढ' | 'द' | 'ध' => "d", 'र' | 'ऋ' | 'ृ' => "r",
+        'ण' | 'न' | 'ङ' | 'ञ' | 'ं' | 'ँ' => "n", 'य' => "y", 'ह' => "h", 'प' => "p", 'फ' => "f", 'ब' | 'भ' => "b", 'म' => "m", 'ल' | 'ळ' => "l", 'व' | 'w' => "v", 'श' | 'ष' | 'स' => "s", 'z' => "j", 'x' => "ks",
+        'अ' | 'आ' | 'इ' | 'ई' | 'उ' | 'ऊ' | 'ए' | 'ऐ' | 'ओ' | 'औ' | 'ऑ' => "a",
+        'a'..='z' | '0'..='9' => return c.to_string(), _ => "",
+    }.to_owned()).collect();
+    let latin = latin.replace("ph", "f").replace("ch", "\u{1}").replace("ce", "s").replace("ci", "s").replace(['c', '\u{1}'], "k");
+    let mut out = String::new();
+    for (i, c) in latin.chars().enumerate() { if (i == 0 || !"aeiouyh".contains(c)) && !out.ends_with(c) { out.push(if "aeiouyh".contains(c) { 'a' } else { c }) } }
+    out
+}
+
+fn low_pass(x: &[f32], hz: f32) -> Vec<f32> {
+    let mut y = x.to_vec();
+    for q in [0.5412, 1.3066] {
+        let w = std::f32::consts::TAU * hz / 16e3;
+        let (a, c) = (w.sin() / (2.0 * q), w.cos());
+        let (b0, b1, a0, a1, a2) = ((1.0 - c) / 2.0, 1.0 - c, 1.0 + a, -2.0 * c, 1.0 - a);
+        let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
+        for v in &mut y {
+            let o = (b0 * *v + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2) / a0;
+            (x2, x1, y2, y1) = (x1, *v, y1, o);
+            *v = o;
+        }
+    }
+    y
+}
+/// A hard room: 0.6 s decay, reflections as strong as the direct sound.
+fn reverb(x: &[f32]) -> Vec<f32> {
+    let taps: Vec<(usize, f32)> = pink(600).iter().enumerate().map(|(i, r)| { let t = i * 16 + (r.abs() * 1e4) as usize % 16 + 80; (t, r.signum() * 0.09 * 10f32.powf(-3.0 * t as f32 / 9600.0)) }).collect();
+    (0..x.len() + 4800).map(|i| x.get(i).unwrap_or(&0.0) + taps.iter().filter_map(|(t, g)| Some(x.get(i.checked_sub(*t)?)? * g)).sum::<f32>()).collect()
+}
+fn gain(x: &[f32], db: f32) -> Vec<f32> { x.iter().map(|v| v * 10f32.powf(db / 20.0)).collect() }
+
+/// Recognition through the whole engine. Fed faster than real time, at low priority.
+fn quality(rig: &Rig, all: &[Clip]) -> Result<Value> {
+    let of = |set: &str| all.iter().filter(|c| c.set == set).cloned().collect::<Vec<_>>();
+    let (english, noise) = (of("indian_english"), all.iter().filter(|c| ["fan", "typing"].contains(&c.label.as_str())).map(|c| load(&c.file)).collect::<Result<Vec<_>>>()?);
+    rig.calibrate(all)?;
+    let mut out = serde_json::Map::new();
+    for (set, how, count) in [("indian_english", "clean", 24), ("indian_english", "muffled", 12), ("indian_english", "reverberant", 8), ("indian_english", "noise_10dB", 8), ("indian_english", "noise_5dB", 8),
+        ("indian_english", "incomplete", 8), ("indian_english", "restarted", 8), ("indian_english", "over_talk_-10dB", 8), ("hinglish", "clean", 15), ("hinglish", "muffled", 8), ("real_stop", "clean", 12), ("real_word", "clean", 12),
+        ("real_word", "muffled", 12), ("real_word", "noise_10dB", 12), ("synthetic", "clean", 32)] {
+        let clips = of(set);
+        let step = (clips.len() / count).max(1);
+        let (mut n, mut total, mut wrong, mut wrong_sound, mut silent, mut exact) = (0, 0, 0, 0, 0, 0);
+        for (i, c) in clips.iter().step_by(step).take(count).enumerate() {
             let x = load(&c.file)?;
-            let want = words(&c.text);
-            *rig.complete.lock().unwrap() = if hint { want.concat() } else { "-".into() };
-            let (start, ev) = rig.play(&x, None, true);
-            let on = start + Duration::from_secs_f64(speech_onset(&x));
-            if let Some((t, _)) = ev.iter().find(|(_, e)| matches!(e, VoiceEvent::Partial { .. })) { first.push((*t - on).as_secs_f64() * 1e3) }
-            let text: Vec<String> = ev.iter().filter_map(|(_, e)| match e { VoiceEvent::Final { text, since_speech_end_ms, .. } => { last.push(f64::from(*since_speech_end_ms)); Some(text.clone()) } _ => None }).collect();
-            lost += text.is_empty() as usize;
-            let got = words(&text.join(" "));
-            let e = errors(&want, &got);
-            if e > 0 { eprintln!("{} -> {:?}", c.text, text) }
-            score.clips += 1; score.words += want.len(); score.errors += e; score.exact += (want.concat() == got.concat()) as usize;
+            let other = || { let o = english.iter().filter(|o| o.speaker != c.speaker).nth(i).unwrap(); load(&o.file) };
+            let y = match how {
+                "clean" => x,
+                "muffled" => gain(&low_pass(&x, 1000.0), -20.0),
+                "reverberant" => reverb(&x),
+                "noise_10dB" => mix(&x, &noise[i % noise.len()], 10.0),
+                "noise_5dB" => mix(&x, &noise[i % noise.len()], 5.0),
+                "incomplete" => x[..x.len() * 55 / 100].to_vec(),
+                "restarted" => { let on = (speech_onset(&x) * 16e3) as usize; [&x[..on + 12000], &[0.0; 5600][..], &x[on..]].concat() }
+                "over_talk_-10dB" => mix(&x, &other()?, 10.0),
+                _ => mix(&x, &other()?, 20.0),
+            };
+            let got = answer(&rig.play(&y, None, false).1);
+            let (r, h) = (words(&c.text), words(&got));
+            let count = |r: &[String], h: &[String]| match how {
+                // Nobody knows which word the cut went through, so the best matching beginning of the sentence counts.
+                "incomplete" => (0..=r.len()).map(|k| (errors(&r[..k], h), k)).min().unwrap(),
+                "restarted" => ((0..=h.len()).map(|k| errors(r, &h[k..])).min().unwrap(), r.len()),
+                _ => (errors(r, h), r.len()),
+            };
+            let (e, len) = count(&r, &h);
+            let s = |v: &[String]| v.iter().map(|w| sound(w)).collect::<Vec<_>>();
+            wrong_sound += count(&s(&r), &s(&h)).0;
+            n += 1; total += len.max(1); wrong += e; silent += h.is_empty() as usize; exact += (e == 0) as usize;
+            if e > 0 && c.split == "tune" { eprintln!("{set} {how} | {} | {got}", c.text) }
         }
-        let set = format!("{set}{}", if hint { "_with_complete_hint" } else { "" });
-        out[&set] = json!({ "clips": score.clips, "wer": score.errors as f64 / score.words as f64, "exact": score.exact as f64 / score.clips as f64, "no_final": lost,
-            "first_partial_after_onset": summarize("ms", first), "final_after_speech_end": summarize("ms", last) });
-        println!("{set}: {}", out[&set]);
+        let v = json!({ "clips": n, "wer": round(wrong as f64 / total as f64), "wer_by_sound": round(wrong_sound as f64 / total as f64), "all_words_right": exact, "nothing_recognised": silent });
+        println!("  {set} {how}: {v}");
+        out.insert(format!("{set} {how}"), v);
     }
-    out["peak_ram_mb"] = json!(peak_mb());
-    save("pipeline_realtime", out)
+    Ok(out.into())
 }
+fn round(v: f64) -> f64 { (v * 1000.0).round() / 1000.0 }
 
-/// Real Hinglish and real noise through the engine with the second model on: RAM, delay, and what is lost or invented.
-fn hinglish() -> Result<()> {
-    let rig = Rig::new(true)?;
-    let (mut n, mut finals, mut late, mut lost, mut invented, mut noise) = (0, 0, vec![], 0, 0, 0);
-    for c in clips()?.into_iter().filter(|c| c.set == "slr104_hinglish" || c.kind == "nonspeech").step_by(2) {
-        let ev = rig.play(&load(&c.file)?, None, c.kind != "nonspeech").1;
-        std::thread::sleep(Duration::from_millis(if c.kind == "nonspeech" { 0 } else { 2500 }));
-        let ev: Vec<VoiceEvent> = ev.into_iter().map(|e| e.1).chain(rig.events.try_iter().filter_map(|(_, e)| if matches!(e, VoiceEvent::Level { .. }) { rig.levels.set(rig.levels.get() + 1); None } else { Some(e) })).collect();
-        let said: Vec<_> = ev.iter().filter_map(|e| match e { VoiceEvent::Final { text, since_speech_end_ms, secondary, .. } => { if *secondary { late.push(f64::from(*since_speech_end_ms)) } Some(text.clone()) } _ => None }).collect();
-        if c.kind == "nonspeech" { noise += 1; invented += !said.is_empty() as usize; if !said.is_empty() { eprintln!("{} -> {said:?}", c.label) } continue }
-        n += 1; finals += said.len(); lost += said.is_empty() as usize;
-        eprintln!("{} -> {said:?}", c.text);
-    }
-    let out = json!({ "clips": n, "finals": finals, "clips_without_final": lost, "second_final_after_speech_end": summarize("ms", late), "nonspeech_clips": noise, "nonspeech_finals": invented, "peak_ram_mb_both_models": peak_mb() });
-    println!("{out}");
-    save("hinglish_pipeline", out)
-}
-
-/// Does GTCRN noise suppression help recognition, or keep the voice detector shut on noise?
-fn denoise() -> Result<()> {
-    use sherpa_onnx::*;
-    let cfg = OnlineSpeechDenoiserConfig { model: OfflineSpeechDenoiserModelConfig { gtcrn: OfflineSpeechDenoiserGtcrnModelConfig { model: Some(root().join("models/_dl/gtcrn/gtcrn_simple.onnx").to_string_lossy().into_owned()) }, num_threads: 1, ..Default::default() } };
-    let gtcrn = OnlineSpeechDenoiser::create(&cfg).context("no gtcrn model")?;
-    let clean = |x: &[f32]| { gtcrn.reset(); let mut y = gtcrn.run(x, RATE).samples; y.extend(gtcrn.flush().samples); y };
-    let vad = VoiceActivityDetector::create(&VadModelConfig { silero_vad: SileroVadModelConfig { model: Some(root().join("models/silero_vad.onnx").to_string_lossy().into_owned()), threshold: 0.5, min_silence_duration: 0.1, min_speech_duration: 0.05, window_size: 512, max_speech_duration: 60.0 }, sample_rate: RATE, num_threads: 1, ..Default::default() }, 65.0).context("no vad")?;
-    let opens = |x: &[f32]| { vad.reset(); x.chunks_exact(512).any(|f| { vad.accept_waveform(f); vad.detected() }) };
-    let asr = Offline::load(&root().join("models/speech"), 4, "", true)?;
-    let (mut table, mut vads, mut cost) = (BTreeMap::<String, [usize; 3]>::new(), [0usize; 3], (0.0, 0.0));
-    for c in clips()?.into_iter().filter(|c| c.set == "arctic_indian_english").step_by(2) {
-        let x = load(&c.file)?;
-        for (name, x) in [("clean".to_owned(), x.clone()), ("pink_10dB".into(), mix(&x, &pink(x.len()), 10.0)), ("pink_5dB".into(), mix(&x, &pink(x.len()), 5.0))] {
-            let want = words(&c.text);
-            let t = Instant::now();
-            let y = clean(&x);
-            cost.0 += t.elapsed().as_secs_f64(); cost.1 += x.len() as f64 / 16e3;
-            let e = table.entry(name).or_default();
-            e[0] += want.len(); e[1] += errors(&want, &words(&asr.decode(&x, "").text)); e[2] += errors(&want, &words(&asr.decode(&y, "").text));
+/// Milliseconds from the true onset (or end) of the sound, fed in real time.
+fn latency(rig: &Rig, all: &[Clip], rounds: usize) -> Result<Value> {
+    let mut m: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    let mut missed: BTreeMap<String, usize> = BTreeMap::new();
+    let mut per_round: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    rig.calibrate(all)?;
+    for _ in 0..rounds {
+        let mut now: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+        for (set, busy, count) in [("real_stop", true, 16), ("real_word", false, 12), ("indian_english", false, 8), ("synthetic", false, 10)] {
+            rig.engine.set_busy(busy);
+            let clips: Vec<_> = all.iter().filter(|c| c.set == set).collect();
+            for c in clips.iter().step_by((clips.len() / count).max(1)).take(count) {
+                let x = load(&c.file)?;
+                *rig.complete.lock().unwrap() = words(&c.text).concat();
+                let (start, ev) = rig.play(&x, None, true);
+                let on = start + Duration::from_secs_f64(speech_onset(&x));
+                let mut add = |what: &str, t: Option<f64>| match t { Some(t) => now.entry(format!("{set} {what}")).or_default().push(t), None => *missed.entry(format!("{set} {what}")).or_default() += 1 };
+                let since = |t: Instant| if t > on { (t - on).as_secs_f64() * 1e3 } else { -((on - t).as_secs_f64() * 1e3) };
+                add("speech_start", started(&ev).map(since));
+                if busy { add("interruption", interrupted(&ev).map(since)) } else {
+                    let partial = ev.iter().find_map(|(t, e)| match e { VoiceEvent::Partial { audio_lag_ms, .. } => Some((since(*t), f64::from(*audio_lag_ms))), _ => None });
+                    add("first_partial", partial.map(|p| p.0));
+                    add("first_partial_queue_and_decode", partial.map(|p| p.1));
+                    let right = |e: &VoiceEvent| match e { VoiceEvent::Final { text, since_speech_end_ms, secondary: false, .. } if words(text) == words(&c.text) => Some(f64::from(*since_speech_end_ms)), _ => None };
+                    // Only finals that the hint applied to; a misheard command never gets one.
+                    if let Some(v) = ev.iter().find_map(|(_, e)| right(e)) { add("final_after_end_complete", Some(v)) }
+                }
+            }
         }
+        *rig.complete.lock().unwrap() = "-".into();
+        for (k, v) in now { per_round.entry(k.clone()).or_default().push(summarize("", v.iter().copied()).p50_ms); m.entry(k).or_default().extend(v) }
     }
-    for c in clips()?.into_iter().filter(|c| c.kind == "nonspeech") { let x = load(&c.file)?; vads[0] += 1; vads[1] += opens(&x) as usize; vads[2] += opens(&clean(&x)) as usize; }
-    let out = json!({ "rtf": cost.0 / cost.1, "wer": table.iter().map(|(k, e)| (k.clone(), json!({ "raw": e[1] as f64 / e[0] as f64, "gtcrn": e[2] as f64 / e[0] as f64 }))).collect::<serde_json::Map<_, _>>(),
-        "vad_opens_on_nonspeech": { "clips": vads[0], "raw": vads[1], "gtcrn": vads[2] } });
-    println!("{out}");
-    save("noise_suppression", out)
+    let out: serde_json::Map<_, _> = m.into_iter().map(|(k, v)| { let s = summarize("", v); let v = json!({ "n": s.count, "p50": s.p50_ms.round(), "p95": s.p95_ms.round(), "median_of_each_round": per_round[&k].iter().map(|v| v.round()).collect::<Vec<_>>(), "missed": missed.get(&k).unwrap_or(&0) }); println!("  {k}: {v}"); (k, v) }).collect();
+    Ok(out.into())
 }
 
-/// A tune over a beat: generated, no recording involved.
-fn music(n: usize) -> Vec<f32> {
-    (0..n).map(|i| {
-        let t = i as f32 / 16e3;
-        let f = [261.6, 329.6, 392.0, 523.3][(t * 4.0) as usize % 4];
-        let (note, beat) = ((-(t * 4.0).fract() * 3.0).exp(), (-(t * 2.0).fract() * 20.0).exp());
-        0.1 * note * (1..5).map(|h| (std::f32::consts::TAU * f * h as f32 * t).sin() / h as f32).sum::<f32>() + 0.2 * beat * (std::f32::consts::TAU * 60.0 * t).sin()
-    }).collect()
-}
-
-fn barge() -> Result<()> {
-    let rig = Rig::new(false)?;
+/// Sounds that must not interrupt a running task, and "stop" said over background talk, which must.
+fn rejection(rig: &Rig, all: &[Clip]) -> Result<Value> {
+    rig.calibrate(all)?;
     rig.engine.set_busy(true);
-    let all = clips()?;
-    let mut out = json!({});
-    let interrupted = |ev: &[(Instant, VoiceEvent)]| ev.iter().find(|(_, e)| matches!(e, VoiceEvent::Interruption { .. })).map(|e| e.0);
-    for (name, want, nth) in [("stop_words", &["stop", "wait", "ruko", "cancel that"][..], 1), ("commands", &[][..], 4)] {
-        let (mut ms, mut missed, mut n) = (vec![], vec![], 0);
-        for c in all.iter().filter(|c| c.set == "synthetic_commands" && if want.is_empty() { words(&c.text).len() > 1 && c.text != "cancel that" } else { want.contains(&c.text.as_str()) }).step_by(nth) {
-            let x = load(&c.file)?;
-            let (start, ev) = rig.play(&x, None, true);
-            n += 1;
-            match interrupted(&ev) { Some(t) => ms.push((t - start).as_secs_f64() * 1e3 - speech_onset(&x) * 1e3), None => missed.push(format!("{} {:?}", c.file, ev.last().map(|e| &e.1))) }
-        }
-        out[name] = json!({ "clips": n, "missed": missed, "after_onset": summarize("ms", ms) });
-        println!("{name}: {}", out[name]);
+    let english: Vec<_> = all.iter().filter(|c| c.set == "indian_english").collect();
+    let user = rms(&load(&english[0].file)?);
+    let mut sounds: Vec<(String, Vec<f32>)> = all.iter().filter(|c| c.set == "noise").map(|c| Ok((c.label.clone(), load(&c.file)?))).collect::<Result<_>>()?;
+    for (i, db) in [-10.0, -15.0, -20.0].into_iter().enumerate() {
+        for c in english.iter().rev().skip(i).step_by(3).take(8) { let x = load(&c.file)?; let level = user / rms(&x); sounds.push((format!("background_talk_{db}dB"), gain(&x, db).iter().map(|v| v * level).collect())) }
     }
-    let mut noise: Vec<(String, Vec<f32>)> = all.iter().filter(|c| c.kind == "nonspeech").map(|c| Ok((c.label.clone(), load(&c.file)?))).collect::<Result<_>>()?;
-    noise.push(("generated_fan".into(), pink(16000 * 20).into_iter().map(|v| v * 0.3).collect()));
-    noise.push(("generated_music".into(), music(16000 * 20)));
-    let (mut by, mut seconds) = (BTreeMap::<String, [usize; 4]>::new(), 0.0);
-    for (label, x) in noise {
-        seconds += x.len() as f64 / 16e3;
+    let mut by: BTreeMap<String, [usize; 3]> = BTreeMap::new();
+    let mut freeze = vec![];
+    // With nothing running, any of these sounds that yields a Final would be taken for a command.
+    rig.engine.set_busy(false);
+    let mut false_commands = 0;
+    for (label, x) in sounds.iter().filter(|s| !s.0.starts_with("background")) {
+        let got = answer(&rig.play(x, None, false).1);
+        if !got.is_empty() { false_commands += 1; if english[0].split == "tune" { eprintln!("false command from {label}: {got}") } }
+    }
+    rig.engine.set_busy(true);
+    for (label, x) in sounds {
+        let (_, ev) = rig.play(&x, None, false);
         let s = by.entry(label.clone()).or_default();
-        s[0] += 1;
-        rig.engine.set_busy(true);
-        let ev = rig.play(&x, None, false).1;
-        s[1] += ev.iter().any(|e| matches!(e.1, VoiceEvent::SpeechStart { .. })) as usize;
-        s[2] += interrupted(&ev).is_some() as usize;
-        rig.engine.set_busy(false);
-        let ev = rig.play(&x, None, false).1;
-        s[3] += ev.iter().any(|e| matches!(e.1, VoiceEvent::Final { .. })) as usize;
-        for e in ev { if let VoiceEvent::Final { text, confidence, .. } = e.1 { eprintln!("noise {label} -> {confidence:.2} {text}") } }
+        s[0] += 1; s[1] += started(&ev).is_some() as usize; s[2] += interrupted(&ev).is_some() as usize;
+        if interrupted(&ev).is_some() && english[0].split == "tune" { eprintln!("interrupted by {label}: {:?}", ev.iter().map(|e| &e.1).collect::<Vec<_>>()) }
+        // The runtime holds its task between these two events, so once per sound that opened the detector.
+        if started(&ev).is_some() && interrupted(&ev).is_none() && freeze.len() < 10 {
+            let ev = rig.play(&x, None, true).1;
+            if let (Some(a), Some(b)) = (started(&ev), first(&ev, |e| matches!(e, VoiceEvent::Rejected { .. }))) { freeze.push((b - a).as_secs_f64() * 1e3) }
+        }
+    }
+    let (mut n, mut heard) = (0, 0);
+    for (i, c) in all.iter().filter(|c| c.set == "real_stop").take(16).enumerate() {
+        let x = load(&c.file)?;
+        let talk = load(&english[i % english.len()].file)?;
+        n += 1; heard += interrupted(&rig.play(&mix(&x, &talk[4000..], 10.0), None, false).1).is_some() as usize;
     }
     let sum = |i: usize| by.values().map(|v| v[i]).sum::<usize>();
-    out["nonspeech"] = json!({ "clips": sum(0), "seconds": seconds, "vad_opened": sum(1), "false_interruptions": sum(2), "false_finals_when_idle": sum(3),
-        "by_label": by.iter().map(|(k, v)| (k.clone(), json!({ "clips": v[0], "vad_opened": v[1], "false_interruptions": v[2], "false_finals_when_idle": v[3] }))).collect::<BTreeMap<_, _>>() });
-    println!("nonspeech: {}", out["nonspeech"]);
-
-    save("barge_in", out)
+    let out = json!({ "clips": sum(0), "speech_start": sum(1), "interruptions": sum(2), "false_commands_when_idle": false_commands, "hold_until_rejected_ms": summarize("ms", freeze), "stop_over_talk_-10dB": { "clips": n, "heard": heard },
+        "by_sound": (by.iter().map(|(k, v)| (k.clone(), json!({ "clips": v[0], "speech_start": v[1], "interruptions": v[2] }))).collect::<BTreeMap<_, _>>()) });
+    println!("  {out}");
+    Ok(out)
 }
 
 /// A video plays on the speakers; the microphone hears it quieter, late and with a little room noise. Simulated echo path.
-fn video() -> Result<()> {
-    let rig = Rig::new(false)?;
-    let all = clips()?;
-    let interrupted = |ev: &[(Instant, VoiceEvent)]| ev.iter().any(|(_, e)| matches!(e, VoiceEvent::Interruption { .. }));
+fn video(rig: &Rig, all: &[Clip]) -> Result<Value> {
     rig.engine.set_busy(true);
-    let user: Vec<Vec<f32>> = all.iter().filter(|c| ["stop", "open gmail", "close this window"].contains(&c.text.as_str())).map(|c| load(&c.file)).collect::<Result<_>>()?;
-    let (mut n, mut leaked, mut over, mut heard) = (0, 0, 0, 0);
-    for (i, c) in all.iter().filter(|c| c.set == "arctic_indian_english").step_by(5).enumerate() {
+    let stops: Vec<Vec<f32>> = all.iter().filter(|c| c.set == "real_stop").take(8).map(|c| load(&c.file)).collect::<Result<_>>()?;
+    let (mut n, mut leaked, mut heard) = (0, 0, 0);
+    for (c, u) in all.iter().filter(|c| c.set == "indian_english").step_by(3).zip(&stops) {
         let x = load(&c.file)?;
         let echo: Vec<f32> = (0..x.len()).map(|i| 0.3 * i.checked_sub(1280).map_or(0.0, |j| x[j]) + 0.1 * i.checked_sub(2100).map_or(0.0, |j| x[j])).zip(pink(x.len())).map(|(a, b)| a + b * 0.003).collect();
         n += 1;
-        leaked += interrupted(&rig.play(&echo, Some(&x), true).1) as usize;
-        let u = &user[i % user.len()];
-        let both: Vec<f32> = echo.iter().enumerate().map(|(i, v)| v + i.checked_sub(9600).and_then(|j| u.get(j)).unwrap_or(&0.0)).collect();
-        over += 1;
-        heard += interrupted(&rig.play(&both, Some(&x), true).1) as usize;
+        leaked += interrupted(&rig.play(&echo, Some(&x), true).1).is_some() as usize;
+        let level = rms(&x) / rms(u);
+        let both: Vec<f32> = echo.iter().enumerate().map(|(i, v)| v + i.checked_sub(9600).and_then(|j| u.get(j)).unwrap_or(&0.0) * level).collect();
+        heard += interrupted(&rig.play(&both, Some(&x), true).1).is_some() as usize;
     }
-    let out = json!({ "clips": n, "false_interruptions": leaked, "user_talking_over_it": over, "user_heard": heard });
-    println!("{out}");
-    save("video_on_speakers_simulated", out)
+    let out = json!({ "clips": n, "false_interruptions": leaked, "stop_said_over_it_heard": heard });
+    println!("  {out}");
+    Ok(out)
+}
+
+/// Free conversation in real time: how long after a word was finished does a Partial show it for good, together with every
+/// word before it? That is the earliest moment at which an action may start. `confirmed` is the reading after that one.
+fn flow(rig: &Rig, all: &[Clip]) -> Result<Value> {
+    rig.engine.set_busy(false);
+    const SECONDS: usize = 75;
+    let (mut shown, mut confirmed, mut by_final) = (vec![], vec![], 0);
+    // Words that stood in some reading, and those of them seen in two readings in a row; and how many were not in the Final.
+    let (mut runs, mut lost, mut twice, mut twice_lost) = (0, 0, 0, 0);
+    let (mut total, mut wrong) = (0, 0);
+    for c in all.iter().filter(|c| c.set == "meeting") {
+        let x = load(&c.file)?;
+        let inside = |b: usize| c.said.iter().filter(move |w| w.0 > b as f64 && w.1 < (b + SECONDS) as f64);
+        let begin = (0..400).step_by(5).max_by_key(|b| inside(*b).count()).unwrap();
+        while rig.events.try_recv().is_ok() {}
+        let start = Instant::now();
+        rig.engine.feed(&x[begin * 16000..][..SECONDS * 16000], None, true);
+        rig.engine.feed(&[0.0; 40000], None, true);
+        // Per utterance: its readings, the Final last, and whether there was one.
+        type Readings = Vec<(Instant, Vec<String>)>;
+        let mut turns: BTreeMap<u64, (Readings, bool)> = BTreeMap::new();
+        while let Ok((t, e)) = rig.events.recv_timeout(Duration::from_secs(3)) {
+            match e {
+                VoiceEvent::Partial { utterance, text, .. } => turns.entry(utterance).or_default().0.push((t, words(&text))),
+                VoiceEvent::Final { utterance, text, .. } => { let u = turns.entry(utterance).or_default(); if !u.1 { u.1 = true; u.0.push((t, words(&text))) } }
+                VoiceEvent::Level { .. } if t.elapsed() > Duration::from_secs(3) => break,
+                _ => {}
+            }
+        }
+        rig.fed.set(0); rig.levels.set(0);
+        let said: Vec<(f64, String)> = inside(begin).flat_map(|w| words(&w.3).into_iter().map(|t| (w.1 - begin as f64, t))).collect();
+        let speech = |v: Vec<String>| v.into_iter().filter(|w| !["um", "uh", "mm", "hmm", "ah", "mmhmm"].contains(&w.as_str())).collect::<Vec<_>>();
+        let reference = speech(said.iter().map(|w| w.1.clone()).collect());
+        total += reference.len();
+        wrong += errors(&reference, &speech(turns.values().filter(|u| u.1).flat_map(|u| u.0.last().unwrap().1.clone()).collect()));
+        let mut from = 0;
+        for (readings, _) in turns.values().filter(|u| u.1) {
+            let (over, last) = readings.last().unwrap();
+            let same = |k: usize, j: usize| readings[k].1.get(..=j) == Some(&last[..=j]);
+            for (j, word) in last.iter().enumerate() {
+                let k = (0..readings.len()).rev().take_while(|k| same(*k, j)).last().unwrap();
+                // The same word in the transcript, not later than it was shown.
+                let at = |t: Instant| (t - start).as_secs_f64();
+                let Some(i) = (from..said.len()).take_while(|i| said[*i].0 < at(*over)).find(|i| said[*i].1 == *word && at(*over) - said[*i].0 < 30.0 && *i < from + 6) else { continue };
+                from = i + 1;
+                shown.push((at(readings[k].0) - said[i].0) * 1e3);
+                confirmed.push((at(readings.get(k + 1).unwrap_or(&readings[k]).0) - said[i].0) * 1e3);
+                by_final += (k + 1 == readings.len()) as usize;
+            }
+            for j in 0..readings.iter().map(|r| r.1.len()).max().unwrap_or(0) {
+                let mut k = 0;
+                while k < readings.len() {
+                    let Some(w) = readings[k].1.get(j) else { k += 1; continue };
+                    let n = readings[k..].iter().take_while(|r| r.1.get(j) == Some(w)).count();
+                    let gone = k + n < readings.len();
+                    runs += 1; lost += gone as usize; twice += (n > 1) as usize; twice_lost += (n > 1 && gone) as usize;
+                    k += n;
+                }
+            }
+        }
+    }
+    let p = |v: Vec<f64>| { let s = summarize("", v); json!({ "n": s.count, "p50": s.p50_ms.round(), "p95": s.p95_ms.round(), "p99": s.p99_ms.round() }) };
+    let share = |a: usize, b: usize| round(a as f64 / b.max(1) as f64);
+    let v = json!({ "word_end_to_shown_for_good_ms": p(shown), "word_end_to_confirmed_ms": p(confirmed), "only_in_the_final": by_final, "shown_words_changed_later": share(lost, runs),
+        "words_in_two_readings_changed_later": share(twice_lost, twice), "wer_without_fillers": share(wrong, total), "words": total });
+    println!("  {v}");
+    Ok(v)
+}
+
+/// Free conversation: how often does a pause in mid-sentence get taken for the end? Nobody was cut off when the last word
+/// closed a sentence or the speaker then stays silent for two seconds.
+fn cutoff(rig: &Rig, all: &[Clip]) -> Result<Value> {
+    rig.engine.set_busy(false);
+    let (mut turns, mut cut, mut cut_punctuated, mut sentence_ends) = (0, 0, 0, 0);
+    let mut waited = vec![];
+    for c in all.iter().filter(|c| c.set == "meeting") {
+        let x = load(&c.file)?;
+        while rig.events.try_recv().is_ok() {}
+        rig.engine.feed(&x, None, false);
+        rig.engine.feed(&vec![0.0; 32000], None, false);
+        rig.fed.set(0); rig.levels.set(0);
+        let (mut frames, total) = (0, (x.len() + 32000) / 512);
+        while frames + 6 < total {
+            match rig.events.recv_timeout(Duration::from_secs(60))?.1 {
+                VoiceEvent::Level { .. } => frames += 1,
+                VoiceEvent::Final { text, secondary: false, .. } => {
+                    let now = frames as f64 * 0.032;
+                    let Some(i) = c.said.iter().rposition(|w| w.0 < now - 0.2) else { continue };
+                    turns += 1;
+                    waited.push((now - c.said[i].1) * 1e3);
+                    sentence_ends += c.said[i].2 as usize;
+                    if c.said.get(i + 1).is_some_and(|w| w.0 - now < 2.0) && !c.said[i].2 {
+                        cut += 1; cut_punctuated += text.trim_end().ends_with(['.', '?', '!']) as usize;
+                        if c.split == "tune" { eprintln!("cut {:.0} ms after the word at {now:.1} s, resumed {:.2} s later: ...{}", (now - c.said[i].1) * 1e3, c.said[i + 1].0 - now, text.chars().rev().take(60).collect::<Vec<_>>().into_iter().rev().collect::<String>()) }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let v = json!({ "turns_ended": turns, "after_a_finished_sentence": sentence_ends, "cut_off_mid_sentence": cut, "cut_off_share": round(cut as f64 / f64::from(turns).max(1.0)), "cut_off_after_punctuation": cut_punctuated, "end_after_last_word_ms": summarize("ms", waited) });
+    println!("  {v}");
+    Ok(v)
+}
+
+/// What the engine holds in memory at each stage, resident and private, in MB. `peak` is the highest while speaking.
+fn engine_memory() -> Result<()> {
+    let say = |what: &str| println!("{what:<44} {:?}", memory());
+    say("nothing loaded");
+    let rig = Rig::new()?;
+    std::thread::sleep(Duration::from_secs(3));
+    say("ready, idle");
+    let all = clips()?;
+    let of = |set: &'static str| all.iter().filter(move |c| c.set == set && c.split == "tune");
+    let watch = |clips: Vec<&Clip>| -> Result<[f64; 2]> {
+        let (stop, seen) = (Arc::new(std::sync::atomic::AtomicBool::new(false)), Arc::new(Mutex::new([0.0f64; 2])));
+        let (s, m) = (stop.clone(), seen.clone());
+        let t = std::thread::spawn(move || while !s.load(std::sync::atomic::Ordering::Relaxed) { let n = memory(); let mut p = m.lock().unwrap(); *p = [p[0].max(n[0]), p[1].max(n[1])]; drop(p); std::thread::sleep(Duration::from_millis(20)); });
+        for c in clips {
+            let (start, ev) = rig.play(&load(&c.file)?, None, true);
+            for (t, e) in ev { if let VoiceEvent::Final { text, confidence, secondary, since_speech_end_ms, .. } = e { println!("  {:.1} s: secondary={secondary} {confidence:.2} {since_speech_end_ms:.0} ms after speech: {text}", (t - start).as_secs_f64()) } }
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        t.join().unwrap();
+        let p = *seen.lock().unwrap();
+        Ok(p)
+    };
+    println!("peak while speaking English {:?}", watch(of("indian_english").step_by(5).take(3).collect())?);
+    say("idle after English");
+    println!("peak while speaking Hinglish {:?}", watch(of("hinglish").step_by(4).take(4).collect())?);
+    say("idle after Hinglish, second model kept");
+    if std::env::var_os("WAIT").is_some() { std::thread::sleep(Duration::from_secs(302)); say("five minutes later") }
+    rig.engine.configure(VoiceConfig { model_dir: root().join("models").to_string_lossy().into_owned(), secondary_enabled: false, ..Default::default() });
+    std::thread::sleep(Duration::from_secs(2));
+    say("second model off");
+    Ok(())
+}
+
+/// Prints everything the engine says about some clips.
+fn say(files: &[String]) -> Result<()> {
+    let rig = Rig::new()?;
+    for f in files {
+        let x = load(f)?;
+        let (start, ev) = rig.play(&x, None, true);
+        println!("{f}: onset {:.2} s, length {:.2} s", speech_onset(&x), x.len() as f64 / 16e3);
+        for (t, e) in ev { println!("  {:.2} {}", t.saturating_duration_since(start).as_secs_f64(), serde_json::to_string(&e)?) }
+    }
+    Ok(())
+}
+
+fn power() -> Value {
+    let mut s = windows::Win32::System::Power::SYSTEM_POWER_STATUS::default();
+    unsafe { windows::Win32::System::Power::GetSystemPowerStatus(&mut s) }.ok();
+    json!({ "plugged_in": s.ACLineStatus == 1, "battery_percent": s.BatteryLifePercent })
+}
+fn priority(low: bool) {
+    use windows::Win32::System::Threading::*;
+    unsafe { SetPriorityClass(GetCurrentProcess(), if low { BELOW_NORMAL_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS }) }.ok();
+}
+
+fn eval(split: &str, label: &str, only: &str) -> Result<()> {
+    let all: Vec<Clip> = clips()?.into_iter().filter(|c| c.split == split).collect();
+    anyhow::ensure!(!all.is_empty(), "the split is `tune` or `held`");
+    priority(true);
+    let t = Instant::now();
+    let rig = Rig::new()?;
+    println!("{label} {split}: ready after {:.1} s, {}", t.elapsed().as_secs_f64(), power());
+    for (name, run) in [("latency", &(|| latency(&rig, &all, std::env::var("ROUNDS").map_or(3, |v| v.parse().unwrap()))) as &dyn Fn() -> Result<Value>), ("rejection", &|| rejection(&rig, &all)), ("video_simulated_echo", &|| video(&rig, &all)), ("flow", &|| flow(&rig, &all)), ("cutoff", &|| cutoff(&rig, &all)), ("quality", &|| quality(&rig, &all))] {
+        if !name.contains(only) { continue }
+        println!("{name}");
+        priority(!["latency", "flow", "video_simulated_echo"].contains(&name));
+        let (a, wall) = (cpu(), Instant::now());
+        let mut v = run()?;
+        let b = cpu();
+        v["_conditions"] = json!({ "power": power(), "other_programs_cpu_percent": (((b[0] - a[0]) - (b[2] - a[2])) / (b[1] - a[1]) * 100.0).round(), "own_cpu_cores": round((b[2] - a[2]) / wall.elapsed().as_secs_f64()), "peak_ram_mb": peak_mb().round() });
+        println!("  {}", v["_conditions"]);
+        let mut all = results();
+        all["eval"][label][split][name] = v;
+        write(&all)?;
+    }
+    Ok(())
+}
+
+fn first_model() -> Result<()> {
+    let o = Offline::load(&root().join("models/speech"), 2, "", true)?;
+    let loaded = memory();
+    let x = clips()?.into_iter().filter(|c| c.set == "indian_english" && c.split == "tune").take(3).map(|c| load(&c.file)).collect::<Result<Vec<_>>>()?.concat();
+    o.decode(&x[..16000], "");
+    let a = cpu();
+    let row: Vec<String> = [0.5, 1.0, 3.0].iter().map(|s| { let v = summarize("", (0..14).map(|i| { let t = Instant::now(); o.decode(&x[i * 1600..][..(s * 16e3) as usize], ""); t.elapsed().as_secs_f64() * 1e3 })); format!("{s}s {:.0}/{:.0}", v.p50_ms, v.p95_ms) }).collect();
+    let used = cpu()[2] - a[2];
+    o.decode(&x[..x.len().min(160000)], "");
+    println!("loaded {loaded:?} MB, after decoding {:?}, {} ms p50/p95, {used:.1} CPU s", memory(), row.join("  "));
+    Ok(())
+}
+
+/// Decode time by thread count, and how long the detector and the second model take.
+fn decode() -> Result<()> {
+    let m = root().join("models");
+    let x = clips()?.into_iter().filter(|c| c.set == "indian_english" && c.split == "tune").take(3).map(|c| load(&c.file)).collect::<Result<Vec<_>>>()?.concat();
+    println!("{}", power());
+    for threads in [2, 3, 4] {
+        for beam in [false, true] {
+            let o = Offline::load(&m.join("speech"), threads, "", beam)?;
+            let hot = if beam { o.hotwords(&VOCABULARY.iter().map(|s| s.to_string()).collect::<Vec<_>>()) } else { String::new() };
+            o.decode(&x[..16000], &hot);
+            let row: Vec<String> = [0.3, 0.5, 1.0, 2.0, 3.0].iter().map(|s| { let v = summarize("", (0..12).map(|i| { let t = Instant::now(); o.decode(&x[i * 1600..][..(s * 16e3) as usize], &hot); std::thread::sleep(Duration::from_millis(40)); t.elapsed().as_secs_f64() * 1e3 - 40.0 })); format!("{s}s {:.0}/{:.0}", v.p50_ms, v.p95_ms) }).collect();
+            println!("{threads} threads beam={beam}: {}", row.join("  "));
+        }
+    }
+    Ok(())
 }
 
 /// Enrols each Indian-English speaker on three clips and scores everyone's other clips.
@@ -428,7 +667,7 @@ fn speakers(model: &Path) -> Result<Value> {
     use skyfall_voice::speaker::{Speaker, similarity};
     let m = Speaker::load(model)?;
     let mut by: BTreeMap<String, Vec<Vec<f32>>> = BTreeMap::new();
-    for c in clips()?.into_iter().filter(|c| c.set == "arctic_indian_english") { by.entry(c.speaker.clone()).or_default().push(load(&c.file)?) }
+    for c in clips()?.into_iter().filter(|c| c.set == "indian_english") { by.entry(c.speaker.clone()).or_default().push(load(&c.file)?) }
     let mut out = json!({ "model": model.file_name().unwrap().to_string_lossy() });
     for (name, len) in [("full_clip", usize::MAX), ("first_1.0_s", 16000), ("first_0.6_s", 9600)] {
         let (mut same, mut other, mut cost) = (vec![], vec![], vec![]);
@@ -452,16 +691,11 @@ fn speakers(model: &Path) -> Result<Value> {
     Ok(out)
 }
 
+fn write(v: &Value) -> Result<()> { Ok(std::fs::write(root().join("bench/voice/results.json"), serde_json::to_string_pretty(v)?)?) }
 fn save(section: &str, v: Value) -> Result<()> {
-    let p = root().join("bench/voice/results.json");
     let mut all = results();
-    all["machine"] = json!("one laptop, CPU only");
-    all["kinds"] = json!({ "arctic_indian_english": "real read speech, 5 Indian-English speakers (CMU ARCTIC)", "slr104_hinglish": "real Hindi-English lecture speech (OpenSLR 104)",
-        "synthetic_commands": "SYNTHETIC Windows voices Heera/Ravi (en-IN) and Mark (en-US); not real-user accuracy" });
     all[section] = v;
-    // Other agents were compiling on the same laptop, so every section says how busy they kept it.
-    if section != "asr" { all["cpu_percent_used_by_other_programs"][section] = json!(other_load()); }
-    Ok(std::fs::write(p, serde_json::to_string_pretty(&all)?)?)
+    write(&all)
 }
 
 fn main() -> Result<()> {
@@ -469,18 +703,16 @@ fn main() -> Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     match a.first().map(String::as_str) {
         Some("asr") => asr(a.get(1).map_or("3", String::as_str), a.get(2).map_or("", String::as_str)),
-        Some("pipeline") => pipeline(a.get(1).map_or(Ok(3), |v| v.parse())?),
-        Some("barge") => barge(),
-        Some("hinglish") => hinglish(),
-        Some("denoise") => denoise(),
-        Some("second") => second(),
-        Some("video") => video(),
+        Some("eval") => eval(a.get(1).map_or("tune", String::as_str), a.get(2).map_or("current", String::as_str), a.get(3).map_or("", String::as_str)),
+        Some("decode") => decode(),
+        Some("model") => first_model(),
+        Some("memory") => engine_memory(),
+        Some("say") => say(&a[1..]),
         Some("speakers") => {
             let d = root().join("models/_dl/speaker");
             save("speaker_check", json!([speakers(&d.join("campplus.onnx"))?, speakers(&d.join("wespeaker_en_voxceleb_resnet34_LM.onnx"))?]))
         }
-        Some("early") => early(a[1].as_ref()),
         Some("one") => { println!("{}", one(a[1].as_ref(), &a[2], &a[3], a[4].parse()?, a.len() > 5)?); Ok(()) }
-        _ => anyhow::bail!("usage: bench_voice asr [every-nth-clip] [name] | pipeline [nth] | barge | video | speakers | second | hinglish | denoise"),
+        _ => anyhow::bail!("usage: bench_voice eval <tune|held> <label> [latency|flow|rejection|video|cutoff|quality] | say <clip>... | decode | asr [every-nth-clip] [name] | speakers"),
     }
 }

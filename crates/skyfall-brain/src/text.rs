@@ -130,7 +130,6 @@ fn sound(s: &str) -> String {
         let (code, used) = match (c[i], next) {
             ('c', 'h') if c.get(i + 2) == Some(&'r') => ("k", 2),
             ('c' | 's', 'h') => ("x", 2),
-            ('t', 'i') if c.get(i + 2) == Some(&'o') && c.get(i + 3) == Some(&'n') => ("x", 3),
             ('p', 'h') => ("f", 2),
             ('g', 'h') if i > 0 => ("", 2),
             ('c', 'e' | 'i' | 'y') | ('s' | 'z', _) => ("s", 1),
@@ -199,6 +198,14 @@ impl Key {
     /// Looser than `same_sound`. Only for matching against a short closed list.
     /// `least` is the share of letters that must agree as well: "under" and "unmute" also blur together.
     pub fn blurs_with(&self, o: &Key, least: f32) -> bool { self.blur == o.blur && closeness(&self.squeezed, &o.squeezed) >= least }
+    /// `similarity` with a text that is seldom close, such as a window title: skips preparing it when the lengths already rule it out.
+    pub fn similarity_to(&self, text: &str) -> f32 {
+        let mut n = 0;
+        let mut last = ' ';
+        for c in text.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()) { if c != last { n += 1; last = c; } }
+        if n > self.squeezed.len() * 2 { return 0.0; }
+        self.similarity(&Key::new(text))
+    }
     pub fn same_sound(&self, o: &Key) -> bool { self.sound == o.sound }
 
     /// 1.0 only when equal apart from spacing.
@@ -212,7 +219,10 @@ impl Key {
         let first = if self.sound.first() == o.sound.first() { 0.0 } else { 0.12 };
         let sounds = if first > 0.0 { 0.25 - first } else { 0.33 };
         if 0.5 * a.min(b) as f32 / a.max(b) as f32 + 0.25 * dice + sounds < 0.6 { return 0.0; }
-        let s = 0.5 * closeness(&self.squeezed, &o.squeezed) + 0.25 * dice + 0.25 * closeness(&self.sound, &o.sound);
+        let heard = 0.25 * closeness(&self.sound, &o.sound);
+        // Again with the real sound score: letters cost the most to compare.
+        if 0.5 * a.min(b) as f32 / a.max(b) as f32 + 0.25 * dice + heard + 0.08 < 0.6 { return 0.0; }
+        let s = 0.5 * closeness(&self.squeezed, &o.squeezed) + 0.25 * dice + heard;
         let same = self.same_sound(o);
         if same && self.sound.len() >= 3 { return (s + 0.08).min(0.97); }
         // One wrong letter in "word" is a different word; in "photoshop" it is a typo.
@@ -235,17 +245,16 @@ fn dice(a: &[(char, char)], b: &[(char, char)]) -> f32 {
 
 /// 1 - edit distance / longer length, where swapping two neighbours is one edit.
 fn closeness(a: &[char], b: &[char]) -> f32 {
-    let (mut before, mut prev) = (Vec::new(), (0..=b.len()).collect::<Vec<usize>>());
+    let n = b.len() + 1;
+    let (mut before, mut prev, mut row) = (vec![0; n], (0..n).collect::<Vec<usize>>(), vec![0; n]);
     for i in 1..=a.len() {
-        let mut row = vec![i; b.len() + 1];
-        for j in 1..=b.len() {
+        row[0] = i;
+        for j in 1..n {
             row[j] = (prev[j] + 1).min(row[j - 1] + 1).min(prev[j - 1] + (a[i - 1] != b[j - 1]) as usize);
-            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                let swap: &Vec<usize> = &before;
-                row[j] = row[j].min(swap[j - 2] + 1);
-            }
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] { row[j] = row[j].min(before[j - 2] + 1); }
         }
-        before = std::mem::replace(&mut prev, row);
+        std::mem::swap(&mut before, &mut prev);
+        std::mem::swap(&mut prev, &mut row);
     }
     1.0 - prev[b.len()] as f32 / a.len().max(b.len()).max(1) as f32
 }

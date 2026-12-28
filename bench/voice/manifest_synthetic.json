@@ -1,422 +1,450 @@
 [
     {
-        "file":  "synthetic/Heera_0.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "stop",
-        "speaker":  "Heera"
-    },
-    {
-        "file":  "synthetic/Heera_1.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "wait",
-        "speaker":  "Heera"
-    },
-    {
-        "file":  "synthetic/Heera_2.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Heera_0.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "ruko",
         "speaker":  "Heera"
     },
     {
-        "file":  "synthetic/Heera_3.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Heera_1.wav",
+        "set":  "synthetic",
+        "split":  "tune",
+        "text":  "stop",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/tune_Heera_2.wav",
+        "set":  "synthetic",
+        "split":  "tune",
+        "text":  "wait",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/tune_Heera_3.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "cancel that",
         "speaker":  "Heera"
     },
     {
-        "file":  "synthetic/Heera_4.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Heera_4.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "open chrome",
         "speaker":  "Heera"
     },
     {
-        "file":  "synthetic/Heera_5.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Heera_5.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "open gmail",
         "speaker":  "Heera"
     },
     {
-        "file":  "synthetic/Heera_6.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Heera_6.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "open notepad and turn the volume down",
         "speaker":  "Heera"
     },
     {
-        "file":  "synthetic/Heera_7.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "turn the volume up",
-        "speaker":  "Heera"
-    },
-    {
-        "file":  "synthetic/Heera_8.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Heera_7.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "mute the sound",
         "speaker":  "Heera"
     },
     {
-        "file":  "synthetic/Heera_9.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Heera_8.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "close this window",
         "speaker":  "Heera"
     },
     {
-        "file":  "synthetic/Heera_10.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "scroll down",
-        "speaker":  "Heera"
-    },
-    {
-        "file":  "synthetic/Heera_11.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "go back",
-        "speaker":  "Heera"
-    },
-    {
-        "file":  "synthetic/Heera_12.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Heera_9.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "take a screenshot",
         "speaker":  "Heera"
     },
     {
-        "file":  "synthetic/Heera_13.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Heera_10.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "search for flights from delhi to mumbai",
         "speaker":  "Heera"
     },
     {
-        "file":  "synthetic/Heera_14.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "play some music on spotify",
-        "speaker":  "Heera"
-    },
-    {
-        "file":  "synthetic/Heera_15.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "switch to visual studio code",
-        "speaker":  "Heera"
-    },
-    {
-        "file":  "synthetic/Heera_16.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Heera_11.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "send a message to rahul saying i will be late",
         "speaker":  "Heera"
     },
     {
-        "file":  "synthetic/Heera_17.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Heera_12.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "create a new folder called invoices",
         "speaker":  "Heera"
     },
     {
-        "file":  "synthetic/Heera_18.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Heera_13.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "chrome kholo",
         "speaker":  "Heera"
     },
     {
-        "file":  "synthetic/Heera_19.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Heera_14.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "volume kam karo",
         "speaker":  "Heera"
     },
     {
-        "file":  "synthetic/Ravi_0.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "stop",
-        "speaker":  "Ravi"
+        "file":  "synthetic/tune_Heera_15.wav",
+        "set":  "synthetic",
+        "split":  "tune",
+        "text":  "youtube band karo",
+        "speaker":  "Heera"
     },
     {
-        "file":  "synthetic/Ravi_1.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "wait",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_2.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "ruko",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_3.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "cancel that",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_4.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "open chrome",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_5.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "open gmail",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_6.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "open notepad and turn the volume down",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_7.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "turn the volume up",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_8.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "mute the sound",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_9.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "close this window",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_10.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "scroll down",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_11.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "go back",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_12.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "take a screenshot",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_13.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "search for flights from delhi to mumbai",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_14.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "play some music on spotify",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_15.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "switch to visual studio code",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_16.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "send a message to rahul saying i will be late",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_17.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "create a new folder called invoices",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_18.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "chrome kholo",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Ravi_19.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "volume kam karo",
-        "speaker":  "Ravi"
-    },
-    {
-        "file":  "synthetic/Mark_0.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "stop",
-        "speaker":  "Mark"
-    },
-    {
-        "file":  "synthetic/Mark_1.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "wait",
-        "speaker":  "Mark"
-    },
-    {
-        "file":  "synthetic/Mark_2.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Mark_0.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "ruko",
         "speaker":  "Mark"
     },
     {
-        "file":  "synthetic/Mark_3.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Mark_1.wav",
+        "set":  "synthetic",
+        "split":  "tune",
+        "text":  "stop",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/tune_Mark_2.wav",
+        "set":  "synthetic",
+        "split":  "tune",
+        "text":  "wait",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/tune_Mark_3.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "cancel that",
         "speaker":  "Mark"
     },
     {
-        "file":  "synthetic/Mark_4.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Mark_4.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "open chrome",
         "speaker":  "Mark"
     },
     {
-        "file":  "synthetic/Mark_5.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Mark_5.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "open gmail",
         "speaker":  "Mark"
     },
     {
-        "file":  "synthetic/Mark_6.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Mark_6.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "open notepad and turn the volume down",
         "speaker":  "Mark"
     },
     {
-        "file":  "synthetic/Mark_7.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "turn the volume up",
-        "speaker":  "Mark"
-    },
-    {
-        "file":  "synthetic/Mark_8.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Mark_7.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "mute the sound",
         "speaker":  "Mark"
     },
     {
-        "file":  "synthetic/Mark_9.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Mark_8.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "close this window",
         "speaker":  "Mark"
     },
     {
-        "file":  "synthetic/Mark_10.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "scroll down",
-        "speaker":  "Mark"
-    },
-    {
-        "file":  "synthetic/Mark_11.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "go back",
-        "speaker":  "Mark"
-    },
-    {
-        "file":  "synthetic/Mark_12.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Mark_9.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "take a screenshot",
         "speaker":  "Mark"
     },
     {
-        "file":  "synthetic/Mark_13.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Mark_10.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "search for flights from delhi to mumbai",
         "speaker":  "Mark"
     },
     {
-        "file":  "synthetic/Mark_14.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "play some music on spotify",
-        "speaker":  "Mark"
-    },
-    {
-        "file":  "synthetic/Mark_15.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
-        "text":  "switch to visual studio code",
-        "speaker":  "Mark"
-    },
-    {
-        "file":  "synthetic/Mark_16.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Mark_11.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "send a message to rahul saying i will be late",
         "speaker":  "Mark"
     },
     {
-        "file":  "synthetic/Mark_17.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Mark_12.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "create a new folder called invoices",
         "speaker":  "Mark"
     },
     {
-        "file":  "synthetic/Mark_18.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Mark_13.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "chrome kholo",
         "speaker":  "Mark"
     },
     {
-        "file":  "synthetic/Mark_19.wav",
-        "set":  "synthetic_commands",
-        "kind":  "synthetic",
+        "file":  "synthetic/tune_Mark_14.wav",
+        "set":  "synthetic",
+        "split":  "tune",
         "text":  "volume kam karo",
         "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/tune_Mark_15.wav",
+        "set":  "synthetic",
+        "split":  "tune",
+        "text":  "youtube band karo",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/held_Ravi_0.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "ruko",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/held_Ravi_1.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "stop",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/held_Ravi_2.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "wait",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/held_Ravi_3.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "ruko ruko",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/held_Ravi_4.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "open spotify",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/held_Ravi_5.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "open the calculator",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/held_Ravi_6.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "start the camera and take a photo",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/held_Ravi_7.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "turn on bluetooth",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/held_Ravi_8.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "minimise everything",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/held_Ravi_9.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "go to the next tab",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/held_Ravi_10.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "find restaurants near bangalore",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/held_Ravi_11.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "reply to priya that i am on my way",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/held_Ravi_12.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "delete the last paragraph",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/held_Ravi_13.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "whatsapp kholo",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/held_Ravi_14.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "awaaz badhao",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/held_Ravi_15.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "notepad band karo",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/held_Zira_0.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "ruko",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/held_Zira_1.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "stop",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/held_Zira_2.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "wait",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/held_Zira_3.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "ruko ruko",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/held_Zira_4.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "open spotify",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/held_Zira_5.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "open the calculator",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/held_Zira_6.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "start the camera and take a photo",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/held_Zira_7.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "turn on bluetooth",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/held_Zira_8.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "minimise everything",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/held_Zira_9.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "go to the next tab",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/held_Zira_10.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "find restaurants near bangalore",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/held_Zira_11.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "reply to priya that i am on my way",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/held_Zira_12.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "delete the last paragraph",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/held_Zira_13.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "whatsapp kholo",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/held_Zira_14.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "awaaz badhao",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/held_Zira_15.wav",
+        "set":  "synthetic",
+        "split":  "held",
+        "text":  "notepad band karo",
+        "speaker":  "Zira"
     }
 ]

@@ -17,4 +17,14 @@ fn main() {
     println!("first call: {:.2} ms", run("open gmail"));
     let s = summarize("resolve", (0..20).flat_map(|_| texts.iter().map(|t| run(t)).collect::<Vec<_>>()));
     println!("{} calls: P50 {:.3} ms, P95 {:.3} ms, P99 {:.3} ms, max {:.3} ms", s.count, s.p50_ms, s.p95_ms, s.p99_ms, s.max_ms);
+
+    // Partials: every beginning of every sentence with several commands.
+    let sentences: Vec<&str> = [include_str!("../tests/plan_dev.tsv"), include_str!("../tests/plan_heldout.tsv")].iter().flat_map(|f| f.lines()).filter(|l| !l.starts_with('#')).filter_map(|l| l.rsplit('\t').next()).collect();
+    for partial in [true, false] {
+        let run = |text: &str| { let t = Instant::now(); black_box(brain.plan(&Input { text, alternatives: &[], partial, asr_confidence: 0.9, ctx: &ctx, recent: &recent })); t.elapsed().as_secs_f64() * 1e3 };
+        let mut texts: Vec<String> = sentences.iter().map(|s| s.to_string()).collect();
+        if partial { texts = sentences.iter().flat_map(|s| { let w: Vec<&str> = s.split(' ').collect(); (1..=w.len()).map(|n| w[..n].join(" ")).collect::<Vec<_>>() }).collect(); }
+        let s = summarize("plan", (0..20).flat_map(|_| texts.iter().map(|t| run(t)).collect::<Vec<_>>()));
+        println!("plan, partial {partial}: {} calls: P50 {:.3} ms, P95 {:.3} ms, P99 {:.3} ms, max {:.3} ms", s.count, s.p50_ms, s.p95_ms, s.p99_ms, s.max_ms);
+    }
 }

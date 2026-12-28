@@ -1,0 +1,293 @@
+# expected<TAB>transcript. Commands in order, joined by ";", labels as in commands.tsv; ";>" = the rest goes to Claude; "-" = nothing runs locally. Tuned on; plan_heldout.tsv is not.
+url:youtube.com;url:youtube.com/results?search_query=lo-fi+music	open YouTube and search for lo-fi music
+url:youtube.com;url:youtube.com/results?search_query=lofi+beats	open youtube and play lofi beats
+url:youtube.com;url:youtube.com/results?search_query=cats	open youtube and then search for cats there
+app:notepad;type:hello	open Notepad and type hello
+app:notepad;type:Hello, world	Open Notepad, then type Hello, world
+vol:set:30;media:play	volume 30 and play music
+left:fg;app:google chrome	snap this left then open Chrome
+app:microsoft edge	open Chrome, no, Edge
+vol:set:40	volume 30, sorry, 40
+app:google chrome;app:notepad	open chrome and notepad
+app:google chrome;app:notepad;app:calculator	open chrome, notepad and calculator
+app:google chrome;app:calculator	open chrome and notepad no wait calculator
+app:google chrome;close:notepad	Open Chrome. Close Notepad.
+app:notepad;app:calculator	notepad aur calculator khol do
+close:slack;close:notepad	slack aur notepad band karo
+app:google chrome;vol:down	chrome kholo aur volume kam karo
+app:google chrome;vol:down	chrome kholo uske baad volume kam karo
+url:youtube.com;url:youtube.com/results?search_query=lofi	youtube kholo aur lofi chalao
+left:chrome;right:notepad	snap chrome to the left and notepad to the right
+app:google chrome;url:google.com/search?q=weather+in+delhi	open chrome and search for weather in delhi
+app:slack;>	open slack and search for the launch notes
+app:slack;>	open slack and tell the team i am running late
+url:mail.google.com;>	open gmail and write a mail to rahul about the launch
+app:google chrome;>	open chrome and delete history
+app:notepad;max:fg	open notepad and maximize it
+app:notepad;left:fg	open notepad and snap it to the left
+focus:notepad;close:notepad	switch to notepad and close it
+focus:notepad;type:buy milk	switch to notepad and type buy milk
+app:notepad;>	open notepad and scroll down
+app:notepad;>	open notepad and close it
+url:youtube.com;key:f11	open youtube and go full screen
+url:youtube.com;>	open youtube and type hello
+url:google.com/search?q=salt+and+pepper+shakers	search for salt and pepper shakers
+url:google.com/search?q=cats;app:notepad	search for cats and open notepad
+url:google.com/search?q=cats;app:notepad	search for cats then open notepad
+url:google.com/search?q=how+to+copy+and+paste|-	google how to copy and paste
+-	type hello and press enter
+-	type hello and open chrome
+type:bread and butter	type bread and butter
+type:first wash it then dry it	type first wash it then dry it
+app:notepad;type:hello;vol:mute	open notepad, type hello and then mute
+url:amazon.com;url:amazon.com/s?k=a+mechanical+keyboard	open amazon and find a mechanical keyboard
+url:youtube.com;>	open youtube and play the first video
+url:youtube.com;>	open youtube and like the first video
+url:github.com	open youtube and, no wait, open github
+app:microsoft edge	open chrome, actually open edge instead
+app:google chrome;app:notepad;>	open chrome and notepad and book a flight to goa
+-	never open youtube and close chrome
+-	don't open youtube
+-	how do i open youtube and search for cats
+-	if it rains then open chrome
+-	tell Sam to open youtube and close chrome
+-	open chrome and notepad if it is raining
+-	he said open the window and then left
+-	when the download finishes, open chrome
+-	open chrome and never mind
+-	chrome mat kholo
+app:google chrome;>	chrome kholo aur youtube mat kholo
+key:ctrl+t;url:github.com	open a new tab and go to github
+key:ctrl+t;url:google.com/search?q=flights+to+goa	new tab and search for flights to goa
+media:pause;vol:set:20	pause the music, set volume to 20 percent
+min:fg;app:spotify	um minimize this and like open spotify please
+vol:up	volume aur badhao
+app:google chrome;app:slack	open chrome after that open slack
+vol:mute;app:zoom workplace	mute and open zoom
+url:mail.google.com	open gmail and
+url:mail.google.com;url:mail.google.com/mail/u/0/#search/invoices	open gmail and search for invoices
+min:fg;>	minimize this and refresh
+url:youtube.com	open the YouTube
+url:youtube.com	can you quickly open up youtube for me
+url:youtube.com|-	i want to watch youtube
+key:ctrl+w	can we close this tab
+key:ctrl+tab	take me to the next tab
+key:ctrl+shift+tab	go one tab back
+key:ctrl+t	give me a new tab
+key:ctrl+t	i need a new tab
+key:ctrl+plus	can you zoom in a little bit
+key:ctrl+plus	zoom in please
+key:ctrl+minus	zoom out a bit more
+scroll:down	scroll down a little bit more
+scroll:down	keep scrolling down
+scroll:down	scroll a bit
+media:pause	can you pause that song
+media:next	skip to the next one
+media:next	next one please
+url:google.com/search?q=best+laptops+2025	can you search best laptops 2025
+url:google.com/search?q=weather+in+jaipur	look up weather in jaipur please
+url:youtube.com	take me to youtube
+url:youtube.com	get me to youtube
+url:youtube.com|-	yo utube kholo
+url:youtube.com/results?search_query=arijit+singh	play arijit singh on youtube
+url:youtube.com/results?search_query=arijit+singh	search youtube for arijit singh
+url:youtube.com/results?search_query=arijit+singh	youtube search arijit singh
+url:en.wikipedia.org/w/index.php?search=alan+turing|-	wikipedia alan turing
+url:youtube.com|-	pen youtube
+app:notepad|-	pen notepad
+app:notepad	opn notpad
+app:spotify	open spottify
+app:spotify	open spot if i
+app:calculator	open calculater
+url:reddit.com	open red it
+url:linkedin.com	open linked in
+url:instagram.com	open insta gram
+url:instagram.com	open insta
+url:facebook.com	open fb
+url:x.com	open twiter
+url:youtube.com	open you tube dot com
+url:chatgpt.com	open chat gpt
+url:chatgpt.com	open chat gbt
+app:whatsapp	open whats app
+app:whatsapp	open what's up
+app:visual studio code	open vs kode
+app:microsoft powerpoint	open powerpoint
+key:win+d	show me the desktop
+key:win+printscreen	take a screenshot please
+vol:set:50	make the volume 50
+vol:set:50	i want the volume at fifty
+vol:down	can you lower the volume a bit
+vol:down	bring the volume down
+vol:up	thoda volume badhao
+media:pause	gaana roko
+key:ctrl+w	tab band kar do
+key:alt+left	go back one page please
+key:f5	reload this page please
+app:settings	settings kholna
+app:calculator	mujhe calculator chahiye
+app:calculator	calculator dikhao
+-	open the door and close the window
+-	the volume of a cube
+-	remind me to open chrome
+-	what is youtube
+-	i was watching youtube and then the phone rang
+-	we should open source it and then mute the critics
+app:spotify	could you maybe open spotify
+app:spotify	i'd like spotify open please
+app:spotify	hey can you start spotify for me real quick
+app:notepad|-	i was wondering if you could open notepad
+app:notepad	would you mind opening notepad
+app:notepad	opening notepad
+app:notepad	please help me open notepad
+app:notepad	you know what open notepad
+app:notepad	okay um so open uh the notepad
+app:notepad	open the the notepad app
+app:notepad	open that notepad thing
+app:calculator	get the calculator up
+app:calculator	bring up calculator
+app:calculator	pop open the calculator
+app:calculator	calculator please
+app:settings	go into settings
+app:settings	open the settings menu
+url:github.com	jump to github
+url:github.com	let's go to github
+url:github.com	check github
+url:mail.google.com	check my gmail
+url:mail.google.com	show me my gmail
+url:reddit.com	browse reddit
+url:reddit.com	head over to reddit
+url:youtube.com/results?search_query=python+tutorials	find python tutorials on youtube
+url:youtube.com/results?search_query=python+tutorials	look for python tutorials on youtube
+url:youtube.com/results?search_query=python+tutorials	show me python tutorials on youtube
+url:youtube.com;url:youtube.com/results?search_query=python+tutorials	open youtube and look up python tutorials
+url:youtube.com/results?search_query=python+tutorials	pull up python tutorials on youtube
+url:google.com/search?q=pizza+near+me	search pizza near me on google
+url:google.com/search?q=pizza+near+me	do a search for pizza near me
+url:google.com/search?q=pizza+near+me	google search pizza near me
+url:google.com/maps/search/?api=1&query=jaipur+airport	search for jaipur airport on google maps
+url:google.com/maps/search/?api=1&query=jaipur+airport	find jaipur airport on maps
+vol:up	turn up the volume a little
+vol:up	pump up the volume
+vol:down	volume down please
+vol:down	turn the music down
+vol:up	turn the music up
+vol:up	turn up the music a bit
+vol:set:100	volume to the max
+vol:set:100	max volume
+vol:set:50	volume half
+vol:set:25	put the volume at twenty five percent
+vol:mute	mute my computer
+vol:mute	mute the laptop
+vol:unmute	unmute the computer
+media:next	next track please
+media:next	skip this one
+media:next	play the next song
+media:next	next video
+media:previous	go back one song
+media:previous|-	play the last song again
+media:pause	hit pause
+media:pause|media:stop	stop the song for a second
+media:play	resume the music
+media:play	keep playing
+key:ctrl+t	make a new tab
+key:ctrl+t	open me a new tab
+key:ctrl+t	open one more tab
+key:ctrl+w	close out this tab
+key:ctrl+w	kill this tab
+key:ctrl+shift+t	bring back the tab i just closed
+key:ctrl+tab	move over to the next tab
+key:ctrl+tab	next tab please
+key:ctrl+3	go to tab three
+key:ctrl+3	third tab
+key:f5	refresh this
+key:f5	reload it
+key:alt+left	go back to the last page
+key:alt+left	previous page please
+key:ctrl+plus|-	make it bigger
+key:ctrl+plus	make the text larger
+key:ctrl+plus	zoom in more
+key:ctrl+0	zoom back to a hundred percent
+key:ctrl+0	reset the zoom level
+scroll:down	scroll down some more
+scroll:down	scroll down a page
+scroll:down	page down
+scroll:up	page up
+scroll:up	scroll back up
+scroll:up	scroll up a tiny bit
+key:ctrl+home	go back to the top
+key:ctrl+end	scroll to the end of the page
+min:fg	minimize this one
+max:fg	make this window bigger
+left:fg	put this on the left side
+right:fg	move this window to the right half
+focus:slack	switch over to slack
+focus:slack	go back to slack
+focus:slack	bring slack to the front
+key:win+d	show my desktop
+path:downloads	go to my downloads
+path:downloads	show me the downloads folder
+key:f11	make it full screen
+key:f11	go fullscreen please
+app:spotify	open spotfy
+app:discord	open dis cord
+app:discord	open this cord
+app:telegram desktop	open tele gram
+app:notion	open no shun
+url:perplexity.ai	open perplexity ai
+url:netflix.com	open net flicks
+url:wikipedia.org	open wiki pedia
+url:wikipedia.org	open wikipidia
+app:obsidian	open obsidean
+app:figma	open fig ma
+app:microsoft excel	open excell
+app:google chrome	open krome
+app:google chrome	open crome browser
+app:google chrome	khol do chrome
+app:google chrome	chrome khol na yaar
+app:google chrome	chrome open kar
+app:google chrome	zara chrome khol dena bhai
+app:google chrome	chrome chalu kar do
+vol:down	awaaz kam kar
+vol:down	volume thoda neeche karo
+vol:up	awaaz thodi tez karo
+vol:mute	awaaz band karo
+media:next	agla gaana laga do
+media:pause	gaana band karo
+key:ctrl+t	naya tab khol do
+min:fg	isko minimize kar do
+key:ctrl+w	ye tab band kar do
+key:alt+left	peeche jao
+scroll:down	neeche jao
+scroll:down	thoda neeche scroll karo
+url:youtube.com/results?search_query=arijit+singh+songs	youtube pe arijit singh songs search karo
+app:notepad;type:kal milte hain	notepad kholo aur type kal milte hain
+app:google chrome;url:youtube.com	chrome kholo phir youtube kholo
+key:win+printscreen;app:paint	screenshot lo aur paint kholo
+-	i hate it when i open notepad
+-	nobody asked you to open chrome
+-	why did you open chrome and close notepad
+-	stop opening chrome
+-	no more opening notepad
+-	should i open a savings account
+-	open question for the team
+-	next one was better
+-	check the oven
+-	make it bigger than the last one
+-	find my keys
+-	show me how to open notepad
+-	you should open notepad when i say so
+-	i would have opened chrome
+-	don't close this tab
+-	do not mute it and open spotify
+-	not now open that later
+-	chrome band mat karo
+-	kya chrome khula hai
+-	mummy ne bola youtube band karo aur padhai karo
+vol:down;vol:down	volume down and a little more
+scroll:up;scroll:up	scroll up and then keep scrolling
+scroll:down	keep scrolling
+-	i don't like that
+-	no i don't like that
+key:alt+left	go back
+url:youtube.com/results?search_query=purane+gaane	youtube pe purane gaane chalao
+url:google.com/search?q=ek+tha+tiger	ek tha tiger google karo

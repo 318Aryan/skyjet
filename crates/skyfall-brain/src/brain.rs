@@ -297,6 +297,8 @@ fn hinglish(toks: &[Tok]) -> Vec<Tok> {
     if v.last().is_some_and(|w| has(&["karo", "kholo", "jao"], &w.norm)) {
         for w in ["isko", "ise", "yeh", "ye", "is", "iss"] { replace_all(&mut v, w, "this"); }
     }
+    // A search is for the words as they were said: "gaane", not "song".
+    let said = v.clone();
     for (from, to) in t::HINDI { replace_all(&mut v, from, to); }
     let build = |front: &[&str], rest: &[Tok]| front.iter().map(|w| Tok::new(w)).chain(rest.iter().cloned()).collect::<Vec<_>>();
     let music = |r: &[Tok]| r.last().is_some_and(|w| has(&["song", "music", "video", "songs"], &w.norm));
@@ -317,13 +319,15 @@ fn hinglish(toks: &[Tok]) -> Vec<Tok> {
         "dikhao" => build(&["start"], rest),
         "chahiye" => build(&["i", "need"], rest),
         "chalao" | "dhoondo" => {
-            if let Some(p) = rest.iter().position(|w| is_place(&w.norm)) && p > 0 && p + 1 < rest.len() {
-                let mut out = build(&["search"], &rest[..p]);
+            let mut query = &said[..said.len() - 1];
+            if let Some(at) = ends(query, "ko") { query = &query[..at]; }
+            if let Some(p) = query.iter().position(|w| is_place(&w.norm)) && p > 0 && p + 1 < query.len() {
+                let mut out = build(&["search"], &query[..p]);
                 out.push(Tok::new("for"));
-                out.extend_from_slice(&rest[p + 1..]);
+                out.extend_from_slice(&query[p + 1..]);
                 return out;
             }
-            if last == "dhoondo" { return build(&["search", "for"], rest); }
+            if last == "dhoondo" { return build(&["search", "for"], query); }
             if rest[0].norm == "next" || rest[0].norm == "previous" { return rest.to_vec(); }
             if music(rest) && rest.len() == 1 { return build(&["play", "music"], &[]); }
             build(&["open"], rest)
@@ -822,11 +826,14 @@ impl Brain {
         let ws: Vec<&str> = target.split(' ').collect();
         let mut out: Vec<(f32, bool, &WindowInfo)> = ctx.windows.iter().filter_map(|w| {
             let nick = t::EXES.iter().find(|e| e.0 == w.app).map_or("", |e| e.1);
-            let app = std::iter::once(w.app.as_str()).chain(nick.split('|')).filter(|n| !n.is_empty()).map(|n| key.similarity(&Key::new(n))).fold(0.0, f32::max);
-            let title = norm(&w.title);
-            let has_all = ws.iter().all(|x| x.len() > 1 && title.split([' ', '.']).any(|y| y == *x));
+            let app = std::iter::once(w.app.as_str()).chain(nick.split('|')).filter(|n| !n.is_empty()).map(|n| key.similarity_to(n)).fold(0.0, f32::max);
+            let lower = w.title.to_lowercase().replace(['\'', '\u{2019}'], "");
+            let has_all = ws.iter().all(|x| x.len() > 1 && (devanagari(&lower) || lower.contains(x))) && {
+                let title = norm(&w.title);
+                ws.iter().all(|x| title.split([' ', '.']).any(|y| y == *x))
+            };
             let by_title = w.title.split([" - ", " | ", " \u{2014} "].as_slice()[0]).chain([w.title.as_str()])
-                .map(|s| key.similarity(&Key::new(s))).fold(if has_all { 0.88 } else { 0.0 }, f32::max);
+                .map(|s| key.similarity_to(s)).fold(if has_all { 0.88 } else { 0.0 }, f32::max);
             let best = app.max(by_title);
             (best >= ASK).then_some((best, app >= by_title, w))
         }).collect();
@@ -1048,7 +1055,8 @@ impl Brain {
         let first = *ws.first()?;
 
         // A name may contain a risky word ("Google Pay"), so a near-exact name is looked up before the guards.
-        if let Some(rest) = after(toks, &["open", "launch"]) && let Some(f) = self.open(rest, 0.85, cx) && matches!(f.res, Resolution::Act { .. } | Resolution::Nothing) { return Some(f); }
+        let opened = after(toks, &["open", "launch"]).map(|rest| self.open(rest, ACT, cx));
+        if let Some(Some(f)) = &opened && (matches!(f.res, Resolution::Act { confidence, .. } if confidence >= 0.85) || f.res == Resolution::Nothing) { return opened?; }
         if first == "press" { return press(&ws); }
         if ws.iter().any(|w| has(t::DANGER, w) || has(t::NEGATION, w) || has(t::ANYWHERE_QUESTION, w)) || has(t::DANGER_VERBS, first) && !matches!(first, "move") || has(t::QUESTION, first) { return None; }
 
@@ -1086,7 +1094,8 @@ impl Brain {
         if let Some(rest) = after(toks, &["get", "id like", "i want", "i need"]) && let Some(at) = ["open", "going", "running", "up"].iter().find_map(|p| ends(rest, p)) { return self.want(&rest[..at], cx); }
         if let Some(rest) = after(toks, &["go back to", "go to", "goto", "take me to", "get me to", "bring me to", "head to", "head over to", "go over to", "go into", "navigate to"]) { return self.focus(rest, false, cx); }
         if let Some(rest) = after(toks, &["i need", "i want", "give me", "get me", "let me have", "let me use", "use"]) { return self.want(rest, cx).or_else(|| volume_grammar(&words(rest))); }
-        if let Some(rest) = after(toks, &["open", "launch", "fire up", "pull up", "load up", "load", "pop open"]) { return self.open(rest, ACT, cx); }
+        if let Some(f) = opened { return f; }
+        if let Some(rest) = after(toks, &["fire up", "pull up", "load up", "load", "pop open"]) { return self.open(rest, ACT, cx); }
         if let Some(rest) = after(toks, &["run", "start up", "start", "visit", "opening", "browse", "check out", "check"]) { return self.open(rest, 0.85, cx); }
 
         // One guess is enough: repaired words must fit a phrase exactly.

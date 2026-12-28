@@ -229,6 +229,8 @@ impl Brain {
             }
         }
         if !matches!(res, Some(Resolution::Act { .. } | Resolution::Nothing | Resolution::Clarify { .. } | Resolution::RunWorkflow { .. } | Resolution::Control { .. })) && !free(&toks) {
+            // A guess may not run early, and guessing is the slowest part.
+            if input.partial { return Heard::Unclear; }
             guessed = true;
             res = self.misheard(&toks, cx).map(|f| f.res);
         }
@@ -296,8 +298,8 @@ impl Brain {
                 self.open(core, ACT, cx).is_some_and(|f| matches!(f.res, Resolution::Act { .. }))
             };
             if verbless {
-                let n = self.next_clause(&toks, c.next, &spoken, input, front);
-                heard = match toks.get(c.next..n.end).and_then(hindi_verb) {
+                let end = if c.next < toks.len() { self.next_clause(&toks, c.next, &spoken, input, front).end } else { c.next };
+                heard = match hindi_verb(&toks[c.next..end]) {
                     Some(verb) if !input.partial => self.hear(&hinglish(&[core, verb].concat()), front, input),
                     _ => Heard::Unclear,
                 };

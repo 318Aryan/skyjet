@@ -2,7 +2,7 @@
 use crate::audio::Player;
 use anyhow::{Context, Result};
 use skyfall_core::VoiceEvent;
-use std::{sync::{Arc, Mutex, atomic::{AtomicU64, Ordering::SeqCst}, mpsc}, time::{Duration, Instant}};
+use std::{sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc}, time::{Duration, Instant}};
 use windows::{Media::SpeechSynthesis::{SpeechAppendedSilence, SpeechSynthesizer}, Storage::Streams::DataReader, core::HSTRING};
 
 /// Room echo and the output buffer outlive the last sample we send.
@@ -12,20 +12,21 @@ const TAIL: Duration = Duration::from_millis(800);
 struct State { spoken: String, ended: Option<Instant> }
 
 #[derive(Clone)]
-pub struct Speech { queue: mpsc::Sender<(u64, String, f32)>, turn: Arc<AtomicU64>, state: Arc<Mutex<State>> }
+pub struct Speech { queue: mpsc::Sender<(u64, String, f32)>, turn: Arc<AtomicU64>, state: Arc<Mutex<State>>, quiet: Arc<AtomicBool> }
 
 impl Speech {
     pub fn start(emit: Arc<dyn Fn(VoiceEvent) + Send + Sync>) -> Result<Self> {
         let (queue, jobs) = mpsc::channel::<(u64, String, f32)>();
         let (turn, state) = (Arc::new(AtomicU64::new(0)), Arc::new(Mutex::new(State::default())));
-        let me = Self { queue, turn: turn.clone(), state: state.clone() };
+        let me = Self { queue, turn: turn.clone(), state: state.clone(), quiet: Arc::default() };
+        let quiet = me.quiet.clone();
         std::thread::Builder::new().name("voice-speech".into()).spawn(move || {
             while let Ok((id, text, rate)) = jobs.recv() {
                 let keep = || turn.load(SeqCst) == id;
                 if !keep() { continue }
                 *state.lock().unwrap() = State { spoken: text.clone(), ended: None };
                 emit(VoiceEvent::SpeakingStarted);
-                if let Err(e) = say(&text, rate, keep) { emit(VoiceEvent::Error { message: format!("speech output: {e:#}") }) }
+                if let Err(e) = say(&text, rate, keep, &quiet) { emit(VoiceEvent::Error { message: format!("speech output: {e:#}") }) }
                 state.lock().unwrap().ended = Some(Instant::now());
                 emit(VoiceEvent::SpeakingFinished);
             }
@@ -33,6 +34,8 @@ impl Speech {
         Ok(me)
     }
     pub fn speak(&self, text: String, rate: f32) { let _ = self.queue.send((self.turn.load(SeqCst), text, rate)); }
+    /// Lowers the voice to a quarter, heard within the 50 ms output buffer.
+    pub fn duck(&self, quiet: bool) { self.quiet.store(quiet, SeqCst) }
     /// Cuts the sound and forgets everything queued.
     pub fn stop(&self) { self.turn.fetch_add(1, SeqCst); }
     /// The text being spoken, or just spoken.
@@ -42,7 +45,7 @@ impl Speech {
     }
 }
 
-fn say(text: &str, rate: f32, keep: impl Fn() -> bool) -> Result<()> {
+fn say(text: &str, rate: f32, keep: impl Fn() -> bool, quiet: &AtomicBool) -> Result<()> {
     let voice = SpeechSynthesizer::new()?;
     voice.Options()?.SetSpeakingRate(f64::from(rate.clamp(0.5, 3.0)))?;
     voice.Options()?.SetAppendedSilence(SpeechAppendedSilence::Min)?;
@@ -52,7 +55,7 @@ fn say(text: &str, rate: f32, keep: impl Fn() -> bool) -> Result<()> {
         let wav = synthesize(&voice, s)?;
         let (rate, pcm) = pcm(&wav).context("Windows returned an unknown sound format")?;
         if player.is_none() { player = Some(Player::new(rate)?) }
-        player.as_ref().unwrap().play(pcm, &keep)?;
+        player.as_ref().unwrap().play(pcm, &keep, quiet)?;
     }
     player.map_or(Ok(()), |p| p.drain(&keep))
 }

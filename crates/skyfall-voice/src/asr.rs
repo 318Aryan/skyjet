@@ -2,7 +2,7 @@
 //! were measured slower to the first word and less accurate, so one only serves as the Hinglish second opinion. It talks to the C API directly because the safe wrapper drops the
 //! per-token log probabilities, and those are the only confidence signal a streaming transducer gives.
 use anyhow::{Context, Result, bail};
-use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig, OfflineWhisperModelConfig};
+use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig, OfflineRecognizerResult, OfflineTransducerModelConfig, OfflineWhisperModelConfig};
 use sherpa_onnx_sys as sys;
 use std::{collections::HashSet, ffi::{CStr, CString}, path::{Path, PathBuf}, sync::Arc};
 
@@ -14,6 +14,16 @@ pub struct Hypothesis {
     pub text: String,
     /// Geometric mean token probability, 0..1. 0 when there is no text.
     pub confidence: f32,
+}
+
+/// One recognised word: where it begins, in samples, and the log probability of its pieces.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Word { pub text: String, pub start: usize, pub log_prob: f32, pub pieces: usize }
+
+pub fn read(words: &[Word]) -> Hypothesis {
+    let n: usize = words.iter().map(|w| w.pieces).sum();
+    if n == 0 { return Hypothesis::default() }
+    Hypothesis { text: words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "), confidence: (words.iter().map(|w| w.log_prob).sum::<f32>() / n as f32).exp() }
 }
 
 /// First file in `dir` whose name contains `part` and ends in `.onnx`; `int8` is preferred.
@@ -45,6 +55,17 @@ fn read_pieces(tokens: &Path) -> Result<HashSet<String>> {
     Ok(std::fs::read_to_string(tokens)?.lines().filter_map(|l| l.rsplit_once(' ')).map(|(p, _)| p.to_owned()).collect())
 }
 
+/// sherpa-onnx reads onnxruntime's options from a file named after the provider. Measured on Parakeet: without the arena
+/// and memory patterns it needs 125 MB less, and without spinning half the processor time, at the same speed.
+pub(crate) fn provider() -> String {
+    let file = std::env::temp_dir().join("skyfall-onnxruntime.cfg");
+    let options = "EnableCpuMemArena=0\nEnableMemPattern=0\nSessionConfig.session.intra_op.allow_spinning=0\n";
+    match std::fs::write(&file, options) {
+        Ok(()) => format!("cpu:{}", file.display()),
+        Err(e) => { tracing::warn!("default onnxruntime options: {e}"); "cpu".into() }
+    }
+}
+
 struct Recognizer(*const sys::OnlineRecognizer);
 // SAFETY: sherpa-onnx recognisers are immutable after creation; each stream is used by one thread at a time.
 unsafe impl Send for Recognizer {}
@@ -64,6 +85,7 @@ impl Streaming {
         if !tokens.is_file() { bail!("no tokens.txt in {}", dir.display()) }
         let pieces = read_pieces(&tokens)?;
         let tokens = c(text_path(tokens))?;
+        let provider = c(provider())?;
         // SAFETY: an all-zero C config means "use the default" for every field, and all strings outlive the call.
         let ptr = unsafe {
             let mut cfg: sys::OnlineRecognizerConfig = std::mem::zeroed();
@@ -74,7 +96,7 @@ impl Streaming {
             cfg.model_config.transducer.joiner = joiner.as_ptr();
             cfg.model_config.tokens = tokens.as_ptr();
             cfg.model_config.num_threads = threads;
-            cfg.model_config.provider = c"cpu".as_ptr();
+            cfg.model_config.provider = provider.as_ptr();
             cfg.decoding_method = if beam { c"modified_beam_search".as_ptr() } else { c"greedy_search".as_ptr() };
             cfg.max_active_paths = 4;
             cfg.hotwords_score = HOTWORD_BOOST;
@@ -173,15 +195,35 @@ impl Offline {
         let pieces = read_pieces(&tokens)?;
         m.tokens = Some(text_path(tokens));
         m.num_threads = threads;
-        if beam { cfg.decoding_method = Some("modified_beam_search".into()); cfg.max_active_paths = 4; cfg.hotwords_score = HOTWORD_BOOST; }
+        m.provider = Some(provider());
+        if beam { cfg.decoding_method = Some("modified_beam_search".into()); 
+            // Four paths cost 30% more time and made no fewer errors on the tuning clips.
+            cfg.max_active_paths = 2; cfg.hotwords_score = HOTWORD_BOOST; }
         OfflineRecognizer::create(&cfg).map(|rec| Self { rec, pieces }).with_context(|| format!("could not load the speech model in {}", dir.display()))
     }
     pub fn hotwords(&self, phrases: &[String]) -> String { spell(&self.pieces, phrases) }
-    pub fn decode(&self, pcm: &[f32], hotwords: &str) -> Hypothesis {
+    fn result(&self, pcm: &[f32], hotwords: &str) -> Option<OfflineRecognizerResult> {
         let s = if hotwords.is_empty() { self.rec.create_stream() } else { self.rec.create_stream_with_hotwords(hotwords) };
         s.accept_waveform(RATE, pcm);
         self.rec.decode(&s);
-        s.get_result().map(|r| hypothesis(&r.text, &r.ys_log_probs)).unwrap_or_default()
+        s.get_result()
+    }
+    /// Only for models that give a time and a probability for every piece, as Parakeet does.
+    pub fn words(&self, pcm: &[f32], hotwords: &str) -> Vec<Word> {
+        let mut out: Vec<Word> = vec![];
+        let Some(r) = self.result(pcm, hotwords) else { return out };
+        for ((piece, at), p) in r.tokens.iter().zip(r.timestamps.iter().flatten()).zip(&r.ys_log_probs) {
+            let text = piece.trim_start_matches([' ', '▁']);
+            match out.last_mut() {
+                Some(w) if text.len() == piece.len() || w.text.is_empty() => { w.text += text; w.log_prob += p; w.pieces += 1 }
+                _ => out.push(Word { text: text.into(), start: (at * RATE as f32) as usize, log_prob: *p, pieces: 1 }),
+            }
+        }
+        out.retain(|w| !w.text.is_empty());
+        out
+    }
+    pub fn decode(&self, pcm: &[f32], hotwords: &str) -> Hypothesis {
+        self.result(pcm, hotwords).map(|r| hypothesis(&r.text, &r.ys_log_probs)).unwrap_or_default()
     }
 }
 

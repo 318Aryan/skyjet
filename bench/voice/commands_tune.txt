@@ -1,20 +1,16 @@
+ruko
 stop
 wait
-ruko
 cancel that
 open chrome
 open gmail
 open notepad and turn the volume down
-turn the volume up
 mute the sound
 close this window
-scroll down
-go back
 take a screenshot
 search for flights from delhi to mumbai
-play some music on spotify
-switch to visual studio code
 send a message to rahul saying i will be late
 create a new folder called invoices
 chrome kholo
 volume kam karo
+youtube band karo
