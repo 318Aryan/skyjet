@@ -122,7 +122,7 @@ fn tools() -> Value {
     json!({"tools": [
         {"name": "windows", "description": "List open windows front to back (hwnd, app, title) and monitors. Fast.",
          "inputSchema": {"type": "object", "properties": {}}},
-        {"name": "inspect", "description": "Read a window's controls and text through Windows accessibility: ids, roles, names, values. Works for web pages in browsers. Prefer this to a screenshot. Not needed for the front window when its controls were already given. Ids are valid until that window is read again.",
+        {"name": "inspect", "description": "Read a window's controls and text through Windows accessibility: ids, roles, names, values. Works for web pages in browsers. Prefer this to a screenshot. Not needed for the front window when its controls were already given. Only the ids you received last, for that one window, are valid.",
          "inputSchema": {"type": "object", "properties": {"hwnd": hwnd}, "required": ["hwnd"]}},
         {"name": "screenshot", "description": "See a window or a whole monitor. Omit both for the front window. Click coordinates in `act` are pixels in the latest screenshot.",
          "inputSchema": {"type": "object", "properties": {"hwnd": hwnd, "monitor": {"type": "integer"}}}},
