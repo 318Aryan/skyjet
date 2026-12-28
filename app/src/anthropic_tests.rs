@@ -360,3 +360,15 @@ fn real_key_benchmark() {
         println!("{model}: acted in {}/10, first act P50 {:?} P95 {:?}, whole request P50 {:?} P95 {:?}", first.len(), first.get(first.len() / 2), first.last(), total[5], total[9]);
     }
 }
+
+/// Sends a made-up key and no user data, to see that the real address, its certificate and our error text work together.
+#[test]
+#[ignore = "needs the internet"]
+fn the_real_service_refuses_a_made_up_key() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let l = Launch { model: "claude-haiku-5-5", api_key: Some("sk-ant-not-a-key".into()), pipe: "", token: "", data: std::path::Path::new("") };
+    let s = Session::start(l, URL, Arc::new(|_, _| Ok(vec![])), move |e| { let _ = tx.send(e); }).unwrap();
+    s.send("hi").unwrap();
+    let end = loop { if let Event::TurnDone(r) = rx.recv_timeout(Duration::from_secs(20)).unwrap() { break r } };
+    assert!(end.unwrap_err().contains("key was not accepted"));
+}

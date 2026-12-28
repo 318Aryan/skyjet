@@ -66,7 +66,7 @@ impl Default for Settings {
     fn default() -> Self {
         let private = ["1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "protonpass"].map(String::from).to_vec();
         Self {
-            theme: "system".into(), mode: Mode::Execute, model: "claude-sonnet-5-6".into(), openai_model: String::new(), provider: "api".into(), paid_extra: false,
+            theme: "system".into(), mode: Mode::Execute, model: "claude-haiku-5-5".into(), openai_model: String::new(), provider: "api".into(), paid_extra: false,
             shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),
             voice_enabled: true, screen_capture: true, listen_on_open: false,
             voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private, onboarded: false,
