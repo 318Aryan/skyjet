@@ -1187,9 +1187,9 @@ impl Runtime {
                 // Some models send the list as text.
                 let given = args["marks"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_else(|| args["marks"].clone());
                 let marks = given.as_array().context("marks must be a list; nothing is shown")?.iter().map(|m| {
-                    if let Some(n) = m["note"].as_str() { return Ok(Mark { rect: screen, shape: "note".into(), label: Some(clip(n, 1200)) }); }
+                    if m["element"].is_null() && let Some(n) = m["note"].as_str() { return Ok(Mark { rect: screen, shape: "note".into(), label: Some(clip(n, 1200)) }); }
                     let e = els.iter().find(|e| Some(u64::from(e.id)) == m["element"].as_u64()).context("unknown element id; inspect first")?;
-                    Ok(Mark { rect: e.rect, shape: m["shape"].as_str().unwrap_or("box").into(), label: m["label"].as_str().map(|l| clip(l, 80)) })
+                    Ok(Mark { rect: e.rect, shape: m["shape"].as_str().unwrap_or("box").into(), label: m["label"].as_str().or(m["note"].as_str()).map(|l| clip(l, 80)) })
                 }).collect::<Result<Vec<_>>>()?;
                 i.pointing = on.or(ctx.foreground()).filter(|_| !marks.is_empty()).map(|w| (w.hwnd, w.rect, Instant::now()));
                 drop(i);

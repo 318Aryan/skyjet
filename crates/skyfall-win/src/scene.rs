@@ -62,6 +62,10 @@ impl<T> Track<T> {
 }
 
 struct Front { hwnd: i64, rows: Track<Row>, started: Instant, done: Instant, speaks: bool }
+impl Front {
+    /// Hardly anything in it: perhaps a browser that is still building its page, which it does without a word. Cheap to read again.
+    fn bare(&self) -> bool { self.rows.items.len() < 10 }
+}
 
 struct State {
     asked: Option<Instant>,
@@ -106,7 +110,7 @@ impl State {
 
     fn current(&self, hwnd: i64) -> Option<&Front> {
         self.front.as_ref().filter(|f| f.hwnd == hwnd && self.touched.is_none_or(|t| f.started > t + LAG || f.started > t && f.done.elapsed() < ms(100))
-            && if self.dirty.is_some() { f.done.elapsed() < MOVING } else { f.speaks || f.done.elapsed() < SILENT })
+            && if self.dirty.is_some() { f.done.elapsed() < MOVING } else { f.speaks && !f.bare() || f.done.elapsed() < SILENT })
     }
 
     /// When to read next; None if there is no need.
@@ -114,7 +118,7 @@ impl State {
         let Some(f) = &self.front else { return Some(now) };
         if self.waiting > 0 && self.current(f.hwnd).is_none() { return Some(now); }
         let again = self.touched.map(|t| t + LAG).filter(|t| f.started <= *t);
-        let changed = match self.dirty { Some((first, last)) => Some((last + QUIET).min(first + RESTLESS)), None => f.speaks.then_some(f.done + RECHECK) };
+        let changed = match self.dirty { Some((first, last)) => Some((last + QUIET).min(first + RESTLESS)), None => f.speaks.then_some(f.done + if f.bare() { SILENT } else { RECHECK }) };
         // A hair later, so that this reading counts as after the lag.
         let wanted = match (changed, again.map(|t| t + ms(1))) { (Some(a), Some(b)) => a.min(b), (a, b) => a.or(b)? };
         // At most about a tenth of the time goes into reading, however restless the window is.
@@ -320,6 +324,9 @@ mod tests {
         assert!(s.current(1).is_none(), "may still show the place from before scrolling");
         s.touched = Some(now - LAG - ms(30));
         assert!(s.current(1).is_some() && s.due(now).is_none());
+        // A nearly empty window that sends events is still read again soon.
+        s.front.as_mut().unwrap().speaks = true;
+        assert_eq!(s.due(now), Some(now - ms(150) + SILENT));
     }
 
     #[test]

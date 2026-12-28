@@ -631,6 +631,9 @@ fn marks_for_the_user_outlive_the_answer_until_the_window_changes() {
     r.rt.tool("highlight", json!({"marks": "[{\"element\": 1}]"})).unwrap();
     assert_eq!(marks(), Some(1));
     assert!(r.rt.tool("highlight", json!({"element": 1})).is_err(), "must not claim to show anything");
+    r.rt.tool("highlight", json!({"marks": [{"element": 1, "note": "Click this"}]})).unwrap();
+    let last = lock(&r.events).iter().rev().find_map(|e| match e { UiEvent::Overlay { marks } => marks.first().cloned(), _ => None }).unwrap();
+    assert_eq!((last.shape.as_str(), last.label.as_deref()), ("box", Some("Click this")), "a note about a control does not replace its box");
 }
 #[test]
 fn touching_the_mouse_takes_over_and_letting_go_gives_back() {
