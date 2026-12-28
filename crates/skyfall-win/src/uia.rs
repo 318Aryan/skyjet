@@ -268,10 +268,19 @@ fn useful(e: &UiElement, parent: &str) -> bool {
     }
 }
 
+/// Two threads that create UI Automation at the same moment often get "unspecified error".
+fn create() -> windows::core::Result<IUIAutomation> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let new = || unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) };
+    // Something else in this process may be creating it too.
+    new().or_else(|_| { std::thread::sleep(Duration::from_millis(20)); new() })
+}
+
 impl State {
     fn new(book: Book) -> Result<Self> {
         unsafe {
-            let auto: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
+            let auto = create()?;
             let limits: IUIAutomation2 = auto.cast()?;
             limits.SetConnectionTimeout(2000)?;
             limits.SetTransactionTimeout(2000)?;
@@ -520,7 +529,8 @@ mod tests {
 
     #[test]
     fn ids_stay_with_their_element() {
-        let auto = unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); CoCreateInstance::<_, IUIAutomation>(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }.unwrap();
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let auto = create().unwrap();
         let root = unsafe { auto.GetRootElement() }.unwrap();
         let rows = |v: &[i32]| v.iter().map(|r| (el("button", "x"), Arc::new(Seen { element: root.clone(), runtime_id: vec![*r], name: "x".into() }))).collect::<Vec<Row>>();
         let ids = |b: &Book, v| { let mut r = rows(v); b.number(1, &mut r); r.iter().map(|e| e.0.id).collect::<Vec<_>>() };
@@ -529,6 +539,14 @@ mod tests {
         assert_eq!(ids(&b, &[12, 13, 10]), [3, 4, 1], "no number is used twice");
         assert_eq!(ids(&b, &[13, 13]), [4, 5], "a shared identity gets a number of its own");
         assert_eq!(ids(&b, &[11]), [2]);
+    }
+
+    #[test]
+    fn workers_started_together_all_work() {
+        for _ in 0..30 {
+            let all: Vec<_> = (0..2).map(|_| Uia::new(Book::default())).collect();
+            for u in all { assert_eq!(u.call(Duration::from_secs(5), |_| Ok(1)).unwrap(), 1); }
+        }
     }
 
     #[test]
