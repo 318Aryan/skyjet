@@ -1,13 +1,14 @@
 //! Compares recognisers on this machine. Each model runs in its own child process so its memory is its own.
 //!   bench_voice eval <tune|held> <label> [section]  the whole engine on one split
 //!   bench_voice say <clip>...                     every event for clips in bench/audio
+//!   bench_voice memory                             memory at each stage; WAIT=1 also waits for the second model to unload
+//!   bench_voice second <tune|held>                 false loads of the second model and its delay when it is not loaded
 //!   bench_voice decode                             decode time by thread count
 //!   bench_voice asr <every-nth-clip> [name]        all candidates found in models/_dl
 //!   bench_voice speakers                           speaker check
 //!   bench_voice one <dir> <mode> <lang> <n>        one candidate, JSON on stdout
 //! Every number goes to bench/voice/results.json. Only `synthetic` clips are synthetic voices; all others are real
 //! recordings, of which some conditions (muffled, reverberant, mixed) are processed versions. In `asr`, latency is computed on a virtual real-time clock: audio "arrives" at 1x and each block waits for the previous decode.
-#![allow(clippy::collapsible_str_replace, clippy::type_complexity, clippy::needless_range_loop)]
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -62,6 +63,15 @@ fn peak_mb() -> f64 {
     let mut c = PROCESS_MEMORY_COUNTERS::default();
     unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, size_of::<PROCESS_MEMORY_COUNTERS>() as u32) }.ok().ok();
     c.PeakWorkingSetSize as f64 / 1048576.0
+}
+
+/// Resident and private memory of this process now, in MB.
+fn memory() -> [f64; 2] {
+    use windows::Win32::System::{ProcessStatus::*, Threading::GetCurrentProcess};
+    let mut m = PROCESS_MEMORY_COUNTERS_EX::default();
+    let size = std::mem::size_of_val(&m) as u32;
+    unsafe { GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut m).cast(), size) }.ok();
+    [m.WorkingSetSize, m.PrivateUsage].map(|b| (b as f64 / 1048576.0).round())
 }
 
 /// CPU seconds since boot used by the whole machine, available on it, and used by this process.
@@ -267,7 +277,7 @@ fn sound(word: &str) -> String {
         'अ' | 'आ' | 'इ' | 'ई' | 'उ' | 'ऊ' | 'ए' | 'ऐ' | 'ओ' | 'औ' | 'ऑ' => "a",
         'a'..='z' | '0'..='9' => return c.to_string(), _ => "",
     }.to_owned()).collect();
-    let latin = latin.replace("ph", "f").replace("ch", "\u{1}").replace("ce", "s").replace("ci", "s").replace('c', "k").replace('\u{1}', "k");
+    let latin = latin.replace("ph", "f").replace("ch", "\u{1}").replace("ce", "s").replace("ci", "s").replace(['c', '\u{1}'], "k");
     let mut out = String::new();
     for (i, c) in latin.chars().enumerate() { if (i == 0 || !"aeiouyh".contains(c)) && !out.ends_with(c) { out.push(if "aeiouyh".contains(c) { 'a' } else { c }) } }
     out
@@ -375,7 +385,7 @@ fn latency(rig: &Rig, all: &[Clip], rounds: usize) -> Result<Value> {
         *rig.complete.lock().unwrap() = "-".into();
         for (k, v) in now { per_round.entry(k.clone()).or_default().push(summarize("", v.iter().copied()).p50_ms); m.entry(k).or_default().extend(v) }
     }
-    let out: serde_json::Map<_, _> = m.into_iter().map(|(k, v)| { let s = summarize("", v); let v = json!({ "n": s.count, "p50": s.p50_ms.round(), "p95": s.p95_ms.round(), "median_of_each_round": per_round[&k].iter().map(|v| v.round()).collect::<Vec<_>>(), "missed": missed.get(&k).unwrap_or(&0) }); println!("  {k}: {v}"); (k, v) }).collect();
+    let out: serde_json::Map<_, _> = m.into_iter().map(|(k, v)| { let s = summarize("", v); let v = json!({ "n": s.count, "p50": s.p50_ms.round(), "p95": s.p95_ms.round(), "p99": s.p99_ms.round(), "median_of_each_round": per_round[&k].iter().map(|v| v.round()).collect::<Vec<_>>(), "missed": missed.get(&k).unwrap_or(&0) }); println!("  {k}: {v}"); (k, v) }).collect();
     Ok(out.into())
 }
 
@@ -459,7 +469,9 @@ fn flow(rig: &Rig, all: &[Clip]) -> Result<Value> {
         let start = Instant::now();
         rig.engine.feed(&x[begin * 16000..][..SECONDS * 16000], None, true);
         rig.engine.feed(&[0.0; 40000], None, true);
-        let mut turns: BTreeMap<u64, (Vec<(Instant, Vec<String>)>, bool)> = BTreeMap::new();
+        // Per utterance: its readings, the Final last, and whether there was one.
+        type Readings = Vec<(Instant, Vec<String>)>;
+        let mut turns: BTreeMap<u64, (Readings, bool)> = BTreeMap::new();
         while let Ok((t, e)) = rig.events.recv_timeout(Duration::from_secs(3)) {
             match e {
                 VoiceEvent::Partial { utterance, text, .. } => turns.entry(utterance).or_default().0.push((t, words(&text))),
@@ -478,11 +490,11 @@ fn flow(rig: &Rig, all: &[Clip]) -> Result<Value> {
         for (readings, _) in turns.values().filter(|u| u.1) {
             let (over, last) = readings.last().unwrap();
             let same = |k: usize, j: usize| readings[k].1.get(..=j) == Some(&last[..=j]);
-            for j in 0..last.len() {
+            for (j, word) in last.iter().enumerate() {
                 let k = (0..readings.len()).rev().take_while(|k| same(*k, j)).last().unwrap();
                 // The same word in the transcript, not later than it was shown.
                 let at = |t: Instant| (t - start).as_secs_f64();
-                let Some(i) = (from..said.len()).take_while(|i| said[*i].0 < at(*over)).find(|i| said[*i].1 == last[j] && at(*over) - said[*i].0 < 30.0 && *i < from + 6) else { continue };
+                let Some(i) = (from..said.len()).take_while(|i| said[*i].0 < at(*over)).find(|i| said[*i].1 == *word && at(*over) - said[*i].0 < 30.0 && *i < from + 6) else { continue };
                 from = i + 1;
                 shown.push((at(readings[k].0) - said[i].0) * 1e3);
                 confirmed.push((at(readings.get(k + 1).unwrap_or(&readings[k]).0) - said[i].0) * 1e3);
@@ -542,6 +554,83 @@ fn cutoff(rig: &Rig, all: &[Clip]) -> Result<Value> {
     let v = json!({ "turns_ended": turns, "after_a_finished_sentence": sentence_ends, "cut_off_mid_sentence": cut, "cut_off_share": round(cut as f64 / f64::from(turns).max(1.0)), "cut_off_after_punctuation": cut_punctuated, "end_after_last_word_ms": summarize("ms", waited) });
     println!("  {v}");
     Ok(v)
+}
+
+/// The second model starts unloaded for every clip: how often English loads it, and how late the first Hinglish command is.
+fn second(split: &str) -> Result<()> {
+    let rig = Rig::new()?;
+    priority(false);
+    let base = memory()[1];
+    let config = |on| VoiceConfig { model_dir: root().join("models").to_string_lossy().into_owned(), secondary_enabled: on, ..Default::default() };
+    let all = clips()?;
+    let of = |set: &'static str| all.iter().filter(move |c| c.split == split && c.set == set);
+    let (mut english, mut loads) = (0, 0);
+    for c in of("indian_english").chain(of("real_word")).chain(of("synthetic").filter(|c| !["karo", "kholo", "badhao", "ruko"].iter().any(|w| c.text.contains(w)))) {
+        let ev = rig.play(&load(&c.file)?, None, false).1;
+        english += 1;
+        // Loading shows within this time, even when nobody waits for its end.
+        std::thread::sleep(Duration::from_millis(100));
+        if memory()[1] > base + 100.0 {
+            loads += 1;
+            println!("loaded for {} | {} | {}", c.file, c.text, ev.iter().filter_map(|(_, e)| match e { VoiceEvent::Final { text, confidence, .. } => Some(format!("{confidence:.2} {text}")), _ => None }).collect::<Vec<_>>().join(" -> "));
+            for on in [false, true] { rig.engine.configure(config(on)); }
+            std::thread::sleep(Duration::from_secs(5));
+        }
+    }
+    let mut out = json!({ "english_clips": english, "english_clips_that_loaded_it": loads });
+    for warm in [false, true] {
+        let (mut asked, mut answered, mut after) = (0, 0, vec![]);
+        for c in of("hinglish").step_by(2).take(12) {
+            if !warm { for on in [false, true] { rig.engine.configure(config(on)); } std::thread::sleep(Duration::from_secs(1)); }
+            let ev = rig.play(&load(&c.file)?, None, true).1;
+            let finals: Vec<_> = ev.iter().filter_map(|(_, e)| match e { VoiceEvent::Final { utterance, confidence, secondary, since_speech_end_ms, .. } => Some((*utterance, *confidence, *secondary, f64::from(*since_speech_end_ms))), _ => None }).collect();
+            for f in finals.iter().filter(|f| f.2) {
+                asked += 1; after.push(f.3);
+                // When the model was too late the first answer comes back unchanged.
+                answered += !finals.iter().any(|g| !g.2 && (g.0, g.1) == (f.0, f.1)) as usize;
+            }
+        }
+        out[if warm { "hinglish_loaded" } else { "hinglish_not_loaded" }] = json!({ "asked": asked, "answered_in_time": answered, "answer_after_speech_end": summarize("ms", after) });
+    }
+    out["other_programs_cpu_percent"] = json!(other_load());
+    println!("{out}");
+    let mut all = results();
+    all["second_model"][split] = out;
+    write(&all)
+}
+
+/// What the engine holds in memory at each stage, resident and private, in MB. `peak` is the highest while speaking.
+fn engine_memory() -> Result<()> {
+    let say = |what: &str| println!("{what:<44} {:?}", memory());
+    say("nothing loaded");
+    let rig = Rig::new()?;
+    priority(false);
+    std::thread::sleep(Duration::from_secs(3));
+    say("ready, idle");
+    let all = clips()?;
+    let of = |set: &'static str| all.iter().filter(move |c| c.set == set && c.split == "tune");
+    let watch = |clips: Vec<&Clip>| -> Result<[f64; 2]> {
+        let (stop, seen) = (Arc::new(std::sync::atomic::AtomicBool::new(false)), Arc::new(Mutex::new([0.0f64; 2])));
+        let (s, m) = (stop.clone(), seen.clone());
+        let t = std::thread::spawn(move || while !s.load(std::sync::atomic::Ordering::Relaxed) { let n = memory(); let mut p = m.lock().unwrap(); *p = [p[0].max(n[0]), p[1].max(n[1])]; drop(p); std::thread::sleep(Duration::from_millis(20)); });
+        for c in clips {
+            let (start, ev) = rig.play(&load(&c.file)?, None, true);
+            for (t, e) in ev { if let VoiceEvent::Final { text, confidence, secondary, since_speech_end_ms, .. } = e { println!("  {:.1} s: secondary={secondary} {confidence:.2} {since_speech_end_ms:.0} ms after speech: {text}", (t - start).as_secs_f64()) } }
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        t.join().unwrap();
+        let p = *seen.lock().unwrap();
+        Ok(p)
+    };
+    println!("peak while speaking English {:?}", watch(of("indian_english").step_by(5).take(3).collect())?);
+    say("idle after English");
+    println!("peak while speaking Hinglish {:?}", watch(of("hinglish").step_by(4).take(4).collect())?);
+    say("idle after Hinglish, second model kept");
+    if std::env::var_os("WAIT").is_some() { std::thread::sleep(Duration::from_secs(302)); say("five minutes later") }
+    rig.engine.configure(VoiceConfig { model_dir: root().join("models").to_string_lossy().into_owned(), secondary_enabled: false, ..Default::default() });
+    std::thread::sleep(Duration::from_secs(2));
+    say("second model off");
+    Ok(())
 }
 
 /// Prints everything the engine says about some clips.
@@ -649,12 +738,14 @@ fn main() -> Result<()> {
         Some("asr") => asr(a.get(1).map_or("3", String::as_str), a.get(2).map_or("", String::as_str)),
         Some("eval") => eval(a.get(1).map_or("tune", String::as_str), a.get(2).map_or("current", String::as_str), a.get(3).map_or("", String::as_str)),
         Some("decode") => decode(),
+        Some("memory") => engine_memory(),
+        Some("second") => second(a.get(1).map_or("tune", String::as_str)),
         Some("say") => say(&a[1..]),
         Some("speakers") => {
             let d = root().join("models/_dl/speaker");
             save("speaker_check", json!([speakers(&d.join("campplus.onnx"))?, speakers(&d.join("wespeaker_en_voxceleb_resnet34_LM.onnx"))?]))
         }
         Some("one") => { println!("{}", one(a[1].as_ref(), &a[2], &a[3], a[4].parse()?, a.len() > 5)?); Ok(()) }
-        _ => anyhow::bail!("usage: bench_voice eval <tune|held> <label> [latency|flow|rejection|video|cutoff|quality] | say <clip>... | decode | asr [every-nth-clip] [name] | speakers"),
+        _ => anyhow::bail!("usage: bench_voice eval <tune|held> <label> [latency|flow|rejection|video|cutoff|quality] | say <clip>... | memory | second <tune|held> | decode | asr [every-nth-clip] [name] | speakers"),
     }
 }

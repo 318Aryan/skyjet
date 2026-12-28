@@ -55,6 +55,18 @@ fn read_pieces(tokens: &Path) -> Result<HashSet<String>> {
     Ok(std::fs::read_to_string(tokens)?.lines().filter_map(|l| l.rsplit_once(' ')).map(|(p, _)| p.to_owned()).collect())
 }
 
+/// sherpa-onnx reads onnxruntime's options from a file named after the provider. Measured on Parakeet: without the arena
+/// and memory patterns it needs 65 MB less at the same speed. Threads that spin for 200 µs, not without limit, use a third
+/// of the processor time; not spinning at all made decoding 10% slower.
+pub(crate) fn provider() -> String {
+    let file = std::env::temp_dir().join("skyfall-onnxruntime.cfg");
+    let options = "EnableCpuMemArena=0\nEnableMemPattern=0\nSessionConfig.session.intra_op.spin_duration_us=200\n";
+    match std::fs::write(&file, options) {
+        Ok(()) => format!("cpu:{}", file.display()),
+        Err(e) => { tracing::warn!("default onnxruntime options: {e}"); "cpu".into() }
+    }
+}
+
 struct Recognizer(*const sys::OnlineRecognizer);
 // SAFETY: sherpa-onnx recognisers are immutable after creation; each stream is used by one thread at a time.
 unsafe impl Send for Recognizer {}
@@ -74,6 +86,7 @@ impl Streaming {
         if !tokens.is_file() { bail!("no tokens.txt in {}", dir.display()) }
         let pieces = read_pieces(&tokens)?;
         let tokens = c(text_path(tokens))?;
+        let provider = c(provider())?;
         // SAFETY: an all-zero C config means "use the default" for every field, and all strings outlive the call.
         let ptr = unsafe {
             let mut cfg: sys::OnlineRecognizerConfig = std::mem::zeroed();
@@ -84,7 +97,7 @@ impl Streaming {
             cfg.model_config.transducer.joiner = joiner.as_ptr();
             cfg.model_config.tokens = tokens.as_ptr();
             cfg.model_config.num_threads = threads;
-            cfg.model_config.provider = c"cpu".as_ptr();
+            cfg.model_config.provider = provider.as_ptr();
             cfg.decoding_method = if beam { c"modified_beam_search".as_ptr() } else { c"greedy_search".as_ptr() };
             cfg.max_active_paths = 4;
             cfg.hotwords_score = HOTWORD_BOOST;
@@ -183,6 +196,7 @@ impl Offline {
         let pieces = read_pieces(&tokens)?;
         m.tokens = Some(text_path(tokens));
         m.num_threads = threads;
+        m.provider = Some(provider());
         if beam { cfg.decoding_method = Some("modified_beam_search".into()); 
             // Four paths cost 30% more time and made no fewer errors on the tuning clips.
             cfg.max_active_paths = 2; cfg.hotwords_score = HOTWORD_BOOST; }
