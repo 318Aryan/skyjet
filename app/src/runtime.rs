@@ -1114,7 +1114,10 @@ impl Runtime {
             t.permit.clone()
         };
         let t = Instant::now();
+        // Screen content, so only for whoever turns it on with SKYFALL_LOG=trace.
+        tracing::trace!(name, %args, "tool");
         let r = permit.check().map_err(anyhow::Error::from).and_then(|()| self.tool_inner(name, args, &permit));
+        tracing::trace!(name, answer = ?r.as_ref().map(|v| v.iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>()), "tool");
         self.metrics.record(&format!("tool.{name}"), t.elapsed());
         if let Some(t) = &mut lock(&self.inner).turn { t.tools_running = t.tools_running.saturating_sub(1); t.last_event = Instant::now(); }
         r.map_err(|e| if e.is::<Halt>() { anyhow!("The user stopped this task. Do nothing further.") } else { e })
