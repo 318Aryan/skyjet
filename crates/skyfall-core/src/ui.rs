@@ -18,7 +18,7 @@ pub enum UiEvent {
     Level { rms: f32 },
     /// Replaces the overlay's contents. Empty clears it. Physical virtual-desktop pixels.
     Overlay { marks: Vec<Mark> },
-    Settings { settings: Settings },
+    Settings { settings: Box<Settings> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

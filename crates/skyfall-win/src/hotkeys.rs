@@ -9,7 +9,7 @@ use windows::Win32::{
 };
 
 /// Dropping it unregisters the shortcut.
-pub struct StopThread { thread: u32, jobs: Sender<(String, Sender<Result<()>>)>, handle: Option<JoinHandle<()>> }
+pub struct StopThread { thread: u32, jobs: Sender<Job>, handle: Option<JoinHandle<()>> }
 
 impl StopThread {
     /// Switches to another shortcut. If that fails, the old one stays active.
@@ -54,8 +54,11 @@ fn register(shortcut: &str, old: Option<Combo>) -> Result<Combo> {
     Ok((id, mods.0, vk))
 }
 
+/// New keys for the running thread, and where to report whether Windows accepted them.
+type Job = (String, Sender<Result<()>>);
+
 pub fn spawn_stop_thread(shortcut: &str, on_stop: impl Fn() + Send + 'static) -> Result<StopThread> {
-    let (jobs, rx): (_, Receiver<(String, Sender<Result<()>>)>) = channel();
+    let (jobs, rx): (_, Receiver<Job>) = channel();
     let (ready, started) = channel();
     let first = shortcut.to_owned();
     let handle = std::thread::Builder::new().name("skyfall-stop".into()).spawn(move || {

@@ -242,7 +242,7 @@ impl Runtime {
         self.store.save_settings(&s)?;
         let old = std::mem::replace(&mut lock(&self.inner).settings, s.clone());
         if (&old.model, &old.provider) != (&s.model, &s.provider) { self.drop_session(); }
-        self.emit(UiEvent::Settings { settings: s });
+        self.emit(UiEvent::Settings { settings: Box::new(s) });
         Ok(())
     }
     pub fn set_mode(&self, mode: Mode) {

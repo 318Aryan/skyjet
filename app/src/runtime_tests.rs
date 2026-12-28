@@ -45,7 +45,7 @@ fn rig_on(real: Option<Arc<dyn Desktop>>) -> Rig {
         since_user_input: Box::new(|| None),
         api_key: Box::new(|| None),
     };
-    let store = Arc::new(Store::open(&dir.join("t.db")).unwrap());
+    let store = Arc::new(Store::open(dir.join("t.db")).unwrap());
     let rt = Runtime::new(real.unwrap_or_else(|| fake.clone()), store, Arc::new(crate::mcp::Endpoint::random().unwrap()), hooks).unwrap();
     Rig { own_focused, rt, fake, events, _dir: Dir(dir) }
 }

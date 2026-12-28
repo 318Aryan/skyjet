@@ -87,7 +87,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     tracing_subscriber::fmt().with_ansi(false).with_writer(Mutex::new(log))
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("SKYFALL_LOG").unwrap_or_else(|_| "info".into())).init();
 
-    let store = Arc::new(skyfall_brain::Store::open(&data.join("skyfall.db"))?);
+    let store = Arc::new(skyfall_brain::Store::open(data.join("skyfall.db"))?);
     let desktop = WinDesktop::new()?;
     let (h1, h2, h3, d2) = (app.clone(), app.clone(), app.clone(), desktop.clone());
     let hooks = Hooks {
@@ -110,7 +110,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
 
     let state = App { rt: rt.clone(), data, voice: Arc::default(), voice_status: Arc::new(Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null}))), stop: Mutex::new(None), voice_started: Default::default(), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default() };
     app.manage(state);
-    if let Some(n) = rt.store.notice() { rt.say("notice", &n); }
+    if let Some(n) = rt.store.notice() { rt.say("notice", n); }
     shell::build(app)?;
     if rt.settings().voice_enabled { let app = app.clone(); std::thread::spawn(move || start_voice(app)); }
     Ok(())

@@ -71,7 +71,7 @@ fn fetch(dir: &Path, p: &Part, before: u64) -> Result<()> {
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).creation_flags(CREATE_NO_WINDOW).spawn().context("could not start curl")?;
         *lock(&CURL) = Some(child);
         let status = loop {
-            if CANCEL.load(Relaxed) { if let Some(c) = &mut *lock(&CURL) { let _ = c.kill(); } }
+            if CANCEL.load(Relaxed) && let Some(c) = &mut *lock(&CURL) { let _ = c.kill(); }
             if let Some(s) = lock(&CURL).as_mut().context("the download was lost")?.try_wait()? { break s; }
             say("Downloading", size());
             std::thread::sleep(Duration::from_millis(200));
