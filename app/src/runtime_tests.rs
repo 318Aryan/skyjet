@@ -736,3 +736,14 @@ fn a_yes_typed_before_the_question_was_seen_does_not_count() {
     h.join().unwrap().unwrap();
     assert_eq!(r.acts(), 1);
 }
+#[test]
+fn scrolling_goes_around_the_bar_and_needs_no_focused_window() {
+    let r = rig();
+    // The rig's own window covers 900..1000 in both directions.
+    lock(&r.fake.windows)[0].rect = Rect { x: 900, y: 900, w: 200, h: 200 };
+    lock(&r.fake.windows)[0].foreground = false;
+    lock(&r.fake.windows)[0].rect.w = 180;
+    r.rt.submit("scroll down");
+    until("scrolled", || r.acts() == 1);
+    assert!(matches!(lock(&r.fake.log)[0], Action::Scroll { x, y, .. } if x >= 1000 || y >= 1000), "{:?}", lock(&r.fake.log));
+}

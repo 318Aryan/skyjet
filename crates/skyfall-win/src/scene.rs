@@ -89,9 +89,9 @@ impl Shared {
 
 fn is_private(app: &str, private: &[String]) -> bool { app.is_empty() || skyfall_core::listed(app, private) }
 
-/// The window the user means by "this one": behind Skyfall's own bar if that has the keyboard.
+/// The window the user means by "this one": the topmost if Skyfall's own bar or the taskbar has the keyboard.
 fn front_of(all: &[WindowInfo]) -> Option<&WindowInfo> {
-    all.iter().find(|w| w.foreground).or_else(|| all.iter().find(|w| !w.minimized && win::pid_of(win::foreground()) == std::process::id()))
+    all.iter().find(|w| w.foreground).or_else(|| all.iter().find(|w| !w.minimized))
 }
 
 impl State {
@@ -172,8 +172,10 @@ impl Scene {
         s.private = Some(private.to_vec());
         loop {
             self.ask(&mut s);
-            let all: Vec<WindowInfo> = win::list().into_iter().filter(|w| !is_private(&w.app, private)).collect();
+            let mut all = win::list();
+            // Before leaving out the private ones, or the window behind a private one would pass for the front one.
             let target = s.target(&all);
+            all.retain(|w| !is_private(&w.app, private));
             let version = s.version + 1;
             if s.windows.update(all, version, |w| w.hwnd, |a, b| a == b) { s.version = version; }
             if let Some(h) = target { s = self.settle(s, h); }

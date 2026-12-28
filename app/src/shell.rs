@@ -163,6 +163,7 @@ pub fn show_bar(app: &AppHandle) {
     if app.state::<App>().shown.swap(true, Relaxed) { reveal(&b, SW_SHOW); } else { let _ = b.show(); }
     let _ = b.set_focus();
     let rt = app.state::<App>().rt.clone();
+    rt.warm();
     // Opening the microphone takes a while; the bar must not wait for it.
     std::thread::spawn(move || if rt.settings().listen_on_open && rt.voice.get().is_some() { rt.set_listening(true) });
 }
