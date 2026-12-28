@@ -5,6 +5,8 @@ $ErrorActionPreference = 'Stop'
 if (Get-Process skyfall* -ErrorAction SilentlyContinue) { throw 'Skyfall is running. Quit it first' }
 $uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Skyfall'
 if (Test-Path $uninstall) { throw 'Skyfall is already installed. This test would remove it' }
+# The uninstaller leaves this on purpose: where to install next time.
+$memory = 'HKCU:\Software\Skyfall contributors\Skyfall'; $before = (Get-ItemProperty $memory -ErrorAction SilentlyContinue).'(default)'
 New-Item -ItemType Directory -Force $Work | Out-Null
 $app = Join-Path $Work 'app'; $failed = 0
 function Check($name, $ok, $more = '') { if ($ok) { "PASS $name $more" } else { "FAIL $name $more"; $script:failed++ } }
@@ -68,6 +70,12 @@ try {
     Start-Process "$app\uninstall.exe" "/S _?=$app" -Wait
     Check 'uninstall removes the program' (-not (Test-Path "$app\skyfall.exe") -and -not (Test-Path $uninstall))
   }
+  if ($before) { Set-Item $memory $before }
+  elseif (Test-Path $memory) {
+    Remove-Item $memory
+    if (-not (Get-ChildItem (Split-Path $memory))) { Remove-Item (Split-Path $memory) }
+  }
   Remove-Item -Recurse -Force $Work -ErrorAction SilentlyContinue
+  Check 'nothing is left behind' (-not (Test-Path $Work) -and ($before -or -not (Test-Path $memory)))
 }
 exit $failed
