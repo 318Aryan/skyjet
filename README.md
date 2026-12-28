@@ -128,6 +128,7 @@ It checks the tools, then writes the installer to `target\release\bundle\nsis`. 
 | [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) | Voice, Claude, control, resources, costs, limits |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Code layout and design decisions |
 | [BENCHMARKS.md](BENCHMARKS.md) | Measured results, including the missed targets |
+| [docs/COMPARISON.md](docs/COMPARISON.md) | Point by point against OpenAI Skydive |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Developing, testing, sending changes |
 
 [MIT licence](LICENSE). Included software is listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). The speech models are downloaded
