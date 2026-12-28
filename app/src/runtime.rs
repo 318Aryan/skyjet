@@ -14,6 +14,8 @@ const MAX_AGENT_ACTIONS: u32 = 150;
 /// Claude has gone quiet for this long while no tool of ours is running.
 const STALL: Duration = Duration::from_secs(120);
 /// After the user lets go of the mouse and keyboard, the task goes on this much later.
+/// Nobody reads a question faster than this.
+const READ_FIRST: Duration = Duration::from_millis(700);
 /// How old a look at the target may be when the action runs.
 const STALE: Duration = Duration::from_millis(150);
 /// How much of the screen goes along with a request, and with each result, in characters.
@@ -108,7 +110,7 @@ struct Turn { permit: Permit, request: String, actions: u32, tools_running: u32,
 struct Shot { origin: (i32, i32), scale: f32, size: (u32, u32), /** What was in the picture, and where that was. */ of: (ShotTarget, Rect), stamp: u64 }
 
 #[derive(Default)]
-struct Approvals { waiting: Option<(ApprovalInfo, Option<bool>)> }
+struct Approvals { waiting: Option<(ApprovalInfo, Option<bool>)>, since: Option<Instant> }
 
 /// `broken`: an earlier command of the same sentence did not work, so the keyboard may be in the wrong window.
 struct Job { actions: Vec<Action>, label: String, permit: Permit, received: Instant, origin: Origin, broken: Arc<AtomicBool> }
@@ -634,6 +636,8 @@ impl Runtime {
             Control::Approve => {
                 // A video or a person nearby can say "yes" too; only an enrolled voice may approve.
                 let verified = self.voice().is_some_and(|v| v.verifies_speaker());
+                // A "yes" on its way when the question appeared was meant for something else.
+                if lock(&self.approvals).since.is_some_and(|t| t.elapsed() < READ_FIRST) { return; }
                 if !spoken || verified { self.close_approval(true) }
                 else if lock(&self.approvals).waiting.is_some() { self.say("notice", "Press Allow to confirm. Turn on voice verification to approve by voice."); }
             }
@@ -803,7 +807,7 @@ impl Runtime {
         let info = ApprovalInfo { id, reason: reason.clone(), detail: detail.clone() };
         let mut g = lock(&self.approvals);
         if g.waiting.is_some() { return Err(Denied("another approval is already open".into()).into()); }
-        g.waiting = Some((info, None));
+        (g.waiting, g.since) = (Some((info, None)), Some(Instant::now()));
         drop(g);
         self.set_state(TaskState::AwaitingApproval);
         self.emit(UiEvent::Approval { id, reason: reason.clone(), detail });

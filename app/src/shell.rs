@@ -10,7 +10,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, ShowWindow};
 
 /// Until the page reports its real size. Mirrors `ui/src/bar.tsx`.
-const WIDTH: f64 = 592.0;
+const WIDTH: f64 = 664.0;
 const BAR: f64 = 88.0;
 const SPARE: [&str; 4] = ["Ctrl+Alt+K", "Ctrl+Alt+J", "Ctrl+Shift+Space", "Ctrl+Alt+F9"];
 const LINGER: std::time::Duration = std::time::Duration::from_secs(4);
@@ -204,7 +204,15 @@ fn place(app: &AppHandle, b: &WebviewWindow) {
 }
 
 pub fn set_bar_size(app: &AppHandle, width: u32, height: u32) -> Result<()> {
-    bar(app).context("no bar")?.set_size(PhysicalSize::new(width.clamp(200, 3000), height.clamp(40, 4000)))?;
+    let b = bar(app).context("no bar")?;
+    let (width, height) = (width.clamp(200, 3000), height.clamp(40, 4000));
+    b.set_size(PhysicalSize::new(width, height))?;
+    // Dragged low on the screen, a longer bar would hide its buttons below the edge.
+    if let (Some(m), Ok(p)) = (b.current_monitor()?, b.outer_position()) {
+        let area = m.work_area();
+        let lowest = (area.position.y + area.size.height as i32 - height as i32).max(area.position.y);
+        if p.y > lowest { b.set_position(PhysicalPosition::new(p.x, lowest))?; }
+    }
     Ok(())
 }
 
@@ -221,7 +229,7 @@ pub fn close_setup(app: &AppHandle) { if let Some(w) = app.get_webview_window("s
 fn page(app: &AppHandle, name: &str, title: &str) -> Result<()> {
     if let Some(w) = app.get_webview_window(name) { w.unminimize()?; w.show()?; w.set_focus()?; return Ok(()); }
     WebviewWindowBuilder::new(app, name, WebviewUrl::App(format!("index.html?w={name}").into()))
-        .title(title).inner_size(920.0, 680.0).min_inner_size(680.0, 480.0).center()
+        .title(title).inner_size(920.0, 680.0).min_inner_size(680.0, 480.0).prevent_overflow().center()
         // Shown once it has something to show, so it never flashes white.
         .visible(false).on_page_load(|w, p| if p.event() == PageLoadEvent::Finished { let _ = w.show(); let _ = w.set_focus(); }).build()?;
     Ok(())

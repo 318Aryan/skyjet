@@ -722,3 +722,17 @@ fn a_control_that_was_renamed_is_not_pressed_under_its_old_name() {
     h.join().unwrap().unwrap();
     assert_eq!(r.acts(), 0);
 }
+#[test]
+fn a_yes_typed_before_the_question_was_seen_does_not_count() {
+    let r = rig();
+    r.turn();
+    *lock(&r.fake.element) = button("Buy now");
+    let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
+    until("approval", || r.approval().is_some());
+    r.rt.control(Control::Approve, false);
+    std::thread::sleep(READ_FIRST);
+    assert_eq!(r.acts(), 0);
+    r.rt.control(Control::Approve, false);
+    h.join().unwrap().unwrap();
+    assert_eq!(r.acts(), 1);
+}
