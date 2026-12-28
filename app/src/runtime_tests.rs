@@ -986,3 +986,55 @@ fn the_ai_scrolls_without_a_screenshot_and_hears_when_there_is_more() {
     *lock(&r.fake.screen) = vec![UiElement { id: 1, role: "document".into(), value: Some(format!("https://a.example{}", skyfall_core::MORE_BELOW)), ..Default::default() }];
     assert!(said(&r).contains("still continues below"));
 }
+
+#[test]
+fn a_verified_scroll_is_not_waited_for_again() {
+    let r = rig();
+    r.turn();
+    let time = |unverified| {
+        r.fake.unverified.store(unverified, SeqCst);
+        let t = Instant::now();
+        assert!(text(&r.act(json!({"kind": "scroll", "dy": 30})).join().unwrap().unwrap()).contains("step"), "it still tells what is new");
+        t.elapsed()
+    };
+    assert!(time(false) < GLIDE.0);
+    assert!(time(true) >= GLIDE.0 + GLIDE.2);
+}
+
+#[test]
+#[ignore = "scrolls in Edge with a throw-away profile"]
+fn a_long_scroll_on_the_real_desktop() {
+    let desktop = skyfall_win::WinDesktop::new().unwrap();
+    let r = rig_on(Some(desktop.clone()));
+    let page = r._dir.0.join("page.html");
+    std::fs::write(&page, "<!doctype html><title>skyfall scroll test</title><body style='font:20px sans-serif'><button>At the top</button><div style='height:4000px'></div><p>Far below</p>").unwrap();
+    let edge = ["C:\\Program Files (x86)", "C:\\Program Files"].map(|p| std::path::PathBuf::from(p).join("Microsoft\\Edge\\Application\\msedge.exe")).into_iter().find(|p| p.exists()).unwrap();
+    let mut child = std::process::Command::new(edge).args(["--no-first-run", "--no-default-browser-check", "--disable-sync", "--mute-audio"])
+        .arg(format!("--user-data-dir={}", r._dir.0.join("edge").display())).arg(format!("--app=file:///{}", page.display()).replace('\\', "/")).spawn().unwrap();
+    let find = || desktop.context().windows.into_iter().find(|w| w.app == "msedge" && w.title.contains("skyfall scroll test")).map(|w| w.hwnd);
+    let (gate, end) = (Gate::new(), Instant::now() + Duration::from_secs(15));
+    while find().is_none() && Instant::now() < end { std::thread::sleep(Duration::from_millis(50)); }
+    let hwnd = find().unwrap();
+    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        desktop.execute(&Action::FocusWindow { hwnd, title: String::new() }, &gate.permit()).unwrap();
+        std::thread::sleep(Duration::from_secs(1));
+        r.turn();
+        // Steps of 5 notches are not confirmed, so the runtime waits for them as it did for every scroll before.
+        for (how, steps, dy) in [("in one go", 1, 40), ("in steps", 8, 5), ("in one go", 1, 40), ("in steps", 8, 5), ("in one go", 1, 40), ("in steps", 8, 5), ("in one go", 1, 40), ("in steps", 8, 5)] {
+            for (dir, there, gone) in [(1, "Far below", "At the top"), (-1, "At the top", "Far below")] {
+                assert!(desktop.since_user_input().is_none(), "stopped: the person is back at the computer");
+                let t = Instant::now();
+                let said = text(&r.rt.tool("act", json!({"actions": vec![json!({"kind": "scroll", "dy": dy * dir}); steps]})).unwrap());
+                println!("{how} {}: {:?}, verified {}, tells the new place {}", dy * dir * steps as i32, t.elapsed(), said.matches("\"verified\":true").count(), said.contains(there));
+                let now = desktop.inspect(hwnd).unwrap();
+                assert!(now.iter().any(|e| e.name == there) && !now.iter().any(|e| e.name == gone), "{how}: not there: {said}");
+                if steps == 1 { assert!(said.contains(there), "{said}"); }
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        }
+    }));
+    let _ = desktop.execute(&Action::Window { op: WindowOp::Close, hwnd: Some(hwnd) }, &gate.permit());
+    let _ = child.kill();
+    std::thread::sleep(Duration::from_millis(500));
+    if let Err(e) = ran { std::panic::resume_unwind(e); }
+}

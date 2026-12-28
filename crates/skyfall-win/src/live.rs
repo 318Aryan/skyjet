@@ -88,6 +88,9 @@ fn a_scrolled_page_is_read_anew() {
             std::thread::sleep(Duration::from_millis(gap));
         }
     }
+    let t = Instant::now();
+    let at = r.d.uia.place(e.0, Some((x, y))).unwrap();
+    println!("a long scroll starts {:?} later, from {at:?}", t.elapsed());
     // The same through the live picture.
     for dy in [60, -60, 60] {
         let since = r.d.changes(0, &[], Duration::ZERO).unwrap().version;
@@ -96,8 +99,11 @@ fn a_scrolled_page_is_read_anew() {
         let c = r.d.changes(since, &[], 5 * S).unwrap();
         println!("dy {dy}: live picture told of {} new, {} gone after {:?}", c.added.len(), c.removed.len(), t.elapsed());
         assert!(t.elapsed() < S, "too late");
+        // The page may still glide then, so whoever scrolls looks a second time, which must be right.
+        std::thread::sleep(Duration::from_millis(250));
+        let c = r.d.changes(c.version, &[], Duration::ZERO).unwrap();
         let bottom = c.elements.iter().any(|e| e.name == "Far below");
-        assert_eq!(bottom, dy > 0, "described the old place");
+        assert_eq!(bottom, dy > 0, "described the old place, second look after {:?}", t.elapsed());
     }
 }
 
@@ -328,7 +334,8 @@ fn browser_page() {
     assert!(!read().is_empty());
 
     assert!(!all.iter().any(|x| x.name == "Far below"));
-    r.run(Action::Scroll { x, y: y + 60, dx: 0, dy: 60 });
+    // The page is still busy with the text, so it takes the notches as one.
+    r.sure(Action::Scroll { x, y: y + 60, dx: 0, dy: 60 });
     r.find(e.0, "bottom of the page", |x| x.name == "Far below");
 
     r.sure(Action::Window { op: WindowOp::Close, hwnd: Some(e.0) });

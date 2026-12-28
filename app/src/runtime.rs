@@ -1403,12 +1403,15 @@ impl Runtime {
         }
         let skipped = actions.len() - results.len();
         let front = self.desktop.context().foreground().filter(|w| !self.hidden(&w.app)).map(|w| json!({"hwnd": w.hwnd, "title": w.title}));
+        let scrolls = || actions.iter().zip(&results).filter(|(a, _)| matches!(a, Action::Scroll { .. }));
+        let scrolled = scrolls().next().is_some();
+        // A verified scroll has already waited until the page was there.
+        let gliding = scrolls().any(|(_, r)| r["verified"] != true);
         let results = json!({"results": results, "not_run": skipped, "front_window": front});
-        let scrolled = actions.iter().any(|a| matches!(a, Action::Scroll { .. }));
-        if scrolled { std::thread::sleep(GLIDE.0); }
-        let mut news = self.news(if scrolled { GLIDE.1 } else { Duration::ZERO }, NEXT_LOOKS, Duration::from_secs(3)).unwrap_or_default();
+        if gliding { std::thread::sleep(GLIDE.0); }
+        let mut news = self.news(if gliding { GLIDE.1 } else { Duration::ZERO }, NEXT_LOOKS, Duration::from_secs(3)).unwrap_or_default();
         // The first change may be a place it only glides past.
-        if scrolled && !news.is_empty() {
+        if gliding && !news.is_empty() {
             std::thread::sleep(GLIDE.2);
             news += &self.news(Duration::ZERO, NEXT_LOOKS, Duration::from_secs(3)).unwrap_or_default();
         }

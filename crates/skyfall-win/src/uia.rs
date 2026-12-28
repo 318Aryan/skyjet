@@ -98,6 +98,26 @@ struct State {
     followed: Option<Followed>,
     /// How many more times to wait for the page of a browser window.
     waits: HashMap<i64, u8>,
+    /// What `place` found last.
+    scroller: Option<IUIAutomationElement>,
+}
+
+/// How far something is scrolled down, in pixels.
+#[derive(Clone, Copy, Debug)]
+pub struct Place { pub at: f64, pub max: f64, pub view: f64 }
+impl Place {
+    /// The percentages that UI Automation gives: how far down, and how much of the whole is in view.
+    fn new(at: f64, view: f64, height: f64) -> Option<Self> {
+        ((0.0..=100.0).contains(&at) && view > 0.0 && view < 100.0 && height > 0.0).then(|| { let max = height * (100.0 / view - 1.0); Self { at: at / 100.0 * max, max, view: height } })
+    }
+
+    /// Whole notches from here to `goal`, or to the end if that comes first. 0 also when it went too far.
+    pub fn missing(&self, goal: f64, way: f64, notch: f64) -> i32 {
+        let left = goal.clamp(0.0, self.max) - self.at;
+        // Rounded up at an end, which is only reached with the last bit.
+        let n = if goal < 0.0 || goal > self.max { (left.abs() / notch - 0.05).ceil() } else { (left.abs() / notch + 0.05).floor() };
+        if left * way > 0.0 { n.max(0.0) as i32 * way.signum() as i32 } else { 0 }
+    }
 }
 
 /// Set once the caller stopped waiting, so that a late worker does not act behind its back.
@@ -198,6 +218,17 @@ impl Uia {
             let e = s.auto.GetFocusedElement()?;
             if e.CurrentIsPassword()?.as_bool() { return Ok(None); }
             Ok(e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|v| v.CurrentValue()).ok().map(|v| v.to_string()))
+        }).ok().flatten()
+    }
+
+    /// Where the scrolling area under this point is, or without a point, the one from the last time.
+    pub fn place(&self, hwnd: i64, point: Option<(i32, i32)>) -> Option<Place> {
+        self.call(Duration::from_secs(1), move |s| unsafe {
+            if let Some((x, y)) = point { s.scroller = s.scroller_at(hwnd, x, y); }
+            let e = s.scroller.as_ref().ok_or_else(|| anyhow!("nothing scrolls here"))?;
+            let p = e.GetCurrentPatternAs::<IUIAutomationScrollPattern>(UIA_ScrollPatternId)?;
+            let r = e.CurrentBoundingRectangle()?;
+            Ok(Place::new(p.CurrentVerticalScrollPercent()?, p.CurrentVerticalViewSize()?, f64::from(r.bottom - r.top)))
         }).ok().flatten()
     }
 
@@ -328,7 +359,7 @@ impl State {
             deep.SetTreeScope(TreeScope(TreeScope_Element.0 | TreeScope_Children.0))?;
             let visible = auto.CreateAndCondition(&auto.ControlViewCondition()?, &auto.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))?)?;
             let walker = auto.ControlViewWalker()?;
-            Ok(Self { auto, cache, deep, visible, walker, book, followed: None, waits: HashMap::new() })
+            Ok(Self { auto, cache, deep, visible, walker, book, followed: None, waits: HashMap::new(), scroller: None })
         }
     }
 
@@ -375,6 +406,21 @@ impl State {
             self.followed = Some(Followed { root, group, focus });
         }
         Ok(())
+    }
+
+    fn scroller_at(&self, hwnd: i64, x: i32, y: i32) -> Option<IUIAutomationElement> {
+        let scrolls = |e: &IUIAutomationElement| unsafe { e.GetCurrentPatternAs::<IUIAutomationScrollPattern>(UIA_ScrollPatternId).and_then(|p| p.CurrentVerticallyScrollable()) }.is_ok_and(|b| b.as_bool());
+        unsafe {
+            let mut e = self.auto.ElementFromPoint(POINT { x, y }).ok();
+            for _ in 0..30 {
+                let Some(cur) = e else { break };
+                if scrolls(&cur) { return Some(cur); }
+                e = self.walker.GetParentElement(&cur).ok();
+            }
+            // A browser may answer with its frame at first.
+            let page = self.auto.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_DocumentControlTypeId.0)).ok()?;
+            self.auto.ElementFromHandle(win::hwnd(hwnd)).ok()?.FindFirst(TreeScope_Descendants, &page).ok().filter(scrolls)
+        }
     }
 
     /// The visible children, last first. When they did not come along, theirs do.
@@ -548,6 +594,21 @@ mod tests {
     use super::*;
 
     fn el(role: &str, name: &str) -> UiElement { UiElement { role: role.into(), name: name.into(), rect: Rect { x: 0, y: 0, w: 9, h: 9 }, ..Default::default() } }
+
+    #[test]
+    fn a_scroll_knows_what_is_missing() {
+        // A page of 4426 in a window of 759, as measured: 60 notches of 100 moved it by one screenful.
+        let at = |y: f64| Place::new(y / 3667.0 * 100.0, 759.0 / 4426.0 * 100.0, 759.0).unwrap();
+        assert!((at(759.0).max - 3667.0).abs() < 0.01 && (at(759.0).at - 759.0).abs() < 0.01);
+        assert_eq!(at(759.0).missing(6000.0, 6000.0, 100.0), 30, "to the very end");
+        assert_eq!(at(3667.0).missing(6000.0, 6000.0, 100.0), 0);
+        assert_eq!(at(759.0).missing(2000.0, 2000.0, 100.0), 12);
+        assert_eq!(at(1998.0).missing(2000.0, 2000.0, 100.0), 0);
+        assert_eq!(at(2500.0).missing(2000.0, 2000.0, 100.0), 0, "never back");
+        assert_eq!(at(2908.0).missing(-2333.0, -6000.0, 100.0), -30);
+        assert_eq!(at(0.0).missing(-2333.0, -6000.0, 100.0), 0);
+        assert!(Place::new(-1.0, 100.0, 759.0).is_none(), "nothing to scroll");
+    }
 
     #[test]
     fn roles_line_up_with_the_control_type_ids() {

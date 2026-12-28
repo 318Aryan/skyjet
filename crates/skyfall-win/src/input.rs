@@ -6,7 +6,7 @@ use std::{sync::atomic::{AtomicBool, Ordering::SeqCst}, time::Duration};
 use windows::Win32::{
     Foundation::{HWND, LPARAM, POINT, WPARAM},
     Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint},
-    UI::{Controls::EM_REPLACESEL, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+    UI::{Controls::EM_REPLACESEL, HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 use windows::core::HSTRING;
 
@@ -290,6 +290,14 @@ pub fn scroll(x: i32, y: i32, dx: i32, dy: i32, permit: &Permit) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// How many pixels a wheel notch moves a page in this Chromium window; None if the wheel turns whole pages.
+pub fn notch(h: HWND) -> Option<f64> {
+    let mut lines = 3u32;
+    unsafe { SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, Some((&raw mut lines).cast()), Default::default()) }.ok()?;
+    // 100 for the usual 3 lines, on a screen that is not enlarged. Zooming the page does not change it.
+    (1..=100).contains(&lines).then(|| f64::from(lines) * 100.0 / 3.0 * f64::from(unsafe { GetDpiForWindow(h) }) / 96.0)
 }
 
 pub fn drag(from: (i32, i32), to: (i32, i32), permit: &Permit) -> Result<()> {
