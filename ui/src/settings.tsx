@@ -229,7 +229,7 @@ function Privacy({ settings, save, run }: Props) {
       </section>
       <section>
         <h2>Memory</h2>
-        <Field label="Wipe memory" hint="Deletes every alias, website, word, correction, preference and workflow.">
+        <Field label="Wipe memory" hint="Deletes every alias, website, word, correction, preference and workflow, your past requests and the action log.">
           {wiped ? <span role="status">Memory wiped</span> : <Confirm label="Wipe memory" ask="Delete all of it? This cannot be undone." action="Wipe" onConfirm={() => run(call('memory_wipe')).then(setWiped)} />}
         </Field>
       </section>
