@@ -46,7 +46,7 @@ try {
     Check 'welcome page is shown' ($title -eq 'Tell your PC what to do') $title
     $s = Call 'setup_status'
     Check 'asks for the voice models' ($s.required_bytes -gt 400MB)
-    foreach ($n in 'Claude', 'Voice', 'Shortcuts', 'Ready') {
+    foreach ($n in 'AI', 'Voice', 'Shortcuts', 'Ready') {
       $h = Js "[...document.querySelectorAll('nav button')].find(b=>b.textContent.includes('$n')).click();await new Promise(r=>setTimeout(r,600));return document.querySelector('h1').textContent+' | '+(document.querySelector('.error')?.textContent??'')"
       Check "page $n opens without an error" ($h -match '\| $') $h
     }

@@ -4,7 +4,7 @@ $root = Split-Path $PSScriptRoot
 $missing = @(
   @('cargo', 'Rust: winget install Rustlang.Rustup'),
   @('node', 'Node.js 22 or newer: winget install OpenJS.NodeJS.LTS'),
-  @('pnpm', 'pnpm: npm install -g pnpm')
+  @('pnpm', 'pnpm: winget install pnpm.pnpm')
 ) | Where-Object { -not (Get-Command $_[0] -ErrorAction SilentlyContinue) } | ForEach-Object { $_[1] }
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 if (-not (Test-Path $vswhere) -or -not (& $vswhere -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)) {
