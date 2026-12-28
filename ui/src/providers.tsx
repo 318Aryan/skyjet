@@ -49,7 +49,7 @@ export function Providers({ settings, save, run }: Props) {
       ))}
       <section>
         <div className="field"><div><span>Model</span><small>Smaller models answer sooner. Larger ones manage harder tasks.</small></div><ModelPicker settings={settings} save={save} /></div>
-        <Switch label="Go on with paid credits when my plan runs out" hint="Off: Skyfall stops and tells you, even if your account has credits. Skyfall never moves from a plan to an API key by itself." checked={settings.paid_extra} disabled={!onPlan} onChange={(paid_extra) => save({ paid_extra })} />
+        <Switch label="Go on with paid credits when my plan runs out" hint="When off, Skyfall stops and tells you, even if your account has credits. Skyfall never moves from a plan to an API key by itself." checked={settings.paid_extra} disabled={!onPlan} onChange={(paid_extra) => save({ paid_extra })} />
       </section>
     </>
   )
@@ -62,7 +62,7 @@ function useStatus(run: Run, provider: Provider, now: Connecting | null) {
   const alive = useRef(true)
   const load = async () => {
     setChecking(true)
-    await run(call('provider_status', { provider }).then((s) => { if (alive.current) setSt(s) }))
+    await run(call('provider_status', { provider }).then((s) => { if (alive.current) setSt(s) }), true)
     if (alive.current) setChecking(false)
   }
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])

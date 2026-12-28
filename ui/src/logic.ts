@@ -65,6 +65,9 @@ export function reduce(s: State, e: UiEvent | { type: 'snapshot'; snapshot: Snap
   }
 }
 
+/** Too much to read out in one go or show without scrolling. */
+export const lengthy = (text: string) => text.length > 240 || text.split('\n').length > 4
+
 /** A card that appears under the pointer must not take a click meant for what was there before. */
 export const APPROVAL_DELAY_MS = 400
 export const armed = (shownAt: number, now: number) => now - shownAt >= APPROVAL_DELAY_MS
@@ -110,6 +113,16 @@ export function turns(messages: Message[], steps: Step[]): Turn[] {
   }
   return out
 }
+
+/** What the bar says when a task has ended well. Only a confirmed result earns the tick. */
+export function ending(turn?: Turn) {
+  const steps = turn?.items.flatMap((x) => ('steps' in x ? x.steps : [])) ?? []
+  const sure = !steps.some((s) => s.status === 'unverified')
+  return { sure, text: (steps.length === 1 ? steps[0]!.label : 'Done') + (sure ? '' : ', not confirmed') }
+}
+
+/** Shortcut keys as Windows users know them. */
+export const plain = (keys: string) => keys.replace('Super', 'Win')
 
 /** One line for the folded activity row. */
 export function summary(steps: Step[]): string {

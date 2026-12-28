@@ -1,4 +1,4 @@
-// Development only: stands in for the Rust side in a plain browser. `?s=running|approval|clarify|done|guide&theme=dark`
+// Development only: stands in for the Rust side in a plain browser. `?s=running|approval|clarify|done|guide&theme=dark`, `&long` for a long text to approve, `&fail` for errors
 import type { Commands, Connecting, Provider, ProviderStatus, Settings, Snapshot, Step, UiEvent } from './ipc'
 
 const q = new URLSearchParams(location.search)
@@ -32,7 +32,7 @@ const snapshot: Snapshot = {
     ...(scene === 'done' ? [{ id: 17, role: 'assistant' as const, text: 'All 14 invoices are now in Downloads\\Invoices 2026. Windows was slow to show the new folder, so check that it is there.' }] : []),
   ] : [],
   steps: live || scene === 'done' ? steps : [],
-  approval: scene === 'approval' ? { id: 9, reason: 'This replaces 2 files that already exist', detail: 'Move acme-1042.pdf and acme-1043.pdf to\nC:\\Users\\Sam\\Downloads\\Invoices 2026' } : null,
+  approval: scene !== 'approval' ? null : q.has('long') ? { id: 9, reason: 'This sends an email to priya@flipi.example', detail: `Subject: Invoices for 2026\n\nHi Priya,\n\n${'The invoices for this year are now in one folder, sorted by month. Please check the totals before Friday, because the accountant closes the books that evening.\n\n'.repeat(18)}Thanks,\nSam` } : { id: 9, reason: 'This replaces 2 files that already exist', detail: 'Move acme-1042.pdf and acme-1043.pdf to\nC:\\Users\\Sam\\Downloads\\Invoices 2026' },
 }
 let memory = [
   { kind: 'alias', id: 1, key: 'the deck', value: 'C:\\Work\\Q3 review.pptx' }, { kind: 'alias', id: 2, key: 'music', value: 'Spotify' },
@@ -54,6 +54,7 @@ const state = (s: Snapshot['state'], t: string | null) => emit({ type: 'state', 
 const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promise<ReturnType<Commands[K]>> } = {
   snapshot: () => snapshot,
   submit: async ({ text }) => {
+    if (q.has('fail')) throw 'Skyfall could not reach its engine. Try again in a moment.'
     const id = nextId++
     emit({ type: 'message', id, role: 'user', text, delta: false })
     state('executing', text)
@@ -118,5 +119,6 @@ if (scene === 'guide') setTimeout(() => {
     { rect: { x: 1010, y: 300, w: 120, h: 40 }, shape: 'box', label: 'Then choose a printer from the list' },
     { rect: { x: 560, y: 380, w: 120, h: 40 }, shape: 'arrow', label: 'Click Print' },
     { rect: { x: 600, y: 4, w: 30, h: 30 }, shape: 'arrow', label: null },
+    ...(q.has('notes') ? ['1. Open the File menu\n2. Choose Print\n3. Pick the printer near the window', 'The second page prints on the back.'].map((label) => ({ rect: { x: 0, y: 0, w: innerWidth, h: innerHeight }, shape: 'note', label })) : []),
   ] })
 }, 100)

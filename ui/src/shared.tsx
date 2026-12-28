@@ -1,6 +1,6 @@
 import { useEffect, useId, useReducer, useRef, useState, type InputHTMLAttributes } from 'react'
 import { call, onUiEvent, type Mode, type Settings, type StepStatus, type UiEvent } from './ipc'
-import { initial, reduce } from './logic'
+import { initial, plain, reduce } from './logic'
 
 /** Skyfall's live state. `onEvent` also sees every event except the 30-per-second level. */
 export function useSkyfall(onEvent?: (e: UiEvent) => void) {
@@ -11,7 +11,8 @@ export function useSkyfall(onEvent?: (e: UiEvent) => void) {
   const cb = useRef(onEvent)
   cb.current = onEvent
 
-  const run = (p: Promise<unknown>) => p.then(() => (setError(''), true), (e) => (setError(String(e)), false))
+  /** `background` work that succeeds leaves the error of an earlier action on screen. */
+  const run = (p: Promise<unknown>, background = false) => p.then(() => (background || setError(''), true), (e) => (setError(String(e)), false))
 
   useEffect(() => {
     let off = () => {}
@@ -60,7 +61,7 @@ export const Icon = ({ name }: { name: keyof typeof GLYPHS }) => <span className
 export const STATUS: Record<StepStatus, string> = {
   running: 'Running', done: 'Done', unverified: 'Not confirmed', failed: 'Failed', denied: 'Denied', cancelled: 'Stopped',
 }
-export const Keys = ({ keys }: { keys: string }) => <span className="combo">{keys.replace('Super', 'Win').split('+').map((k) => <kbd key={k}>{k}</kbd>)}</span>
+export const Keys = ({ keys }: { keys: string }) => <span className="combo">{plain(keys).split('+').map((k) => <kbd key={k}>{k}</kbd>)}</span>
 
 const MEANING: Record<Mode, string> = { ask: 'Answers, never acts', guide: 'Points at the screen, you click', execute: 'Does it for you', workflow: 'Repeats steps you saved' }
 export function ModePicker({ value, onChange }: { value: Mode; onChange: (m: Mode) => void }) {

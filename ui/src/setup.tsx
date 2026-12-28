@@ -53,7 +53,6 @@ function Welcome(_: Props) {
         <tbody>
           <tr><th scope="row">Everyday commands<small>Open apps, volume, windows, files</small></th><td>On this PC</td><td>Nothing. Works offline and is free</td></tr>
           <tr><th scope="row">Understanding your voice</th><td>On this PC. Audio is never saved or sent</td><td>One free download</td></tr>
-          <tr><th scope="row">Spoken replies</th><td>On this PC, with a Windows voice</td><td>Nothing</td></tr>
           <tr><th scope="row">Longer tasks<small>Several steps, or reading the screen</small></th><td>Claude or ChatGPT, over the internet. It gets your words, window text and sometimes a screenshot</td><td>A Claude or ChatGPT plan, or an API key</td></tr>
         </tbody>
       </table>
@@ -109,7 +108,7 @@ function Voice({ settings, save, run }: Props) {
       <section>
         <Microphone settings={settings} save={save} run={run} />
         {ready && <Try run={run} device={settings.voice.input_device} />}
-        <Switch label="Listen as soon as the bar opens" hint="Off, Skyfall listens only when you press the microphone button or the talk keys. While it listens, talk nearby can be taken as a request." checked={settings.listen_on_open} onChange={(listen_on_open) => save({ listen_on_open })} />
+        <Switch label="Listen as soon as the bar opens" hint="When off, Skyfall listens only when you press the microphone button or the talk keys. While it listens, talk nearby can be taken as a request." checked={settings.listen_on_open} onChange={(listen_on_open) => save({ listen_on_open })} />
       </section>
     </>
   )

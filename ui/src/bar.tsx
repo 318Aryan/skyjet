@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { call, type Approval, type Settings, type Step, type TaskState } from './ipc'
 import { Horizon } from './horizon'
-import { armed, ms, summary, turns, type Turn } from './logic'
+import { armed, ending, lengthy, ms, plain, summary, turns, type Turn } from './logic'
 import { Icon, Keys, ModelPicker, ModePicker, STATUS, useSkyfall, type Run } from './shared'
 
 const LABEL: Record<TaskState, string> = {
@@ -38,9 +38,10 @@ export function Bar() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
+      // Escape in an open menu only closes that menu.
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('select:open')) return
       if (approval) answer(false)
-      else if (open) setOpen(false)
+      else if (open) { setOpen(false); input.current?.focus() }
       else run(call('hide_bar'))
     }
     addEventListener('keydown', key)
@@ -51,18 +52,26 @@ export function Bar() {
     const t = value.trim()
     if (!t) return
     setText('')
+    input.current?.focus()
     if (!(await run(call('submit', { text: t })))) setText((now) => now || t)
   }
-  const control = (op: 'pause' | 'resume' | 'stop') => run(call('control', { op }))
+  const control = (op: 'pause' | 'resume' | 'stop') => {
+    // The Stop button is about to go, and would take the focus with it.
+    if (op === 'stop') input.current?.focus()
+    run(call('control', { op }))
+  }
 
   const talk = useMemo(() => turns(s.messages, s.steps), [s.messages, s.steps])
   const step = s.steps.at(-1)
   const status = LABEL[s.state]
-  const doing = busy ? (s.state === 'executing' && step?.status === 'running' ? step.label : status) : ended ? (ended === 'completed' && step ? step.label : LABEL[ended]) : ''
+  const good = ended === 'completed' ? ending(talk.at(-1)) : null
+  const doing = busy ? (s.state === 'executing' && step?.status === 'running' ? step.label : status) : ended ? good?.text ?? LABEL[ended] : ''
+  // The short phases before acting would only be noise to a screen reader.
+  const aloud = s.state === 'interpreting' || s.state === 'preparing' ? LABEL.executing : busy ? status : doing || (s.listening ? LABEL.listening : '')
   const micOff = settings?.voice_enabled === false
 
   return (
-    <main className="shell" style={{ height: tall }} data-open={open}>
+    <main className="shell" style={{ height: tall, '--screen': `${screen.availHeight}px` } as React.CSSProperties} data-open={open}>
       <header className="bar" data-tauri-drag-region>
         <span className="grip" data-tauri-drag-region aria-hidden="true" />
         <button className="round mic" aria-pressed={s.listening} disabled={micOff} aria-label="Microphone"
@@ -70,16 +79,22 @@ export function Bar() {
           onClick={() => run(call('set_listening', { on: !s.listening }))}><Icon name="mic" /></button>
         <form className="command" onSubmit={(e) => { e.preventDefault(); submit(text) }}>
           <input ref={input} type="text" value={text} aria-label="Tell Skyfall what to do" autoComplete="off" maxLength={8000}
-            placeholder={(s.partial && !open) || doing ? '' : s.listening ? 'Listening' : 'Tell Skyfall what to do'} onChange={(e) => setText(e.target.value)} />
+            placeholder={(s.partial && !open) || doing ? '' : clarify ? 'Type or say your answer' : s.listening ? 'Listening' : 'Tell Skyfall what to do'} onChange={(e) => setText(e.target.value)} />
           <div className="live" hidden={!!text}>
-            {s.partial && !open ? <Words text={s.partial} /> : doing && <span key={doing} className="doing" data-state={busy ? s.state : ended}>{!busy && ended === 'completed' && <Icon name="check" />}{doing}</span>}
+            {s.partial && !open ? <Words text={s.partial} /> : doing && <span key={doing} className="doing" data-state={busy ? s.state : ended}>{!busy && good && <Icon name={good.sure ? 'check' : 'info'} />}{doing}</span>}
           </div>
         </form>
-        <span className="sr" role="status">{status}</span>
+        <span className="sr" role="status">{aloud}</span>
+        {/* Finished replies only: the visible log also changes with every streamed word. */}
+        <div className="sr" aria-live="polite">
+          {talk.at(-1)?.items.map((x) => 'message' in x && (!busy || x.message.role === 'notice') && <p key={x.id}>{x.message.text}</p>)}
+          {clarify && !approval && <p>{[clarify.question, ...clarify.options].join(', ')}</p>}
+          {s.marks.map((m, i) => m.label && <p key={`mark-${i}`}>{m.label}</p>)}
+        </div>
         {busy && (s.state === 'paused'
           ? <button className="tool" aria-label="Resume" title="Resume" onClick={() => control('resume')}><Icon name="play" /></button>
           : <button className="tool" aria-label="Pause" title="Pause" onClick={() => control('pause')}><Icon name="pause" /></button>)}
-        {busy && <button className="round stop" aria-label="Stop" title={`Stop (${settings?.stop_shortcut ?? ''})`} onClick={() => control('stop')}><i /></button>}
+        {busy && <button className="round stop" aria-label="Stop" title={`Stop (${plain(settings?.stop_shortcut ?? '')})`} onClick={() => control('stop')}><i /></button>}
         <button className="tool more" aria-expanded={open} aria-controls="sheet" aria-label="Details" title={open ? 'Close details' : 'Open details'} onClick={() => setOpen(!open)}><Icon name="down" /></button>
         <Horizon state={busy ? s.state : (ended ?? s.state)} listening={s.listening} theme={settings?.theme} />
       </header>
@@ -87,11 +102,11 @@ export function Bar() {
       <div id="sheet" ref={sheet} className="sheet" inert={!open}>
         {error && <p className="error" role="alert"><span>{error}</span><button className="quiet" aria-label="Dismiss" onClick={() => setError('')}><Icon name="close" /></button></p>}
         {approval && <ApprovalCard key={approval.id} approval={approval} answer={answer} />}
-        <Scroll className="talk" label="Conversation" dep={[s.messages, s.steps, s.partial, clarify, open]} busy={busy}>
+        <Scroll className="talk" label="Conversation" dep={[s.messages, s.steps, s.partial, clarify, open]}>
           {!talk.length && !s.partial && !clarify && !approval && <Start settings={settings} submit={submit} />}
           {talk.map((t, i) => <Request key={t.id} turn={t} live={busy && i === talk.length - 1 ? status : ''} save={s.state === 'completed' && i === talk.length - 1 ? (name) => run(call('save_workflow', { name })) : undefined} />)}
           {s.partial && <article className="turn"><h2 className="forming"><Words text={s.partial} /></h2></article>}
-          {clarify && (
+          {clarify && !approval && (
             <div className="clarify" role="group" aria-label={clarify.question}>
               <p>{clarify.question}</p>
               {clarify.options.map((o, i) => <button key={i} onClick={() => submit(o)}>{o}</button>)}
@@ -102,7 +117,7 @@ export function Bar() {
           {settings && <ModePicker value={settings.mode} onChange={(mode) => save({ mode })} />}
           {settings && <ModelPicker settings={settings} save={save} />}
           <span className="spacer" />
-          {talk.length > 0 && <button className="tool" aria-label="New conversation" title="New conversation" disabled={busy} onClick={async () => { if (await run(call('new_conversation'))) reload() }}><Icon name="fresh" /></button>}
+          {talk.length > 0 && <button className="tool" aria-label="New conversation" title="New conversation" disabled={busy} onClick={async () => { input.current?.focus(); if (await run(call('new_conversation'))) reload() }}><Icon name="fresh" /></button>}
           <button className="tool" aria-label="Settings" title="Settings" onClick={() => run(call('open_settings'))}><Icon name="settings" /></button>
           <button className="tool" aria-label="Hide, keep running" title="Hide, keep running" onClick={() => run(call('hide_bar'))}><Icon name="hide" /></button>
           <button className="tool" aria-label="Quit Skyfall" title="Quit Skyfall" onClick={() => run(call('quit'))}><Icon name="power" /></button>
@@ -124,7 +139,7 @@ function useSheet(sheet: React.RefObject<HTMLDivElement | null>, open: boolean, 
   const was = useRef(0)
   useEffect(() => {
     // devicePixelRatio also carries the Windows text-size setting, which the native scale does not.
-    const fit = () => { was.current = tall; run(call('set_bar_size', { width: Math.ceil(WIDTH * devicePixelRatio), height: Math.ceil((tall + 2 * MARGIN) * devicePixelRatio) })) }
+    const fit = () => { was.current = tall; run(call('set_bar_size', { width: Math.ceil(WIDTH * devicePixelRatio), height: Math.ceil((tall + 2 * MARGIN) * devicePixelRatio) }), true) }
     if (tall >= was.current) return fit()
     const t = setTimeout(fit, MOVE_MS + 20)
     return () => clearTimeout(t)
@@ -162,8 +177,8 @@ function Start({ settings, submit }: { settings: Settings | null; submit: (t: st
   )
 }
 
-/** One request with everything that followed from it. */
-function Request({ turn, live, save }: { turn: Turn; live: string; save?: (name: string) => Promise<boolean> }) {
+/** One request with everything that followed from it. Kept as it is while new words arrive. */
+const Request = memo(function Request({ turn, live, save }: { turn: Turn; live: string; save?: (name: string) => Promise<boolean> }) {
   const lastSteps = turn.items.findLast((x) => 'steps' in x)
   return (
     <article className="turn">
@@ -174,7 +189,7 @@ function Request({ turn, live, save }: { turn: Turn; live: string; save?: (name:
       {live && <p className="live-row"><span className="beat" aria-hidden="true" />{live}<Elapsed /></p>}
     </article>
   )
-}
+})
 
 /** Seconds since this row appeared. Hidden from screen readers, which would read every tick. */
 function Elapsed() {
@@ -198,12 +213,12 @@ function Steps({ steps, live, save }: { steps: Step[]; live: boolean; save?: (na
 }
 
 /** Keeps the newest entry in view unless the user has scrolled up. */
-function Scroll({ className, label, dep, busy, children }: { className: string; label: string; dep: unknown[]; busy?: boolean; children: React.ReactNode }) {
+function Scroll({ className, label, dep, children }: { className: string; label: string; dep: unknown[]; children: React.ReactNode }) {
   const el = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
   useEffect(() => { if (pinned.current && el.current) el.current.scrollTop = el.current.scrollHeight }, dep)
   return (
-    <div ref={el} className={className} role="log" aria-label={label} aria-busy={busy} tabIndex={0}
+    <div ref={el} className={className} role="log" aria-live="off" aria-label={label} tabIndex={0}
       onScroll={(e) => { const t = e.currentTarget; pinned.current = t.scrollHeight - t.scrollTop - t.clientHeight < 40 }}>{children}</div>
   )
 }
@@ -233,6 +248,7 @@ function SaveWorkflow({ save }: { save: (name: string) => Promise<boolean> }) {
 function ApprovalCard({ approval, answer }: { approval: Approval; answer: (allow: boolean) => void }) {
   const card = useRef<HTMLDivElement>(null)
   const shownAt = useRef(Infinity)
+  const long = lengthy(approval.detail)
   useEffect(() => {
     const shown = () => { if (!document.hidden) shownAt.current = performance.now() }
     shown()
@@ -243,9 +259,9 @@ function ApprovalCard({ approval, answer }: { approval: Approval; answer: (allow
   }, [])
   const click = (allow: boolean) => { if (armed(shownAt.current, performance.now())) answer(allow) }
   return (
-    <div ref={card} className="approval" role="alertdialog" aria-labelledby="why" aria-describedby="what" tabIndex={-1}>
+    <div ref={card} className="approval" role="alertdialog" aria-labelledby="why" aria-describedby={long ? undefined : 'what'} tabIndex={-1}>
       <h2 id="why">{approval.reason}</h2>
-      <p id="what">{approval.detail}</p>
+      <p id="what" {...(long && { className: 'long', role: 'region', 'aria-label': 'What you are approving', tabIndex: 0 })}>{approval.detail}</p>
       <div className="row">
         <button onClick={() => click(false)}>Deny <kbd>Esc</kbd></button>
         <button className="primary" onClick={() => click(true)}>Allow</button>

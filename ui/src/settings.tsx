@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { call, type Diagnostics as Diag, type LogEntry, type MemoryItem, type Settings, type Which } from './ipc'
-import { accelerator, ms, target } from './logic'
+import { accelerator, ms, plain, target } from './logic'
 import { Providers } from './providers'
 import { Models } from './setup'
 import { Confirm, Icon, Keys, MODES, Segment, STATUS, Text, useSkyfall, type Run } from './shared'
@@ -42,11 +42,11 @@ export function SettingsWindow() {
 /** Loads on mount; `reload` after a change. */
 export function useLoad<T>(run: Run, load: () => Promise<T>, key?: string) {
   const [data, setData] = useState<T | null>(null)
-  const reload = () => run(load().then(setData))
+  const reload = () => run(load().then(setData), true)
   useEffect(() => {
     let current = true
     setData(null)
-    run(load().then((d) => { if (current) setData(d) }))
+    run(load().then((d) => { if (current) setData(d) }), true)
     return () => { current = false }
   }, [key])
   return [data, reload] as const
@@ -84,14 +84,14 @@ export function Shortcut({ label, hint, which, value, active, onChange }: { labe
     if (!next) return
     setOn(false)
     setWhy('')
-    try { await call('check_shortcut', { which, keys: next }) } catch (x) { return setWhy(String(x).replace('Super', 'Win')) }
+    try { await call('check_shortcut', { which, keys: next }) } catch (x) { return setWhy(plain(String(x))) }
     if (next !== value) onChange(next)
   }
   const problem = why || (active === false ? 'Not active, because another app is using it. Choose different keys.' : '')
   return (
     <div className="field">
       <div><span>{label}</span><small>{hint}</small></div>
-      <button className="keys" aria-label={`${label}: ${value}. Change`} aria-pressed={on} aria-describedby={problem ? `why-${which}` : undefined} onClick={() => { setWhy(''); setOn(true) }} onKeyDown={key} onKeyUp={(e) => on && e.preventDefault()} onBlur={() => setOn(false)}>
+      <button className="keys" aria-label={`${label}: ${plain(value)}. Change`} aria-pressed={on} aria-describedby={problem ? `why-${which}` : undefined} onClick={() => { setWhy(''); setOn(true) }} onKeyDown={key} onKeyUp={(e) => on && e.preventDefault()} onBlur={() => setOn(false)}>
         {on ? 'Press the new keys' : <Keys keys={value} />}
       </button>
       {problem && <p className="why" id={`why-${which}`} role="alert"><Icon name="warning" />{problem}</p>}
@@ -167,9 +167,6 @@ function Voice({ settings, save, run }: Props) {
         <Microphone settings={settings} save={save} run={run} />
         <Slider label="Interruption sensitivity" min={0} max={1} low="Harder" high="Easier" value={v.sensitivity} onCommit={(sensitivity) => voice({ sensitivity })} />
         <Switch label="Second recognition pass" hint="Checks unclear speech with a larger model. Uses more memory." checked={v.secondary_enabled} onChange={(secondary_enabled) => voice({ secondary_enabled })} />
-      </section>
-      <section>
-        <h2>Replies</h2>
       </section>
       <section>
         <h2>Your voice profile</h2>
@@ -284,7 +281,7 @@ function Memory({ run }: Props) {
               </tr>
             ))}</tbody>
           </table>
-        ) : <p className="hint">{!items ? 'Loading' : workflow ? 'No workflows yet. After a task finishes, choose “Save steps” in the panel.' : 'Nothing saved yet. Add the first one below.'}</p>}
+        ) : <p className="hint">{!items ? 'Loading' : workflow ? 'No workflows yet. After a task finishes, open its steps in the bar and choose “Save steps”.' : 'Nothing saved yet. Add the first one below.'}</p>}
         {!workflow && (
           <form className="row add" onSubmit={async (e) => { e.preventDefault(); if (await run(call('memory_put', { kind, key: key.trim(), value: value.trim() }))) { setKey(''); setValue(''); reload() } }}>
             <input type="text" aria-label={keyName} placeholder={keyName} value={key} onChange={(e) => setKey(e.target.value)} />
@@ -306,7 +303,7 @@ function Diagnostics({ settings, run }: Props) {
     ['Claude Code', d.claude.found, d.claude.found ? `Found${d.claude.version ? `, ${d.claude.version}` : ''}` : `Not found. Local commands still work. ${d.claude.error ?? ''}`],
     ['Codex', !!d.codex, d.codex ? `Found, ${d.codex}` : 'Not found. Only needed for ChatGPT.'],
     ...([['Talk shortcut', 'listen', settings.listen_shortcut], ['Bar shortcut', 'open', settings.shortcut], ['Emergency stop', 'stop', settings.stop_shortcut]] as const).filter(() => active).map(([name, id, keys]): [string, boolean, string] =>
-      [name, active![id], active![id] ? `${keys} is active` : `${keys} is not active, because another app is using it. Choose a different one in Shortcuts.`]),
+      [name, active![id], active![id] ? `${plain(keys)} is active` : `${plain(keys)} is not active, because another app is using it. Choose a different one in Shortcuts.`]),
   ]
   return (
     <>

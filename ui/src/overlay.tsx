@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { watchOrigin, type Point } from './ipc'
-import { toCss, visible } from './logic'
+import { plain, toCss, visible } from './logic'
 import { useSkyfall } from './shared'
 
 export function Overlay() {
@@ -19,12 +19,13 @@ export function Overlay() {
 
   // devicePixelRatio, not Tauri's scaleFactor: WebView2 also multiplies in the Windows text-size setting.
   const marks = origin ? s.marks.map((m) => ({ ...m, rect: toCss(m.rect, origin, devicePixelRatio) })).filter((m) => visible(m.rect, innerWidth, innerHeight)) : []
+  const notes = marks.filter((m) => m.shape === 'note')
   return (
     <>
-      {(s.state === 'executing' || s.state === 'recovering') && <div className="edge">Skyfall is working{s.settings && <span>{s.settings.stop_shortcut} to stop</span>}</div>}
-      {marks.map((m, i) => {
+      {(s.state === 'executing' || s.state === 'recovering') && <div className="edge">Skyfall is working{s.settings && <span>{plain(s.settings.stop_shortcut)} to stop</span>}</div>}
+      <div className="notes">{notes.map((m, i) => <p key={i} className="note">{m.label}</p>)}</div>
+      {marks.filter((m) => m.shape !== 'note').map((m, i) => {
         const { x, y, w, h } = m.rect
-        if (m.shape === 'note') return <p key={i} className="note" style={{ top: y + 48 + 12 * i, right: innerWidth - x - w + 24 }}>{m.label}</p>
         const arrow = m.shape === 'arrow'
         const above = y > 80
         const right = x + w / 2 > innerWidth / 2

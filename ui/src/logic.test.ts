@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { accelerator, armed, initial, reduce, summary, swell, target, toCss, ms, turns, visible, resets } from './logic'
+import { accelerator, armed, ending, initial, lengthy, reduce, summary, swell, target, toCss, ms, turns, visible, resets } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null, tier: 1 } as const
@@ -86,4 +86,17 @@ test('a very short time is not shown as nothing', () => expect([0.003, 0, 12.4, 
 test('a passed reset is not shown as upcoming', () => {
   expect(resets(100, 101_000)).toBe('has reset')
   expect(resets(7300, 100_000)).toMatch(/^resets /)
+})
+
+test('the tick is only for confirmed results, and one step is named', () => {
+  const s = (id: number, status: 'done' | 'unverified') => ({ id, label: 'Open Gmail', status, detail: null, ms: null, tier: 1 })
+  const end = (...steps: ReturnType<typeof s>[]) => ending(turns([], steps)[0])
+  expect(end(s(1, 'done'))).toEqual({ sure: true, text: 'Open Gmail' })
+  expect(end(s(1, 'done'), s(2, 'done'))).toEqual({ sure: true, text: 'Done' })
+  expect(end(s(1, 'unverified'))).toEqual({ sure: false, text: 'Open Gmail, not confirmed' })
+  expect(ending(undefined)).toEqual({ sure: true, text: 'Done' })
+})
+
+test('a long text to approve gets its own scrolling view', () => {
+  expect([lengthy('Move a.pdf to\nC:\\Invoices'), lengthy('a\n\nb\n\nc'), lengthy('x'.repeat(241))]).toEqual([false, true, true])
 })
