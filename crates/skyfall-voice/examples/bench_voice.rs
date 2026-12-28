@@ -2,6 +2,7 @@
 //!   bench_voice eval <tune|held> <label> [section]  the whole engine on one split
 //!   bench_voice say <clip>...                     every event for clips in bench/audio
 //!   bench_voice memory                             memory at each stage; WAIT=1 also waits for the second model to unload
+//!   bench_voice faint <tune|held> <label> <dBFS>... what quiet noise and distant talk set off
 //!   bench_voice second <tune|held>                 false loads of the second model and its delay when it is not loaded
 //!   bench_voice decode                             decode time by thread count
 //!   bench_voice asr <every-nth-clip> [name]        all candidates found in models/_dl
@@ -305,6 +306,9 @@ fn reverb(x: &[f32]) -> Vec<f32> {
 }
 fn gain(x: &[f32], db: f32) -> Vec<f32> { x.iter().map(|v| v * 10f32.powf(db / 20.0)).collect() }
 
+/// `ONLY=muffled,real_stop` keeps a run to the sounds with one of these in their name.
+fn chosen(name: &str) -> bool { std::env::var("ONLY").map_or(true, |v| v.split(',').any(|o| name.contains(o))) }
+
 /// Recognition through the whole engine. Fed faster than real time, at low priority.
 fn quality(rig: &Rig, all: &[Clip]) -> Result<Value> {
     let of = |set: &str| all.iter().filter(|c| c.set == set).cloned().collect::<Vec<_>>();
@@ -314,6 +318,7 @@ fn quality(rig: &Rig, all: &[Clip]) -> Result<Value> {
     for (set, how, count) in [("indian_english", "clean", 24), ("indian_english", "muffled", 12), ("indian_english", "reverberant", 8), ("indian_english", "noise_10dB", 8), ("indian_english", "noise_5dB", 8),
         ("indian_english", "incomplete", 8), ("indian_english", "restarted", 8), ("indian_english", "over_talk_-10dB", 8), ("hinglish", "clean", 15), ("hinglish", "muffled", 8), ("real_stop", "clean", 12), ("real_word", "clean", 12),
         ("real_word", "muffled", 12), ("real_word", "noise_10dB", 12), ("synthetic", "clean", 32)] {
+        if !chosen(&format!("{set} {how}")) { continue }
         let clips = of(set);
         let step = (clips.len() / count).max(1);
         let (mut n, mut total, mut wrong, mut wrong_sound, mut silent, mut exact) = (0, 0, 0, 0, 0, 0);
@@ -599,6 +604,53 @@ fn second(split: &str) -> Result<()> {
     write(&all)
 }
 
+/// Sound far below normal speech, which nobody means for Skyfall: what does it set off, per minute? `level` is the loudness
+/// of the whole clip in dBFS. Idle for commands and loads of the second model, then with a task running for interruptions.
+fn faint(split: &str, label: &str, levels: &[String]) -> Result<()> {
+    let rig = Rig::new()?;
+    priority(true);
+    let base = memory()[1];
+    let config = |on| VoiceConfig { model_dir: root().join("models").to_string_lossy().into_owned(), secondary_enabled: on, ..Default::default() };
+    let all: Vec<Clip> = clips()?.into_iter().filter(|c| c.split == split).collect();
+    let mut sounds: Vec<(&str, Vec<f32>)> = pink(16000 * 40).chunks(16000 * 5).map(|x| ("room_noise", x.to_vec())).collect();
+    for c in all.iter().filter(|c| ["fan", "typing"].contains(&c.label.as_str())) { sounds.push((if c.label == "fan" { "fan" } else { "typing" }, load(&c.file)?)) }
+    for c in all.iter().filter(|c| c.set == "indian_english").step_by(2) { sounds.push(("distant_talk", reverb(&low_pass(&load(&c.file)?, 3000.0)))) }
+    let mut file = results();
+    let out = &mut file["faint_sound_per_minute"][label][split];
+    for level in levels {
+        let level: f32 = level.parse()?;
+        for kind in ["room_noise", "fan", "typing", "distant_talk"] {
+            if !chosen(kind) { continue }
+            let (mut minutes, mut n) = (0.0, [0usize; 6]);
+            for (_, x) in sounds.iter().filter(|s| s.0 == kind) {
+                let y = gain(x, level - 20.0 * rms(x).max(1e-6).log10());
+                minutes += (y.len() + 48000) as f64 / 960e3;
+                rig.engine.set_busy(false);
+                let ev = rig.play(&y, None, false).1;
+                n[0] += ev.iter().filter(|(_, e)| matches!(e, VoiceEvent::SpeechStart { .. })).count();
+                n[1] += ev.iter().filter(|(_, e)| matches!(e, VoiceEvent::Final { secondary: false, .. })).count();
+                n[5] += ev.iter().filter(|(_, e)| matches!(e, VoiceEvent::Partial { paused: true, .. })).count();
+                std::thread::sleep(Duration::from_millis(150));
+                if memory()[1] > base + 100.0 {
+                    n[2] += 1;
+                    for on in [false, true] { rig.engine.configure(config(on)); }
+                    std::thread::sleep(Duration::from_secs(4));
+                }
+                rig.engine.set_busy(true);
+                let ev = rig.play(&y, None, false).1;
+                n[3] += ev.iter().filter(|(_, e)| matches!(e, VoiceEvent::SpeechStart { .. })).count();
+                n[4] += ev.iter().filter(|(_, e)| matches!(e, VoiceEvent::Interruption { .. })).count();
+            }
+            let per = |i: usize| round(n[i] as f64 / minutes);
+            let v = json!({ "minutes": round(minutes), "speech_starts": per(0), "finals": per(1), "paused_partials": per(5), "second_model_loads": per(2), "task_held": per(3), "task_interrupted": per(4), "counts": n });
+            println!("{level} dBFS {kind}: {v}");
+            out[format!("{level} dBFS {kind}")] = v;
+        }
+    }
+    out["_conditions"] = json!({ "power": power(), "other_programs_cpu_percent": other_load() });
+    write(&file)
+}
+
 /// What the engine holds in memory at each stage, resident and private, in MB. `peak` is the highest while speaking.
 fn engine_memory() -> Result<()> {
     let say = |what: &str| println!("{what:<44} {:?}", memory());
@@ -738,6 +790,7 @@ fn main() -> Result<()> {
         Some("asr") => asr(a.get(1).map_or("3", String::as_str), a.get(2).map_or("", String::as_str)),
         Some("eval") => eval(a.get(1).map_or("tune", String::as_str), a.get(2).map_or("current", String::as_str), a.get(3).map_or("", String::as_str)),
         Some("decode") => decode(),
+        Some("faint") => faint(a.get(1).map_or("tune", String::as_str), a.get(2).map_or("current", String::as_str), &a[3..]),
         Some("memory") => engine_memory(),
         Some("second") => second(a.get(1).map_or("tune", String::as_str)),
         Some("say") => say(&a[1..]),
@@ -746,6 +799,6 @@ fn main() -> Result<()> {
             save("speaker_check", json!([speakers(&d.join("campplus.onnx"))?, speakers(&d.join("wespeaker_en_voxceleb_resnet34_LM.onnx"))?]))
         }
         Some("one") => { println!("{}", one(a[1].as_ref(), &a[2], &a[3], a[4].parse()?, a.len() > 5)?); Ok(()) }
-        _ => anyhow::bail!("usage: bench_voice eval <tune|held> <label> [latency|flow|rejection|video|cutoff|quality] | say <clip>... | memory | second <tune|held> | decode | asr [every-nth-clip] [name] | speakers"),
+        _ => anyhow::bail!("usage: bench_voice eval <tune|held> <label> [latency|flow|rejection|video|cutoff|quality] | say <clip>... | memory | second <tune|held> | faint <tune|held> <label> <dBFS>... | decode | asr [every-nth-clip] [name] | speakers"),
     }
 }

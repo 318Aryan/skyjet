@@ -574,6 +574,52 @@
     "barge_in": 32.0,
     "pipeline_realtime": 13.0
   },
+  "engine_memory_mb": {
+    "after": {
+      "after_hinglish": [
+        1407,
+        1325
+      ],
+      "five_minutes_later": [
+        713,
+        631
+      ],
+      "idle": [
+        710,
+        622
+      ],
+      "peak_english": [
+        734,
+        655
+      ],
+      "peak_hinglish": [
+        1448,
+        1375
+      ]
+    },
+    "before": {
+      "after_hinglish": [
+        1580,
+        1555
+      ],
+      "idle": [
+        1439,
+        1363
+      ],
+      "peak_english": [
+        1531,
+        1486
+      ],
+      "peak_hinglish": [
+        1580,
+        1555
+      ]
+    },
+    "columns": [
+      "resident",
+      "private"
+    ]
+  },
   "eval": {
     "after": {
       "held": {
@@ -740,6 +786,171 @@
             "p50": 123.0,
             "p95": 182.0,
             "p99": 182.0
+          }
+        },
+        "latency_first_run": {
+          "_conditions": {
+            "other_programs_cpu_percent": 6.0,
+            "own_cpu_cores": 0.681,
+            "peak_ram_mb": 1456.0,
+            "power": {
+              "battery_percent": 97,
+              "plugged_in": true
+            }
+          },
+          "indian_english final_after_end_complete": {
+            "median_of_each_round": [
+              1198.0,
+              636.0
+            ],
+            "missed": 0,
+            "n": 14,
+            "p50": 767.0,
+            "p95": 1786.0,
+            "p99": 1786.0
+          },
+          "indian_english first_partial": {
+            "median_of_each_round": [
+              312.0,
+              264.0
+            ],
+            "missed": 0,
+            "n": 16,
+            "p50": 288.0,
+            "p95": 583.0,
+            "p99": 583.0
+          },
+          "indian_english first_partial_queue_and_decode": {
+            "median_of_each_round": [
+              157.0,
+              93.0
+            ],
+            "missed": 0,
+            "n": 16,
+            "p50": 103.0,
+            "p95": 186.0,
+            "p99": 186.0
+          },
+          "indian_english speech_start": {
+            "median_of_each_round": [
+              111.0,
+              102.0
+            ],
+            "missed": 0,
+            "n": 16,
+            "p50": 111.0,
+            "p95": 152.0,
+            "p99": 152.0
+          },
+          "real_stop interruption": {
+            "median_of_each_round": [
+              488.0,
+              482.0
+            ],
+            "missed": 0,
+            "n": 32,
+            "p50": 488.0,
+            "p95": 1069.0,
+            "p99": 1097.0
+          },
+          "real_stop speech_start": {
+            "median_of_each_round": [
+              122.0,
+              261.0
+            ],
+            "missed": 0,
+            "n": 32,
+            "p50": 252.0,
+            "p95": 701.0,
+            "p99": 711.0
+          },
+          "real_word final_after_end_complete": {
+            "median_of_each_round": [
+              301.0,
+              271.0
+            ],
+            "missed": 0,
+            "n": 22,
+            "p50": 271.0,
+            "p95": 572.0,
+            "p99": 617.0
+          },
+          "real_word first_partial": {
+            "median_of_each_round": [
+              250.0,
+              295.0
+            ],
+            "missed": 0,
+            "n": 24,
+            "p50": 267.0,
+            "p95": 403.0,
+            "p99": 447.0
+          },
+          "real_word first_partial_queue_and_decode": {
+            "median_of_each_round": [
+              91.0,
+              100.0
+            ],
+            "missed": 0,
+            "n": 24,
+            "p50": 97.0,
+            "p95": 141.0,
+            "p99": 141.0
+          },
+          "real_word speech_start": {
+            "median_of_each_round": [
+              111.0,
+              121.0
+            ],
+            "missed": 0,
+            "n": 24,
+            "p50": 111.0,
+            "p95": 181.0,
+            "p99": 201.0
+          },
+          "synthetic final_after_end_complete": {
+            "median_of_each_round": [
+              311.0,
+              268.0
+            ],
+            "missed": 0,
+            "n": 14,
+            "p50": 269.0,
+            "p95": 901.0,
+            "p99": 901.0
+          },
+          "synthetic first_partial": {
+            "median_of_each_round": [
+              300.0,
+              292.0
+            ],
+            "missed": 0,
+            "n": 20,
+            "p50": 300.0,
+            "p95": 448.0,
+            "p99": 594.0
+          },
+          "synthetic first_partial_queue_and_decode": {
+            "median_of_each_round": [
+              98.0,
+              91.0
+            ],
+            "missed": 0,
+            "n": 20,
+            "p50": 97.0,
+            "p95": 132.0,
+            "p99": 198.0
+          },
+          "synthetic speech_start": {
+            "median_of_each_round": [
+              121.0,
+              121.0
+            ],
+            "missed": 0,
+            "n": 20,
+            "p50": 121.0,
+            "p95": 181.0,
+            "p99": 181.0
           }
         },
         "quality": {
@@ -935,171 +1146,6 @@
           "stop_over_talk_-10dB": {
             "clips": 16,
             "heard": 9
-          }
-        },
-        "latency_first_run": {
-          "indian_english final_after_end_complete": {
-            "median_of_each_round": [
-              1198.0,
-              636.0
-            ],
-            "missed": 0,
-            "n": 14,
-            "p50": 767.0,
-            "p95": 1786.0,
-            "p99": 1786.0
-          },
-          "indian_english first_partial": {
-            "median_of_each_round": [
-              312.0,
-              264.0
-            ],
-            "missed": 0,
-            "n": 16,
-            "p50": 288.0,
-            "p95": 583.0,
-            "p99": 583.0
-          },
-          "indian_english first_partial_queue_and_decode": {
-            "median_of_each_round": [
-              157.0,
-              93.0
-            ],
-            "missed": 0,
-            "n": 16,
-            "p50": 103.0,
-            "p95": 186.0,
-            "p99": 186.0
-          },
-          "indian_english speech_start": {
-            "median_of_each_round": [
-              111.0,
-              102.0
-            ],
-            "missed": 0,
-            "n": 16,
-            "p50": 111.0,
-            "p95": 152.0,
-            "p99": 152.0
-          },
-          "real_stop interruption": {
-            "median_of_each_round": [
-              488.0,
-              482.0
-            ],
-            "missed": 0,
-            "n": 32,
-            "p50": 488.0,
-            "p95": 1069.0,
-            "p99": 1097.0
-          },
-          "real_stop speech_start": {
-            "median_of_each_round": [
-              122.0,
-              261.0
-            ],
-            "missed": 0,
-            "n": 32,
-            "p50": 252.0,
-            "p95": 701.0,
-            "p99": 711.0
-          },
-          "real_word final_after_end_complete": {
-            "median_of_each_round": [
-              301.0,
-              271.0
-            ],
-            "missed": 0,
-            "n": 22,
-            "p50": 271.0,
-            "p95": 572.0,
-            "p99": 617.0
-          },
-          "real_word first_partial": {
-            "median_of_each_round": [
-              250.0,
-              295.0
-            ],
-            "missed": 0,
-            "n": 24,
-            "p50": 267.0,
-            "p95": 403.0,
-            "p99": 447.0
-          },
-          "real_word first_partial_queue_and_decode": {
-            "median_of_each_round": [
-              91.0,
-              100.0
-            ],
-            "missed": 0,
-            "n": 24,
-            "p50": 97.0,
-            "p95": 141.0,
-            "p99": 141.0
-          },
-          "real_word speech_start": {
-            "median_of_each_round": [
-              111.0,
-              121.0
-            ],
-            "missed": 0,
-            "n": 24,
-            "p50": 111.0,
-            "p95": 181.0,
-            "p99": 201.0
-          },
-          "synthetic final_after_end_complete": {
-            "median_of_each_round": [
-              311.0,
-              268.0
-            ],
-            "missed": 0,
-            "n": 14,
-            "p50": 269.0,
-            "p95": 901.0,
-            "p99": 901.0
-          },
-          "synthetic first_partial": {
-            "median_of_each_round": [
-              300.0,
-              292.0
-            ],
-            "missed": 0,
-            "n": 20,
-            "p50": 300.0,
-            "p95": 448.0,
-            "p99": 594.0
-          },
-          "synthetic first_partial_queue_and_decode": {
-            "median_of_each_round": [
-              98.0,
-              91.0
-            ],
-            "missed": 0,
-            "n": 20,
-            "p50": 97.0,
-            "p95": 132.0,
-            "p99": 198.0
-          },
-          "synthetic speech_start": {
-            "median_of_each_round": [
-              121.0,
-              121.0
-            ],
-            "missed": 0,
-            "n": 20,
-            "p50": 121.0,
-            "p95": 181.0,
-            "p99": 181.0
-          },
-          "_conditions": {
-            "other_programs_cpu_percent": 6.0,
-            "own_cpu_cores": 0.681,
-            "peak_ram_mb": 1456.0,
-            "power": {
-              "battery_percent": 97,
-              "plugged_in": true
-            }
           }
         }
       }
@@ -2369,7 +2415,595 @@
           }
         }
       }
+    },
+    "amplified": {
+      "held": {
+        "quality": {
+          "_conditions": {
+            "other_programs_cpu_percent": 12.0,
+            "own_cpu_cores": 1.789,
+            "peak_ram_mb": 1486.0,
+            "power": {
+              "battery_percent": 72,
+              "plugged_in": false
+            }
+          },
+          "hinglish muffled": {
+            "all_words_right": 0,
+            "clips": 8,
+            "nothing_recognised": 0,
+            "wer": 0.588,
+            "wer_by_sound": 0.388
+          },
+          "indian_english muffled": {
+            "all_words_right": 10,
+            "clips": 12,
+            "nothing_recognised": 0,
+            "wer": 0.056,
+            "wer_by_sound": 0.056
+          },
+          "real_stop clean": {
+            "all_words_right": 12,
+            "clips": 12,
+            "nothing_recognised": 0,
+            "wer": 0.0,
+            "wer_by_sound": 0.0
+          },
+          "real_word clean": {
+            "all_words_right": 10,
+            "clips": 12,
+            "nothing_recognised": 2,
+            "wer": 0.167,
+            "wer_by_sound": 0.167
+          },
+          "real_word muffled": {
+            "all_words_right": 0,
+            "clips": 12,
+            "nothing_recognised": 11,
+            "wer": 1.0,
+            "wer_by_sound": 1.0
+          }
+        },
+        "cutoff": {
+          "_conditions": {
+            "other_programs_cpu_percent": 30.0,
+            "own_cpu_cores": 2.212,
+            "peak_ram_mb": 1785.0,
+            "power": {
+              "battery_percent": 100,
+              "plugged_in": true
+            }
+          },
+          "after_a_finished_sentence": 75,
+          "cut_off_after_punctuation": 19,
+          "cut_off_mid_sentence": 39,
+          "cut_off_share": 0.32,
+          "end_after_last_word_ms": {
+            "count": 122,
+            "max_ms": 106912.0,
+            "name": "ms",
+            "p50_ms": 328.00000000000296,
+            "p95_ms": 37200.00000000005,
+            "p99_ms": 76864.0
+          },
+          "turns_ended": 122
+        }
+      }
+    },
+    "amplified_with_limit": {
+      "held": {
+        "quality": {
+          "_conditions": {
+            "other_programs_cpu_percent": 15.0,
+            "own_cpu_cores": 1.976,
+            "peak_ram_mb": 1482.0,
+            "power": {
+              "battery_percent": 68,
+              "plugged_in": false
+            }
+          },
+          "hinglish muffled": {
+            "all_words_right": 0,
+            "clips": 8,
+            "nothing_recognised": 0,
+            "wer": 0.682,
+            "wer_by_sound": 0.482
+          },
+          "indian_english muffled": {
+            "all_words_right": 10,
+            "clips": 12,
+            "nothing_recognised": 0,
+            "wer": 0.056,
+            "wer_by_sound": 0.056
+          },
+          "real_stop clean": {
+            "all_words_right": 12,
+            "clips": 12,
+            "nothing_recognised": 0,
+            "wer": 0.0,
+            "wer_by_sound": 0.0
+          },
+          "real_word clean": {
+            "all_words_right": 10,
+            "clips": 12,
+            "nothing_recognised": 2,
+            "wer": 0.167,
+            "wer_by_sound": 0.167
+          },
+          "real_word muffled": {
+            "all_words_right": 1,
+            "clips": 12,
+            "nothing_recognised": 11,
+            "wer": 0.917,
+            "wer_by_sound": 0.917
+          }
+        }
+      }
+    },
+    "not_amplified": {
+      "held": {
+        "cutoff": {
+          "_conditions": {
+            "other_programs_cpu_percent": 9.0,
+            "own_cpu_cores": 2.228,
+            "peak_ram_mb": 1788.0,
+            "power": {
+              "battery_percent": 100,
+              "plugged_in": true
+            }
+          },
+          "after_a_finished_sentence": 64,
+          "cut_off_after_punctuation": 18,
+          "cut_off_mid_sentence": 39,
+          "cut_off_share": 0.345,
+          "end_after_last_word_ms": {
+            "count": 113,
+            "max_ms": 114080.0,
+            "name": "ms",
+            "p50_ms": 198.00000000003593,
+            "p95_ms": 46720.00000000001,
+            "p99_ms": 110208.0
+          },
+          "turns_ended": 113
+        }
+      }
     }
+  },
+  "faint_sound_per_minute": {
+    "amplified": {
+      "held": {
+        "-35 dBFS distant_talk": {
+          "counts": [
+            11,
+            11,
+            3,
+            12,
+            12,
+            13
+          ],
+          "finals": 7.704,
+          "minutes": 1.428,
+          "paused_partials": 9.105,
+          "second_model_loads": 2.101,
+          "speech_starts": 7.704,
+          "task_held": 8.405,
+          "task_interrupted": 8.405
+        },
+        "-50 dBFS distant_talk": {
+          "counts": [
+            13,
+            13,
+            2,
+            14,
+            13,
+            16
+          ],
+          "finals": 9.105,
+          "minutes": 1.428,
+          "paused_partials": 11.206,
+          "second_model_loads": 1.401,
+          "speech_starts": 9.105,
+          "task_held": 9.806,
+          "task_interrupted": 9.105
+        },
+        "-50 dBFS fan": {
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "finals": 0.0,
+          "minutes": 1.067,
+          "paused_partials": 0.0,
+          "second_model_loads": 0.0,
+          "speech_starts": 0.0,
+          "task_held": 0.0,
+          "task_interrupted": 0.0
+        },
+        "-50 dBFS room_noise": {
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "finals": 0.0,
+          "minutes": 1.067,
+          "paused_partials": 0.0,
+          "second_model_loads": 0.0,
+          "speech_starts": 0.0,
+          "task_held": 0.0,
+          "task_interrupted": 0.0
+        },
+        "-50 dBFS typing": {
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "finals": 0.0,
+          "minutes": 1.067,
+          "paused_partials": 0.0,
+          "second_model_loads": 0.0,
+          "speech_starts": 0.0,
+          "task_held": 0.0,
+          "task_interrupted": 0.0
+        },
+        "-60 dBFS distant_talk": {
+          "counts": [
+            15,
+            13,
+            4,
+            15,
+            14,
+            16
+          ],
+          "finals": 9.105,
+          "minutes": 1.428,
+          "paused_partials": 11.206,
+          "second_model_loads": 2.802,
+          "speech_starts": 10.506,
+          "task_held": 10.506,
+          "task_interrupted": 9.806
+        },
+        "-60 dBFS fan": {
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "finals": 0.0,
+          "minutes": 1.067,
+          "paused_partials": 0.0,
+          "second_model_loads": 0.0,
+          "speech_starts": 0.0,
+          "task_held": 0.0,
+          "task_interrupted": 0.0
+        },
+        "-60 dBFS room_noise": {
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "finals": 0.0,
+          "minutes": 1.067,
+          "paused_partials": 0.0,
+          "second_model_loads": 0.0,
+          "speech_starts": 0.0,
+          "task_held": 0.0,
+          "task_interrupted": 0.0
+        },
+        "-60 dBFS typing": {
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "finals": 0.0,
+          "minutes": 1.067,
+          "paused_partials": 0.0,
+          "second_model_loads": 0.0,
+          "speech_starts": 0.0,
+          "task_held": 0.0,
+          "task_interrupted": 0.0
+        },
+        "-70 dBFS distant_talk": {
+          "counts": [
+            10,
+            6,
+            4,
+            9,
+            4,
+            8
+          ],
+          "finals": 4.202,
+          "minutes": 1.428,
+          "paused_partials": 5.603,
+          "second_model_loads": 2.802,
+          "speech_starts": 7.004,
+          "task_held": 6.304,
+          "task_interrupted": 2.802
+        },
+        "_conditions": {
+          "other_programs_cpu_percent": 15.0,
+          "power": {
+            "battery_percent": 58,
+            "plugged_in": false
+          }
+        }
+      }
+    },
+    "amplified_with_limit": {
+      "held": {
+        "-35 dBFS distant_talk": {
+          "counts": [
+            11,
+            11,
+            3,
+            13,
+            13,
+            11
+          ],
+          "finals": 7.704,
+          "minutes": 1.428,
+          "paused_partials": 7.704,
+          "second_model_loads": 2.101,
+          "speech_starts": 7.704,
+          "task_held": 9.105,
+          "task_interrupted": 9.105
+        },
+        "-50 dBFS distant_talk": {
+          "counts": [
+            14,
+            13,
+            0,
+            14,
+            14,
+            23
+          ],
+          "finals": 9.105,
+          "minutes": 1.428,
+          "paused_partials": 16.109,
+          "second_model_loads": 0.0,
+          "speech_starts": 9.806,
+          "task_held": 9.806,
+          "task_interrupted": 9.806
+        },
+        "-50 dBFS fan": {
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "finals": 0.0,
+          "minutes": 1.067,
+          "paused_partials": 0.0,
+          "second_model_loads": 0.0,
+          "speech_starts": 0.0,
+          "task_held": 0.0,
+          "task_interrupted": 0.0
+        },
+        "-50 dBFS room_noise": {
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "finals": 0.0,
+          "minutes": 1.067,
+          "paused_partials": 0.0,
+          "second_model_loads": 0.0,
+          "speech_starts": 0.0,
+          "task_held": 0.0,
+          "task_interrupted": 0.0
+        },
+        "-50 dBFS typing": {
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "finals": 0.0,
+          "minutes": 1.067,
+          "paused_partials": 0.0,
+          "second_model_loads": 0.0,
+          "speech_starts": 0.0,
+          "task_held": 0.0,
+          "task_interrupted": 0.0
+        },
+        "-60 dBFS distant_talk": {
+          "counts": [
+            2,
+            1,
+            0,
+            2,
+            1,
+            2
+          ],
+          "finals": 0.7,
+          "minutes": 1.428,
+          "paused_partials": 1.401,
+          "second_model_loads": 0.0,
+          "speech_starts": 1.401,
+          "task_held": 1.401,
+          "task_interrupted": 0.7
+        },
+        "-60 dBFS fan": {
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "finals": 0.0,
+          "minutes": 1.067,
+          "paused_partials": 0.0,
+          "second_model_loads": 0.0,
+          "speech_starts": 0.0,
+          "task_held": 0.0,
+          "task_interrupted": 0.0
+        },
+        "-60 dBFS room_noise": {
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "finals": 0.0,
+          "minutes": 1.067,
+          "paused_partials": 0.0,
+          "second_model_loads": 0.0,
+          "speech_starts": 0.0,
+          "task_held": 0.0,
+          "task_interrupted": 0.0
+        },
+        "-60 dBFS typing": {
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "finals": 0.0,
+          "minutes": 1.067,
+          "paused_partials": 0.0,
+          "second_model_loads": 0.0,
+          "speech_starts": 0.0,
+          "task_held": 0.0,
+          "task_interrupted": 0.0
+        },
+        "-70 dBFS distant_talk": {
+          "counts": [
+            0,
+            0,
+            1,
+            2,
+            2,
+            0
+          ],
+          "finals": 0.0,
+          "minutes": 1.428,
+          "paused_partials": 0.0,
+          "second_model_loads": 0.7,
+          "speech_starts": 0.0,
+          "task_held": 1.401,
+          "task_interrupted": 1.401
+        },
+        "_conditions": {
+          "other_programs_cpu_percent": 15.0,
+          "power": {
+            "battery_percent": 55,
+            "plugged_in": false
+          }
+        }
+      }
+    },
+    "not_amplified": {
+      "held": {
+        "-60 dBFS distant_talk": {
+          "counts": [
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "finals": 1.401,
+          "minutes": 1.428,
+          "second_model_loads": 1.401,
+          "speech_starts": 1.401,
+          "task_held": 1.401,
+          "task_interrupted": 1.401
+        },
+        "-60 dBFS fan": {
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "finals": 0.0,
+          "minutes": 1.067,
+          "second_model_loads": 0.0,
+          "speech_starts": 0.0,
+          "task_held": 0.0,
+          "task_interrupted": 0.0
+        },
+        "-60 dBFS room_noise": {
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "finals": 0.0,
+          "minutes": 1.067,
+          "second_model_loads": 0.0,
+          "speech_starts": 0.0,
+          "task_held": 0.0,
+          "task_interrupted": 0.0
+        },
+        "-60 dBFS typing": {
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "finals": 0.0,
+          "minutes": 1.067,
+          "second_model_loads": 0.0,
+          "speech_starts": 0.0,
+          "task_held": 0.0,
+          "task_interrupted": 0.0
+        },
+        "_conditions": {
+          "other_programs_cpu_percent": 13.0,
+          "power": {
+            "battery_percent": 81,
+            "plugged_in": true
+          }
+        }
+      }
+    },
+    "_counts": "speech starts, finals, loads of the second model, task held, task interrupted, paused partials (not in not_amplified)"
   },
   "hinglish_pipeline": {
     "clips": 15,
@@ -2823,51 +3457,5 @@
     "false_interruptions": 0,
     "user_heard": 5,
     "user_talking_over_it": 12
-  },
-  "engine_memory_mb": {
-    "columns": [
-      "resident",
-      "private"
-    ],
-    "before": {
-      "idle": [
-        1439,
-        1363
-      ],
-      "peak_english": [
-        1531,
-        1486
-      ],
-      "peak_hinglish": [
-        1580,
-        1555
-      ],
-      "after_hinglish": [
-        1580,
-        1555
-      ]
-    },
-    "after": {
-      "idle": [
-        710,
-        622
-      ],
-      "peak_english": [
-        734,
-        655
-      ],
-      "peak_hinglish": [
-        1448,
-        1375
-      ],
-      "after_hinglish": [
-        1407,
-        1325
-      ],
-      "five_minutes_later": [
-        713,
-        631
-      ]
-    }
   }
 }
