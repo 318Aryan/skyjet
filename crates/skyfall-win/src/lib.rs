@@ -177,24 +177,28 @@ impl WinDesktop {
         let h = input::window_at(x, y);
         let notch = if dy != 0 && win::is_chromium(h) { input::notch(h) } else { None };
         let start = notch.and_then(|n| Some((n, self.uia.place(win::id(h), Some((x, y)))?)));
-        input::scroll(x, y, dx, dy, permit)?;
+        let way = start.map_or(0.0, |(notch, _)| f64::from(dy.clamp(-100, 100)) * notch);
+        let long = start.is_some_and(|(_, s)| way.abs() >= s.view * 0.9);
+        // With this much time between them, a page that is not busy takes the notches a few at a time.
+        let gap = Duration::from_millis(if long { 12 } else { 1 });
+        input::scroll(x, y, dx, dy, gap, permit)?;
         let Some((notch, start)) = start else { return done(false) };
-        let way = f64::from(dy.clamp(-100, 100)) * notch;
-        let long = way.abs() >= start.view * 0.9;
-        let (end, mut seen, mut since, mut moved) = (Instant::now() + Duration::from_secs(5), start.at, Instant::now(), false);
+        let (end, mut from, mut seen, mut since, mut moved) = (Instant::now() + Duration::from_secs(5), start.at, start.at, Instant::now(), false);
         while Instant::now() < end {
             permit.check()?;
             let Some(now) = self.uia.place(win::id(h), None) else { return done(false) };
             let missing = now.missing(start.at + way, way, notch);
             if missing == 0 { return done(now.at != start.at); }
             if (now.at - seen).abs() >= 1.0 { (seen, since, moved) = (now.at, Instant::now(), true); }
-            // Browsers tell the new place up to 650 ms late, and a busy page moves later still.
-            if since.elapsed() > Duration::from_millis(if moved { 700 } else if long { 1500 } else { 1000 }) {
+            // Exactly one screenful is what a merged event does. Otherwise browsers tell the new place up to 650 ms late,
+            // and a busy page moves later still.
+            let merged = long && moved && ((now.at - from).abs() - now.view).abs() < 2.0;
+            if since.elapsed() > Duration::from_millis(if merged { 150 } else if moved { 700 } else if long { 1500 } else { 1000 }) {
                 if !moved && seen == start.at { return Ok((false, "Scrolled, but the page did not move".into())); }
                 // A short way may end early on purpose, where a page snaps into place.
                 if !moved || !long { return done(!long); }
-                input::scroll(x, y, 0, missing, permit)?;
-                (since, moved) = (Instant::now(), false);
+                input::scroll(x, y, 0, missing, gap, permit)?;
+                (from, since, moved) = (now.at, Instant::now(), false);
             }
             std::thread::sleep(Duration::from_millis(30));
         }

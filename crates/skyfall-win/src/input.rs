@@ -287,8 +287,8 @@ pub fn beside_popup(x: i32, y: i32) -> (i32, i32) {
         .into_iter().find(|(x, y)| window_at(*x, *y) == front).unwrap_or((x, y))
 }
 
-/// Wheel notches: positive `dy` scrolls down, positive `dx` scrolls right.
-pub fn scroll(x: i32, y: i32, dx: i32, dy: i32, permit: &Permit) -> Result<()> {
+/// Wheel notches: positive `dy` scrolls down, positive `dx` scrolls right. `gap` is the time after every five.
+pub fn scroll(x: i32, y: i32, dx: i32, dy: i32, gap: Duration, permit: &Permit) -> Result<()> {
     ensure_point(x, y)?;
     wait_for_free_modifiers(permit)?;
     ensure!(move_to(x, y, permit)?, "the pointer did not reach ({x}, {y})");
@@ -297,7 +297,7 @@ pub fn scroll(x: i32, y: i32, dx: i32, dy: i32, permit: &Permit) -> Result<()> {
         for batch in vec![mouse(flag, 0, 0, 120 * n.signum() * sign); n.unsigned_abs().min(100) as usize].chunks(5) {
             permit.check()?;
             send(batch)?;
-            std::thread::sleep(Duration::from_millis(1));
+            std::thread::sleep(gap);
         }
     }
     Ok(())
