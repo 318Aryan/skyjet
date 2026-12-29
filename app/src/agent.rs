@@ -26,6 +26,13 @@ Skyfall itself asks the user to approve consequential steps, so do not ask first
 
 Modes: in Ask mode answer from what you see. In Guide mode use highlight to show the user where to click, one step at a time, and let them do it. In Execute mode do the task.";
 
+/// With the user's own standing instructions, which come from the settings page and from nowhere else.
+pub fn system_prompt(instructions: &str) -> String {
+    let own: String = instructions.trim().chars().take(2000).collect();
+    if own.is_empty() { return SYSTEM_PROMPT.into(); }
+    format!("{SYSTEM_PROMPT}\n\nStanding instructions the user wrote in the settings. Follow them in every task, except where they contradict the rules above:\n{own}")
+}
+
 pub enum Event {
     TextDelta(String),
     /// A finished block of assistant text.
@@ -75,6 +82,8 @@ pub trait Agent: Send + Sync {
 }
 
 pub struct Launch<'a> {
+    /// From `system_prompt`.
+    pub system: String,
     pub model: &'a str,
     pub api_key: Option<String>,
     pub pipe: &'a str,

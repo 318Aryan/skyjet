@@ -132,7 +132,9 @@ pub fn tools() -> Value {
         {"name": "highlight", "description": "Show things on the user's screen: a box or arrow on a control (element, by id from the controls you were given or the latest inspect), or a panel with a short text (note, a few lines, no element needed) for lists, scores or instructions. Each call replaces what is shown; an empty list clears it.",
          "inputSchema": {"type": "object", "properties": {"marks": {"type": "array", "items": {"type": "object", "properties": {
             "element": {"type": "integer"}, "shape": {"enum": ["box", "arrow"]}, "label": {"type": "string"},
-            "note": {"type": "string", "description": "Panel text; lines separated by \\n"}}}}}, "required": ["marks"]}},
+            "note": {"type": "string", "description": "Panel text; lines separated by \\n; a line that begins with [x] shows a green tick"}}}}, "color": {"enum": ["red", "orange", "yellow", "green", "blue", "white", "black"], "description": "Only if the user wants a colour. To restyle what is shown, send the same marks again."}}, "required": ["marks"]}},
+        {"name": "rule", "description": "Only when the user asks for something from now on: remember that whenever they say these words, that is to be done. The user is asked to confirm. An empty do forgets the rule.",
+         "inputSchema": {"type": "object", "properties": {"say": {"type": "string", "description": "The exact words, few and distinctive"}, "do": {"type": "string", "description": "The request to carry out, complete in itself"}}, "required": ["say", "do"]}},
         {"name": "wait", "description": "Wait until something in the front window changes, at most ms (up to 5000), and get what changed. act already returns changes; use this only when something is still loading.",
          "inputSchema": {"type": "object", "properties": {"ms": {"type": "integer"}}, "required": ["ms"]}},
         {"name": "act", "description": "Operate the computer. Runs the actions in order and stops at the first failure. Fields by kind:\n\

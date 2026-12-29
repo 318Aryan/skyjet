@@ -1,6 +1,6 @@
 //! Drives the user's own, unmodified Claude Code CLI over its documented stream-json interface.
 //! Skyfall never reads or stores Claude credentials; the CLI handles sign-in itself.
-use crate::agent::{self, Agent, Event, Launch, SYSTEM_PROMPT, Usage, Window};
+use crate::agent::{self, Agent, Event, Launch, Usage, Window};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
@@ -47,7 +47,7 @@ impl Session {
             .args(["--tools", "", "--strict-mcp-config", "--setting-sources", "", "--permission-prompts", "none", "--allowedTools", "mcp__skyfall"])
             // Screenshots pass through the session; do not leave them in transcripts on disk.
             .arg("--no-session-persistence")
-            .args(["--mcp-config", &mcp.to_string(), "--model", l.model, "--system-prompt", SYSTEM_PROMPT])
+            .args(["--mcp-config", &mcp.to_string(), "--model", l.model, "--system-prompt", &l.system])
             .current_dir(cwd)
             .env("SKYFALL_PIPE", l.pipe)
             .env("SKYFALL_TOKEN", l.token)

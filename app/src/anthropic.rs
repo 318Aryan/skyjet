@@ -1,6 +1,6 @@
 //! Talks to the Anthropic API with the user's own key: one connection and one conversation, tools run in this process.
 //! Neither the key nor anything the user says or sees is logged.
-use crate::agent::{Agent, Event, Launch, SYSTEM_PROMPT, Usage};
+use crate::agent::{Agent, Event, Launch, Usage};
 use anyhow::{Context, Result, anyhow};
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde_json::{Value, json};
@@ -42,7 +42,7 @@ impl Session {
         }
         let (tx, rx) = mpsc::unbounded_channel();
         let dead = Arc::new(AtomicBool::new(false));
-        let mut chat = Chat { http, url: url.into(), model: l.model.into(), tools, messages: vec![], tool, on: Box::new(on), cost: 0.0, size: 0.0, rx, dead: dead.clone(), stop: Arc::default() };
+        let mut chat = Chat { http, url: url.into(), model: l.model.into(), system: l.system, tools, messages: vec![], tool, on: Box::new(on), cost: 0.0, size: 0.0, rx, dead: dead.clone(), stop: Arc::default() };
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         std::thread::Builder::new().name("anthropic".into()).spawn(move || {
             rt.block_on(chat.run());
@@ -70,6 +70,7 @@ struct Chat {
     http: Client,
     url: String,
     model: String,
+    system: String,
     tools: Value,
     /// Only ever appended to within a turn: thinking is signed against everything before it, and the cache needs it too.
     messages: Vec<Value>,
@@ -129,7 +130,7 @@ impl Chat {
             let mut r = Reply::default();
             let body = json!({
                 "model": self.model, "max_tokens": 16_000, "stream": true, "tools": self.tools, "messages": self.messages,
-                "system": [{"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
+                "system": [{"type": "text", "text": self.system, "cache_control": {"type": "ephemeral"}}],
                 "cache_control": {"type": "ephemeral"},
                 // Within a long request the server leaves old results out. Not these: the runtime reports only changes to them.
                 "context_management": {"edits": [{"type": "clear_tool_uses_20250919", "trigger": {"type": "input_tokens", "value": 50_000},

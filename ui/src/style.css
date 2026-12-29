@@ -176,6 +176,7 @@ option::checkmark { content: '\e73e'; font: 12px/1 'Segoe Fluent Icons', 'Segoe 
 .page section { padding: 18px 0; }
 .page h1 + section { padding-top: 0; }
 .page section + section { border-top: 1px solid var(--line); }
+textarea { width: 100%; padding: 10px 12px; font: inherit; color: inherit; background: var(--raised); border: 1px solid var(--edge); border-radius: 10px; resize: vertical; }
 .page > .error { margin-bottom: 12px; }
 .field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; min-height: 52px; padding: 7px 0; }
 .field > :first-child { flex: 1 1 200px; }
@@ -215,15 +216,23 @@ dl { margin-bottom: 10px; }
 dd { overflow-wrap: anywhere; }
 
 /* Overlay: fixed colours, because it sits on whatever the desktop shows. */
-.box { position: absolute; margin: -5px; padding: 5px; box-sizing: content-box; border: 2.5px solid #e5383b; border-radius: 48% 52% 46% 54% / 22px 26px 20px 24px; rotate: -0.6deg; filter: drop-shadow(0 0 1px #fff); animation: land 320ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.box { position: absolute; margin: -5px; padding: 5px; box-sizing: content-box; border: 2.5px solid var(--mark, #e5383b); border-radius: 48% 52% 46% 54% / 22px 26px 20px 24px; rotate: -0.6deg; filter: drop-shadow(0 0 1px #fff); animation: land 320ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes land { from { opacity: 0; scale: 1.25; } }
-.tag { position: absolute; width: max-content; max-width: min(340px, 90vw); padding: 5px 14px; border-radius: 18px; background: #000; color: #fff; font-size: 16px; line-height: 24px; animation: show 240ms 120ms backwards; overflow-wrap: anywhere; }
+.tag { position: absolute; width: max-content; max-width: min(340px, 90vw); padding: 5px 14px; border-radius: 18px; background: var(--mark, #000); color: var(--on-mark, #fff); font-size: 16px; line-height: 24px; animation: show 240ms 120ms backwards; overflow-wrap: anywhere; }
 .notes { position: absolute; top: 48px; right: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; max-width: min(420px, 90vw); }
-.note { max-height: calc(100vh - 96px); overflow: hidden; padding: 12px 20px; border-radius: 21px; background: #000; color: #fff; font-size: 17px; line-height: 26px; overflow-wrap: anywhere; animation: show 240ms backwards; }
+.note { max-height: calc(100vh - 96px); overflow: hidden; padding: 12px 20px; border-radius: 21px; background: var(--mark, #000); color: var(--on-mark, #fff); font-size: 17px; line-height: 26px; overflow-wrap: anywhere; animation: show 240ms backwards; }
 .note p { min-height: 26px; }
 .note p[data-done='true']::before { content: '\e73e'; margin-right: 10px; color: #33c458; font: 600 15px/1 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; }
 .arrow { position: absolute; fill: none; stroke: #fff; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
-.arrow path + path { stroke: #000; stroke-width: 3; }
+.arrow path + path { stroke: var(--mark, #000); stroke-width: 3; }
+[data-color='red'] { --mark: #d92c2f; }
+[data-color='orange'] { --mark: #e8710a; --on-mark: #000; }
+[data-color='yellow'] { --mark: #ffd43b; --on-mark: #000; }
+[data-color='green'] { --mark: #33c458; --on-mark: #000; }
+[data-color='blue'] { --mark: #1f6feb; }
+[data-color='white'] { --mark: #fff; --on-mark: #000; }
+[data-color='black'] { --mark: #000; }
+[data-color='green'] p[data-done='true']::before { color: #000; }
 .offer { position: absolute; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 16px 0 7px; border-radius: 16px; background: #000; color: #fff; font: 600 15px/32px 'Segoe UI Variable Text', 'Segoe UI', sans-serif; white-space: nowrap; animation: grow 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 .offer circle { fill: none; stroke: rgb(255 255 255 / 0.3); stroke-width: 2.5; }
 .offer circle + circle { stroke: #fff; stroke-dasharray: 1; rotate: -90deg; transform-origin: center; animation: ring 5s linear; }

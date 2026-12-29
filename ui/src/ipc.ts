@@ -9,7 +9,7 @@ export type TaskState =
 export type Mode = 'ask' | 'guide' | 'execute' | 'workflow'
 export type StepStatus = 'running' | 'done' | 'unverified' | 'failed' | 'denied' | 'cancelled'
 export type Rect = { x: number; y: number; w: number; h: number }
-export type Mark = { rect: Rect; shape: string; label: string | null }
+export type Mark = { rect: Rect; shape: string; label: string | null; color?: string | null }
 export type Monitor = { index: number; rect: Rect; scale: number; primary: boolean }
 
 export type VoiceConfig = {
@@ -41,6 +41,10 @@ export type Settings = {
   typing: boolean
   /** Shows the words as they are heard. */
   captions: boolean
+  /** What the user always wants of the AI. */
+  instructions: string
+  /** `fast` or `careful` */
+  pace: string
   /** Speech is written down by OpenAI, with the user's own key. */
   cloud_listening: boolean
   /** Dollars a day. */

@@ -34,7 +34,10 @@ pub struct Mark {
     /// `box`, `arrow` (points at the rect) or `note` (a panel with `label`, on the monitor that `rect` covers).
     pub shape: String,
     pub label: Option<String>,
+    /// One of `COLORS`; `None` is the usual look.
+    pub color: Option<String>,
 }
+pub const COLORS: [&str; 7] = ["red", "orange", "yellow", "green", "blue", "white", "black"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -61,6 +64,10 @@ pub struct Settings {
     pub typing: bool,
     /// Shows the words as they are heard.
     pub captions: bool,
+    /// What the user always wants of the AI, in their own words.
+    pub instructions: String,
+    /// `fast`, or `careful`: the AI shows where it is going a moment before it acts.
+    pub pace: String,
     /// Speech goes to OpenAI to be written down, with the user's own key. Off unless they switch it on.
     pub cloud_listening: bool,
     /// Dollars a day it may cost; after that speech stays on this PC.
@@ -79,7 +86,7 @@ impl Default for Settings {
         Self {
             theme: "system".into(), mode: Mode::Execute, model: "claude-haiku-5-5".into(), openai_model: String::new(), provider: "api".into(), paid_extra: false,
             shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),
-            voice_enabled: true, screen_capture: true, listen_on_open: false, typing: false, captions: false, cloud_listening: false, cloud_limit: 0.25,
+            voice_enabled: true, screen_capture: true, listen_on_open: false, typing: false, captions: false, instructions: String::new(), pace: "fast".into(), cloud_listening: false, cloud_limit: 0.25,
             voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private, onboarded: false,
         }
     }

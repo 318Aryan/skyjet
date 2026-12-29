@@ -41,7 +41,7 @@ pub fn save_settings(app: AppHandle, a: State<App>, settings: Settings) -> R<()>
 #[tauri::command(async)]
 pub fn check_shortcut(app: AppHandle, a: State<App>, which: String, keys: String) -> R<()> { shell::check_shortcut(&app, &a.rt.settings(), &which, &keys).map_err(e) }
 #[tauri::command(async)] pub fn shortcut_status(app: AppHandle) -> Value { shell::shortcut_status(&app) }
-const KINDS: [&str; 6] = ["alias", "website", "vocabulary", "preference", "correction", "workflow"];
+const KINDS: [&str; 7] = ["alias", "website", "vocabulary", "preference", "correction", "workflow", "rule"];
 fn kind(k: &str) -> R<()> { if KINDS.contains(&k) { Ok(()) } else { Err(format!("unknown memory kind {k}")) } }
 
 #[tauri::command(async)]

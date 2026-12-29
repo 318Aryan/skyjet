@@ -126,12 +126,27 @@ function General({ settings, save, run }: Props) {
         <Field label="Mode" hint="Ask answers. Guide points at the screen. Execute acts. Workflow repeats saved steps."><Segment label="Mode" value={settings.mode} options={MODES} onChange={(mode) => save({ mode })} /></Field>
         <Switch label="Text box" hint="Lets you type to Skyfall in the bar as well as talk." checked={settings.typing} onChange={(typing) => save({ typing })} />
         <Switch label="Show what I say" hint="Your words appear below the orb while you speak." checked={settings.captions} onChange={(captions) => save({ captions })} />
+        <Field label="Speed" hint="Careful points at each button for a moment before pressing it, so you can stop it."><Segment label="Speed" value={settings.pace} options={[['fast', 'Fast'], ['careful', 'Careful']]} onChange={(pace) => save({ pace })} /></Field>
         <Field label="New conversation" hint="Skyfall forgets what you talked about so far."><button onClick={() => run(call('new_conversation'))}>Start new</button></Field>
       </section>
+      <Instructions value={settings.instructions} onCommit={(instructions) => save({ instructions })} />
       <section>
         <Field label="First-launch setup" hint="Go through voice, AI and shortcuts again."><button onClick={() => run(call('open_setup'))}>Open setup</button></Field>
       </section>
     </>
+  )
+}
+
+/** Saved when the field is left, because every change starts the AI anew. */
+function Instructions({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => setDraft(value), [value])
+  return (
+    <section>
+      <h2 id="own">Your instructions</h2>
+      <p className="hint" id="own-hint">What Skyfall should always keep in mind, for example “Write emails in a casual tone” or “Answer in Hinglish”. They go to your AI with every task.</p>
+      <textarea aria-labelledby="own" aria-describedby="own-hint" rows={4} maxLength={2000} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (draft.trim() !== value) onCommit(draft.trim()) }} />
+    </section>
   )
 }
 
@@ -287,6 +302,7 @@ const KINDS: [string, string, string, string][] = [
   ['correction', 'Corrections', 'Heard', 'Should be'],
   ['preference', 'Preferences', 'Name', 'Value'],
   ['workflow', 'Workflows', 'Name', ''],
+  ['rule', 'Rules', 'When I say', 'Do this'],
 ]
 
 function Memory({ run }: Props) {

@@ -25,7 +25,7 @@ export function Overlay() {
   const notes = marks.filter((m) => m.shape === 'note')
   return (
     <>
-      <div className="notes">{notes.map((m, i) => <Note key={i} text={m.label ?? ''} />)}</div>
+      <div className="notes">{notes.map((m, i) => <Note key={i} text={m.label ?? ''} color={m.color} />)}</div>
       {marks.filter((m) => m.shape !== 'note').map((m, i) => {
         const { x, y, w, h } = m.rect
         const arrow = m.shape === 'arrow'
@@ -33,7 +33,7 @@ export function Overlay() {
         const right = x + w / 2 > innerWidth / 2
         const cx = Math.min(innerWidth - 8, Math.max(8, x + w / 2))
         return (
-          <div key={i}>
+          <div key={i} data-color={m.color ?? undefined}>
             {arrow
               ? <svg className="arrow" style={{ left: cx - 8, top: above ? y - 44 : y + h + 4 }} width="16" height="40" viewBox="0 0 16 40">
                   <path d={above ? 'M8 0V37M2 30l6 7 6-7' : 'M8 40V3M2 10l6-7 6 7'} /><path d={above ? 'M8 0V37M2 30l6 7 6-7' : 'M8 40V3M2 10l6-7 6 7'} />
@@ -86,8 +86,8 @@ function Pointer({ origin, at }: { origin: Point; at: { x: number; y: number; to
 }
 
 /** Lines that begin with a tick are done. */
-const Note = ({ text }: { text: string }) => (
-  <div className="note">{text.split('\n').map((l, i) => { const done = /^\s*(✓|✔|\[x\])\s*/i.exec(l); return <p key={i} data-done={!!done}>{done ? l.slice(done[0].length) : l}</p> })}</div>
+const Note = ({ text, color }: { text: string; color?: string | null }) => (
+  <div className="note" data-color={color ?? undefined}>{text.split('\n').map((l, i) => { const done = /^\s*(✓|✔|\[x\])\s*/i.exec(l); return <p key={i} data-done={!!done}>{done ? l.slice(done[0].length) : l}</p> })}</div>
 )
 
 /** At the button itself, while Skyfall waits. It never sends by itself: when the ring is full, it goes on waiting. */

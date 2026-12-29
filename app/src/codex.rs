@@ -1,7 +1,7 @@
 //! Drives OpenAI's own, unmodified Codex CLI through `codex app-server`, its documented interface for other programs.
 //! Codex does the ChatGPT sign-in and keeps the credentials; Skyfall only gives it a private folder, so the user's own
 //! Codex settings, tools and sign-in are neither used nor changed.
-use crate::agent::{self, Agent, Event, Launch, SYSTEM_PROMPT, Usage, Window};
+use crate::agent::{self, Agent, Event, Launch, Usage, Window};
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -142,7 +142,7 @@ impl Session {
         let ready = (|| {
             if let Some(k) = &l.api_key { rpc.ask("account/login/start", json!({"type": "apiKey", "apiKey": k}))?; }
             else if rpc.ask("account/read", json!({}))?["account"].is_null() { bail!("ChatGPT is not connected. Open Settings, AI providers"); }
-            let mut p = json!({"baseInstructions": SYSTEM_PROMPT, "ephemeral": true, "environments": [], "sandbox": "read-only", "approvalPolicy": "never"});
+            let mut p = json!({"baseInstructions": l.system, "ephemeral": true, "environments": [], "sandbox": "read-only", "approvalPolicy": "never"});
             if !l.model.is_empty() { p["model"] = json!(l.model); }
             rpc.ask("thread/start", p)?["thread"]["id"].as_str().map(str::to_owned).context("Codex did not start a conversation")
         })();

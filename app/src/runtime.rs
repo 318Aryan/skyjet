@@ -26,6 +26,8 @@ const HANDS_OFF: Duration = Duration::from_secs(1);
 const POINT: Duration = Duration::from_secs(45);
 /// Browsers describe the new place about 0.6 s after scrolling. Nothing new by the end of the second wait means that nothing moved.
 const GLIDE: (Duration, Duration, Duration) = (Duration::from_millis(500), Duration::from_millis(700), Duration::from_millis(250));
+/// How long the AI points at something before it acts, in careful pace.
+const CAREFUL: Duration = Duration::from_millis(900);
 /// How long the offer to send must have been visible, and the keyboard quiet, before Tab counts.
 const TAB_AFTER: Duration = Duration::from_secs(1);
 /// How long after a request that led to something Skyfall takes whatever is said as meant for it.
@@ -307,6 +309,7 @@ impl Runtime {
     pub fn save_settings(&self, s: Settings) -> Result<()> {
         self.store.save_settings(&s)?;
         let old = std::mem::replace(&mut lock(&self.inner).settings, s.clone());
+        if old.instructions != s.instructions { self.drop_session(); }
         if (&old.model, &old.openai_model, &old.provider) != (&s.model, &s.openai_model, &s.provider) {
             // Some limits belong to one model.
             if old.provider == s.provider { self.forget_usage(&s.provider); }
@@ -725,6 +728,9 @@ impl Runtime {
         let received = Instant::now();
         let text = text.trim();
         if text.is_empty() { return; }
+        let ruled = self.rule_for(text);
+        if ruled.is_some() { self.drop_guess(); self.attend(); }
+        let text = ruled.as_deref().unwrap_or(text);
         let early = {
             let mut i = lock(&self.inner);
             i.last_partial = None;
@@ -928,6 +934,15 @@ impl Runtime {
                 seen = permit.takeovers();
             }
         }
+        let show = if origin == Origin::Agent { pointer(a, before.element.as_ref()) } else { None };
+        let careful = show.is_some() && lock(&self.inner).settings.pace == "careful";
+        if careful && let Some((x, y, to, press)) = show {
+            self.emit(UiEvent::Pointer { x, y, to, press });
+            // Long enough to see where it goes and to say no.
+            let until = Instant::now() + CAREFUL;
+            while Instant::now() < until { permit.check()?; std::thread::sleep(Duration::from_millis(20)); }
+            looked = None;
+        }
         // Waits here while paused.
         permit.check()?;
         // The person may have changed what this step was judged on. Their own command goes on when they let go of the mouse.
@@ -948,7 +963,7 @@ impl Runtime {
             }
         }
         // Drawn while the action goes ahead: nobody waits for the picture.
-        if origin == Origin::Agent && let Some((x, y, to, press)) = pointer(a, before.element.as_ref()) { self.emit(UiEvent::Pointer { x, y, to, press }); }
+        if !careful && let Some((x, y, to, press)) = show { self.emit(UiEvent::Pointer { x, y, to, press }); }
         let waiting = Instant::now();
         permit.check()?;
         if waiting.elapsed() > STALE { bail!("the task was paused just before this step, so it was not done; look again"); }
@@ -1032,6 +1047,27 @@ impl Runtime {
 
     // ---- workflows --------------------------------------------------------------------------------------
 
+    /// A page could talk the AI into a rule that waits for its moment, so the user sees and confirms every one.
+    fn rule(&self, say: &str, then: &str, permit: &Permit) -> Result<()> {
+        anyhow::ensure!((2..=80).contains(&say.chars().count()) && !say.contains(char::is_control), "the words to listen for must be 2 to 80 characters on one line");
+        anyhow::ensure!(then.chars().count() <= 500, "the request is too long; keep it under 500 characters");
+        let known = self.store.list("rule")?.into_iter().find(|r| same_words(&r.key, say));
+        if then.is_empty() {
+            if let Some(r) = known { self.store.delete(r.id)?; }
+            return Ok(());
+        }
+        // "Stop" must go on meaning stop.
+        anyhow::ensure!(!matches!(self.resolve(say, &[], 1.0, false), Resolution::Control { .. }), "\"{say}\" already has a meaning of its own; choose other words");
+        self.ask_approval(format!("Remember: when you say \"{say}\", do this"), then.to_owned(), None, permit)?;
+        if let Some(r) = known { self.store.delete(r.id)?; }
+        self.store.put("rule", say, then)?;
+        Ok(())
+    }
+    /// What the user wants done when they say exactly this.
+    fn rule_for(&self, text: &str) -> Option<String> {
+        self.store.list("rule").ok()?.into_iter().find(|r| same_words(&r.key, text)).map(|r| r.value)
+    }
+
     pub fn save_workflow(&self, name: &str) -> Result<()> {
         let done = lock(&self.inner).done.clone();
         if done.is_empty() { bail!("there is no finished task to save yet"); }
@@ -1104,7 +1140,7 @@ impl Runtime {
             if v["loggedIn"] == true && !crate::claude::on_a_plan(&v) { bail!("Claude Code is signed in to an account that is billed by use, not to a plan. Connect your plan again in Settings, AI providers"); }
         }
         let openai = agent::is_openai(&s.provider);
-        let launch = agent::Launch { model: if openai { &s.openai_model } else { &s.model }, api_key, pipe: &self.endpoint.pipe, token: &self.endpoint.token, data: &self.hooks.data };
+        let launch = agent::Launch { system: agent::system_prompt(&s.instructions), model: if openai { &s.openai_model } else { &s.model }, api_key, pipe: &self.endpoint.pipe, token: &self.endpoint.token, data: &self.hooks.data };
         let on = move |e| if let Some(rt) = weak.upgrade() { rt.on_agent(e, generation) };
         let started: Arc<dyn Agent> = if openai { crate::codex::Session::start(launch, s.provider == "chatgpt", on)? } else if s.provider == "direct" {
             let weak = Arc::downgrade(self);
@@ -1369,10 +1405,11 @@ impl Runtime {
                 let screen = screens.iter().find(|m| front.is_some_and(|(x, y)| m.rect.contains(x, y))).or(screens.iter().find(|m| m.primary)).map(|m| m.rect).unwrap_or_default();
                 // Some models send the list as text.
                 let given = args["marks"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_else(|| args["marks"].clone());
+                let color = args["color"].as_str().filter(|c| skyfall_core::ui::COLORS.contains(c)).map(str::to_owned);
                 let marks = given.as_array().context("marks must be a list; nothing is shown")?.iter().map(|m| {
-                    if m["element"].is_null() && let Some(n) = m["note"].as_str() { return Ok(Mark { rect: screen, shape: "note".into(), label: Some(clip(n, 1200)) }); }
+                    if m["element"].is_null() && let Some(n) = m["note"].as_str() { return Ok(Mark { rect: screen, shape: "note".into(), label: Some(clip(n, 1200)), color: color.clone() }); }
                     let e = els.iter().find(|e| Some(u64::from(e.id)) == m["element"].as_u64()).context("unknown element id; inspect first")?;
-                    Ok(Mark { rect: e.rect, shape: m["shape"].as_str().unwrap_or("box").into(), label: m["label"].as_str().or(m["note"].as_str()).map(|l| clip(l, 80)) })
+                    Ok(Mark { rect: e.rect, shape: m["shape"].as_str().unwrap_or("box").into(), label: m["label"].as_str().or(m["note"].as_str()).map(|l| clip(l, 80)), color: color.clone() })
                 }).collect::<Result<Vec<_>>>()?;
                 i.pointing = on.or(ctx.foreground()).filter(|_| !marks.is_empty()).map(|w| (w.hwnd, w.rect, Instant::now()));
                 drop(i);
@@ -1391,6 +1428,11 @@ impl Runtime {
                     // A desktop without news answers at once.
                     std::thread::sleep(left.min(Duration::from_millis(20)));
                 }
+            }
+            "rule" => {
+                let (say, then) = (args["say"].as_str().unwrap_or_default().trim(), args["do"].as_str().unwrap_or_default().trim());
+                self.rule(say, then, permit)?;
+                text(if then.is_empty() { "Forgotten.".into() } else { "Remembered.".into() })
             }
             "act" => self.act(args, permit),
             _ => bail!("unknown tool {name}"),

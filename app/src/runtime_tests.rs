@@ -562,7 +562,7 @@ fn codex_reaches_only_skyfalls_tools() {
     let (ep, rt) = (r.rt.endpoint.clone(), r.rt.clone());
     std::thread::spawn(move || tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap().block_on(crate::mcp::serve(ep, rt)));
     r.rt.save_settings(Settings { provider: "openai_api".into(), openai_model: "gpt-5.5".into(), ..r.rt.settings() }).unwrap();
-    let l = crate::agent::Launch { model: "gpt-5.5", api_key: Some("sk-fake".into()), pipe: &r.rt.endpoint.pipe, token: &r.rt.endpoint.token, data: &r.rt.hooks.data };
+    let l = crate::agent::Launch { system: crate::agent::system_prompt(""), model: "gpt-5.5", api_key: Some("sk-fake".into()), pipe: &r.rt.endpoint.pipe, token: &r.rt.endpoint.token, data: &r.rt.hooks.data };
     let weak = Arc::downgrade(&r.rt);
     let t = Instant::now();
     let s = crate::codex::Session::start(l, false, move |e| if let Some(rt) = weak.upgrade() { rt.on_agent(e, 0) }).unwrap();
@@ -982,6 +982,48 @@ fn paid_listening_stops_at_the_limit_and_for_talk_that_is_not_ours() {
     r.rt.save_settings(Settings { cloud_limit: 1.0, ..r.rt.settings() }).unwrap();
     r.rt.mind_listening();
     assert_eq!(allowed(), Some(true));
+}
+#[test]
+fn a_rule_is_confirmed_once_and_then_does_what_it_says() {
+    let r = rig();
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    r.turn();
+    let ask = |say: &str, then: &str| { let (rt, v) = (r.rt.clone(), json!({"say": say, "do": then})); std::thread::spawn(move || rt.tool("rule", v)) };
+    let h = ask("Lunch time", "open gmail");
+    until("asked", || r.approval().is_some());
+    r.rt.close_approval(false);
+    assert!(h.join().unwrap().is_err() && r.rt.rule_for("lunch time").is_none(), "refused rules are not kept");
+    let h = ask("Lunch time", "open gmail");
+    until("asked again", || r.approval().is_some());
+    r.rt.close_approval(true);
+    h.join().unwrap().unwrap();
+    assert!(ask("stop", "open gmail").join().unwrap().is_err(), "stop keeps its meaning");
+    let g = lock(&r.rt.inner).session_gen;
+    r.rt.on_agent(Event::TurnDone(Ok(())), g);
+    r.rt.on_voice(VoiceEvent::Final { utterance: 1, text: "Lunch time!".into(), confidence: 0.95, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
+    until("carried out", || r.acts() == 1);
+    r.turn();
+    ask("lunch time", "").join().unwrap().unwrap();
+    assert!(r.rt.rule_for("lunch time").is_none());
+}
+#[test]
+fn careful_pace_points_first_and_colours_are_from_the_list() {
+    let r = rig();
+    r.turn();
+    r.rt.save_settings(Settings { pace: "careful".into(), ..r.rt.settings() }).unwrap();
+    *lock(&r.fake.element) = button("Next");
+    let h = r.act(json!({"kind": "click", "x": 5, "y": 7}));
+    until("points", || lock(&r.events).iter().any(|e| matches!(e, UiEvent::Pointer { .. })));
+    assert_eq!(r.acts(), 0, "not before it could be seen");
+    h.join().unwrap().unwrap();
+    assert_eq!(r.acts(), 1);
+    for (given, want) in [("green", Some("green")), ("url(x)", None)] {
+        r.rt.tool("highlight", json!({"marks": [{"note": "a"}], "color": given})).unwrap();
+        let last = lock(&r.events).iter().rev().find_map(|e| match e { UiEvent::Overlay { marks } => marks.first().map(|m| m.color.clone()), _ => None }).unwrap();
+        assert_eq!(last.as_deref(), want);
+    }
+    assert!(crate::agent::system_prompt(" ").ends_with("do the task.") && crate::agent::system_prompt("Write casually").ends_with("Write casually"));
 }
 #[test]
 fn the_ai_shows_where_it_acts() {
