@@ -2,7 +2,7 @@ use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use skyfall_core::Action;
 
-pub const KINDS: [&str; 6] = ["alias", "website", "vocabulary", "preference", "correction", "workflow"];
+pub const KINDS: [&str; 7] = ["alias", "website", "vocabulary", "preference", "correction", "workflow", "rule"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Item { pub id: i64, pub key: String, pub value: String }
@@ -59,7 +59,7 @@ pub fn validate(kind: &str, key: &str, value: &str) -> Result<(String, String)> 
     match kind {
         "website" => ensure!(is_web_url(value), "a website must start with http:// or https://"),
         "workflow" => { parse_workflow(value)?; }
-        "alias" | "correction" | "preference" => ensure!(!value.is_empty(), "the value is empty"),
+        "alias" | "correction" | "preference" | "rule" => ensure!(!value.is_empty(), "the value is empty"),
         _ => {}
     }
     Ok((key.into(), value.into()))
