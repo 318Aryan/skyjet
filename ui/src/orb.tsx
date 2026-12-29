@@ -5,7 +5,7 @@ import { swell } from './logic'
 /** What the orb is asked to do in each state. It eases from one row to the next, so no state starts or ends with a jump. */
 const LOOKS = {
   //      flow  turn  breath think work amber dusk mute  size  light shape
-  rest:   [0,   0,    0,     0,    0,   0,    0,   0.45, 0.94, 0,    0.02],
+  rest:   [0,   0,    0,     0,    0,   0,    0,   0.12, 0.94, 0,    0.02],
   listen: [0.9, 0.4,  0.012, 0,    0,   0,    0,   0,    0.96, 0.2,  0.055],
   think:  [1.6, 1,    0.01,  1,    0,   0,    0,   0,    0.95, 0.5,  0.065],
   work:   [1.3, 0.7,  0.01,  0,    1,   0,    0,   0,    0.96, 0.28, 0.06],
@@ -21,7 +21,7 @@ const LOOK: Partial<Record<TaskState, Look>> = {
 /** A push on the spring the orb's size hangs on: a hop when work begins, a jump for joy, a small sag. */
 const PUSH: Partial<Record<Look, number>> = { think: 0.6, done: 2.4, fail: -0.9 }
 
-/** Skyfall's signature: a small evening sky in a soft drop whose edge never stands still while it listens or works, and which swells with the voice. */
+/** Skyfall's signature: a pink flower with a green foot that never stands still while it listens or works, and which swells with the voice. */
 export function Orb({ state, listening }: { state: TaskState; listening: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const orb = useRef<ReturnType<typeof animate>>(null)
@@ -130,25 +130,34 @@ uniform float u[13];
 #define SIZE u[10]
 #define LIGHT u[11]
 #define PIXEL u[12]
+#define PINK vec3(.953, .659, .686)
+// Twelve round petals: how far out the edge is at an angle, for petals centred at .8 of the size.
+float petals(float a) {
+  float t = mod(a + .2618, .5236) - .2618, o = .8 * sin(t);
+  return .8 * cos(t) + sqrt(max(.0465 - o * o, .0005));
+}
 void main() {
   vec2 p = gl_FragCoord.xy * PIXEL - 1.4;
   p.y -= SWAY * .03;
   float r = length(p), a = r > 0. ? atan(p.y, p.x) : 0.;
-  // Three broad swellings, never quite alike, that go round while the colours stay upright.
+  // The flower goes round while the colours stay upright, and three broad swellings pass through it, never quite alike.
   float b = a - TURN;
-  float wave = (.44 + .16 * sin(FLOW * .5)) * cos(3. * b + .5 * sin(FLOW * .7)) + .4 * cos(2. * b - FLOW * .6) + .2 * cos(5. * b + FLOW * .9);
-  float edge = SIZE * (1. + (SHAPE + .04 * SWAY) * wave);
+  float wave = (.44 + .16 * sin(FLOW * .5)) * cos(3. * b + .5 * sin(FLOW * .7)) + .4 * cos(2. * b - FLOW * .6);
+  float body = SIZE * (1. + (SHAPE + .04 * SWAY) * wave);
+  float petal = petals(b), edge = body * petal;
+  // Between two petals the edge runs steeply, and there it needs a wider seam to look smooth.
+  float seam = PIXEL * min(2.5, length(vec2(1., (petals(b + .01) - petals(b - .01)) / .02)));
 
-  // The sky, seen as if painted on a ball and stirred a little.
-  vec2 q = p / edge;
-  float d = length(q);
+  // The colours, seen as if painted on a ball and stirred a little.
+  vec2 q = p / body;
+  float d = min(length(q) / petal, 1.);
   vec2 s = q * (1.15 - .3 * sqrt(max(0., 1. - d * d)));
   s += (.09 + .13 * SWAY) * vec2(sin(s.y * 3.2 + FLOW * 1.1), sin(s.x * 2.7 - FLOW * 1.4));
   float h = s.y;
-  vec3 c = mix(vec3(.19, .23, .40), vec3(.34, .39, .57), smoothstep(-1., -.55, h));
-  c = mix(c, vec3(.89, .40, .50), smoothstep(-.7, -.15, h));
-  c = mix(c, vec3(.97, .67, .64), smoothstep(-.2, .3, h));
-  c = mix(c, vec3(.76, .80, .93), smoothstep(.3, .95, h));
+  vec3 c = mix(vec3(.25, .62, .40), vec3(.55, .80, .56), smoothstep(-1., -.5, h));
+  c = mix(c, vec3(.98, .87, .82), smoothstep(-.62, -.26, h));
+  c = mix(c, PINK, smoothstep(-.32, .12, h));
+  c = mix(c, vec3(.98, .79, .81), smoothstep(.45, 1., h));
   vec3 lamp = mix(vec3(.47, .29, .05), vec3(.92, .68, .30), smoothstep(-.95, -.1, h));
   c = mix(c, mix(lamp, vec3(.99, .92, .77), smoothstep(-.1, .8, h)), AMBER);
   c = mix(c, vec3(.30, .11, .15) + c * .35, DUSK);
@@ -158,7 +167,7 @@ void main() {
   vec2 sun = mix(vec2(.24 * sin(FLOW * .7), -.14 + .14 * sin(FLOW * .9)), .4 * vec2(cos(TURN * 4.), sin(TURN * 4.)), THINK);
   float wide = mix(5.5, 9., THINK) / (1. + 1.8 * VOICE);
   float glow = exp(-wide * dot(q - sun, q - sun)) + THINK * exp(-wide * dot(q + sun, q + sun));
-  c = 1. - (1. - c) * (1. - min(vec3(1., .76, .54) * glow * LIGHT, 1.));
+  c = 1. - (1. - c) * (1. - min(vec3(1., .80, .74) * glow * LIGHT, 1.));
 
   // The voice deepens the colours.
   c = max(mix(vec3(dot(c, vec3(.3, .55, .15))), c, 1. + .35 * VOICE), 0.);
@@ -170,10 +179,10 @@ void main() {
   float gleam = pow(.5 + .5 * sin(FLOW * 1.4), 3.) * pow(.5 + .5 * cos(a + FLOW * .8), 2.) * (1. - MUTE * 2.);
   c = mix(c, vec3(1., .96, .94), (.62 + .2 * WORK) * smoothstep(.5, 1., d) * smoothstep(-.75, .1, q.y) * max(0., gleam));
 
-  float inside = smoothstep(.8 * PIXEL, -.8 * PIXEL, r - edge), out_ = smoothstep(1.4, 1.1, r);
+  float inside = smoothstep(.8 * seam, -.8 * seam, r - edge), out_ = smoothstep(1.4, 1.1, r);
   float halo = out_ * exp(-8. * max(0., r - edge)) * min(.7, .5 * VOICE + .18 * LIGHT);
   float shade = out_ * .34 * exp(-8. * max(0., length(p + vec2(0., .06)) - edge));
-  vec3 back = mix(vec3(.96, .55, .56), vec3(.96, .74, .40), AMBER) * halo;
+  vec3 back = mix(PINK, vec3(.96, .74, .40), AMBER) * halo;
   gl_FragColor = vec4(mix(back, min(c, 1.), inside), mix(halo + shade * (1. - halo), 1., inside));
 }`
 

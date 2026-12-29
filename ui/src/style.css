@@ -161,13 +161,13 @@ input[type='checkbox'], input[type='range'] { accent-color: var(--accent); }
 .combo { display: inline-flex; gap: 3px; }
 .combo kbd { margin: 0; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; background: var(--raised); color: var(--ink); font-size: 12px; }
 
-/* The sky opposite a sunset, small enough to hold: a pale top, one band of pink, the earth's shadow below. */
+/* A flower, small enough to hold: pink, with a green foot. */
 .orb { position: absolute; inset: 2px; border-radius: 50%; transition: scale 200ms; }
 .ball:hover .orb { scale: 1.05; }
 .ball:active .orb { scale: 0.94; }
 .orb canvas { position: absolute; inset: -10px; width: 70px; height: 70px; }
-/* `orb.tsx` paints the sky; this one stands in where the PC has no WebGL. */
-.orb:not([data-live]) { background: linear-gradient(#cfd8ee, #f3b8bd 52%, #59678f 88%); }
+/* `orb.tsx` paints the flower; this one stands in where the PC has no WebGL. */
+.orb:not([data-live]) { background: linear-gradient(#f3a8af 45%, #fadfd2 68%, #6fbb84 92%); }
 
 .ms { color: var(--quiet); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
