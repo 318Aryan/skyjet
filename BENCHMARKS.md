@@ -32,7 +32,7 @@ the AI worked on a practice page in Edge. Times count from sending the request.
   | 3, same build as 2 | 13 of 17 | 14 of 17 | Gave up on a long page after one scroll, and three tasks after it suffered; left out the standing instructions 3 times |
 
   So the same build can pass everything and then miss something the AI was told. The reminders now stand at the end of each request, where the model reads them last. After that both weak spots passed
-  8 of 8 checks in two fresh starts. A full round has not been repeated yet.
+  8 of 8 checks in two fresh starts, and one more full round passed all 34. That is one round, so an occasional miss is still to be expected.
 - **Opening Calculator through the Start menu** worked 4 of 4 times and took 0.5–0.7 s, opening it directly 0.15 s (2 times).
 - **Long scrolls in a browser:** all 40 arrived. On an idle page it took 0.70 s at P50 and 0.73 s at most until the new place was confirmed, on a busy page up to 3.2 s.
 
