@@ -18,19 +18,21 @@ Skyfall can click and type on a real computer. The design assumes the model can 
 | A plan silently turns into a bill | When the allowance is used up the task stops, unless you allowed paid credits | `app/src/runtime.rs` |
 | Another program calls Skyfall's tools | Random pipe name plus a random token, local connections only, and only while a task runs | `app/src/mcp.rs` |
 | Private apps appear in screenshots | Listed apps are blacked out and cannot be inspected. Password managers are listed by default | Settings, Privacy |
+| The AI records the screen without being asked | A red dot with the remaining seconds is on every monitor before a recording begins, with how to stop it. One recording lasts at most 60 seconds, and so do all the AI makes for one request together. Each is in the list of actions. Private and blocked apps are black, also when they open in the middle. It does not work in Ask or Guide mode or with screen capture off, records no sound, and choosing the file in an "Open" dialog or sending it still needs your yes | `runtime.rs`, `record`; `policy.rs`; `skyfall-win/src/record.rs` |
 | Data leaves the PC | Only http(s) links open; long or disguised links from Claude need approval, also in the browser's address bar, and so does copying to another computer | `policy.rs` |
 
 ## What leaves your computer
 
 Speech recognition and local commands stay on this machine, with one exception that is off until you switch it on: "Listen with ElevenLabs" in Settings, Voice sends the audio of what you say to ElevenLabs under your own key. It sends only while Skyfall hears a voice, not what your speakers play, and stops at the daily limit you set or when the microphone hears only talk that is not for Skyfall. When a request needs the AI, your words, the titles of
 open windows, the controls and text of the window in front (never of private apps), and what the AI reads or photographs after that go to Anthropic or OpenAI, whichever you selected, under your own account. Turn screen capture off in
-Settings to stop screenshots.
+Settings to stop screenshots and recordings. A picture or recording saved as a file stays on this PC until you send it, unless OneDrive or another program copies your Pictures or Videos folder to the internet.
 
 ## What is stored
 
 In `%LOCALAPPDATA%\app.skyfall.desktop`: settings, the memory you can see and edit in Settings, your last 1000 requests as you gave them, a list of actions without typed
 text or link parameters, and an error log. "Wipe memory" in Settings deletes the memory, the requests and the list of actions. No microphone audio
-and no screenshots. A voice profile, if you make one, is a numeric fingerprint in `%LOCALAPPDATA%\Skyfall\voice_profile.json`; Settings, Voice deletes it. An API key, if you use one, is in Windows Credential Manager.
+and no screenshots, except the pictures and recordings you ask for: they are kept in a folder "Skyfall" inside your Pictures and Videos folders until you delete them.
+ A voice profile, if you make one, is a numeric fingerprint in `%LOCALAPPDATA%\Skyfall\voice_profile.json`; Settings, Voice deletes it. An API key, if you use one, is in Windows Credential Manager.
 
 ## AI accounts and keys
 
@@ -54,6 +56,10 @@ Speech models come from the sherpa-onnx project's GitHub releases. Each file mus
 - Risky buttons are recognised by their accessible name, from word lists for about a dozen languages. Unnamed controls and spots Skyfall cannot
   look into ask; a button with a misleading or unusual name can pass.
 - Without a voice profile Skyfall obeys any voice it hears in the room. Such a voice can never approve a step, but it can start one.
+- The rules cannot tell whether you asked for a recording; only the AI's instructions say that it must wait for that. A misled AI could record up to 60 seconds in view of you. A single
+  picture has no red dot, only its line in the list of steps.
+- Previews of a private window in the taskbar or in Alt+Tab belong to Windows and are not blacked out of pictures and recordings of a whole screen. A recording of one window never shows other windows.
+- "Take a screenshot" on its own presses Windows' own shortcut (Win+Print Screen), which blacks nothing out.
 - A short link looks ordinary, so a misled AI could still put a few words of what it read into one.
 - Any program already running as you can control your computer without Skyfall. Skyfall does not defend against that.
 - Elevated windows, the UAC prompt and the lock screen are out of reach by Windows design.

@@ -22,7 +22,7 @@ The two were **not** measured side by side. What is said about Skydive comes fro
 | Move a calendar event | Not tested | |
 | Read something held up to the camera | Missing | Skyfall does not use the camera |
 | Draw over a map or picture | Parts tested | Lines, routes, shapes and labels; not yet tried with the AI |
-| Attach a screenshot to an email | Not tested | |
+| Attach a screenshot to an email | Parts tested | Saves pictures and recordings of up to a minute as files; attaching one with the AI is not yet tried |
 | React to a finger snap | Missing | |
 | "Where do I turn this on?" points at the control | Tested | 5 of 5 in each of the last two runs, 2.0–4.3 s |
 | "Can you turn it on for me?" | Tested | 1.2 s |

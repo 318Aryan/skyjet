@@ -27,6 +27,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
   and media; typing, key presses, scrolling; file search in your user folder; several of these in one sentence.
 - **With Claude or ChatGPT:** anything longer. The AI reads windows through Windows accessibility, takes a screenshot when it must, and acts
   through the same checked actions.
+- **Pictures and recordings to keep or send:** "make a three second recording of this window", "take a screenshot of this chart". Up to a minute, without sound, with a red dot while it runs.
 - **Four modes:** Ask answers, Guide points at the screen, Execute acts, Workflow repeats steps you saved.
 - **Memory you can edit:** aliases, websites, vocabulary, corrections, preferences and workflows.
 

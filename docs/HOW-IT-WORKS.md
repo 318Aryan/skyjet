@@ -62,6 +62,11 @@ four choices: a Claude plan, a ChatGPT plan, an Anthropic key and an OpenAI key.
 Skyfall prefers a control's real identity ("the Save button in this window") to a position on the screen. It uses Windows UI Automation first, which
 also works for pages in Chrome and Edge, and falls back to mouse and keyboard input. There is no action that runs a command or script.
 
+**Pictures and recordings as files.** "Take a screenshot of this chart" or "make a three second recording of this window" saves a PNG in Pictures\Skyfall or an MP4 in
+Videos\Skyfall, named after the date and time. Recordings have no sound and no mouse pointer, last at most 60 seconds and aim at 30 pictures a second (storing full HD at that rate took half of one processor thread; copying the screen is not yet measured); Windows encodes them, on the graphics chip
+where it can. A red dot counts down on every monitor and is not in the recording. "Stop", Esc twice or the emergency stop ends it at once and deletes the unfinished file. You can go on using
+the mouse meanwhile; the AI waits until it is over. Menus and lists that open outside a window are missing from a recording of only that window.
+
 | Skyfall… | Examples |
 |---|---|
 | **does it** | Open and switch apps, type, scroll, click ordinary buttons, change the volume, create folders |
