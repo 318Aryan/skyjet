@@ -595,3 +595,33 @@ colo	-	Juno
 colo	-	Rocco is here
 colo	-	Roko mat
 colo	-	Delete karo
+mixed	app:google chrome	क्रोम open करो
+mixed	app:google chrome	Chrome खोलो
+mixed	url:youtube.com	YouTube खोल दो
+mixed	url:youtube.com/results?search_query=lofi+music	YouTube पर lofi music चलाओ
+mixed	vol:down	volume थोड़ा कम करो
+mixed	vol:up	volume बढ़ा दो
+mixed	vol:set:50	volume पचास percent कर दो
+mixed	key:ctrl+t	एक नया tab खोलो
+mixed	key:ctrl+w	ये tab close करो
+mixed	key:ctrl+w	यह tab बंद कर दो।
+mixed	key:win+printscreen	screenshot ले लो
+mixed	scroll:down	page को नीचे scroll करो
+mixed	scroll:up	थोड़ा ऊपर scroll करो
+mixed	min:fg	window minimize करो
+mixed	close:notepad	Notepad बंद कर दो
+mixed	focus:slack	Slack पर जाओ
+mixed	media:next	अगला song play करो
+mixed	media:pause	music pause करो
+mixed	media:pause|media:stop	गाना stop करो
+mixed	path:downloads	downloads folder खोलो
+mixed	key:ctrl+s	file save करो
+mixed	key:ctrl+c	इसको copy करो
+mixed	vol:mute	sound mute कर दो
+mixed	app:calculator	Calculator open कीजिए
+mixed	url:mail.google.com	मेरा Gmail open कर दो
+mixed	app:whatsapp	WhatsApp खोलना ज़रा
+mixed	app:settings	settings खोलिए please
+mixed	-	Chrome मत खोलो
+mixed	-	मैंने कल YouTube खोला था
+mixed	-	उसने tab close कर दिया था
