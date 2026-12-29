@@ -49,6 +49,7 @@ conversation to disk. The only thing Claude can use is Skyfall's own tool server
 | `windows`, `find_apps` | Lists open windows and installed apps |
 | `inspect` | Reads a window's buttons, fields and text through Windows accessibility |
 | `screenshot`, `selected_text` | Looks at a window or screen; reads the selection |
+| `camera` | Takes one still picture of something you hold up. Off until you switch it on in Settings, Privacy |
 | `highlight`, `wait` | Draws on the screen; waits for something to finish |
 | `act` | Asks Skyfall to do something. This passes the rules below |
 
@@ -56,6 +57,13 @@ ChatGPT works the same way through OpenAI's Codex, which Skyfall also keeps runn
 
 Signing in is those programs' business; Skyfall asks them who is signed in and how much allowance is left. Settings, AI providers has
 four choices: a Claude plan, a ChatGPT plan, an Anthropic key and an OpenAI key. Bedrock, Google Cloud and other providers are not supported.
+
+## Camera
+
+With "Let the AI use the camera" switched on, you can hold something up and say "read this recipe and make a list". Skyfall asks for your yes once per task, counts down two seconds on
+the screen, opens the first camera Windows lists, waits about a second for exposure and focus, and keeps the sharpest of five pictures, at most 1568 pixels wide or high. Then the camera is
+closed. There is no video. The picture goes to Anthropic or OpenAI like a screenshot, and Skyfall neither saves nor logs it. "Stop", Esc twice and the emergency stop close the camera at once.
+It uses Media Foundation, a part of Windows, without administrator rights. **It has not been tried with a real camera yet**, only with a video file and simulated cameras.
 
 ## Controlling the computer
 
@@ -125,6 +133,7 @@ million tokens: Haiku 5.5 $0.10 in and $0.50 out (more for requests over 100,000
 - Claude can misread a screen or choose a wrong step. A web page can try to trick it. The rules limit the damage; they do not remove the risk.
 
 **Reach**
+- The camera is untested on a real device. With several cameras, Skyfall takes the first one Windows lists. Windows N needs the Media Feature Pack.
 - Windows does not let it control apps that run as administrator, the UAC prompt or the lock screen.
 - Apps that draw their own controls, such as games and some design tools, work only through screenshots and clicks, which is slower and less exact.
 - File search covers your user folder only.

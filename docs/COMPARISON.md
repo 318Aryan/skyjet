@@ -20,7 +20,7 @@ The two were **not** measured side by side. What is said about Skydive comes fro
 | "Make it bigger", "put the legend on the right" | Not tested | |
 | Follow-ups without repeating the context | Tested | |
 | Move a calendar event | Not tested | |
-| Read something held up to the camera | Missing | Skyfall does not use the camera |
+| Read something held up to the camera | Not tested | Built, but not yet tried on a real device. One still picture after your yes, no live video |
 | Draw over a map or picture | Parts tested | Lines, routes, shapes and labels; not yet tried with the AI |
 | Attach a screenshot to an email | Parts tested | Saves pictures and recordings of up to a minute as files; attaching one with the AI is not yet tried |
 | React to a finger snap | Missing | |
