@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { call, onHover, type Approval, type TaskState } from './ipc'
-import { armed, ending, lengthy, plain, reading, turns } from './logic'
+import { armed, cut, ending, lengthy, pace, plain, reading, turns } from './logic'
 import { Orb } from './orb'
 import { Icon, useSkyfall, type Run } from './shared'
 
@@ -11,12 +11,16 @@ const LABEL: Record<TaskState, string> = {
 const RESTING: TaskState[] = ['idle', 'listening', 'completed', 'failed', 'cancelled']
 /** The window is this big all the time; only what is drawn takes the mouse. Mirrors `shell.rs`. */
 const WIDTH = 520, HEIGHT = 640, LEAVE_MS = 2500
+/** How long something stays to finish leaving. The style sheet's exits are shorter. */
+const EXIT_MS = 240
 
-/** An orb over a small pill that says what is going on. Pointing at it brings out its buttons; answers appear below. */
+/** An orb over a small pill that says what is going on. Pointing at it brings out its buttons, or turns it into a text bar with
+ *  the orb at its front; answers appear below. Everything is one set of elements that change place, so any movement can turn round. */
 export function Bar() {
   const { s, run, error, setError } = useSkyfall()
   const { approval, clarify, settings } = s
   const [text, setText] = useState('')
+  const [sent, setSent] = useState({ id: 0, text: '' })
   const [hovered, stay, leave] = useHover()
   const input = useRef<HTMLInputElement>(null)
   const busy = !RESTING.includes(s.state)
@@ -60,39 +64,38 @@ export function Bar() {
     const t = value.trim()
     if (!t) return
     setText('')
+    if (value === text) setSent({ id: sent.id + 1, text: t })
     if (!(await run(call('submit', { text: t })))) setText((now) => now || t)
   }
   const control = (op: 'pause' | 'resume' | 'stop') => run(call('control', { op }))
   const listen = (on: boolean) => run(call('set_listening', { on }))
   const micOff = settings?.voice_enabled === false
-  const mic = <button className="tool" aria-label="Microphone" aria-pressed={s.listening} disabled={micOff} title={micOff ? 'Voice is off in Settings' : s.listening ? 'Stop listening' : 'Start listening'} onClick={() => listen(!s.listening)}><Icon name="mic" /></button>
-  const stop = (busy || s.listening) && <button className="stop" aria-label={busy ? 'Stop' : 'Stop listening'} title={busy ? `Stop (${plain(settings?.stop_shortcut ?? '')}, or Esc twice)` : 'Stop listening'} onClick={() => (busy ? control('stop') : listen(false))}><i /></button>
-  const more = <>
-    {busy && (s.state === 'paused'
-      ? <button className="tool" aria-label="Resume" title="Resume" onClick={() => control('resume')}><Icon name="play" /></button>
-      : <button className="tool" aria-label="Pause" title="Pause" onClick={() => control('pause')}><Icon name="pause" /></button>)}
-    <button className="tool" aria-label="Settings" title="Settings" onClick={() => run(call('open_settings'))}><Icon name="settings" /></button>
-  </>
+  const mic = <button type="button" className="tool" aria-label="Microphone" aria-pressed={s.listening} disabled={micOff} title={micOff ? 'Voice is off in Settings' : s.listening ? 'Stop listening' : 'Start listening'} onClick={() => listen(!s.listening)}><Icon name="mic" /></button>
+  const paused = s.state === 'paused'
+  const hint = busy ? label : s.listening ? 'Talk or type' : 'What should I do?'
 
   return (
     <main className="dock" onPointerEnter={stay} onPointerLeave={leave}>
-      {writing ? (
-        <form className="textbar glass" data-part data-tauri-drag-region onSubmit={(e) => { e.preventDefault(); submit(text) }}>
-          <input ref={input} type="text" value={text} aria-label="Tell Skyfall what to do" autoComplete="off" maxLength={8000} style={{ width: `clamp(120px, ${text.length + 1}ch, 300px)` }}
-            placeholder={busy ? label : s.listening ? 'Talk or type' : 'What should I do?'} onChange={(e) => setText(e.target.value)} />
-          {mic}{more}{stop}
-        </form>
-      ) : (
-        <div className="head" data-open={open} data-part data-tauri-drag-region>
-          <button className="ball" aria-label={s.listening ? 'Stop listening' : 'Start listening'} disabled={micOff} onClick={() => listen(!s.listening)}><Orb state={busy ? s.state : (ended ?? s.state)} listening={s.listening} /></button>
-          <div className="pill glass" data-tauri-drag-region>
-            <span className="extra" inert={!open}>{mic}</span>
-            <span key={label} className="label" data-busy={busy && s.state !== 'paused' && s.state !== 'awaiting_approval'}>{good && <Icon name={good.sure ? 'check' : 'info'} />}{label}</span>
-            {stop}
-            <span className="extra" inert={!open}>{more}</span>
-          </div>
+      <form className="head" data-bar={writing} data-part data-tauri-drag-region onSubmit={(e) => { e.preventDefault(); submit(text) }}>
+        <button type="button" className="ball" aria-label={s.listening ? 'Stop listening' : 'Start listening'} disabled={micOff} onClick={() => listen(!s.listening)}><Orb state={busy ? s.state : (ended ?? 'idle')} listening={s.listening} /></button>
+        <div className="pill glass" data-open={open} data-uneven={open && !writing && busy} data-tauri-drag-region>
+          <Slide on={open && !writing}>{mic}</Slide>
+          <Words text={writing ? (text ? '' : hint) : label} hint={writing} busy={busy && !paused && s.state !== 'awaiting_approval'} icon={!writing && good && <Icon name={good.sure ? 'check' : 'info'} />} letters={writing ? text.length : null}>
+            {writing && <input ref={input} type="text" value={text} aria-label="Tell Skyfall what to do" autoComplete="off" maxLength={8000} onChange={(e) => setText(e.target.value)} />}
+            {!!sent.id && <span key={sent.id} className="sent" aria-hidden="true">{sent.text}</span>}
+          </Words>
+          <Slide on={busy || s.listening}>
+            <button type="button" className="stop" aria-label={busy ? 'Stop' : 'Stop listening'} title={busy ? `Stop (${plain(settings?.stop_shortcut ?? '')}, or Esc twice)` : 'Stop listening'} onClick={() => (busy ? control('stop') : listen(false))}><i /></button>
+          </Slide>
+          <Slide on={writing}>{mic}</Slide>
+          <Slide on={open && busy}>
+            <button type="button" className="tool" aria-label={paused ? 'Resume' : 'Pause'} title={paused ? 'Resume' : 'Pause'} onClick={() => control(paused ? 'resume' : 'pause')}><Icon name={paused ? 'play' : 'pause'} /></button>
+          </Slide>
+          <Slide on={open}>
+            <button type="button" className="tool" aria-label="Settings" title="Settings" onClick={() => run(call('open_settings'))}><Icon name="settings" /></button>
+          </Slide>
         </div>
-      )}
+      </form>
       <span className="sr" role="status">{label}</span>
       {/* Finished replies only: the visible capsule also changes with every streamed word. */}
       <div className="sr" aria-live="polite">
@@ -101,26 +104,103 @@ export function Bar() {
         {s.marks.map((m, i) => m.label && <p key={`mark-${i}`}>{m.label}</p>)}
       </div>
 
-      {error && <Say text={error} role="alert" close={() => setError('')} />}
-      {approval ? <ApprovalCard key={approval.id} approval={approval} answer={answer} />
+      <Stack id={error}><Say text={error} role="alert" close={() => setError('')} /></Stack>
+      {approval ? <Stack id={`approval ${approval.id}`}><ApprovalCard approval={approval} answer={answer} /></Stack>
         : clarify ? (
-          <div className="ask" role="group" aria-label={clarify.question}>
-            <Say text={clarify.question} />
-            {clarify.options.map((o, i) => <button key={i} className="say option" data-part onClick={() => submit(o)}>{o}</button>)}
-          </div>
-        ) : talking ? <Say text={s.partial} quiet /> : reply && <Say key={said.id} text={said.text} writing={busy && said.role === 'assistant'} close={dismiss} />}
+          <Stack id={clarify.question}>
+            <div className="ask" role="group" aria-label={clarify.question}>
+              <Say text={clarify.question} />
+              {clarify.options.map((o, i) => <button key={i} className="option" data-part style={{ '--i': i } as CSSProperties} onClick={() => submit(o)}>{o}</button>)}
+            </div>
+          </Stack>
+        ) : talking ? <Stack id="talking"><Say text={s.partial} quiet /></Stack>
+        : <Stack id={reply ? `${said.id}` : ''}>{reply && <Say text={said.text} writing={busy && said.role === 'assistant'} close={dismiss} />}</Stack>}
     </main>
   )
 }
 
-/** What Skyfall says: white on black, readable over anything. */
-function Say({ text, role, writing, quiet, close }: { text: string; role?: string; writing?: boolean; quiet?: boolean; close?: () => void }) {
+/** What was shown under earlier ids stays for a moment, marked `out`, so that it can leave while its successor arrives. */
+function useKept<T>(id: string, value: T) {
+  const [rows, setRows] = useState([{ id, value }])
+  const latest = useRef(value)
+  if (rows.at(-1)!.id !== id) {
+    const past = [...rows.slice(0, -1), { id: rows.at(-1)!.id, value: latest.current }]
+    setRows([...past.filter((r) => r.id !== id), { id, value }])
+  } else latest.current = value
+  useEffect(() => {
+    if (rows.length < 2) return
+    const t = setTimeout(() => setRows((now) => now.slice(-1)), EXIT_MS)
+    return () => clearTimeout(t)
+  }, [rows])
+  return rows.map((r, i) => (i < rows.length - 1 ? { ...r, out: true } : { id, value, out: false }))
+}
+
+/** One thing said at a time, growing out of the pill and shrinking back towards it. An empty id shows nothing. */
+function Stack({ id, children }: { id: string; children: ReactNode }) {
+  return <div className="stack">{useKept(id, children).map((r) => r.id && <div key={r.id} className="card" data-out={r.out} inert={r.out}>{r.value}</div>)}</div>
+}
+
+/** A button that slides in and out of the pill. */
+const Slide = ({ on, children }: { on: boolean; children: ReactNode }) => <span className="slide" data-on={on} inert={!on}>{children}</span>
+
+/** The words in the pill or the hint in the text bar. Old ones blur away as new ones come, while the field takes the new width. */
+function Words({ text, hint, busy, icon, letters, children }: { text: string; hint: boolean; busy: boolean; icon: ReactNode; letters: number | null; children: ReactNode }) {
+  const field = useRef<HTMLSpanElement>(null)
+  const rows = useKept(`${hint} ${text}`, { text, hint, busy, icon })
+  useLayoutEffect(() => {
+    const live = field.current!.querySelector<HTMLElement>('.label:not([data-out="true"])')!
+    field.current!.style.setProperty('--fit', `${live.offsetWidth + 1}px`)
+  }, [text, hint, !!icon])
   return (
-    <div className="say" data-part role={role} data-long={text.length > 110} data-quiet={quiet}>
+    <span ref={field} className="words" data-tauri-drag-region style={{ width: letters === null ? undefined : `clamp(150px, ${letters + 1}ch, 300px)` }} data-typed={!!letters}>
+      {rows.map(({ id, out, value }) => <span key={id} className="label" aria-hidden="true" data-out={out} data-hint={value.hint} data-busy={value.busy && !value.hint}>{value.icon}{value.text}</span>)}
+      {children}
+    </span>
+  )
+}
+
+/** What Skyfall says: white on black, readable over anything. It opens from a dot, and the words are written into it. */
+function Say({ text, role, writing, quiet, close }: { text: string; role?: string; writing?: boolean; quiet?: boolean; close?: () => void }) {
+  const box = useRef<HTMLDivElement>(null), words = useRef<HTMLParagraphElement>(null), next = useRef<HTMLSpanElement>(null)
+  const n = useWritten(text)
+  const done = n >= text.length
+  // The rest of the text is there but unseen: it decides the width and the line breaks, so that no word moves once it is written.
+  // The box is as high as the pen will need in a moment, so that a new line never waits for room.
+  useLayoutEffect(() => {
+    const p = words.current!, soon = next.current!
+    box.current!.style.width = `${p.offsetWidth}px`
+    box.current!.style.height = `${done ? p.offsetHeight : Math.min(p.offsetHeight, soon.offsetTop + soon.offsetHeight + 8)}px`
+  }, [n, text])
+  return (
+    <div ref={box} className="say" data-part role={role} data-quiet={quiet}>
       {close && <button className="close" aria-label="Close" title="Close" onClick={close}><Icon name="close" /></button>}
-      <p tabIndex={text.length > 600 ? 0 : undefined}>{text}{writing && <i className="nib" />}</p>
+      <div className="sheet"><p ref={words} tabIndex={text.length > 600 ? 0 : undefined}>{text.slice(0, n)}<i className="nib" data-on={writing || !done} data-wait={done} /><span ref={next}>{text.slice(n, n + 16)}</span><span>{text.slice(n + 16)}</span></p></div>
     </div>
   )
+}
+
+/** What was last written to its end: when it comes back from behind a question it is simply there. */
+let told = ''
+/** How many letters of the text are written by now. */
+function useWritten(text: string) {
+  const [n, setN] = useState(text === told ? text.length : 0)
+  const pen = useRef({ at: n, rate: 50 }).current
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) pen.at = text.length
+    let last = performance.now(), frame = 0
+    const step = (now: number) => {
+      const dt = Math.min(50, Math.max(0, now - last))
+      last = now
+      pen.rate = pace(pen.rate, Math.max(0, text.length - pen.at), dt)
+      pen.at = Math.min(text.length, pen.at + pen.rate * dt / 1000)
+      setN(cut(text, Math.floor(pen.at)))
+      if (pen.at < text.length) frame = requestAnimationFrame(step)
+      else told = text
+    }
+    step(last)
+    return () => cancelAnimationFrame(frame)
+  }, [text])
+  return n
 }
 
 /** Open while the pointer is there and for a moment after it left. The native side says when, because the window lets the mouse through. */
@@ -137,18 +217,21 @@ function useHover() {
   return [on, stay, leave] as const
 }
 
-/** Tells the native window which parts are drawn, whenever they change or move. */
+/** Tells the native window which parts are drawn: at once when something changes, ten times a second while it moves, and when it has arrived. */
 function useParts(run: Run) {
-  const last = useRef('')
+  const last = useRef(''), due = useRef(0)
   const report = () => {
+    if (due.current) return
     const k = devicePixelRatio
-    const parts = [...document.querySelectorAll('[data-part]')].map((e) => {
+    const parts = [...document.querySelectorAll('[data-part]:not([data-out="true"] *)')].map((e) => {
       const r = e.getBoundingClientRect()
       return { x: Math.floor((r.x - 6) * k), y: Math.floor(Math.max(0, r.y - 6) * k), w: Math.ceil((r.width + 12) * k), h: Math.ceil((r.height + 12) * k) }
     })
     // devicePixelRatio also carries the Windows text-size setting, which the native scale does not.
     const a = { width: Math.ceil(WIDTH * k), height: Math.ceil(HEIGHT * k), parts }
     if (JSON.stringify(a) !== last.current) { last.current = JSON.stringify(a); run(call('set_bar_parts', a), true) }
+    const moving = document.getAnimations().some((x) => x.playState === 'running' && x.effect?.getComputedTiming().endTime !== Infinity)
+    if (moving) due.current = window.setTimeout(() => { due.current = 0; report() }, 100)
   }
   useLayoutEffect(() => {
     report()

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { closed, stroke, accelerator, armed, ending, glide, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets } from './logic'
+import { closed, cut, pace, stroke, accelerator, armed, ending, glide, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null, tier: 1 } as const
@@ -107,4 +107,16 @@ test('the tick is only for confirmed results, and one step is named', () => {
 
 test('a long text to approve gets its own scrolling view', () => {
   expect([lengthy('Move a.pdf to\nC:\\Invoices'), lengthy('a\n\nb\n\nc'), lengthy('x'.repeat(241))]).toEqual([false, true, true])
+})
+
+test('text is written at a steady speed, and a long wait is caught up with', () => {
+  const time = (length: number) => { let n = 0, rate = 50, t = 0; while (n < length) { rate = pace(rate, length - n, 16); n += rate * 0.016; t += 16 } return t }
+  expect(time(20)).toBeGreaterThan(250)
+  expect(time(20)).toBeLessThan(450)
+  expect(time(2000)).toBeLessThan(4000)
+})
+test('joined scripts are never cut inside a word', () => {
+  expect(cut('hello', 2)).toBe(2)
+  expect(cut('\u0928\u092e\u0938\u094d\u0924\u0947 ji', 2)).toBe(6)
+  expect(cut('ok \u{1f468}\u200d\u{1f469}', 4)).toBe(8)
 })

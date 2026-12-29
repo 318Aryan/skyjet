@@ -151,3 +151,12 @@ export const plain = (keys: string) => keys.replace('Super', 'Win')
 
 /** How long a message stays: time to notice it, plus an unhurried reading speed. */
 export const reading = (text: string) => Math.min(30_000, 3000 + text.length * 55)
+
+/** Letters a second for text that is `left` letters behind what has arrived: steady, faster when much waits, never in jerks. */
+export const pace = (rate: number, left: number, dt: number) => rate + (50 + left * 1.5 - rate) * (1 - Math.exp(-dt / 300))
+/** Where text may be cut after about `n` letters. Scripts that join their letters, and emoji, are shown a word at a time.
+ *  shortcut: Chinese and Japanese have no spaces and appear a sentence at a time; use Intl.Segmenter if that is ever a language of Skyfall. */
+export function cut(text: string, n: number) {
+  while (n < text.length && text.charCodeAt(n) > 0x2ff) n++
+  return n
+}
