@@ -11,9 +11,9 @@ What works today. Anything planned or known to be weak is listed at the end, and
 ## Talking to it
 
 - **From any app:** press `Ctrl+Alt+S` to start listening and again to stop, or switch to hold-to-talk in Settings. The app you
-  are using keeps the keyboard. If the bar was hidden it appears, and leaves again when nothing is happening.
-- **An orb, not a window.** It moves with your voice, opens into a small bar under the pointer and closes by itself. What Skyfall has to say appears in a card below it and leaves once you had time to read it.
-- **Words appear as you speak, and commands run at once.** A short pause after "open YouTube" is enough. Say "open YouTube and then…" and YouTube opens while you are still talking, because it is
+  are using keeps the keyboard. If the orb was hidden it appears, and leaves again when nothing is happening.
+- **An orb, not a window.** It moves with your voice and says in a few words what it is doing. Point at it for the buttons, or switch on "Text box" to type. Answers appear in a black box below it and leave once you had time to read them.
+- **Commands run at once.** Switch on "Show what I say" to see your words as you speak. A short pause after "open YouTube" is enough. Say "open YouTube and then…" and YouTube opens while you are still talking, because it is
   clear and easily undone. The rest of the sentence goes on from there, to the AI if it needs one.
 - **Actions, not chat:** a finished task shows a tick. Answers, questions and problems appear as text. Skyfall never speaks.
 - **Everyday speech:** filler words, restarts ("open Chrome, no, Edge"), common mishearings, Hinglish and Devanagari.
@@ -27,17 +27,21 @@ What works today. Anything planned or known to be weak is listed at the end, and
   and media; typing, key presses, scrolling; file search in your user folder; several of these in one sentence.
 - **With Claude or ChatGPT:** anything longer. The AI reads windows through Windows accessibility, takes a screenshot when it must, and acts
   through the same checked actions.
-- **Pictures and recordings to keep or send:** "make a three second recording of this window", "take a screenshot of this chart". Up to a minute, without sound, with a red dot while it runs.
+- **Pictures and recordings to keep or send:** "make a three second recording of this window", "take a screenshot of this chart". Up to a minute, without sound, with a red dot while it runs. They are saved in Pictures\Skyfall and Videos\Skyfall, which OneDrive may upload.
+- **Drawing on top of any app:** lines, arrows, routes, notes and checklists, in the colour you ask for.
 - **Show it something (off by default, not yet tried with a real camera):** hold it up and ask. After your yes and a short countdown the AI gets one still picture.
 - **Four modes:** Ask answers, Guide points at the screen, Execute acts, Workflow repeats steps you saved.
-- **Memory you can edit:** aliases, websites, vocabulary, corrections, preferences and workflows.
+- **Memory you can edit:** aliases, websites, vocabulary, corrections, preferences, workflows and rules.
+- **Your own rules:** "when I say *good night*, mute the sound". Skyfall asks before it keeps one. It listens for the exact words, and "stop" always means stop.
+- **Your own instructions:** a text in Settings, General that goes with every task, such as "write in British English". In the last test they were ignored; a fix is in and not yet confirmed.
 
 ## Staying in control
 
 - **Take over any time:** touch the mouse or keyboard and Skyfall lets go; it carries on a second after you stop.
 - **Emergency stop** (`Ctrl+Alt+Backspace`) runs on its own thread and works when the rest of Skyfall is stuck.
-- Pause, resume and stop by button or voice. Approval before sending, buying, deleting for good and similar actions, with
-  the full text shown before it is typed anywhere it could be sent.
+- **Careful speed:** Skyfall points at each button for a moment before it presses it, so that you can stop it.
+- Pause, resume and stop by button or voice, or `Esc` twice to stop. Approval before sending, buying, deleting for good and similar actions, with
+  the full text shown before it is typed anywhere it could be sent. A plain send can also be approved with `Tab`; without your yes nothing is sent.
 - Asked where something is, Skyfall moves the view in on it for about two seconds and comes back; its pointer and a label stay there. Any
   mouse or key press of yours ends the movement. With "Animation effects" off in Windows, or a private app in sight, it only dims the rest.
 - Marks that show you where to click stay until the window changes, at most two minutes.
@@ -46,14 +50,13 @@ What works today. Anything planned or known to be weak is listed at the end, and
 
 ## The app
 
-- A floating bar that grows into the conversation: each request with its own steps, replies and timing.
 - Light and dark, multiple monitors and scaling, keyboard use throughout, reduced motion, high contrast.
-- Tray icon that shows when the microphone is on. Diagnostics with live response times.
+- Tray icon that shows when the microphone is on. A list of what was done, and diagnostics with live response times.
 
 ## Not there yet
 
 - The installer is not code-signed, so Windows shows a warning.
 - The interface is in English only.
 - Echo cancellation depends on the PC's audio driver. Without it, talking over loud speakers is often missed.
-- Risky buttons are recognised mainly by their English names.
+- Risky buttons are recognised by their names, in about a dozen languages. An unusual name can slip through.
 - Elevated windows cannot be controlled, because Skyfall does not run as administrator.

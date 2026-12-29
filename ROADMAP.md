@@ -8,7 +8,7 @@ A milestone is done when its checks have been run on a real machine and recorded
 | M1 Voice | Streaming partials from real audio; false-interruption and WER numbers measured |
 | M2 Instant commands | Real apps open, focus and close; dispatch latency measured |
 | M3 Claude | Multi-step task completes through MCP; stop kills it mid-run; injection tests pass |
-| M4 Desktop | Bar, overlay, tray, shortcuts and approvals work in the real app |
+| M4 Desktop | Orb, overlay, tray, shortcuts and approvals work in the real app |
 | M5 Memory | Memory is viewable, editable, deletable; workflows replay through the same gate |
 | M6 Release | Installer built and launched; security review recorded; docs complete |
 

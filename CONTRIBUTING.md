@@ -7,9 +7,9 @@ Bug reports, commands that were misunderstood, and small focused changes are all
 Install the tools listed in the README under "Build from source", then:
 
 ```powershell
-pnpm --dir ui install
+pnpm --dir ui install --frozen-lockfile
 pnpm --dir ui build          # the app embeds the built interface
-powershell -ExecutionPolicy Bypass -File scripts\get-models.ps1   # optional, for voice
+powershell -ExecutionPolicy Bypass -File scripts\get-models.ps1   # optional, for voice: about 1 GB
 cargo test --workspace
 ```
 
@@ -23,7 +23,8 @@ $env:SKYFALL_DEV_MODELS = (Resolve-Path ..\models)   # read when compiling
 ```
 
 The interface also runs alone in a browser with pretend data: `pnpm --dir ui dev`, then
-`http://localhost:5183/?w=bar&s=running&theme=dark`. Use `w=setup` or `w=settings` for the other windows.
+`http://localhost:5183/?w=bar&s=running&theme=dark`. Use `w=setup` or `w=settings` for the other windows. Take pictures for the documents
+there, never of a real screen.
 
 ## Checks
 

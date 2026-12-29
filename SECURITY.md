@@ -60,7 +60,7 @@ Speech models come from the sherpa-onnx project's GitHub releases. Each file mus
   look into ask; a button with a misleading or unusual name can pass.
 - Without a voice profile Skyfall obeys any voice it hears in the room. Such a voice can never approve a step, but it can start one.
 - The rules cannot tell whether you asked for a recording; only the AI's instructions say that it must wait for that. A misled AI could record up to 60 seconds in view of you. A single
-  picture has no red dot, only its line in the list of steps.
+  picture has no red dot, only its line in the list of actions.
 - Previews of a private window in the taskbar or in Alt+Tab belong to Windows and are not blacked out of pictures and recordings of a whole screen. A recording of one window never shows other windows.
 - "Take a screenshot" on its own presses Windows' own shortcut (Win+Print Screen), which blacks nothing out.
 - After your yes, a misled AI could take more pictures in the same task. Each one still shows the countdown, and the camera's light if it has one.

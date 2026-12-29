@@ -26,10 +26,10 @@ provider chosen in Settings.
 |---|---|
 | `skyfall-core` | Types, the stop gate, the permission policy, task states, metrics. No OS calls. |
 | `skyfall-brain` | Local intent resolution, speech correction, SQLite memory. |
-| `skyfall-voice` | WASAPI capture, voice detection, recognition while you speak, barge-in. |
-| `skyfall-win` | App discovery, windows, input, UI Automation, screen capture, volume, media, files. |
+| `skyfall-voice` | WASAPI capture, voice detection, recognition while you speak, barge-in, optional listening through Gemini. |
+| `skyfall-win` | App discovery, windows, input, UI Automation, screen capture, recording, camera, volume, media, files. |
 | `app` (Tauri) | Runtime, Claude integration, MCP server, tray, shortcuts, windows. |
-| `ui` (React) | Command bar, panel, settings, overlay. |
+| `ui` (React) | Orb, answers, setup, settings, and the overlay that points and draws. |
 
 ## Decisions
 

@@ -6,7 +6,8 @@ Everyday commands ("open Calculator", "volume 30", "snap this left") run on your
 tasks ("find last month's invoices and put them in one folder") go to Claude or ChatGPT, which works through a small set of checked actions
 that you can watch, approve and stop.
 
-![The orb at rest and while you speak, and opened under the pointer](docs/screens/bar.png)
+![The orb at rest, while you speak, and with the text box switched on. What you say is shown only if you want it](docs/screens/bar.png)
+![Asked where something is, Skyfall moves the view in on it](docs/screens/point.png)
 
 > Skyfall is young software that clicks and types on a real computer. Watch it when something matters, and remember the emergency
 > stop: `Ctrl+Alt+Backspace`.
@@ -40,22 +41,22 @@ Open **Settings, AI providers** (setup shows the same page), connect one or more
 |---|---|---|
 | Claude plan | **Connect Claude**: signs you in through Anthropic's own [Claude Code](https://code.claude.com), unmodified | Included in a paid Claude plan, within its limits |
 | ChatGPT plan | **Connect ChatGPT**: signs you in in your browser through OpenAI's own [Codex](https://developers.openai.com/codex), unmodified | Included in ChatGPT plans, within their limits |
-| Anthropic API key | Paste a key from the [Claude Console](https://platform.claude.com/settings/keys) | Billed by Anthropic for what you use. The [monthly API credits](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers) of Max, Ultra and Team plans do not cover Claude Code, which Skyfall uses, so do not count on them |
-| OpenAI API key | Paste a key from the [OpenAI platform](https://platform.openai.com/api-keys) | Billed by OpenAI for what you use, separately from any ChatGPT plan |
+| Anthropic API key | Paste a key from the [Claude Console](https://platform.claude.com/settings/keys) | Not part of any plan: billed by Anthropic for what you use. The [monthly API credits](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers) of Max, Ultra and Team plans do not cover Claude Code, which Skyfall uses, so do not count on them |
+| OpenAI API key | Paste a key from the [OpenAI platform](https://platform.openai.com/api-keys) | Not part of any plan: billed by OpenAI for what you use |
 
 A key needs Claude Code or Codex too. When you connect a plan, Skyfall installs the program; with a key, the page links to it.
 
 The page shows the account, how much of a plan's allowance is used, when it resets, and the last limit message. When an allowance runs
-out, Skyfall stops and tells you. It goes on with paid credits only if you switch that on.
+out, Skyfall stops and tells you. It goes on with paid credits, which cost extra, only if you switch that on.
 
 **What the companies allow.** This is our reading, not legal advice:
 
 - [Anthropic](https://code.claude.com/docs/en/legal-and-compliance) lets products run the unmodified Claude Code when each person signs in with
   their own account through Anthropic's own sign-in, under its commercial terms. It tells developers to use API keys, does not let other apps offer their own Claude
   sign-in, and describes plan sign-in as meant for ordinary, individual use.
-- [OpenAI](https://learn.chatgpt.com/docs/app-server) allows ChatGPT sign-in through Codex in local and open-source apps, and has never allowed it in
-  commercial or hosted services. If you build a paid or hosted product from Skyfall, remove that option. It now recommends its newer
-  "Sign in with ChatGPT", which Skyfall does not use yet.
+- [OpenAI](https://learn.chatgpt.com/docs/app-server) lets local and open-source apps that already use ChatGPT sign-in through Codex go on using it, and
+  recommends its newer "Sign in with ChatGPT", which Skyfall does not use yet. It has never allowed the Codex way in commercial or hosted
+  services: if you build one from Skyfall, remove that option.
 
 Skyfall never sees your passwords or sign-in tokens. It is an independent project, not made or endorsed by Anthropic or OpenAI.
 
@@ -65,16 +66,21 @@ Skyfall never sees your passwords or sign-in tokens. It is an independent projec
 |---|---|
 | Talk from any app | `Ctrl+Alt+S`: press on and off, or hold (you choose) |
 | Show or hide the orb | `Ctrl+Alt+Space` |
-| **Stop everything** | `Ctrl+Alt+Backspace` |
+| **Stop everything** | `Ctrl+Alt+Backspace`, or `Esc` twice while it works |
 | Interrupt by voice | Just speak. "Stop", "wait" and "ruko" act on their own |
-| Microphone, stop, settings | Point at the orb: it opens, and closes again 2.5 s after you leave |
+| Microphone, pause, settings | Point at the orb. The buttons leave again 2.5 s after the pointer does |
 | Type instead | Turn on "Text box" in Settings, General |
+| See your own words | Turn on "Show what I say" there |
+| Have it point before it presses | Set "Speed" there to Careful |
+| Tell it how you like things done | "Your instructions" there. They go with every task |
+| Teach it a phrase | Say "when I say *good night*, mute the sound" and confirm, or use Settings, Memory |
+| Find a picture or recording it made | Pictures\Skyfall and Videos\Skyfall. OneDrive uploads them if it looks after those folders |
 | Quit | Right-click the tray icon |
 
 If another app already uses the talk keys, Skyfall picks free ones and tells you. Things to try: "open Notepad and type hello",
 "Chrome kholo", "work out 47 times 89 in Calculator", "what is on my screen?"
 
-![Skyfall says something, asks before a risky step, and asks what you mean](docs/screens/panel.png)
+![An answer, a question before a risky step, and a choice when it is not sure what you mean](docs/screens/panel.png)
 ![First-launch setup](docs/screens/setup.png)
 
 ## What stays on your PC
@@ -83,7 +89,7 @@ If another app already uses the talk keys, Skyfall picks free ones and tells you
 |---|---|---|
 | Everyday commands, memory, settings | Your PC | Nothing |
 | Speech recognition | Your PC. Audio is never saved, and never sent unless you switch on "Listen with Gemini" | One download |
-| Listen with Gemini (optional, off) | Your voice goes to Google Gemini, which understands Hindi, Hinglish and English and does quick things at once | Your own Gemini key. Free keys let Google use what it hears; paid ones cost about 0.4 cents per spoken command, more with people talking nearby. Daily limit |
+| Listen with Gemini (optional, off) | Your voice goes to Google Gemini, which understands Hindi, Hinglish and English and does quick things at once | Your own Gemini key, separate from every plan above. Free keys let Google use what it hears; paid ones cost about 0.4 US cents per spoken command, more with people talking nearby. Daily limit |
 | Longer tasks | Anthropic or OpenAI, over the internet. They receive your words, the window text the AI reads, screenshots it asks for and, if you switch the camera on, pictures of what you hold up | A plan or an API key |
 
 There is no Skyfall account, server or telemetry. You can switch screenshots off, black out private apps and block others completely.
@@ -136,7 +142,7 @@ It checks the tools, then writes the installer to `target\release\bundle\nsis`. 
 | [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) | Voice, Claude, control, resources, costs, limits |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Code layout and design decisions |
 | [BENCHMARKS.md](BENCHMARKS.md) | Measured results, including the missed targets |
-| [docs/COMPARISON.md](docs/COMPARISON.md) | Point by point against OpenAI Skydive |
+| [docs/COMPARISON.md](docs/COMPARISON.md) | Point by point against ChatGPT Skydive |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Developing, testing, sending changes |
 
 [MIT licence](LICENSE). Included software is listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). The speech models are downloaded

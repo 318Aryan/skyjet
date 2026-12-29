@@ -50,7 +50,8 @@ conversation to disk. The only thing Claude can use is Skyfall's own tool server
 | `inspect` | Reads a window's buttons, fields and text through Windows accessibility |
 | `screenshot`, `selected_text` | Looks at a window or screen; reads the selection |
 | `camera` | Takes one still picture of something you hold up. Off until you switch it on in Settings, Privacy |
-| `highlight`, `wait` | Draws on the screen; waits for something to finish |
+| `highlight`, `wait` | Points or draws on the screen; waits for something to finish |
+| `rule` | Remembers "when I say this, do that", after your yes |
 | `act` | Asks Skyfall to do something. This passes the rules below |
 
 ChatGPT works the same way through OpenAI's Codex, which Skyfall also keeps running between requests with its own tools switched off.
@@ -71,8 +72,8 @@ Skyfall prefers a control's real identity ("the Save button in this window") to 
 also works for pages in Chrome and Edge, and falls back to mouse and keyboard input. There is no action that runs a command or script.
 
 **Pictures and recordings as files.** "Take a screenshot of this chart" or "make a three second recording of this window" saves a PNG in Pictures\Skyfall or an MP4 in
-Videos\Skyfall, named after the date and time. Recordings have no sound and no mouse pointer, last at most 60 seconds and aim at 30 pictures a second (storing full HD at that rate took half of one processor thread; copying the screen is not yet measured); Windows encodes them, on the graphics chip
-where it can. A red dot counts down on every monitor and is not in the recording. "Stop", Esc twice or the emergency stop ends it at once and deletes the unfinished file. You can go on using
+Videos\Skyfall, named after the date and time. Recordings have no sound and no mouse pointer, last at most 60 seconds and aim at 30 pictures a second (reached in full HD, using 33 to 39 % of one processor thread); Windows encodes them, on the graphics chip
+where it can. A red dot counts down on every monitor and is not in the recording. "Stop", Esc twice or the emergency stop ends it at once and deletes the unfinished file. If OneDrive looks after your Pictures or Videos folder, it uploads what is saved there. You can go on using
 the mouse meanwhile; the AI waits until it is over. Menus and lists that open outside a window are missing from a recording of only that window.
 
 | Skyfall… | Examples |
@@ -87,7 +88,7 @@ The emergency stop has its own thread and its own key, takes no locks, and ends 
 
 ## What it uses
 
-Memory of the whole app, including the browser engine that draws its window and Claude Code:
+Measured on 28 December 2026 with an earlier build. Memory of the whole app, including the browser engine that draws its window and Claude Code:
 
 | State | Memory |
 |---|---|
@@ -97,7 +98,7 @@ Memory of the whole app, including the browser engine that draws its window and 
 | The same with the second speech model loaded | 2.1 GB |
 
 The second speech model leaves memory five minutes after it was last needed. You can switch it off in Settings, Voice.
-Speech recognition used about half of one processor core on average while clips were played to it. The bar can be used about 1.2 s after start.
+Speech recognition used about half of one processor core on average while clips were played to it. Skyfall can be used about 1.2 s after start.
 
 ## What it costs
 
