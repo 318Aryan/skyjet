@@ -172,7 +172,9 @@ impl WinDesktop {
     fn same_tab(&self, url: &str, permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
         let Some(w) = win::list().into_iter().find(|w| w.foreground && BROWSERS.contains(&w.app.as_str())) else { return Ok(None) };
         let shown = || self.uia.browser(w.hwnd).and_then(|b| b.address);
-        if !shown().is_some_and(|a| stays(&a, url)) { return Ok(None); }
+        let Some(now) = shown() else { return Ok(None) };
+        let url = &own_shop(&now, url);
+        if !stays(&now, url) { return Ok(None); }
         let _one = self.input.lock().unwrap_or_else(PoisonError::into_inner);
         let in_front = || win::foreground() == win::hwnd(w.hwnd);
         if !in_front() { return Ok(None); }
@@ -296,6 +298,13 @@ fn host(address: &str) -> String {
 }
 
 const BROWSERS: &[&str] = &["chrome", "msedge", "firefox", "brave", "opera", "vivaldi"];
+
+/// A search on Amazon stays in the country's shop that is open.
+fn own_shop(now: &str, url: &str) -> String {
+    let shop = host(now);
+    let known = shop.strip_prefix("amazon.").is_some_and(|c| ["in", "com", "co.uk", "de", "fr", "it", "es", "ca", "co.jp", "com.au", "com.br", "com.mx", "ae", "sa", "sg", "nl", "se", "pl", "com.tr", "com.be", "ie"].contains(&c));
+    match url.strip_prefix("https://www.amazon.com/s?") { Some(q) if known => format!("https://www.{shop}/s?{q}"), _ => url.to_owned() }
+}
 
 /// Whether an address replaces the page in front: in an empty tab, or as a search on the site that is open there.
 /// Anything else gets its own tab, so that a video, a call or a half-written text is not lost.
@@ -491,6 +500,8 @@ mod tests {
         for (now, url) in [("youtube.com/watch?v=1", find), ("https://www.youtube.com/", find), ("google.co.in/search?q=a", "https://www.google.com/search?q=cats"), ("", "https://github.com"), ("chrome://newtab/", find),
             ("amazon.com/dp/1", "https://www.amazon.com/s?k=lamp"), ("wikipedia.org", "https://en.wikipedia.org/w/index.php?search=cat"), ("google.com", "https://www.google.com/search?q=a"),
             ("mail.google.com/mail/u/0/#inbox", "https://mail.google.com/mail/u/0/#search/a")] { assert!(stays(now, url), "{now} {url}"); }
+        let shoes = "https://www.amazon.com/s?k=a";
+        assert_eq!((own_shop("www.amazon.in/dp/1", shoes), own_shop("amazon.evil.com", shoes)), ("https://www.amazon.in/s?k=a".to_owned(), shoes.to_owned()));
         for (now, url) in [("youtube.com/watch?v=1", "https://www.google.com/search?q=cats"), ("youtube.com", "https://www.youtube.com/watch?v=2"), ("meet.google.com/abc", "https://www.google.com/search?q=a"),
             ("youtube.com.evil.example", find), ("google.com/maps/dir/a/b", "https://www.google.com/search?q=a"), ("github.com/a/b/issues/new", "https://github.com/elastic/elasticsearch")] { assert!(!stays(now, url), "{now} {url}"); }
     }

@@ -1,6 +1,6 @@
 :root {
   color-scheme: light dark;
-  /* The sky opposite a sunset: slate shadow with one band of pink above it. */
+  /* The sky opposite a sunset: slate shadow with green where something can be pressed. */
   --base: light-dark(#eff0f5, #181b24);
   --surface: light-dark(#fbfbfd, #1f232e);
   --raised: light-dark(#ffffff, #2a2f3c);
@@ -8,8 +8,8 @@
   --quiet: light-dark(#575f73, #a6adbe);
   --line: light-dark(#dfe1ea, #343a49);
   --edge: light-dark(#80879a, #777f94);
-  --accent: light-dark(#a83a56, #f0a3ad);
-  --on-accent: light-dark(#ffffff, #35131b);
+  --accent: light-dark(#1f7a45, #86d7a3);
+  --on-accent: light-dark(#ffffff, #0c2a18);
   --warn: light-dark(#7d5200, #e6bd6e);
   --bad: light-dark(#a8321c, #f2917a);
   /* A spring that goes 3 % too far and is still after 0.4 s. Whatever changes together moves on it together. */
@@ -158,6 +158,11 @@ input[type='checkbox'], input[type='range'] { accent-color: var(--accent); }
 .approval button { flex: 1; transition: background-color 120ms, scale 120ms; min-height: 34px; border: 0; border-radius: 17px; font-weight: 600; background: light-dark(rgb(16 20 34 / 0.1), rgb(255 255 255 / 0.14)); }
 .approval button:active { scale: 0.96; }
 .approval .primary, .approval .primary:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
+.soon { margin: -4px 0 14px; color: var(--quiet); font-size: 13px; }
+.soon i { display: block; height: 4px; margin-top: 8px; border-radius: 2px; background: var(--accent); transform-origin: left; animation: soon var(--s) linear forwards; }
+.soon[data-paused='true'] i { animation-play-state: paused; }
+@keyframes soon { to { transform: scaleX(0); } }
+.unasked { position: absolute; right: 2px; bottom: 2px; width: 13px; height: 13px; border: 2px solid #fff; border-radius: 50%; background: #e0452b; }
 .combo { display: inline-flex; gap: 3px; }
 .combo kbd { margin: 0; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; background: var(--raised); color: var(--ink); font-size: 12px; }
 

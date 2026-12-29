@@ -27,4 +27,4 @@ pub enum Resolution {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Control { Stop, Pause, Resume, Approve, Deny, StopListening, Mode(crate::Mode) }
+pub enum Control { Stop, Pause, Resume, Approve, Deny, StopListening, /** What was just done was wrong: it is noted down on this PC. */ Wrong, Mode(crate::Mode) }

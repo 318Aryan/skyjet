@@ -26,6 +26,7 @@ pub const PHRASES: &[(&str, Do)] = &[
     ("yes|yeah|yep|yup|yes please|yes do it|do it|go ahead|yes go ahead|yeah go ahead|sure|sure go ahead|confirm|approve|approved|allow it|haan|han|haan karo|haan kar do|theek hai karo", Ctl(Control::Approve)),
     ("no|nope|nah|no thanks|no thank you|deny|reject|dont|dont do it|dont do that|do not do that|do not do it|no dont|nahi|nahin|mat karo|nahi mat karo", Ctl(Control::Deny)),
     ("stop listening|stop hearing me|mic off|turn off microphone|turn microphone off|sunna band karo", Ctl(Control::StopListening)),
+    ("that was wrong|that is wrong|thats wrong|this is wrong|you got that wrong|you got it wrong|you did it wrong|you did that wrong|you heard me wrong|you heard that wrong|thats not what i said|that is not what i said|galat|galat hai|ye galat hai|yeh galat hai|galat kiya|ye galat kiya|galat tha|galat suna", Ctl(Control::Wrong)),
     ("ask mode|switch to ask mode|go to ask mode|go into ask mode|enter ask mode", Ctl(Control::Mode(Mode::Ask))),
     ("guide mode|switch to guide mode|go to guide mode|go into guide mode|enter guide mode", Ctl(Control::Mode(Mode::Guide))),
     ("execute mode|switch to execute mode|go to execute mode|go into execute mode|enter execute mode", Ctl(Control::Mode(Mode::Execute))),

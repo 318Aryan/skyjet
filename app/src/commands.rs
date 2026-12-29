@@ -69,6 +69,7 @@ pub fn memory_delete(a: State<App>, id: i64) -> R<()> { a.rt.store.delete(id).ma
 pub fn memory_wipe(a: State<App>) -> R<()> {
     let settings = a.rt.settings();
     a.rt.store.wipe_all().map_err(e)?;
+    if let Err(err) = std::fs::remove_file(a.rt.data().join(crate::runtime::WRONG)) && err.kind() != std::io::ErrorKind::NotFound { return Err(err.to_string()); }
     // Losing the private and blocked app lists here would quietly weaken privacy.
     a.rt.store.save_settings(&settings).map_err(e)?;
     a.rt.refresh_brain();

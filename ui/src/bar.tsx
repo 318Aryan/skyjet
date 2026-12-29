@@ -77,7 +77,7 @@ export function Bar() {
   return (
     <main className="dock" onPointerEnter={stay} onPointerLeave={leave}>
       <form className="head" data-bar={writing} data-part data-tauri-drag-region onSubmit={(e) => { e.preventDefault(); submit(text) }}>
-        <button type="button" className="ball" aria-label={s.listening ? 'Stop listening' : 'Start listening'} disabled={micOff} onClick={() => listen(!s.listening)}><Orb state={busy ? s.state : (ended ?? 'idle')} listening={s.listening} /></button>
+        <button type="button" className="ball" aria-label={s.listening ? 'Stop listening' : 'Start listening'} disabled={micOff} onClick={() => listen(!s.listening)}><Orb state={busy ? s.state : (ended ?? 'idle')} listening={s.listening} />{settings?.allow_all && <span className="unasked" title="Skyfall does everything without asking (Settings, Privacy)" />}</button>
         <button type="button" className="close hide" data-on={open} tabIndex={open ? 0 : -1} aria-label="Hide Skyfall" title="Hide" onClick={() => run(call('hide_bar'))}><Icon name="close" /></button>
         <div className="pill glass" data-open={open} data-uneven={open && !writing && busy} data-tauri-drag-region>
           <Slide on={open && !writing}>{mic}</Slide>
@@ -106,7 +106,7 @@ export function Bar() {
       </div>
 
       <Stack id={error}><Say text={error} role="alert" close={() => setError('')} /></Stack>
-      {approval ? <Stack id={`approval ${approval.id}`}><ApprovalCard approval={approval} answer={answer} /></Stack>
+      {approval ? <Stack id={`approval ${approval.id}`}><ApprovalCard approval={approval} answer={answer} paused={paused} /></Stack>
         : clarify ? (
           <Stack id={clarify.question}>
             <div className="ask" role="group" aria-label={clarify.question}>
@@ -280,7 +280,7 @@ function useBriefly(state: TaskState) {
   return end
 }
 
-function ApprovalCard({ approval, answer }: { approval: Approval; answer: (allow: boolean) => void }) {
+function ApprovalCard({ approval, answer, paused }: { approval: Approval; answer: (allow: boolean) => void; paused: boolean }) {
   const card = useRef<HTMLDivElement>(null)
   const shownAt = useRef(Infinity)
   const long = lengthy(approval.detail)
@@ -297,6 +297,7 @@ function ApprovalCard({ approval, answer }: { approval: Approval; answer: (allow
     <div ref={card} className="approval glass" data-part role="alertdialog" aria-labelledby="why" aria-describedby={long ? undefined : 'what'} tabIndex={-1}>
       <h2 id="why">{approval.reason}</h2>
       <p id="what" {...(long && { className: 'long', role: 'region', 'aria-label': 'What you are approving', tabIndex: 0 })}>{approval.detail}</p>
+      {approval.seconds && <div className="soon" data-paused={paused} style={{ '--s': `${approval.seconds}s` } as CSSProperties}>Goes ahead in {approval.seconds} seconds unless you say no<i /></div>}
       <div className="row">
         <button onClick={() => click(false)}>Deny</button>
         <button className="primary" onClick={() => click(true)}>Allow</button>

@@ -285,6 +285,27 @@ fn presses(t: &Target, click: bool) -> Option<String> {
     // An app that draws its own buttons shows only this, whatever is under the pointer.
     (click && matches!(e.role.as_str(), "document" | "pane" | "window")).then(|| format!("a spot in \"{}\" where Skyfall cannot see what is there", e.name))
 }
+/// Only plain sending is offered by Tab. Paying, deleting and everything else needs the Allow button.
+pub fn sends(name: &str) -> bool {
+    name.split(|c: char| !c.is_alphanumeric()).find(|w| !w.is_empty()).is_some_and(|w| ["send", "reply", "post", "publish", "submit", "comment", "share", "tweet"].contains(&w.to_lowercase().as_str()))
+        && !name.to_lowercase().contains("pay") && !name.to_lowercase().contains("money")
+}
+/// Whether a question that `judge` asks may answer itself after a moment in which the user can say no: sending words, closing a window, and moving files.
+/// Everything with money in it, lost for good, started, or not known well enough waits for a yes.
+pub fn may_go_ahead(a: &Action, t: &Target) -> bool {
+    const GRAVE: &[&str] = &["pay", "payment", "checkout", "order", "buy", "purchase", "cart", "bank", "banking", "transfer", "invoice", "delete", "money", "subscribe", "subscription", "billing", "upi", "wallet"];
+    let grave = |s: &str| words(s).any(|w| GRAVE.contains(&w.as_str()));
+    let Some(w) = &t.window else { return matches!(a, Action::DeletePath { permanent: false, .. } | Action::MovePath { .. }) };
+    if SHELL_APPS.contains(&w.app.as_str()) || SETTINGS_APPS.contains(&w.app.as_str()) || grave(&w.title) { return false; }
+    match a {
+        Action::Click { button: MouseButton::Left, .. } | Action::InvokeElement { .. } => t.element.as_ref().is_some_and(|e| sends(&e.name) && !grave(&e.name)),
+        Action::Hotkey { keys } => messaging(w) && matches!(keys.iter().map(|k| key_name(k)).collect::<Vec<_>>().join("+").as_str(), "enter" | "ctrl+enter"),
+        Action::TypeText { .. } => messaging(w) && in_text(t),
+        Action::Window { op: WindowOp::Close, .. } | Action::DeletePath { permanent: false, .. } | Action::MovePath { .. } => true,
+        _ => false,
+    }
+}
+
 /// Pressing these only moves the caret or the view.
 const FIELDS: &[&str] = &["edit", "combobox", "slider", "spinner", "scrollbar", "thumb"];
 const PRESSABLE: &[&str] = &["button", "hyperlink", "menuitem", "splitbutton"];

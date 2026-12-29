@@ -1684,3 +1684,65 @@ fn words_that_point_at_the_screen_are_never_taken_literally() {
     assert!(lock(&ai.sent)[0].contains("Simplify (x^2+5x+6)/(x+2)") && lock(&ai.sent)[0].contains("<done>Open chatgpt.com"), "{:?}", lock(&ai.sent));
     assert_eq!(r.acts(), 0, "nothing is searched word for word");
 }
+
+#[test]
+fn a_countdown_goes_ahead_only_with_harmless_steps_and_a_no_stops_it() {
+    let r = rig();
+    r.rt.save_settings(Settings { countdown: true, ..r.rt.settings() }).unwrap();
+    r.turn();
+    for (name, counts) in [("Send", true), ("Reply all", true), ("Buy now", false), ("Submit order", false), ("Delete account", false), ("Install", false)] {
+        *lock(&r.fake.element) = button(name);
+        let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
+        until(name, || r.approval().is_some());
+        assert_eq!(lock(&r.rt.approvals).waiting.as_ref().unwrap().0.seconds.is_some(), counts, "{name}");
+        r.rt.control(Control::Deny, true);
+        assert!(text(&h.join().unwrap().unwrap()).contains("the user said no"));
+    }
+    assert_eq!(r.acts(), 0);
+    let permit = r.rt.agent_gate.permit();
+    let t = Instant::now();
+    r.rt.ask_approval("Click".into(), String::new(), None, Some(1), &permit).unwrap();
+    assert!((1000..1600).contains(&t.elapsed().as_millis()));
+    // While a voice has frozen the task, time stands still.
+    let (rt, p) = (r.rt.clone(), permit.clone());
+    r.rt.agent_gate.set_paused(true);
+    let h = std::thread::spawn(move || rt.ask_approval("Click".into(), String::new(), None, Some(1), &p));
+    std::thread::sleep(Duration::from_millis(1400));
+    assert!(r.approval().is_some());
+    r.rt.stop();
+    assert!(h.join().unwrap().is_err());
+}
+
+#[test]
+fn what_was_only_to_be_written_is_not_sent_by_itself() {
+    for (t, only) in [("rahul ko likho ki main aaunga", true), ("राहुल को लिखो कि मैं आऊंगा", true), ("write that I am late", true), ("write to Rahul that I am late and send it", false), ("rahul ko likh ke bhej do", false), ("press the button", false)] { assert_eq!(only_write(t), only, "{t}"); }
+    let r = rig();
+    r.turn();
+    lock(&r.rt.inner).turn.as_mut().unwrap().request = "rahul ko likho ki main aaunga".into();
+    *lock(&r.fake.element) = button("Send");
+    r.rt.save_settings(Settings { allow_all: true, ..r.rt.settings() }).unwrap();
+    assert!(text(&r.act(json!({"kind": "click", "x": 5, "y": 5})).join().unwrap().unwrap()).contains("leave it unsent"));
+    r.rt.save_settings(Settings { allow_all: false, countdown: true, ..r.rt.settings() }).unwrap();
+    let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
+    until("question", || r.approval().is_some());
+    assert_eq!(lock(&r.rt.approvals).waiting.as_ref().unwrap().0.seconds, None);
+    r.rt.answer(r.approval().unwrap(), false);
+    h.join().unwrap().unwrap();
+    assert_eq!(r.acts(), 0);
+}
+
+#[test]
+fn what_the_user_calls_wrong_is_noted_with_what_was_done() {
+    let r = rig();
+    r.rt.submit("open gmail");
+    until("gmail", || r.acts() == 1 && lock(&r.rt.inner).steps.iter().any(|s| matches!(s.status, StepStatus::Done)));
+    r.rt.submit("that was wrong");
+    let note = std::fs::read_to_string(r.rt.data().join(WRONG)).unwrap();
+    let v: Value = serde_json::from_str(note.trim()).unwrap();
+    assert_eq!(v["request"]["heard"], "open gmail");
+    assert!(v["steps"].to_string().contains("mail"), "{note}");
+    assert_eq!(r.acts(), 1);
+    // Gemini hears it too, whatever it makes of it.
+    r.rt.on_voice(VoiceEvent::Request { utterance: 9, actions: vec![], ask: Some("that was wrong".into()), heard: "That was wrong.".into(), since_speech_end_ms: 1.0 });
+    assert_eq!(std::fs::read_to_string(r.rt.data().join(WRONG)).unwrap().lines().count(), 2);
+}

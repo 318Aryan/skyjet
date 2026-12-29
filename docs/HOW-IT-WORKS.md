@@ -82,7 +82,7 @@ the mouse meanwhile; the AI waits until it is over. Menus and lists that open ou
 | **asks you first** | Buttons that send, post, buy, pay, delete, overwrite, install, run or confirm; controls without a name; shortcuts it does not know; Enter and line breaks wherever they could send or submit; starting programs; copying to another computer; system settings; terminals; links that look disguised |
 | **refuses** | Acting in apps you blocked, typing into password fields, clicking its own approval button |
 
-"Allow everything without asking" in Settings, Privacy turns every question into a yes and the second look off. It is off until you switch it on. What Skyfall refuses, it still refuses.
+"Before risky steps" in Settings, Privacy starts at "Ask me". "Count down" lets messages, closing windows, moving files and the Recycle Bin go ahead after 5 to 15 seconds without a no; the time stands still while somebody speaks. "Never ask" turns every question into a yes and the second look off. What Skyfall refuses, it still refuses.
 
 ### The second look
 

@@ -316,7 +316,10 @@ impl Brain {
             }
             if input.asr_confidence < 0.5 && matches!(&heard, Heard::Run { actions, .. } if actions.iter().any(|a| matches!(a, Action::Window { op: WindowOp::Close, .. }))) { heard = Heard::Unclear; }
             match heard {
-                Heard::Run { actions, confidence, label, guessed } => {
+                Heard::Run { mut actions, confidence, label, guessed } => {
+                    // A second search on the same site would take the place of the first.
+                    let site = |a: &Action| match a { Action::OpenUrl { url } => t::SITES.iter().map(|s| s.2).chain([t::WEB_SEARCH]).find(|p| !p.is_empty() && url.starts_with(p) && url.len() > p.len()), _ => None };
+                    if let [a] = actions.as_slice() && let Some(here) = site(a) && !instead && done.iter().any(|d| d.0.actions.iter().any(|b| b != a && site(b) == Some(here))) { actions.insert(0, key_action("ctrl+t")); }
                     let front = if instead { done.pop(); done.last().map_or(&start, |d| &d.1) } else { front }.clone();
                     let target = join(after(&clause, &["switch to", "go to", "open", "back to"]).unwrap_or(&clause));
                     let front = front.after(&actions, input.ctx, &target);

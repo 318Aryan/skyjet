@@ -10,7 +10,7 @@ Object.assign(globalThis, { emit, parts: 0 })
 
 const settings: Settings = {
   theme: q.get('theme') ?? 'system', mode: 'execute', model: q.get('model') ?? 'claude-opus-5-6', openai_model: '', provider: (q.get('provider') ?? 'claude_code') as Provider, paid_extra: false,
-  shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', listen_shortcut: 'Ctrl+Alt+S', listen_mode: q.get('listen') ?? 'toggle', voice_enabled: true, screen_capture: true, camera: false, second_look: true, allow_all: false, listen_when_shown: false, typing: q.has('typing'), captions: q.has('captions'), instructions: '', pace: 'fast', open_apps: 'start', cloud_listening: q.has('cloud'), cloud_limit: 0.5,
+  shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', listen_shortcut: 'Ctrl+Alt+S', listen_mode: q.get('listen') ?? 'toggle', voice_enabled: true, screen_capture: true, camera: false, second_look: true, allow_all: q.has('unasked'), countdown: false, listen_when_shown: false, typing: q.has('typing'), captions: q.has('captions'), instructions: '', pace: 'fast', open_apps: 'start', cloud_listening: q.has('cloud'), cloud_limit: 0.5,
   voice: { model_dir: '', input_device: null, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, snap: false },
   blocked_apps: ['1password', 'bitwarden', 'keepass'], private_apps: ['1password', 'bitwarden', 'keepass', 'protonpass'], onboarded: true,
 }
@@ -35,7 +35,7 @@ const snapshot: Snapshot = {
     ...(scene === 'done' ? [{ id: 17, role: 'assistant' as const, text: 'All 14 invoices are now in Downloads\\Invoices 2026. Windows was slow to show the new folder, so check that it is there.' }] : []),
   ] : [],
   steps: live || scene === 'done' ? steps : [],
-  approval: scene !== 'approval' && scene !== 'send' ? null : scene === 'send' ? { id: 9, reason: 'Click "Send" in Inbox', detail: 'In Inbox (chrome)', at: { x: 80, y: 300, w: 120, h: 44 } } : q.has('long') ? { id: 9, reason: 'This sends an email to priya@flipi.example', detail: `Subject: Invoices for 2026\n\nHi Priya,\n\n${'The invoices for this year are now in one folder, sorted by month. Please check the totals before Friday, because the accountant closes the books that evening.\n\n'.repeat(18)}Thanks,\nSam`, at: null } : { id: 9, reason: 'This replaces 2 files that already exist', detail: 'Move acme-1042.pdf and acme-1043.pdf to\nC:\\Users\\Sam\\Downloads\\Invoices 2026', at: null },
+  approval: scene !== 'approval' && scene !== 'send' ? null : scene === 'send' ? { id: 9, reason: 'Click "Send" in Inbox', detail: 'In Inbox (chrome)', at: { x: 80, y: 300, w: 120, h: 44 }, seconds: q.has('count') ? 6 : null } : q.has('long') ? { id: 9, reason: 'This sends an email to priya@flipi.example', detail: `Subject: Invoices for 2026\n\nHi Priya,\n\n${'The invoices for this year are now in one folder, sorted by month. Please check the totals before Friday, because the accountant closes the books that evening.\n\n'.repeat(18)}Thanks,\nSam`, at: null, seconds: null } : { id: 9, reason: 'This replaces 2 files that already exist', detail: 'Move acme-1042.pdf and acme-1043.pdf to\nC:\\Users\\Sam\\Downloads\\Invoices 2026', at: null, seconds: null },
 }
 let memory = [
   { kind: 'alias', id: 1, key: 'the deck', value: 'C:\\Work\\Q3 review.pptx' }, { kind: 'alias', id: 2, key: 'music', value: 'Spotify' },

@@ -13,7 +13,7 @@ pub enum UiEvent {
     /// Same `id` again means the step changed status.
     Step { id: u64, label: String, status: StepStatus, detail: Option<String>, ms: Option<f64>, tier: u8 },
     /// `at`: the button that sends, where Tab is offered.
-    Approval { id: u64, reason: String, detail: String, at: Option<Rect> },
+    Approval { id: u64, reason: String, detail: String, at: Option<Rect>, /** Goes ahead by itself after this many seconds without a no. */ seconds: Option<u32> },
     ApprovalClosed { id: u64 },
     Clarify { question: String, options: Vec<String> },
     Level { rms: f32 },
@@ -75,6 +75,8 @@ pub struct Settings {
     pub second_look: bool,
     /// The user gave their yes to everything in advance: no step of a task waits for approval. What the rules refuse stays refused.
     pub allow_all: bool,
+    /// Sending words and other steps that are not grave go ahead by themselves after a few seconds without a no.
+    pub countdown: bool,
     /// Was `listen_on_open`, on by default at first and saved that way: under a new name such installs stop listening by themselves.
     pub listen_when_shown: bool,
     /// Shows a text box in the bar.
@@ -105,7 +107,7 @@ impl Default for Settings {
         Self {
             theme: "system".into(), mode: Mode::Execute, model: "claude-haiku-5-5".into(), openai_model: String::new(), provider: "api".into(), paid_extra: false,
             shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),
-            voice_enabled: true, screen_capture: true, camera: false, second_look: true, allow_all: false, listen_when_shown: false, typing: false, captions: false, instructions: String::new(), pace: "fast".into(), open_apps: "start".into(), cloud_listening: false, cloud_limit: 0.5,
+            voice_enabled: true, screen_capture: true, camera: false, second_look: true, allow_all: false, countdown: false, listen_when_shown: false, typing: false, captions: false, instructions: String::new(), pace: "fast".into(), open_apps: "start".into(), cloud_listening: false, cloud_limit: 0.5,
             voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private, onboarded: false,
         }
     }

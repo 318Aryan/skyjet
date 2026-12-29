@@ -23,7 +23,9 @@ Skyfall can click and type on a real computer. The design assumes the model can 
 | A page makes the AI use the camera | Off until you switch it on. Works only while a task runs, and the first picture of each task needs your yes. Every picture has a two-second countdown on the screen that "stop" or Esc twice ends. The camera is on only for the picture and closes after errors and stops too | `runtime.rs`, `camera`; `skyfall-win/src/camera.rs` |
 | Data leaves the PC | Only http(s) links open; long or disguised links from Claude need approval, also in the browser's address bar, and so does copying to another computer | `policy.rs` |
 
-**"Allow everything without asking"** (Settings, Privacy, off by default) gives up every approval above and the second look. A page that fools the AI can then send, buy or delete with nothing in between. Blocked apps, password fields, private apps, the switches for camera and screen capture, and the stop shortcut keep working.
+**"Count down"** (Settings, Privacy, "Before risky steps"; not the default) sends messages, closes windows and moves files after 5 to 15 seconds unless you say no, so silence means yes for those. Money, deleting for good, programs, unclear controls and steps the second look doubts still wait.
+
+**"Never ask"** (same place, not the default) gives up every approval above and the second look. A page that fools the AI can then send, buy or delete with nothing in between. Blocked apps, password fields, private apps, the switches for camera and screen capture, and the stop shortcut keep working.
 
 ## What leaves your computer
 
@@ -36,8 +38,8 @@ picture stays in memory on this PC, goes to no AI, and is not taken with screen 
 
 ## What is stored
 
-In `%LOCALAPPDATA%\app.skyfall.desktop`: settings, the memory you can see and edit in Settings, your last 1000 requests as you gave them, a list of actions without typed
-text or link parameters, and an error log. "Wipe memory" in Settings deletes the memory, the requests and the list of actions. No microphone audio, no camera pictures
+In `%LOCALAPPDATA%\app.skyfall.desktop`: settings, the memory you can see and edit in Settings, your last 1000 requests as you gave them, up to 200 notes of what you called wrong ("wrong.jsonl"), a list of actions without typed
+text or link parameters, and an error log. "Wipe memory" in Settings deletes the memory, the requests, those notes and the list of actions. No microphone audio, no camera pictures
 and no screenshots, except the pictures and recordings you ask for: they are kept in a folder "Skyfall" inside your Pictures and Videos folders until you delete them.
  A voice profile, if you make one, is a numeric fingerprint in `%LOCALAPPDATA%\Skyfall\voice_profile.json`; Settings, Voice deletes it. An API key, if you use one, is in Windows Credential Manager.
 

@@ -228,6 +228,8 @@ fn a_search_stays_on_the_site_in_front() {
     }
     assert!(on("YouTube - Google Chrome", "search for the budget file").starts_with("files:"));
     assert_eq!(on("YouTube - Office - Microsoft Edge", "search for mr beast"), google, "only Edge names the profile");
+    let two = plan("YouTube - Google Chrome", "search youtube for cats and then search youtube for dogs");
+    assert!(matches!(two.as_slice(), [Action::OpenUrl { url: a }, Action::Hotkey { keys }, Action::OpenUrl { url: b }] if a.ends_with("=cats") && b.ends_with("=dogs") && keys.join("+") == "ctrl+t"), "{two:?}");
     assert!(!plan("YouTube - Google Chrome", "next tab and search for cats").iter().any(|a| matches!(a, Action::OpenUrl { .. })));
     // The title of a page may only mention a site.
     for title in ["YouTube explained - Some Blog - Google Chrome", "New Tab - Google Chrome", "cats - Google Search - Google Chrome"] { assert_eq!(on(title, "search for mr beast"), google, "{title:?}"); }

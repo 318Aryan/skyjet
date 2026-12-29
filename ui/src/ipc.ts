@@ -43,6 +43,8 @@ export type Settings = {
   second_look: boolean
   /** No step waits for a yes. */
   allow_all: boolean
+  /** Harmless steps go ahead after a few seconds without a no. */
+  countdown: boolean
   listen_when_shown: boolean
   /** A text box in the bar. */
   typing: boolean
@@ -68,7 +70,7 @@ export type Settings = {
 export type Message = { id: number; role: 'user' | 'assistant' | 'notice'; text: string }
 export type Step = { id: number; label: string; status: StepStatus; detail: string | null; ms: number | null; tier: number }
 /** `at`: the button that sends, where Tab is offered. */
-export type Approval = { id: number; reason: string; detail: string; at: Rect | null }
+export type Approval = { id: number; reason: string; detail: string; at: Rect | null; /** Goes ahead by itself after this many seconds without a no. */ seconds: number | null }
 export type Clarify = { question: string; options: string[] }
 
 export type UiEvent =
