@@ -6,3 +6,4 @@ dist
 /app/gen
 *.log
 *.tsbuildinfo
+__pycache__/
