@@ -1,4 +1,4 @@
-use crate::{asr::{self, Hypothesis, Offline, Stream, Streaming, Word, read}, audio::{self, InputDevice}, cloud::{self, Cloud, CloudStatus, News, Order}, echo::{self, rms}, speaker::{self, Speaker}, turn::{canonical, is_noise, only_stop, real_words, words, Edge, Scene, Turn, VAD_HANGOVER_MS}};
+use crate::{asr::{self, Hypothesis, Offline, Stream, Streaming, Word, read}, audio::{self, InputDevice}, cloud::{self, Cloud, CloudStatus, News, Order}, echo::{self, rms}, speaker::{self, Speaker}, snap::Snaps, turn::{canonical, is_noise, only_stop, real_words, words, Edge, Scene, Turn, VAD_HANGOVER_MS}};
 use anyhow::{Context, Result, bail};
 use sherpa_onnx::{SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 use skyfall_core::{VoiceConfig, VoiceEvent};
@@ -113,6 +113,8 @@ struct Shared {
     config: RwLock<VoiceConfig>,
     profile: RwLock<Option<Vec<f32>>>,
     listening: AtomicBool,
+    /// Notice two claps while not listening.
+    snap: AtomicBool,
     quit: AtomicBool,
     /// Bumped to make the capture threads reopen their device.
     device: AtomicU64,
@@ -125,7 +127,7 @@ struct Shared {
 pub struct VoiceEngine { shared: Arc<Shared>, cloud: Cloud, pipeline: mpsc::Sender<Msg>, captures: Vec<JoinHandle<()>>, worker: Option<JoinHandle<()>> }
 
 impl VoiceEngine {
-    /// Returns at once; `Ready` follows when the models are loaded. The microphone stays closed until `set_listening(true)`.
+    /// Returns at once; `Ready` follows when the models are loaded. The microphone stays closed until `set_listening(true)`, unless `snap` is on.
     /// `on_event` is called from several internal threads.
     pub fn start(cfg: VoiceConfig, on_event: impl Fn(VoiceEvent) + Send + Sync + 'static) -> Result<VoiceEngine> {
         let dir = PathBuf::from(&cfg.model_dir);
@@ -133,7 +135,7 @@ impl VoiceEngine {
             if !dir.join(f).is_file() { bail!("{f} is missing from {}; run scripts/get-models.ps1", dir.display()) }
         }
         let emit: Emit = Arc::new(on_event);
-        let shared = Arc::new(Shared { config: RwLock::new(cfg), profile: RwLock::new(speaker::load_profile()), listening: false.into(), quit: false.into(), device: 0.into(), hint: Mutex::default(), utterance: 0.into() });
+        let shared = Arc::new(Shared { snap: cfg.snap.into(), config: RwLock::new(cfg), profile: RwLock::new(speaker::load_profile()), listening: false.into(), quit: false.into(), device: 0.into(), hint: Mutex::default(), utterance: 0.into() });
         let (pipeline, inbox) = mpsc::channel();
         let (answers, em) = (pipeline.clone(), emit.clone());
         let cloud = Cloud::start(move |u, news| { let _ = answers.send(Msg::Cloud(u, news)); }, move |message| em(VoiceEvent::Error { message }))?;
@@ -166,7 +168,11 @@ impl VoiceEngine {
     pub fn set_endpoint_hint(&self, complete: bool) { *self.shared.hint.lock().unwrap() = Some(complete) }
     /// Push-to-talk was released: finish the current utterance now.
     pub fn end_utterance(&self) { self.send(Msg::Release) }
-    pub fn configure(&self, cfg: VoiceConfig) { self.send(Msg::Configure(cfg)) }
+    pub fn configure(&self, cfg: VoiceConfig) {
+        self.shared.snap.store(cfg.snap, SeqCst);
+        self.send(Msg::Configure(cfg));
+        self.captures.iter().for_each(|c| c.thread().unpark());
+    }
     /// With a key Gemini Live hears each utterance too: a `Request` says what it wants, and its words become the Final if they
     /// come in time. `None`: only this PC.
     pub fn set_cloud(&self, key: Option<String>) { self.set_cloud_at(key, cloud::URL) }
@@ -227,11 +233,12 @@ impl Drop for VoiceEngine {
 fn supervise(source: Source, shared: &Shared, emit: &Emit, tx: &mpsc::Sender<Msg>) {
     let mut failing = false;
     while !shared.quit.load(SeqCst) {
-        if !shared.listening.load(SeqCst) { failing = false; thread::park(); continue }
-        let epoch = shared.device.load(SeqCst);
         let speakers = source == Source::Speakers;
+        let wanted = || shared.listening.load(SeqCst) || (!speakers && shared.snap.load(SeqCst));
+        if !wanted() { failing = false; thread::park(); continue }
+        let epoch = shared.device.load(SeqCst);
         let device = if speakers { None } else { shared.config.read().unwrap().input_device.clone() };
-        let keep = || shared.listening.load(SeqCst) && !shared.quit.load(SeqCst) && shared.device.load(SeqCst) == epoch;
+        let keep = || wanted() && !shared.quit.load(SeqCst) && shared.device.load(SeqCst) == epoch;
         let result = audio::capture(device.as_deref(), speakers, keep, |pcm| { failing = false; let _ = tx.send(Msg::Audio(source, pcm, Instant::now())); });
         if let Err(e) = result {
             tracing::warn!(speakers, "capture stopped: {e:#}");
@@ -330,7 +337,7 @@ impl Pipeline {
     }
 
     fn run(&mut self, inbox: &mpsc::Receiver<Msg>) {
-        let mut listening = false;
+        let (mut listening, mut snaps) = (false, Snaps::default());
         loop {
             let m = match &self.waiting {
                 None => inbox.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
@@ -342,10 +349,10 @@ impl Pipeline {
             match m {
                 Msg::Cloud(u, news) => self.news(u, news),
                 Msg::Audio(Source::Speakers, pcm, at) => self.speakers(&pcm, at),
-                // Leftovers from before the microphone was switched off are not listened to.
-                Msg::Audio(Source::Microphone, ..) if !listening => {}
+                // Not listening: no words are looked for, also not in leftovers from before the microphone was switched off.
+                Msg::Audio(Source::Microphone, pcm, _) if !listening => if self.shared.snap.load(SeqCst) && snaps.hear(&pcm) { (self.emit)(VoiceEvent::Snap) },
                 Msg::Audio(_, pcm, at) => self.audio(&pcm, at),
-                Msg::Listening(on) => { listening = on; if on { self.turn.listen() } else { self.silence() } }
+                Msg::Listening(on) => { listening = on; snaps = Snaps::default(); if on { self.turn.listen() } else { self.silence() } }
                 Msg::Busy(on) => self.busy = on,
                 Msg::Release => self.turn.release(self.clock, self.voice),
                 Msg::Vocabulary(v) => { self.hotwords = self.model.hotwords(&v); self.vocabulary = v }

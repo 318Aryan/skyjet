@@ -4,6 +4,7 @@ mod audio;
 mod cloud;
 mod echo;
 mod engine;
+mod snap;
 pub mod speaker;
 mod turn;
 

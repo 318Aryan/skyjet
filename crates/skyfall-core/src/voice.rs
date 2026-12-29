@@ -21,6 +21,8 @@ pub enum VoiceEvent {
     /// 0..1 microphone level for the waveform, about 30 per second.
     Level { rms: f32 },
     Error { message: String },
+    /// Two claps or finger snaps while not listening.
+    Snap,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -34,11 +36,13 @@ pub struct VoiceConfig {
     pub secondary_enabled: bool,
     /// Only accept the enrolled speaker. Ignored until a voice profile exists.
     pub verify_speaker: bool,
+    /// Keeps the microphone open while not listening, only to notice two claps or finger snaps.
+    pub snap: bool,
 }
 
 impl Default for VoiceConfig {
     fn default() -> Self {
-        Self { model_dir: String::new(), input_device: None, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false }
+        Self { model_dir: String::new(), input_device: None, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, snap: false }
     }
 }
 

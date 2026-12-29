@@ -151,6 +151,7 @@ pub fn voice_config(st: &App) -> Option<skyfall_core::VoiceConfig> {
     let mut cfg = st.rt.settings().voice;
     let dir = model_dir(&cfg.model_dir, &st.data)?;
     cfg.secondary_enabled &= dir.join("hinglish").is_dir();
+    cfg.snap &= st.rt.settings().voice_enabled;
     cfg.model_dir = dir.to_string_lossy().into_owned();
     Some(cfg)
 }
@@ -180,7 +181,7 @@ fn start_voice(app: tauri::AppHandle) {
             // The bar opened before the models were loaded, so it could not start listening then.
             if rt.settings().listen_on_open && shell::bar_visible(&app) { rt.set_listening(true); }
             set(serde_json::json!({"ready": true, "model": skyfall_voice::MODEL_NAME, "error": null}));
-            for e in rx { rt.on_voice(e); }
+            for e in rx { if matches!(e, VoiceEvent::Snap) { shell::snapped(&app) } else { rt.on_voice(e) } }
         }
         Err(e) => {
             st.voice_started.store(false, Relaxed);

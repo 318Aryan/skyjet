@@ -105,6 +105,13 @@ fn register_listen(app: &AppHandle, keys: &str) -> Result<()> {
         if down { summon(app); rt.metrics.record("shortcut.listen", t.elapsed()); }
     }).map_err(taken)
 }
+/// Two claps start listening like the shortcut does.
+pub fn snapped(app: &AppHandle) {
+    let rt = &app.state::<App>().rt;
+    if !rt.settings().voice.snap || rt.listening() { return; }
+    rt.set_listening(true);
+    summon(app);
+}
 fn taken(e: tauri_plugin_global_shortcut::Error) -> anyhow::Error {
     tracing::info!("shortcut: {e}");
     anyhow::anyhow!("another app is already using it")

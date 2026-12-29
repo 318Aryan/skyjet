@@ -18,6 +18,7 @@ export type VoiceConfig = {
   sensitivity: number
   secondary_enabled: boolean
   verify_speaker: boolean
+  snap: boolean
 }
 /** On a plan: `claude_code`, `chatgpt`. Billed by use: `api` (Anthropic), `openai_api`. */
 export type Provider = 'claude_code' | 'api' | 'chatgpt' | 'openai_api'

@@ -553,7 +553,7 @@ impl Runtime {
         }
         match e {
             VoiceEvent::Level { rms } => self.emit(UiEvent::Level { rms }),
-            VoiceEvent::Ready => {}
+            VoiceEvent::Ready | VoiceEvent::Snap => {}
             // The second opinion is dropped once the user talks again, so the first reading has to do.
             VoiceEvent::SpeechStart { utterance } => { self.settle_unsure(); self.flinch(utterance); self.warm(); }
             VoiceEvent::Error { message } => { self.say("notice", &format!("Voice: {message}")); }
