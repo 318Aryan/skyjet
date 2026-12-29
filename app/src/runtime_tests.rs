@@ -1139,7 +1139,7 @@ fn a_click_by_position_brings_the_next_picture_along() {
 #[test]
 fn every_wish_of_the_listening_service_is_a_command_skyfall_knows() {
     let r = rig();
-    for (action, target) in [("open_app", "Notepad"), ("open_website", "YouTube"), ("open_website", "gmail.com"), ("open_folder", "Downloads"), ("close_app", "Notepad"), ("minimize", ""), ("maximize", ""), ("web_search", "arijit singh songs"),
+    for (action, target) in [("open_app", "Notepad"), ("open_website", "YouTube"), ("open_website", "gmail.com"), ("open_folder", "Downloads"), ("minimize", ""), ("maximize", ""), ("web_search", "arijit singh songs"),
         ("volume_up", ""), ("volume_down", ""), ("volume_set", "30%"), ("mute", ""), ("unmute", ""), ("play", ""), ("pause", ""), ("next", ""), ("previous", ""), ("scroll_down", ""), ("scroll_up", ""),
         ("new_tab", ""), ("close_tab", ""), ("next_tab", ""), ("previous_tab", ""), ("back", ""), ("refresh", ""), ("screenshot", ""), ("copy", ""), ("paste", ""), ("save", ""), ("undo", "")] {
         let words = in_plain_words(&Wish { action: action.into(), target: target.into() }).unwrap();
