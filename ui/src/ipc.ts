@@ -41,6 +41,10 @@ export type Settings = {
   typing: boolean
   /** Shows the words as they are heard. */
   captions: boolean
+  /** Speech is written down by OpenAI, with the user's own key. */
+  cloud_listening: boolean
+  /** Dollars a day. */
+  cloud_limit: number
   voice: VoiceConfig
   blocked_apps: string[]
   private_apps: string[]
@@ -143,13 +147,15 @@ export type Commands = {
   enroll_voice(): void
   delete_voice(): void
   voice_enrolled(): boolean
+  /** `used`: dollars today, estimated. */
+  listening_status(): { key: boolean; used: number; problem: string | null }
   provider_status(a: { provider: Provider }): ProviderStatus
   /** Installs what is missing and opens the provider's own sign-in. Follow it with `connecting`. */
   connect(a: { provider: Provider }): void
   connecting(): Connecting | null
   cancel_connect(): void
-  disconnect(a: { provider: Provider }): void
-  set_api_key(a: { provider: Provider; key: string }): void
+  disconnect(a: { provider: Provider | 'listening' }): void
+  set_api_key(a: { provider: Provider | 'listening'; key: string }): void
   /** Id and name. */
   openai_models(): [string, string][]
   open_page(a: { page: Page }): void

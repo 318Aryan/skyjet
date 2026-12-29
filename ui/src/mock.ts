@@ -9,7 +9,7 @@ const emit = (e: UiEvent) => on.forEach((f) => f(e))
 
 const settings: Settings = {
   theme: q.get('theme') ?? 'system', mode: 'execute', model: q.get('model') ?? 'claude-opus-5-6', openai_model: '', provider: (q.get('provider') ?? 'claude_code') as Provider, paid_extra: false,
-  shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', listen_shortcut: 'Ctrl+Alt+S', listen_mode: q.get('listen') ?? 'toggle', voice_enabled: true, screen_capture: true, listen_on_open: true, typing: q.has('typing'), captions: q.has('captions'),
+  shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', listen_shortcut: 'Ctrl+Alt+S', listen_mode: q.get('listen') ?? 'toggle', voice_enabled: true, screen_capture: true, listen_on_open: true, typing: q.has('typing'), captions: q.has('captions'), cloud_listening: q.has('cloud'), cloud_limit: 0.25,
   voice: { model_dir: '', input_device: null, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false },
   blocked_apps: ['1password', 'bitwarden', 'keepass'], private_apps: ['1password', 'bitwarden', 'keepass', 'protonpass'], onboarded: true,
 }
@@ -91,6 +91,7 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   }),
   input_devices: () => [{ id: 'a', name: 'Headset (Jabra Evolve2)' }, { id: 'b', name: 'Microphone Array' }],
   enroll_voice: async () => { await wait(1500); enrolled = true }, delete_voice: () => { enrolled = false }, voice_enrolled: () => enrolled,
+  listening_status: () => ({ key: q.has('cloud'), used: 0.03, problem: null }),
   provider_status: async ({ provider }) => { await wait(120); return providers[provider as Provider] },
   connect: ({ provider }) => { signing = { provider, stage: 'sign_in', error: null }; setTimeout(() => { if (signing) { providers[provider as Provider] = status({ connected: true, account: 'sam@flipi.example', plan: 'plus' }); signing = { provider, stage: 'done', error: null }; settings.provider = provider; emit({ type: 'settings', settings: { ...settings } }) } }, 2500) },
   connecting: () => signing, cancel_connect: () => { signing = null },

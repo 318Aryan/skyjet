@@ -15,8 +15,11 @@ pub struct Connecting { provider: String, /** `install`, `sign_in`, `done` or `f
 fn now() -> std::sync::MutexGuard<'static, Option<Connecting>> { NOW.lock().unwrap_or_else(|p| p.into_inner()) }
 fn stage(provider: &str, stage: &'static str, error: Option<String>) { *now() = Some(Connecting { provider: provider.into(), stage, error }); }
 
+/// The key that only writes speech down. Kept apart from the key for tasks, so that saving it never starts paying for those.
+pub const LISTENING: &str = "listening";
+
 fn entry(provider: &str) -> R<keyring::Entry> {
-    let name = match provider { "api" => "anthropic-api-key", "openai_api" => "openai-api-key", _ => return Err("this provider has no key".into()) };
+    let name = match provider { "api" => "anthropic-api-key", "openai_api" => "openai-api-key", LISTENING => "openai-listening-key", _ => return Err("this provider has no key".into()) };
     keyring::Entry::new("Skyfall", name).map_err(e)
 }
 pub fn read_key(provider: &str) -> Option<String> { entry(provider).ok()?.get_password().ok() }
@@ -150,15 +153,16 @@ pub fn set_api_key(a: State<App>, provider: String, key: String) -> R<()> {
     let k = key.trim();
     if k.is_empty() || k.chars().any(|c| c.is_whitespace() || c.is_control()) { return Err("That does not look like an API key.".into()); }
     let slot = entry(&provider)?;
-    if accepted(&provider, k) == Some(false) { return Err(format!("{} did not accept this key. Copy it again.", if agent::is_openai(&provider) { "OpenAI" } else { "Anthropic" })); }
+    if accepted(&provider, k) == Some(false) { return Err(format!("{} did not accept this key. Copy it again.", if provider == LISTENING || agent::is_openai(&provider) { "OpenAI" } else { "Anthropic" })); }
     slot.set_password(k).map_err(e)?;
+    if provider == LISTENING { return Ok(()); }
     a.rt.forget_usage(&provider);
     select(&a.rt, &provider)
 }
 /// Lists models, which is free. `None` when the service could not be reached. The key goes through stdin, never the command line.
 fn accepted(provider: &str, key: &str) -> Option<bool> {
     if key.contains(['"', '\\']) { return Some(false); }
-    let (url, header) = if agent::is_openai(provider) { ("https://api.openai.com/v1/models", format!("header = \"authorization: Bearer {key}\"\n")) }
+    let (url, header) = if provider == LISTENING || agent::is_openai(provider) { ("https://api.openai.com/v1/models", format!("header = \"authorization: Bearer {key}\"\n")) }
         else { ("https://api.anthropic.com/v1/models", format!("header = \"x-api-key: {key}\"\nheader = \"anthropic-version: 2023-06-01\"\n")) };
     let mut c = agent::quiet(&PathBuf::from(std::env::var_os("SystemRoot")?).join("System32\\curl.exe")).args(["-s", "-m", "10", "-o", "NUL", "-w", "%{http_code}", "-K", "-", url])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;

@@ -61,6 +61,10 @@ pub struct Settings {
     pub typing: bool,
     /// Shows the words as they are heard.
     pub captions: bool,
+    /// Speech goes to OpenAI to be written down, with the user's own key. Off unless they switch it on.
+    pub cloud_listening: bool,
+    /// Dollars a day it may cost; after that speech stays on this PC.
+    pub cloud_limit: f64,
     pub voice: VoiceConfig,
     pub blocked_apps: Vec<String>,
     /// Blacked out of every screenshot.
@@ -75,7 +79,7 @@ impl Default for Settings {
         Self {
             theme: "system".into(), mode: Mode::Execute, model: "claude-haiku-5-5".into(), openai_model: String::new(), provider: "api".into(), paid_extra: false,
             shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),
-            voice_enabled: true, screen_capture: true, listen_on_open: false, typing: false, captions: false,
+            voice_enabled: true, screen_capture: true, listen_on_open: false, typing: false, captions: false, cloud_listening: false, cloud_limit: 0.25,
             voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private, onboarded: false,
         }
     }

@@ -171,6 +171,7 @@ function Voice({ settings, save, run }: Props) {
         <Slider label="Interruption sensitivity" min={0} max={1} low="Harder" high="Easier" value={v.sensitivity} onCommit={(sensitivity) => voice({ sensitivity })} />
         <Switch label="Second recognition pass" hint="Checks unclear speech with a larger model. Uses about 700 MB more memory until five minutes after it was last needed." checked={v.secondary_enabled} onChange={(secondary_enabled) => voice({ secondary_enabled })} />
       </section>
+      <CloudListening settings={settings} save={save} run={run} />
       <section>
         <h2>Your voice profile</h2>
         {enrolled ? (
@@ -188,6 +189,45 @@ function Voice({ settings, save, run }: Props) {
         <Switch label="Only accept my voice" checked={v.verify_speaker && !!enrolled} disabled={!enrolled} onChange={(verify_speaker) => voice({ verify_speaker })} />
       </section>
     </>
+  )
+}
+
+/** Off by default: the only part of Skyfall that sends a voice away. */
+function CloudListening({ settings, save, run }: Props) {
+  const [st, reload] = useLoad(run, () => call('listening_status'))
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    if (await run(call('set_api_key', { provider: 'listening', key: key.trim() }))) { setKey(''); await reload() }
+    setBusy(false)
+  }
+  const on = settings.cloud_listening && !!st?.key
+  return (
+    <section>
+      <h2>Better listening for Hindi and Hinglish</h2>
+      <p className="hint">OpenAI writes down what you say; your chosen AI still does the work. While this is on, <strong>your voice is sent to OpenAI</strong> whenever Skyfall hears speech. It costs about $0.017 per minute of speech, billed by OpenAI to your own key, separately from any Claude or ChatGPT plan.</p>
+      {!st ? <p className="hint">Checking</p> : !st.key ? (
+        <form className="row gap" onSubmit={submit}>
+          <input type="password" aria-label="OpenAI API key for listening" placeholder="Paste an OpenAI API key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+          <button disabled={!key.trim() || busy}>{busy ? 'Checking' : 'Save key'}</button>
+          <button type="button" className="link" onClick={() => run(call('open_page', { page: 'openai_keys' }))}>Get a key</button>
+        </form>
+      ) : (
+        <>
+          <Switch label="Listen with OpenAI" hint="Quick commands and “stop” stay on this PC. Without internet Skyfall listens by itself." checked={on} disabled={!settings.voice_enabled} onChange={(cloud_listening) => save({ cloud_listening })} />
+          <Field label="Most it may cost per day" hint={`About $${st.used.toFixed(2)} used today. After the limit, speech stays on this PC.`}>
+            <select aria-label="Most it may cost per day" value={settings.cloud_limit} onChange={(e) => save({ cloud_limit: Number(e.target.value) })}>
+              {[0.1, 0.25, 0.5, 1, 2].map((x) => <option key={x} value={x}>${x.toFixed(2)}</option>)}
+            </select>
+          </Field>
+          {st.problem && <p className="why" role="alert"><Icon name="warning" />{st.problem}</p>}
+          <p className="ok"><Icon name="check" />Key saved in Windows Credential Manager, used only for listening</p>
+          <Confirm label="Remove key" ask="Remove the saved key?" action="Remove" onConfirm={() => { save({ cloud_listening: false }); run(call('disconnect', { provider: 'listening' })).then(reload) }} />
+        </>
+      )}
+    </section>
   )
 }
 
