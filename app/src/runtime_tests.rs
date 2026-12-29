@@ -1229,6 +1229,14 @@ fn the_camera_needs_its_switch_a_yes_per_task_and_a_countdown() {
     assert_eq!(std::fs::read_dir(&r._dir.0).unwrap().filter(|f| !f.as_ref().unwrap().file_name().to_string_lossy().starts_with("t.db")).count(), 0, "nothing is written");
 }
 #[test]
+fn standing_instructions_come_with_every_request() {
+    let r = rig();
+    assert!(!r.rt.frame("write to Ada").contains("standing"));
+    r.rt.save_settings(Settings { instructions: " Sign with Ria ".into(), ..r.rt.settings() }).unwrap();
+    let f = r.rt.frame("write to Ada");
+    assert!(f.starts_with("write to Ada\n(My standing instructions, part of this request: Sign with Ria)\n\n<context"), "{f}");
+}
+#[test]
 fn the_ai_shows_where_it_acts() {
     let r = rig();
     r.turn();
