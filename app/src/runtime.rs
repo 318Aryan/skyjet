@@ -1441,7 +1441,7 @@ fn silent(text: &str) -> bool { let t = text.trim().trim_end_matches(['.', '!'])
 
 /// Whether words overheard in a room sound like a request to a computer: they begin like one, or name Skyfall.
 fn sounds_like_a_request(text: &str) -> bool {
-    let words: Vec<String> = text.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
+    let words = spoken_words(text);
     if names_us(text) { return true; }
     let polite = ["please", "can", "could", "would", "will", "you", "now", "then", "and", "also", "ok", "okay", "hey", "so", "maybe", "just", "i", "want", "to", "need", "like", "let", "me", "let's"];
     let rest: Vec<&str> = words.iter().map(String::as_str).skip_while(|w| polite.contains(w)).collect();
@@ -1453,10 +1453,25 @@ fn sounds_like_a_request(text: &str) -> bool {
     let (start, whole) = (["where do", "where is", "where can", "how do", "how can", "which button", "what is", "what's on", "what does", "what are"].contains(&two.as_str()), rest.join(" "));
     // A question counts when it is about the computer.
     VERBS.contains(first) || start && ["screen", "page", "this", "button", "window", "app", "file", "email", "mail", "tab", "setting", "document"].iter().any(|w| whole.contains(w))
-        // Hindi puts the verb last.
-        || rest.last().is_some_and(|w| ["kholo", "karo", "kardo", "do", "dikhao", "likho", "bhejo", "chalao", "batao", "dhundo", "hatao", "banao", "bandh", "band", "खोलो", "करो", "दो", "दिखाओ", "लिखो", "भेजो", "चलाओ", "बताओ", "हटाओ", "बनाओ"].contains(w)) && rest.len() > 1
+        // Hindi puts the verb last, at times with a "please" or a "brother" after it.
+        || { let mut all = words.iter().rev().skip_while(|w| AFTER.iter().any(|e| same_letters(e, w))); all.next().is_some_and(|w| ENDINGS.iter().any(|e| same_letters(e, w))) && all.next().is_some() }
 }
-fn names_us(text: &str) -> bool { let t: String = text.chars().filter(|c| c.is_alphabetic()).flat_map(char::to_lowercase).collect(); t.contains("skyfal") || t.contains("स्काईफॉल") || t.contains("स्काइफॉल") }
+const AFTER: &[&str] = &["na", "yaar", "zara", "ji", "please", "bhai", "jaldi", "ab", "ना", "यार", "ज़रा", "जी", "प्लीज़", "प्लीज", "भाई", "जल्दी", "अब"];
+const ENDINGS: &[&str] = &["kholo", "khol", "kholiye", "kholna", "karo", "kar", "kardo", "karna", "kijiye", "do", "de", "dedo", "dena", "dijiye", "lo", "lelo", "lena", "lijiye", "dikhao", "dikhana", "dikhaiye",
+    "likho", "likhna", "bhejo", "bhejna", "chalao", "bajao", "batao", "batana", "bataiye", "dhundo", "dhoondo", "hatao", "banao", "band", "bandh", "lagao", "lagana", "badhao", "ghatao", "roko", "ruko", "jao", "jaiye", "chalo", "padho", "samjhao",
+    "खोलो", "खोल", "खोलिए", "खोलना", "करो", "कर", "करना", "कीजिए", "दो", "दे", "देना", "दीजिए", "लो", "लेना", "लीजिए", "दिखाओ", "दिखाना", "दिखाइए", "लिखो", "लिखना", "भेजो", "भेजना", "चलाओ", "बजाओ", "बताओ", "बताना", "बताइए",
+    "ढूंढो", "ढूँढो", "हटाओ", "बनाओ", "बंद", "लगाओ", "लगाना", "बढ़ाओ", "घटाओ", "रोको", "रुको", "जाओ", "जाइए", "चलो", "पढ़ो", "समझाओ"];
+/// Words in lower case without punctuation. Split at spaces, because Hindi signs inside a word are no letters to Rust; one spelling for letters with a dot.
+fn spoken_words(text: &str) -> Vec<String> {
+    let text = text.replace("\u{921}\u{93c}", "\u{95c}").replace("\u{922}\u{93c}", "\u{95d}").replace("\u{91c}\u{93c}", "\u{95b}");
+    text.split(|c: char| c.is_whitespace() || matches!(c, ',' | '.' | '?' | '!' | ';' | ':' | '"' | '।' | '(' | ')' | '-' | '…')).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
+}
+/// The lists above are written with separate dots or joined ones, depending on the editor.
+fn same_letters(listed: &str, word: &str) -> bool { spoken_words(listed).first().is_some_and(|l| l == word) }
+fn names_us(text: &str) -> bool {
+    let t: String = text.chars().filter(|c| !c.is_whitespace() && !c.is_ascii_punctuation()).flat_map(char::to_lowercase).collect();
+    ["skyfal", "स्काईफॉल", "स्काइफॉल", "स्काईफ़ॉल", "स्काइफ़ॉल", "स्काईफाल"].iter().any(|n| t.contains(n))
+}
 
 #[derive(Debug)]
 pub struct Denied(pub String);
@@ -1464,10 +1479,7 @@ impl std::fmt::Display for Denied { fn fmt(&self, f: &mut std::fmt::Formatter<'_
 impl std::error::Error for Denied {}
 
 /// The final reading often differs only in capitals and punctuation.
-fn same_words(a: &str, b: &str) -> bool {
-    let w = |s: &str| s.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).map(str::to_lowercase).collect::<Vec<_>>();
-    w(a) == w(b)
-}
+fn same_words(a: &str, b: &str) -> bool { spoken_words(a) == spoken_words(b) }
 
 /// Only plain sending is offered by Tab. Paying, deleting and everything else needs the Allow button.
 fn sends(name: &str) -> bool {

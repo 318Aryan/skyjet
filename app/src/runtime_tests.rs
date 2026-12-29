@@ -936,13 +936,15 @@ fn talk_that_is_not_for_skyfall_stays_on_the_pc() {
     say("and the third one");
     assert_eq!(sent(), 4, "a follow-up needs no name");
     end("ok");
+    assert!(names_us("स्काईफॉल, यह क्या है") && names_us("Sky-Fall do it") && !names_us("the sky is falling"));
     // Typing is always meant.
     r.rt.submit("the blue one instead");
     assert_eq!(sent(), 5);
     end("ok");
     say("open gmail");
     until("local commands still work", || r.acts() == 1);
-    for (t, want) in [("can you make the title bigger", true), ("isko bada karke dikhao", true), ("what is on my screen", true), ("what is he doing", false), ("so I said no", false)] { assert_eq!(sounds_like_a_request(t), want, "{t}"); }
+    for (t, want) in [("can you make the title bigger", true), ("isko bada karke dikhao", true), ("what is on my screen", true), ("what is he doing", false), ("so I said no", false),
+        ("क्रोम खोलो", true), ("आवाज़ बढ़ाओ ना", true), ("ye page samjhao yaar", true), ("mail padh ke batao", true), ("वह कल घर गया था", false), ("haan bhai main kal aa raha hoon", false)] { assert_eq!(sounds_like_a_request(t), want, "{t}"); }
 }
 #[test]
 fn the_ai_shows_where_it_acts() {
