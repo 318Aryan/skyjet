@@ -50,6 +50,8 @@ export type Settings = {
   instructions: string
   /** `fast` or `careful` */
   pace: string
+  /** `start` or `direct` */
+  open_apps: string
   /** Speech is understood by Google Gemini, with the user's own key. */
   cloud_listening: boolean
   /** Dollars a day, 0 for no limit. */

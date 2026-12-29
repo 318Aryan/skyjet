@@ -234,6 +234,20 @@ impl Uia {
 
     pub fn browser(&self, hwnd: i64) -> Option<Browser> { self.call(Duration::from_secs(2), move |s| s.browser(hwnd)).ok() }
 
+    /// Automation id and name of the one selected entry in the window of the Windows search, which Enter opens.
+    pub fn best_match(&self, hwnd: i64) -> Option<(String, String)> {
+        self.call(Duration::from_millis(500), move |s| unsafe {
+            let is = |p, v| s.auto.CreatePropertyCondition(p, &v);
+            let entry = s.auto.CreateAndCondition(&is(UIA_ControlTypePropertyId, VARIANT::from(UIA_ListItemControlTypeId.0))?, &is(UIA_SelectionItemIsSelectedPropertyId, VARIANT::from(true))?)?;
+            let cache = s.auto.CreateCacheRequest()?;
+            for p in [UIA_NamePropertyId, UIA_AutomationIdPropertyId] { cache.AddProperty(p)?; }
+            let all = s.auto.ElementFromHandle(win::hwnd(hwnd))?.FindAllBuildCache(TreeScope_Descendants, &entry, &cache)?;
+            ensure!(all.Length()? == 1, "nothing or several selected");
+            let e = all.GetElement(0)?;
+            Ok((e.CachedAutomationId()?.to_string(), e.CachedName()?.to_string()))
+        }).ok()
+    }
+
     pub fn is_focused(&self, hwnd: i64, id: u32) -> bool {
         self.call(Duration::from_secs(1), move |s| unsafe {
             let (e, _) = s.recheck(hwnd, id)?;

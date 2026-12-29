@@ -241,6 +241,30 @@ fn calculator_by_elements_and_previous_window() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+#[ignore = "opens Notepad and Calculator, through Start and directly"]
+fn apps_open_through_start() {
+    let r = Rig::new();
+    let apps = r.d.apps();
+    for name in ["Notepad", "Calculator"] {
+        let app = apps.iter().find(|a| a.name == name).expect("installed");
+        for through in [true, false] {
+            r.d.open_through_start(through);
+            for _ in 0..5 {
+                let before = win::list();
+                assert!(!before.iter().any(|w| apps::is_window_of(app, w)), "close {name} first");
+                let o = r.run(Action::LaunchApp { app_id: app.id.clone(), name: app.name.clone() });
+                let new = Mine(wait_new(&before, |w| apps::is_window_of(app, w)).hwnd, None);
+                std::thread::sleep(S / 2);
+                drop(new);
+                assert!(o.verified && o.detail.ends_with("from Start") == through, "{o:?}");
+                assert!(poll(5 * S, || !win::list().iter().any(|w| apps::is_window_of(app, w))), "{name} did not close");
+                std::thread::sleep(S);
+            }
+        }
+    }
+}
+
 const PAGE: &str = r#"<!doctype html><title>skyfall test page</title><body style="font:20px sans-serif">
 <h1>Heading</h1><p>Paragraph text</p><label>Name <input id=n></label><label>Secret <input type=password value=hunter2></label>
 <label><input type=checkbox>Agree</label><button onclick="this.textContent='Clicked'">Press me</button>

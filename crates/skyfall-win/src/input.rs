@@ -116,10 +116,11 @@ pub fn parse_shortcut(s: &str) -> Result<(HOT_KEY_MODIFIERS, u32)> {
     Ok((mods, main as u32))
 }
 
+pub fn modifiers_free() -> bool { [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].iter().all(|k| unsafe { GetAsyncKeyState(k.0 as i32) } >= 0) }
+
 /// The user may still hold the push-to-talk shortcut; typing then would trigger commands.
 fn wait_for_free_modifiers(permit: &Permit) -> Result<()> {
-    let free = || [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].iter().all(|k| unsafe { GetAsyncKeyState(k.0 as i32) } >= 0);
-    let ok = crate::poll(Duration::from_secs(2), || permit.cancelled() || free());
+    let ok = crate::poll(Duration::from_secs(2), || permit.cancelled() || modifiers_free());
     permit.check()?;
     ensure!(ok, "a modifier key is being held down on the keyboard");
     Ok(())
@@ -203,6 +204,21 @@ fn parts(text: &str, max: usize) -> impl Iterator<Item = &str> {
     })
 }
 
+/// Each character goes out complete, press and release together, so nothing is ever left held.
+fn typed(part: &str) -> Vec<INPUT> {
+    part.chars().flat_map(|c| match c {
+        '\n' | '\r' => [true, false].map(|d| event(VK_RETURN.0, d)).to_vec(),
+        '\t' => [true, false].map(|d| event(VK_TAB.0, d)).to_vec(),
+        _ => c.encode_utf16(&mut [0; 2]).iter().flat_map(|u| [key(0, *u, KEYEVENTF_UNICODE), key(0, *u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)]).collect(),
+    }).collect()
+}
+
+/// One character without a target check, for whoever checks the target.
+pub fn put(c: char, permit: &Permit) -> Result<()> {
+    permit.check()?;
+    send(&typed(c.encode_utf8(&mut [0; 4])))
+}
+
 pub fn type_text(text: &str, permit: &Permit) -> Result<()> {
     let target = key_target()?;
     let hands = permit.takeovers();
@@ -213,15 +229,9 @@ pub fn type_text(text: &str, permit: &Permit) -> Result<()> {
     let batch = if class.starts_with("Chrome_WidgetWin") || class == "MozillaWindowClass" { 24 } else { 1 };
     for part in parts(&text.replace("\r\n", "\n"), batch) {
         ensure!(win::foreground() == target, "the focus moved to another window while typing, so Skyfall stopped");
-        // Each character goes out complete, press and release together, so nothing is ever left held.
-        let events: Vec<INPUT> = part.chars().flat_map(|c| match c {
-            '\n' | '\r' => [true, false].map(|d| event(VK_RETURN.0, d)).to_vec(),
-            '\t' => [true, false].map(|d| event(VK_TAB.0, d)).to_vec(),
-            _ => c.encode_utf16(&mut [0; 2]).iter().flat_map(|u| [key(0, *u, KEYEVENTF_UNICODE), key(0, *u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)]).collect(),
-        }).collect();
         permit.check()?;
         ensure!(permit.takeovers() == hands, "the person took over while Skyfall was typing, so it stopped; look at the text before going on");
-        send(&events)?;
+        send(&typed(part))?;
         std::thread::sleep(Duration::from_millis(1));
         settle(target)?;
     }

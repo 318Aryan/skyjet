@@ -3,7 +3,7 @@ use crate::input::TAG;
 use anyhow::Result;
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
-    sync::{Arc, Mutex, OnceLock, PoisonError, mpsc::channel},
+    sync::{Arc, Mutex, OnceLock, PoisonError, atomic::{AtomicU32, Ordering::SeqCst}, mpsc::channel},
     thread::JoinHandle,
     time::{Duration, Instant},
 };
@@ -67,6 +67,7 @@ type Listener = Box<dyn Fn(Touch) + Send + Sync>;
 #[derive(Default)]
 struct Shared {
     last: Mutex<Option<Instant>>,
+    keys: AtomicU32,
     listener: OnceLock<Listener>,
     /// Modifiers and key of Skyfall's own shortcuts.
     own: Mutex<Vec<(u32, u32)>>,
@@ -173,6 +174,8 @@ impl UserInput {
 
     /// When the person last used the mouse or keyboard, since `watch`.
     pub fn last(&self) -> Option<Instant> { *self.shared.last.lock().unwrap_or_else(PoisonError::into_inner) }
+    /// Counts the person's key presses.
+    pub fn keys(&self) -> u32 { self.shared.keys.load(SeqCst) }
     /// Only the first listener is kept.
     pub(crate) fn listen(&self, f: impl Fn(Touch) + Send + Sync + 'static) { let _ = self.shared.listener.set(Box::new(f)); }
     pub(crate) fn set_own(&self, shortcuts: Vec<(u32, u32)>) { *self.shared.own.lock().unwrap_or_else(PoisonError::into_inner) = shortcuts; }
@@ -186,6 +189,7 @@ fn listen(shared: &Shared) {
             if let Some(touch) = read(&msg, &mut judge, shared) {
                 let now = Instant::now();
                 *shared.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(now);
+                if touch != Touch::Mouse { shared.keys.fetch_add(1, SeqCst); }
                 if let Some(f) = shared.listener.get() && (matches!(touch, Touch::Esc | Touch::Tab { .. }) || told.is_none_or(|t| now - t > TELL_EVERY)) {
                     told = Some(now);
                     let _ = catch_unwind(AssertUnwindSafe(|| f(touch)));

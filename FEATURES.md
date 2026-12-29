@@ -23,7 +23,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
 
 ## Doing things
 
-- **On this PC, no model needed:** open apps, websites, files and folders; switch, snap, minimise and close windows; volume
+- **On this PC, no model needed:** open apps (through the Start menu, where you can watch, or directly), websites, files and folders; switch, snap, minimise and close windows; volume
   and media; typing, key presses, scrolling; file search in your user folder; several of these in one sentence.
 - **With Claude or ChatGPT:** anything longer. The AI reads windows through Windows accessibility, takes a screenshot when it must, and acts
   through the same checked actions.

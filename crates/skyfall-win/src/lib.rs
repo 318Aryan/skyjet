@@ -10,6 +10,7 @@ mod live;
 mod record;
 mod scene;
 mod shot;
+mod startmenu;
 mod uia;
 pub mod watch;
 mod win;
@@ -18,7 +19,7 @@ use anyhow::{Result, anyhow, bail, ensure};
 use skyfall_core::*;
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, PoisonError, mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel}},
+    sync::{Arc, Mutex, PoisonError, atomic::{AtomicBool, Ordering::SeqCst}, mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel}},
     time::{Duration, Instant},
 };
 use windows::Win32::{
@@ -80,6 +81,7 @@ pub struct WinDesktop {
     /// One input sequence at a time. `release_inputs` does not take it.
     input: Mutex<()>,
     person: watch::UserInput,
+    through_start: AtomicBool,
 }
 
 impl WinDesktop {
@@ -92,7 +94,7 @@ impl WinDesktop {
         let apps = Arc::<apps::Registry>::default();
         apps.refresh();
         let book = uia::Book::default();
-        Ok(Arc::new(Self { apps, scene: scene::Scene::new(book.clone()), uia: uia::Uia::new(book), input: Mutex::new(()), person: watch::UserInput::watch()? }))
+        Ok(Arc::new(Self { apps, scene: scene::Scene::new(book.clone()), uia: uia::Uia::new(book), input: Mutex::new(()), person: watch::UserInput::watch()?, through_start: AtomicBool::new(false) }))
     }
 
     /// Calls `f` when the person steers the mouse, clicks, scrolls or presses a key, within milliseconds and then at most
@@ -105,15 +107,17 @@ impl WinDesktop {
         self.person.set_own(shortcuts.iter().filter_map(|s| input::parse_shortcut(s).ok()).map(|(m, k)| (m.0, k)).collect());
     }
 
+    /// Whether apps open through the Start menu, for all to see.
+    pub fn open_through_start(&self, on: bool) { self.through_start.store(on, SeqCst); }
+
     /// Time since the person last touched the mouse or keyboard; None if not since start-up.
     pub fn since_user_input(&self) -> Option<Duration> { self.person.last().map(|t| t.elapsed()) }
 
     /// `f` runs after the first listing of installed apps (at once if that is done) and whenever the list changes.
     pub fn on_apps_changed(&self, f: impl Fn() + Send + Sync + 'static) { self.apps.on_changed(Arc::new(f)); }
 
-    /// Waits until `seen` returns something, for `limit` after Windows reports that `target` is open.
-    fn open<T>(&self, target: &str, limit: Duration, permit: &Permit, seen: impl Fn(Option<Duration>) -> Option<T>) -> Result<Option<T>> {
-        let reply = apps::shell_open(target, permit);
+    /// Waits until `seen` returns something, for `limit` after the reply that it is open.
+    fn open<T>(&self, reply: Receiver<Result<()>>, limit: Duration, permit: &Permit, seen: impl Fn(Option<Duration>) -> Option<T>) -> Result<Option<T>> {
         let (start, mut opened) = (Instant::now(), None::<Instant>);
         loop {
             permit.check()?;
@@ -137,19 +141,36 @@ impl WinDesktop {
     /// Opens something and waits for a matching window to appear, change its title or come to the front.
     fn open_and_watch(&self, target: &str, limit: Duration, permit: &Permit, mine: impl Fn(&WindowInfo) -> bool) -> Result<bool> {
         let before = windows_now();
-        let found = self.open(target, limit, permit, |opened| {
+        self.watch(&before, apps::shell_open(target, permit), limit, permit, mine)
+    }
+
+    fn watch(&self, before: &Before, reply: Receiver<Result<()>>, limit: Duration, permit: &Permit, mine: impl Fn(&WindowInfo) -> bool) -> Result<bool> {
+        let found = self.open(reply, limit, permit, |opened| {
             let now = win::list();
-            now.iter().find(|w| changed(&before, w) && mine(w))
+            now.iter().find(|w| changed(before, w) && mine(w))
                 // It was in front already and simply stayed there.
                 .or_else(|| now.iter().find(|w| w.foreground && opened.is_some_and(|t| t > Duration::from_millis(700)) && mine(w))).map(|w| w.hwnd)
         })?;
         found.map_or(Ok(false), |h| Self::to_front(h, permit))
     }
 
+    fn launch(&self, app: &AppEntry, permit: &Permit) -> Result<(bool, String)> {
+        let (limit, mine) = (Duration::from_secs(5), |w: &WindowInfo| apps::is_window_of(app, w));
+        // Two apps of the same name look alike in the search.
+        let only = || self.apps().iter().filter(|a| a.name.eq_ignore_ascii_case(&app.name)).count() == 1;
+        if self.through_start.load(SeqCst) && startmenu::readable() && only() && !win::list().iter().any(mine) {
+            let before = windows_now();
+            let entered = { let _one = self.input.lock().unwrap_or_else(PoisonError::into_inner); startmenu::enter(&startmenu::Keyboard { uia: &self.uia, person: &self.person }, &app.name, permit)? };
+            // Never a second time: an app that is slow to show a window would open twice.
+            if entered { return Ok((self.watch(&before, start(|| Ok(())), limit, permit, mine)?, format!("Opened {} from Start", app.name))); }
+        }
+        Ok((self.open_and_watch(&format!("shell:AppsFolder\\{}", app.id), limit, permit, mine)?, format!("Opened {}", app.name)))
+    }
+
     /// Verified only once a browser shows the address in a tab or window that was not showing it before.
     fn open_url(&self, url: &str, permit: &Permit) -> Result<(bool, serde_json::Value)> {
         let Some(browser) = browser() else {
-            self.open(url, Duration::ZERO, permit, |opened| opened)?;
+            self.open(apps::shell_open(url, permit), Duration::ZERO, permit, |opened| opened)?;
             return Ok((false, serde_json::Value::Null));
         };
         let before = windows_now();
@@ -158,7 +179,7 @@ impl WinDesktop {
         let old = last.and_then(|w| Some((w.hwnd, self.uia.browser(w.hwnd)?)));
         // A browser that has to start first needs longer.
         let limit = Duration::from_secs(if old.is_some() { 4 } else { 10 });
-        let found = self.open(url, limit, permit, |opened| {
+        let found = self.open(apps::shell_open(url, permit), limit, permit, |opened| {
             win::list().iter().filter(|w| w.app == browser && changed(&before, w)).find_map(|w| {
                 let now = self.uia.browser(w.hwnd)?;
                 let how = arrived(old.as_ref().filter(|o| o.0 == w.hwnd).map(|o| &o.1), &now, !before.contains_key(&w.hwnd), url, opened.unwrap_or_default())?;
@@ -298,9 +319,7 @@ impl Desktop for WinDesktop {
             Action::LaunchApp { app_id, .. } => {
                 let apps = self.apps();
                 let app = apps.iter().find(|a| a.id == *app_id).ok_or_else(|| anyhow!("that app is not installed"))?;
-                let target = format!("shell:AppsFolder\\{}", app.id);
-                let ok = self.open_and_watch(&target, Duration::from_secs(5), permit, |w| apps::is_window_of(app, w))?;
-                (ok, format!("Opened {}", app.name))
+                self.launch(app, permit)?
             }
             Action::OpenPath { path } => {
                 let p = skyfall_core::clean_path(path)?;

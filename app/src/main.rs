@@ -99,7 +99,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     let store = Arc::new(skyfall_brain::Store::open(data.join("skyfall.db"))?);
     let desktop = WinDesktop::new()?;
     let (h1, h2, h3, d1, d2) = (app.clone(), app.clone(), app.clone(), desktop.clone(), desktop.clone());
-    let own = |d: &WinDesktop, s: &skyfall_core::ui::Settings| d.set_own_shortcuts(&[&s.shortcut, &s.listen_shortcut, &s.stop_shortcut]);
+    let own = |d: &WinDesktop, s: &skyfall_core::ui::Settings| { d.set_own_shortcuts(&[&s.shortcut, &s.listen_shortcut, &s.stop_shortcut]); d.open_through_start(s.open_apps != "direct"); };
     let hooks = Hooks {
         emit: Box::new(move |e| { if let skyfall_core::ui::UiEvent::Settings { settings } = &e { own(&d1, settings); } shell::on_event(&h1, &e); let _ = h1.emit("skyfall", e); }),
         own_rects: Box::new(move || shell::own_rects(&h2)),

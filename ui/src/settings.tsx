@@ -127,6 +127,7 @@ function General({ settings, save, run }: Props) {
         <Switch label="Text box" hint="Lets you type to Skyfall in the bar as well as talk." checked={settings.typing} onChange={(typing) => save({ typing })} />
         <Switch label="Show what I say" hint="Your words appear below the orb while you speak." checked={settings.captions} onChange={(captions) => save({ captions })} />
         <Field label="Speed" hint="Careful points at each button for a moment before pressing it, so you can stop it."><Segment label="Speed" value={settings.pace} options={[['fast', 'Fast'], ['careful', 'Careful']]} onChange={(pace) => save({ pace })} /></Field>
+        <Field label="Open apps" hint="Through Start types the app's name into the Start menu, so you can watch. Directly is fastest."><Segment label="Open apps" value={settings.open_apps} options={[['start', 'Through Start'], ['direct', 'Directly']]} onChange={(open_apps) => save({ open_apps })} /></Field>
         <Field label="New conversation" hint="Skyfall forgets what you talked about so far."><button onClick={() => run(call('new_conversation'))}>Start new</button></Field>
       </section>
       <Instructions value={settings.instructions} onCommit={(instructions) => save({ instructions })} />
