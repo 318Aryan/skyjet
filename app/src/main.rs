@@ -48,6 +48,9 @@ impl Voice for VoiceLink {
     fn set_endpoint_hint(&self, complete: bool) { self.0.set_endpoint_hint(complete) }
     fn end_utterance(&self) { self.0.end_utterance() }
     fn verifies_speaker(&self) -> bool { self.0.verifies_speaker() }
+    fn set_cloud(&self, key: Option<String>) { self.0.set_cloud(key) }
+    fn allow_cloud(&self, allowed: bool) { self.0.allow_cloud(allowed) }
+    fn cloud_use(&self) -> (f64, Option<String>) { let s = self.0.cloud_status(); (s.seconds_sent, s.problem) }
 }
 
 fn main() {
@@ -62,7 +65,7 @@ fn main() {
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
             commands::snapshot, commands::submit, commands::set_listening, commands::control, commands::approve, commands::set_bar_parts, commands::hide_bar, commands::quit,
-            commands::open_settings, commands::setup_status, commands::download_models, commands::cancel_download, providers::provider_status, providers::connect, providers::connecting, providers::cancel_connect, providers::disconnect, providers::set_api_key, providers::openai_models,
+            commands::open_settings, commands::setup_status, commands::download_models, commands::cancel_download, providers::provider_status, providers::connect, providers::connecting, providers::cancel_connect, providers::disconnect, providers::set_api_key, providers::listening_status, providers::openai_models,
             commands::open_page, commands::rehearse, commands::open_setup, commands::finish_setup, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
             commands::enroll_voice, commands::delete_voice, commands::voice_enrolled,
@@ -172,6 +175,7 @@ fn start_voice(app: tauri::AppHandle) {
             let v = Arc::new(v);
             let _ = slot.set(v.clone());
             let _ = rt.voice.set(Arc::new(VoiceLink(v)));
+            rt.apply_listening();
             rt.refresh_brain();
             // The bar opened before the models were loaded, so it could not start listening then.
             if rt.settings().listen_on_open && shell::bar_visible(&app) { rt.set_listening(true); }

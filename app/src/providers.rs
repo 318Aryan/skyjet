@@ -142,10 +142,13 @@ pub fn disconnect(a: State<App>, provider: String) -> R<()> {
         "chatgpt" => codex::logout(&a.data).map_err(e)?,
         p => match entry(p)?.delete_credential() { Ok(()) | Err(keyring::Error::NoEntry) => {} Err(x) => return Err(e(x)) },
     }
+    if provider == LISTENING { a.rt.apply_listening(); return Ok(()); }
     a.rt.forget_usage(&provider);
     if a.rt.settings().provider == provider { a.rt.drop_session(); }
     Ok(())
 }
+
+#[tauri::command(async)] pub fn listening_status(a: State<App>) -> Value { a.rt.listening_status() }
 
 /// Checks the key, saves it, and uses it: saving a key is choosing to pay by use.
 #[tauri::command(async)]
@@ -155,7 +158,7 @@ pub fn set_api_key(a: State<App>, provider: String, key: String) -> R<()> {
     let slot = entry(&provider)?;
     if accepted(&provider, k) == Some(false) { return Err(format!("{} did not accept this key. Copy it again.", if provider == LISTENING || agent::is_openai(&provider) { "OpenAI" } else { "Anthropic" })); }
     slot.set_password(k).map_err(e)?;
-    if provider == LISTENING { return Ok(()); }
+    if provider == LISTENING { a.rt.apply_listening(); return Ok(()); }
     a.rt.forget_usage(&provider);
     select(&a.rt, &provider)
 }

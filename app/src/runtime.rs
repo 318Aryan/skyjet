@@ -56,7 +56,15 @@ pub trait Voice: Send + Sync {
     fn end_utterance(&self);
     /// True when a voice profile exists and every accepted utterance is checked against it.
     fn verifies_speaker(&self) -> bool;
+    /// Listening through a paid service: its key, or `None` to keep all speech on this PC.
+    fn set_cloud(&self, _key: Option<String>) {}
+    /// Whether speech may be sent at the moment.
+    fn allow_cloud(&self, _allowed: bool) {}
+    /// Seconds sent since the engine started, and what is wrong.
+    fn cloud_use(&self) -> (f64, Option<String>) { (0.0, None) }
 }
+/// OpenAI's price for live transcription in December 2026, per second.
+const LISTENING_PRICE: f64 = 0.017 / 60.0;
 
 /// Takes a provider id.
 type KeyLookup = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -82,6 +90,8 @@ struct Inner {
     last_partial: Option<Plan>,
     early: Option<Early>,
     guess: Option<Guess>,
+    /// Seconds sent to the listening service that are already counted, and whether today's limit was announced.
+    counted: (f64, bool),
     /// Until when speech counts as meant for Skyfall without sounding like a request.
     attentive: Option<Instant>,
     /// Requests in a row that were none.
@@ -421,7 +431,40 @@ impl Runtime {
         if !hands { self.resume(); }
     }
 
+    /// Follows the settings; also after the voice engine or the key changed.
+    pub fn apply_listening(&self) {
+        let Some(v) = self.voice() else { return };
+        v.set_cloud(self.settings().cloud_listening.then(|| (self.hooks.api_key)(crate::providers::LISTENING)).flatten());
+        self.mind_listening();
+    }
+    /// Counts what was sent and stops sending at the daily limit, and while the microphone hears only talk that is not for Skyfall.
+    fn mind_listening(&self) {
+        let Some(v) = self.voice() else { return };
+        let s = self.settings();
+        let sent = v.cloud_use().0;
+        let more = { let mut i = lock(&self.inner); let more = sent - i.counted.0; i.counted.0 = sent; more };
+        if !s.cloud_listening && more <= 0.0 { return; }
+        let spent = match self.store.listened_today(more.max(0.0)) {
+            Ok(seconds) => seconds * LISTENING_PRICE,
+            // Without a count there is no limit, so nothing is sent.
+            Err(e) => { tracing::warn!("listening count: {e:#}"); v.allow_cloud(false); return; }
+        };
+        let over = spent >= s.cloud_limit;
+        let (for_us, announce) = {
+            let mut i = lock(&self.inner);
+            let announce = over && s.cloud_listening && !std::mem::replace(&mut i.counted.1, over);
+            if !over { i.counted.1 = false; }
+            (i.overheard < OVERHEARD || i.attentive.is_some_and(|t| Instant::now() < t), announce)
+        };
+        v.allow_cloud(!over && for_us);
+        if announce { self.say("notice", &format!("Listening with OpenAI reached today's limit of ${:.2}. Speech stays on this PC until tomorrow.", s.cloud_limit)); }
+    }
+    pub fn listening_status(&self) -> Value {
+        json!({"key": (self.hooks.api_key)(crate::providers::LISTENING).is_some(), "used": self.store.listened_today(0.0).unwrap_or(0.0) * LISTENING_PRICE, "problem": self.voice().and_then(|v| v.cloud_use().1)})
+    }
+
     fn watchdog(self: &Arc<Self>) {
+        self.mind_listening();
         if lock(&self.inner).hands && (self.hooks.since_user_input)().is_none_or(|d| d > HANDS_OFF) {
             // Someone who is still talking keeps the task held.
             let talking = { let mut i = lock(&self.inner); i.hands = false; i.held_by.is_some() || i.flinch.is_some() };

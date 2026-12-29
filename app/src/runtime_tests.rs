@@ -947,6 +947,43 @@ fn talk_that_is_not_for_skyfall_stays_on_the_pc() {
         ("क्रोम खोलो", true), ("आवाज़ बढ़ाओ ना", true), ("ye page samjhao yaar", true), ("mail padh ke batao", true), ("वह कल घर गया था", false), ("haan bhai main kal aa raha hoon", false)] { assert_eq!(sounds_like_a_request(t), want, "{t}"); }
 }
 #[test]
+fn paid_listening_stops_at_the_limit_and_for_talk_that_is_not_ours() {
+    #[derive(Default)]
+    struct Paid { sent: Mutex<f64>, allowed: Mutex<Option<bool>> }
+    impl Voice for Paid {
+        fn set_listening(&self, _: bool) {}
+        fn set_busy(&self, _: bool) {}
+        fn set_vocabulary(&self, _: Vec<String>) {}
+        fn set_endpoint_hint(&self, _: bool) {}
+        fn end_utterance(&self) {}
+        fn verifies_speaker(&self) -> bool { false }
+        fn allow_cloud(&self, on: bool) { *lock(&self.allowed) = Some(on) }
+        fn cloud_use(&self) -> (f64, Option<String>) { (*lock(&self.sent), None) }
+    }
+    let r = rig();
+    let v = Arc::new(Paid::default());
+    let _ = r.rt.voice.set(v.clone());
+    let allowed = || *lock(&v.allowed);
+    r.rt.mind_listening();
+    assert_eq!(allowed(), None, "switched off: nothing to decide");
+    r.rt.save_settings(Settings { cloud_listening: true, cloud_limit: 0.1, ..r.rt.settings() }).unwrap();
+    r.rt.mind_listening();
+    assert_eq!(allowed(), Some(true));
+    lock(&r.rt.inner).overheard = OVERHEARD;
+    r.rt.mind_listening();
+    assert_eq!(allowed(), Some(false), "a television is not worth paying for");
+    r.rt.attend();
+    *lock(&v.sent) = 400.0;
+    r.rt.mind_listening();
+    assert_eq!(allowed(), Some(false), "400 seconds cost more than 10 cents");
+    r.rt.mind_listening();
+    assert_eq!(lock(&r.rt.inner).messages.iter().filter(|m| m.text.contains("today's limit")).count(), 1);
+    assert!((r.rt.listening_status()["used"].as_f64().unwrap() - 0.1133).abs() < 0.001, "counted once");
+    r.rt.save_settings(Settings { cloud_limit: 1.0, ..r.rt.settings() }).unwrap();
+    r.rt.mind_listening();
+    assert_eq!(allowed(), Some(true));
+}
+#[test]
 fn the_ai_shows_where_it_acts() {
     let r = rig();
     r.turn();
