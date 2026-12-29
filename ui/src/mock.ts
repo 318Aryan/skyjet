@@ -1,4 +1,4 @@
-// Development only: stands in for the Rust side in a plain browser. `?s=running|approval|clarify|done|guide&theme=dark`, `&long` for a long text to approve, `&fail` for errors
+// Development only: stands in for the Rust side in a plain browser; `emit(event)` in its console plays any event. `?s=running|approval|clarify|done|guide&theme=dark`, `&long` for a long text to approve, `&fail` for errors
 import type { Commands, Connecting, Provider, ProviderStatus, Settings, Snapshot, Step, UiEvent } from './ipc'
 
 const q = new URLSearchParams(location.search)
@@ -6,6 +6,7 @@ const scene = q.get('s')
 let models = q.get('models') ?? 'done'
 const on = new Set<(e: UiEvent) => void>()
 const emit = (e: UiEvent) => on.forEach((f) => f(e))
+Object.assign(globalThis, { emit, parts: 0 })
 
 const settings: Settings = {
   theme: q.get('theme') ?? 'system', mode: 'execute', model: q.get('model') ?? 'claude-opus-5-6', openai_model: '', provider: (q.get('provider') ?? 'claude_code') as Provider, paid_extra: false,
@@ -75,7 +76,7 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   quit: () => {}, open_page: () => {}, open_setup: () => {}, finish_setup: () => { document.title = 'finished' }, rehearse: ({ on: go }) => { if (go) setTimeout(() => emit({ type: 'partial', text: 'open calculator' }), 300) },
   setup_status: () => ({ required_bytes: models === 'none' ? 515315391 : 0, optional_bytes: models === 'none' ? 475271763 : 0, download: { active: models === 'busy', done: 310e6, total: 990587154, doing: 'Downloading', error: null }, voice: { ready: models === 'done', model: null, error: null } }),
   download_models: () => { models = 'busy'; setTimeout(() => { models = 'done' }, 2500) }, cancel_download: () => { models = 'none' },
-  set_bar_parts: () => {}, hide_bar: () => { document.title = 'hidden' }, open_settings: () => {},
+  set_bar_parts: (a) => { Object.assign(globalThis, { parts: (globalThis as any).parts + 1, drawn: a.parts }) }, hide_bar: () => { document.title = 'hidden' }, open_settings: () => {},
   save_settings: ({ settings }) => emit({ type: 'settings', settings }),
   memory_list: ({ kind }) => memory.filter((x) => x.kind === kind),
   memory_put: ({ kind, key, value }) => { const id = nextId++; memory.push({ kind, id, key, value }); return id },
@@ -110,8 +111,10 @@ export function listen(fn: (e: UiEvent) => void) {
 
 if (scene === 'listening') {
   setTimeout(() => emit({ type: 'partial', text: 'open the quarterly report and move it to the' }), 200)
+  // Syllables in phrases with pauses between them, over a quiet room. `&voice=silent|quiet|loud`
+  const peak = { silent: 0.2, quiet: 0.52, loud: 0.92 }[q.get('voice') ?? 'loud'] ?? 0.2
   let t = 0
-  setInterval(() => emit({ type: 'level', rms: Math.max(0, Math.sin(t++ / 3) * Math.sin(t / 11)) ** 2 * 0.9 }), 33)
+  setInterval(() => { t += 0.033; const talk = Math.sin(t * 1.3) > -0.4 ? Math.abs(Math.sin(t * 13) * Math.sin(t * 5.3 + 1)) ** 0.6 : 0; emit({ type: 'level', rms: 0.2 + Math.random() * 0.04 + (peak - 0.2) * talk }) }, 33)
 }
 if (scene === 'clarify') setTimeout(() => emit({ type: 'clarify', question: 'Which report?', options: ['Q3 report.docx', 'Q3 report final.docx', 'Quarterly report 2025.pdf'] }), 100)
 if (scene === 'pointer') setTimeout(() => { state('executing', task); const go = (x: number, y: number, press = true) => emit({ type: 'pointer', x, y, to: null, press }); go(200, 120); setTimeout(() => go(640, 300), 700); setTimeout(() => go(420, 420), 1400) }, 100)
