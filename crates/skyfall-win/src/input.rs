@@ -276,12 +276,21 @@ pub fn click(x: i32, y: i32, button: MouseButton, count: u8, permit: &Permit) ->
     Ok(())
 }
 
+/// The middle of the front window, or a free spot in it when one of its app's own pop-ups lies there and would swallow the wheel.
+/// Any other point is left alone: it was chosen on purpose.
+pub fn beside_popup(x: i32, y: i32) -> (i32, i32) {
+    let (front, there) = (win::foreground(), window_at(x, y));
+    let r = win::frame(front);
+    let (cx, cy) = r.center();
+    if there == front || win::pid_of(there) != win::pid_of(front) || (cx - x).abs().max((cy - y).abs()) > 10 { return (x, y); }
+    [(50, 80), (25, 50), (75, 50), (25, 80), (75, 80), (10, 50), (90, 50), (10, 90), (90, 90)].map(|(h, v)| (r.x + r.w * h / 100, r.y + r.h * v / 100))
+        .into_iter().find(|(x, y)| window_at(*x, *y) == front).unwrap_or((x, y))
+}
+
 /// Wheel notches: positive `dy` scrolls down, positive `dx` scrolls right.
 pub fn scroll(x: i32, y: i32, dx: i32, dy: i32, permit: &Permit) -> Result<()> {
     ensure_point(x, y)?;
     wait_for_free_modifiers(permit)?;
-    // A page that stayed blank after its window came to the front does not scroll either.
-    win::wake(window_at(x, y));
     ensure!(move_to(x, y, permit)?, "the pointer did not reach ({x}, {y})");
     for (n, flag, sign) in [(dy, MOUSEEVENTF_WHEEL, -1), (dx, MOUSEEVENTF_HWHEEL, 1)] {
         // Single notches, because some apps ignore the size of a bigger one; in small batches so that it can be stopped.

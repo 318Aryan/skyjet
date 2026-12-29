@@ -1487,8 +1487,10 @@ fn sends(name: &str) -> bool {
         && !name.to_lowercase().contains("pay") && !name.to_lowercase().contains("money")
 }
 
-/// Where the AI's pointer goes for an action, and whether it presses there.
-fn pointer(a: &Action, e: Option<&UiElement>) -> Option<(i32, i32, Option<(i32, i32)>, bool)> {
+/// Where, where a drag ends, and whether it presses.
+type Spot = (i32, i32, Option<(i32, i32)>, bool);
+/// Where the AI's pointer goes for an action.
+fn pointer(a: &Action, e: Option<&UiElement>) -> Option<Spot> {
     let middle = || e.map(|e| e.rect).filter(|r| r.w > 0 && r.h > 0).map(|r| (r.x + r.w / 2, r.y + r.h / 2));
     match a {
         Action::Click { x, y, .. } => Some((*x, *y, None, true)),

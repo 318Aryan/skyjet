@@ -1037,6 +1037,7 @@ fn a_long_scroll_on_the_real_desktop() {
     }));
     let _ = desktop.execute(&Action::Window { op: WindowOp::Close, hwnd: Some(hwnd) }, &gate.permit());
     let _ = child.kill();
+    let _ = child.wait();
     std::thread::sleep(Duration::from_millis(500));
     if let Err(e) = ran { std::panic::resume_unwind(e); }
 }

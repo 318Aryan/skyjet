@@ -169,6 +169,7 @@ impl WinDesktop {
     /// wheel notches into one event, and one event moves it by at most one screenful, so what is missing is sent again.
     fn scroll(&self, x: i32, y: i32, dx: i32, dy: i32, permit: &Permit) -> Result<(bool, String)> {
         let done = |verified| Ok((verified, "Scrolled".to_string()));
+        let (x, y) = input::beside_popup(x, y);
         let h = input::window_at(x, y);
         let notch = if dy != 0 && win::is_chromium(h) { input::notch(h) } else { None };
         let start = notch.and_then(|n| Some((n, self.uia.place(win::id(h), Some((x, y)))?)));
