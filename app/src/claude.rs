@@ -40,25 +40,26 @@ impl Session {
         // An empty folder, so no project instructions are picked up.
         let cwd = std::env::temp_dir().join("skyfall-claude");
         std::fs::create_dir_all(&cwd)?;
-        let mcp = json!({"mcpServers": {"skyfall": {"type": "stdio", "command": agent::me()?, "args": ["--mcp"]}}});
         let mut cmd = agent::quiet(&exe);
         cmd.args(["-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages"])
             // No built-in tools, no user connectors or hooks, nothing but Skyfall's own gated tools.
-            .args(["--tools", "", "--strict-mcp-config", "--setting-sources", "", "--permission-prompts", "none", "--allowedTools", "mcp__skyfall"])
+            .args(["--tools", "", "--strict-mcp-config", "--setting-sources", "", "--permission-prompts", "none"])
             // Screenshots pass through the session; do not leave them in transcripts on disk.
             .arg("--no-session-persistence")
-            .args(["--mcp-config", &mcp.to_string(), "--model", l.model, "--system-prompt", &l.system])
+            .args(["--model", l.model, "--system-prompt", &l.system])
             .current_dir(cwd)
-            .env("SKYFALL_PIPE", l.pipe)
-            .env("SKYFALL_TOKEN", l.token)
             // A step may wait for the user's approval.
             .env("MCP_TOOL_TIMEOUT", "900000")
             .env("MAX_MCP_OUTPUT_TOKENS", "50000")
             // Gives up after about half a minute instead of several: nobody expects an old request to be carried out much later.
             .env("CLAUDE_CODE_MAX_RETRIES", "6")
-            // Low was not faster and made more mistakes. As a variable it also beats a level inherited from the user.
-            .env("CLAUDE_CODE_EFFORT_LEVEL", "medium")
+            // Low was not faster at tasks and made more mistakes. As a variable it also beats a level inherited from the user.
+            .env("CLAUDE_CODE_EFFORT_LEVEL", if l.tools { "medium" } else { "low" })
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        if l.tools {
+            let mcp = json!({"mcpServers": {"skyfall": {"type": "stdio", "command": agent::me()?, "args": ["--mcp"]}}});
+            cmd.args(["--allowedTools", "mcp__skyfall", "--mcp-config", &mcp.to_string()]).env("SKYFALL_PIPE", l.pipe).env("SKYFALL_TOKEN", l.token);
+        }
         if let Some(k) = l.api_key { cmd.arg("--bare").env("ANTHROPIC_API_KEY", k); }
         let mut child = cmd.spawn().context("could not start Claude Code")?;
         agent::leash(&mut child)?;

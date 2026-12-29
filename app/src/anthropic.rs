@@ -34,7 +34,7 @@ impl Session {
             .connect_timeout(Duration::from_secs(10)).read_timeout(Duration::from_secs(60))
             .pool_idle_timeout(None).http2_keep_alive_interval(Duration::from_secs(30)).http2_keep_alive_while_idle(true)
             .build()?;
-        let mut tools = crate::mcp::tools()["tools"].take();
+        let mut tools = if l.tools { crate::mcp::tools()["tools"].take() } else { json!([]) };
         for t in tools.as_array_mut().into_iter().flatten() {
             t["input_schema"] = t["inputSchema"].take();
             t.as_object_mut().unwrap().remove("inputSchema");
@@ -128,7 +128,7 @@ impl Chat {
         loop {
             let mut more = vec![];
             let mut r = Reply::default();
-            let body = json!({
+            let mut body = json!({
                 "model": self.model, "max_tokens": 16_000, "stream": true, "tools": self.tools, "messages": self.messages,
                 "system": [{"type": "text", "text": self.system, "cache_control": {"type": "ephemeral"}}],
                 "cache_control": {"type": "ephemeral"},
@@ -136,6 +136,7 @@ impl Chat {
                 "context_management": {"edits": [{"type": "clear_tool_uses_20250919", "trigger": {"type": "input_tokens", "value": 50_000},
                     "keep": {"type": "tool_uses", "value": 3}, "clear_at_least": {"type": "input_tokens", "value": 10_000}, "exclude_tools": ["act", "wait", "screenshot", "camera"]}]},
             });
+            if self.tools == json!([]) { body.as_object_mut().unwrap().remove("context_management"); }
             let req = self.http.post(format!("{}/v1/messages", self.url)).body(body.to_string());
             let mut end = {
                 let read = read(req, &mut r, &self.on, &self.tool, &self.stop);

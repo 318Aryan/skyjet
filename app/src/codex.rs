@@ -134,7 +134,7 @@ impl Session {
     pub fn start(l: Launch, plan: bool, on: impl Fn(Event) + Send + 'static) -> Result<Arc<Self>> {
         let turn = Arc::new(Mutex::new(None));
         let t = turn.clone();
-        let rpc = Rpc::open(l.data, plan, Some(&l), move |method, p| {
+        let rpc = Rpc::open(l.data, plan, l.tools.then_some(&l), move |method, p| {
             match method { "turn/started" => *lock(&t) = p["turn"]["id"].as_str().map(str::to_owned), "turn/completed" => *lock(&t) = None, _ => {} }
             if method == "thread/tokenUsage/updated" { let u = &p["tokenUsage"]["last"]; tracing::info!("codex step: input {}, cached {}, output {}", u["inputTokens"], u["cachedInputTokens"], u["outputTokens"]); }
             if let Some(e) = event(method, p) { on(e); }

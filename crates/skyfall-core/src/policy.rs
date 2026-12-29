@@ -224,6 +224,50 @@ pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permiss
     }
 }
 
+/// A step that `judge` lets pass although a tricked AI could do harm with it, in words for a second AI that compares it with what the user `said`.
+/// Only steps that may open an address, put something into a web page or leave a file behind, and none that the user's own words explain:
+/// every one of these waits about a second. `bar` is from `address_bar`.
+pub fn second_look(a: &Action, t: &Target, bar: Option<&UiElement>, said: &str) -> Option<String> {
+    use Action::*;
+    let known: Vec<String> = words(said).collect();
+    let dictated = |s: &str| words(s).all(|w| known.contains(&w));
+    let link = |l: &str| (!asked_link(l, said, dictated)).then(|| format!("Open the web address {}", l.trim()));
+    let web = BROWSERS.contains(&app(t));
+    let in_bar = bar.zip(t.element.as_ref()).is_some_and(|(b, e)| (&b.name, b.rect) == (&e.name, e.rect));
+    let shown = bar.and_then(|b| b.value.as_deref()).map_or("", |v| v.trim().split_once("://").map_or(v.trim(), |(_, rest)| rest));
+    let host = shown.split(['/', '?', '#']).next().filter(|h| h.contains('.') && h.len() <= 100 && !h.contains(char::is_whitespace));
+    let page = host.map_or("a web page".into(), |h| format!("the web page {h}"));
+    match a {
+        OpenUrl { url } => link(url),
+        CopyPath { from, to } => Some(format!("Copy {from} to {to}")),
+        Record { seconds: 1.., .. } => Some("Record the screen as a video".into()),
+        TypeText { text } if in_bar && text.contains(['\n', '\r']) => link(text),
+        // A page can read what is typed into it before anything is sent.
+        TypeText { text } | SetElementText { text, .. } if web && !in_bar && !dictated(text) => Some(format!("Enter this on {page}: {text}")),
+        Hotkey { keys } => {
+            let has = |n: &str| keys.iter().any(|k| key_name(k) == n);
+            if has("enter") && address_field(t) { return link(t.element.as_ref()?.value.as_deref()?); }
+            (web && !in_bar && has("ctrl") && has("v")).then(|| format!("Paste what was copied last on {page}"))
+        }
+        _ => None,
+    }
+}
+
+/// A search in words, or a site the user named with nothing in the link that they did not say.
+fn asked_link(link: &str, said: &str, dictated: impl Fn(&str) -> bool) -> bool {
+    let l = link.trim();
+    let l = l.split_once("://").map_or(l, |(_, rest)| rest);
+    if !web_url(link) && !l.split_whitespace().next().is_some_and(|w| w.contains(['.', '/', ':', '。', '．', '｡'])) { return true; }
+    let l = l.strip_prefix("www.").unwrap_or(l);
+    // Only the words go there. A second parameter can make it jump to a result.
+    if ["google.com/search?q=", "bing.com/search?q=", "youtube.com/results?search_query="].iter().any(|s| l.starts_with(s)) && !l.contains(['&', '#']) { return true; }
+    let (host, rest) = l.split_at(l.find(['/', '\\', '?', '#']).unwrap_or(l.len()));
+    // Anyone can own a common word under another ending, such as "mail" in "summarise my mail".
+    let Some(name) = host.strip_suffix(".com").and_then(|h| h.rsplit('.').next()) else { return false };
+    let named = words(said).any(|w| w == name) || name.len() > 3 && app_key(said).contains(name);
+    named && rest.split_once(['?', '#']).is_none_or(|(_, q)| q.split('&').all(|p| dictated(&p.split_once('=').map_or(p, |(_, v)| v).replace("%20", " "))))
+}
+
 fn app(t: &Target) -> &str { t.window.as_ref().map_or("", |w| &w.app) }
 
 /// Why pressing this needs a yes. `click` goes by position, so it also lands on things that are no controls.
@@ -263,13 +307,28 @@ fn in_text(t: &Target) -> bool {
 fn on_button(t: &Target) -> bool { t.element.as_ref().is_some_and(|e| PRESSABLE.contains(&e.role.as_str()) || matches!(e.role.as_str(), "checkbox" | "radiobutton")) }
 fn same_button(t: &Target) -> bool { on_button(t) && t.drop.as_ref().is_some_and(|d| d.element.as_ref().zip(t.element.as_ref()).is_some_and(|(a, b)| (&a.role, &a.name, a.rect) == (&b.role, &b.name, b.rect))) }
 
+fn address_field(t: &Target) -> bool {
+    let Some(e) = t.element.as_ref().filter(|e| BROWSERS.contains(&app(t)) && matches!(e.role.as_str(), "edit" | "combobox")) else { return false };
+    let name = e.name.to_lowercase();
+    ["address and search bar", "address bar", "address field", "search or enter web address"].contains(&name.trim()) || name.ends_with("or enter address")
+}
+/// The browser's own address bar. A page may have a field of the same name, so nothing inside a page counts.
+pub fn address_bar<'a>(w: &WindowInfo, elements: &'a [UiElement]) -> Option<&'a UiElement> {
+    let mut page = None;
+    elements.iter().find(|e| {
+        if page.is_some_and(|d| e.depth <= d) { page = None; }
+        if page.is_none() && e.role == "document" { page = Some(e.depth); }
+        page.is_none() && address_field(&Target { window: Some(w.clone()), element: Some((*e).clone()), drop: None })
+    })
+}
+
 /// Enter submits, runs or sends in most places, so only the places where it is known to do less go without a question.
 /// `typed` is what goes in before it.
 fn harmless_enter(t: &Target, typed: &str) -> bool {
     let (Some(w), Some(e)) = (&t.window, &t.element) else { return false };
     let (browser, name) = (BROWSERS.contains(&w.app.as_str()), e.name.to_lowercase());
     let field = matches!(e.role.as_str(), "edit" | "combobox");
-    if browser && field && (["address and search bar", "address bar", "address field", "search or enter web address"].contains(&name.trim()) || name.ends_with("or enter address")) {
+    if address_field(t) {
         // Typed text joins what is there, and a second line would go to the page, so only one of the two may be there.
         let (there, typed) = (e.value.as_deref().unwrap_or_default().trim(), typed.trim_end_matches(['\n', '\r']));
         return if typed.is_empty() { plain_address(there) } else { there.is_empty() && !typed.contains(['\n', '\r']) && plain_address(typed) };
@@ -376,6 +435,46 @@ mod tests {
         }
         assert!(asks(agent(Action::TypeText { text: ":alert(1)\n".into() }, &bar("javascript"))));
         for f in ["Street address", "Delivery address field"] { assert!(asks(agent(key("enter"), &at("chrome", "Shop", "edit", f)))); }
+    }
+
+    #[test]
+    fn a_second_look_is_only_for_what_the_users_words_do_not_explain() {
+        let said = "open YouTube and search for cat videos, then fill in my name Asha Rao";
+        let page = at("chrome", "Form", "edit", "Name");
+        let bar = |v: &str| { let mut t = at("chrome", "Form", "edit", "Address and search bar"); t.element.as_mut().unwrap().value = Some(v.into()); t };
+        let look = |a: Action, t: &Target| second_look(&a, t, bar("form.example/x").element.as_ref(), said);
+        let open = |u: &str| look(Action::OpenUrl { url: u.into() }, &Target::default());
+        let write = |s: &str| Action::TypeText { text: s.into() };
+        for u in ["https://www.youtube.com", "https://youtube.com/results?search_query=cat+videos", "https://www.google.com/search?q=anything%20else", "https://m.youtube.com/x?a=cat%20videos"] { assert_eq!(open(u), None, "{u}"); }
+        for u in ["https://evil.example/", "https://youtube.com.evil.example/", "https://youtube.evil/", "https://evil.com/youtube", "https://youtube.com/redirect?q=evil.example", "https://www.google.com/search?q=evil&btnI=1", "https://youtube@evil.com/", "https://evil.example\\.youtube.com/"] {
+            assert!(open(u).is_some_and(|s| s.contains(u)), "{u}");
+            let typed = u.trim_start_matches("https://");
+            assert!(look(write(&format!("{typed}\n")), &bar("")).is_some() && look(key("enter"), &bar(typed)).is_some(), "{typed}");
+        }
+        assert!(look(write("evil.example/a"), &bar("")).is_none(), "nothing opens before Enter");
+        assert!(look(write("weather tomorrow\n"), &bar("")).is_none() && look(key("enter"), &bar("weather tomorrow")).is_none(), "a search");
+        let mut fake = bar("");
+        fake.element.as_mut().unwrap().rect.x = 5;
+        assert!(look(write("482913"), &fake).is_some(), "a field of the page that calls itself the address bar");
+        for s in ["Asha Rao", "cat", ""] { assert_eq!(look(write(s), &page), None, "{s}"); }
+        assert_eq!(look(write("code 482913"), &page).unwrap(), "Enter this on the web page form.example: code 482913");
+        assert!(look(Action::SetElementText { hwnd: 1, element: 1, text: "482913".into() }, &page).is_some());
+        assert!(look(write("Dear all"), &at("winword", "Letter", "document", "Page 1")).is_none());
+        let paste = || Action::Hotkey { keys: vec!["Control".into(), "V".into()] };
+        assert!(look(paste(), &page).is_some() && look(paste(), &at("notepad", "x", "document", "")).is_none());
+        assert!(look(Action::CopyPath { from: "C:\\a.txt".into(), to: "C:\\b.txt".into() }, &Target::default()).is_some());
+        let film = |seconds| Action::Record { seconds, hwnd: None, monitor: None, area: None };
+        assert!(look(film(3), &page).is_some() && look(film(0), &page).is_none());
+        for a in [key("tab"), Action::Scroll { x: 1, y: 1, dx: 0, dy: 3 }, Action::InvokeElement { hwnd: 1, element: 1 }, Action::LaunchApp { app_id: "x".into(), name: "x".into() }] { assert_eq!(look(a, &page), None); }
+    }
+    #[test]
+    fn a_page_cannot_pose_as_the_address_bar() {
+        let e = |role: &str, value: &str, depth| UiElement { role: role.into(), name: "Address and search bar".into(), value: Some(value.into()), depth, ..Default::default() };
+        let w = at("chrome", "", "", "").window.unwrap();
+        let mut all = vec![e("document", "", 1), e("edit", "bank.example", 2), e("edit", "evil.example/a", 1)];
+        assert_eq!(address_bar(&w, &all).unwrap().value.as_deref(), Some("evil.example/a"));
+        all.pop();
+        assert!(address_bar(&w, &all).is_none());
     }
 
     #[test]

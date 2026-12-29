@@ -59,6 +59,8 @@ const FLINCH: Duration = Duration::from_millis(1500);
 /// After this many needless freezes close together (a television, a crowded room) Skyfall waits for words first.
 const JUMPY: u8 = 3;
 const CALM: Duration = Duration::from_secs(20);
+/// The longest a step waits for the second look before the user is asked instead.
+const SECOND_LOOK: Duration = Duration::from_millis(2500);
 
 /// What the runtime needs from the voice engine, so tests can run without audio.
 pub trait Voice: Send + Sync {
@@ -166,6 +168,12 @@ struct Approvals { waiting: Option<(ApprovalInfo, Option<bool>)>, since: Option<
 /// `broken`: an earlier command of the same sentence did not work, so the keyboard may be in the wrong window.
 struct Job { actions: Vec<Action>, label: String, permit: Permit, received: Instant, origin: Origin, broken: Arc<AtomicBool> }
 
+/// The question whether these steps are what the user asked for, since when, and the answer. `None` is "nobody knows".
+struct Look { steps: Vec<String>, since: Instant, answer: mpsc::Receiver<Option<bool>>, known: Option<Option<bool>> }
+/// An AI without tools that is ready for one question. A new one each time, so that no question can influence a later one.
+struct Checker { ai: Arc<dyn Agent>, says: mpsc::Receiver<Event> }
+impl Drop for Checker { fn drop(&mut self) { self.ai.kill() } }
+
 pub struct Hooks {
     pub emit: Box<dyn Fn(UiEvent) + Send + Sync>,
     /// Skyfall's own visible windows, in physical pixels.
@@ -195,6 +203,9 @@ pub struct Runtime {
     approvals: Mutex<Approvals>,
     answered: Condvar,
     session: Mutex<Option<Arc<dyn Agent>>>,
+    /// Started ahead, because starting takes as long as answering.
+    checker: Mutex<Option<Checker>>,
+    look: Mutex<Option<Look>>,
     pub voice: OnceLock<Arc<dyn Voice>>,
     jobs: mpsc::Sender<Job>,
     ids: AtomicU64,
@@ -222,7 +233,7 @@ impl Runtime {
             user_gate: Gate::new(), agent_gate: Gate::new(), hooks,
             inner: Mutex::new(Inner { settings, ..Default::default() }),
             agent_lane: Mutex::new(()), approvals: Mutex::default(), answered: Condvar::new(),
-            session: Mutex::new(None), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1), talks: AtomicU64::new(0), warming: AtomicBool::new(false), rehearsal: AtomicBool::new(false), acting: AtomicU32::new(0), looking: AtomicBool::new(false), screen: Mutex::default(),
+            session: Mutex::new(None), checker: Mutex::default(), look: Mutex::default(), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1), talks: AtomicU64::new(0), warming: AtomicBool::new(false), rehearsal: AtomicBool::new(false), acting: AtomicU32::new(0), looking: AtomicBool::new(false), screen: Mutex::default(),
         });
         let weak = Arc::downgrade(&rt);
         std::thread::Builder::new().name("commands".into()).spawn(move || {
@@ -329,6 +340,7 @@ impl Runtime {
         self.store.save_settings(&s)?;
         let old = std::mem::replace(&mut lock(&self.inner).settings, s.clone());
         if old.instructions != s.instructions { self.drop_session(); }
+        if !s.second_look { drop(lock(&self.checker).take()); }
         if !s.screen_capture && lock(&self.inner).recording.is_some() { self.stop(); }
         if (&old.model, &old.openai_model, &old.provider) != (&s.model, &s.openai_model, &s.provider) {
             // Some limits belong to one model.
@@ -962,7 +974,7 @@ impl Runtime {
         })
     }
 
-    pub fn perform(&self, a: &Action, origin: Origin, permit: &Permit, label: String, tier: u8, received: Option<Instant>) -> Result<Outcome> {
+    pub fn perform(self: &Arc<Self>, a: &Action, origin: Origin, permit: &Permit, label: String, tier: u8, received: Option<Instant>) -> Result<Outcome> {
         let id = self.id();
         let start = Instant::now();
         let mk = |status, detail: Option<String>, ms| Step { id, label: label.clone(), status, detail, ms, tier };
@@ -996,9 +1008,11 @@ impl Runtime {
         a
     }
 
-    fn perform_inner(&self, a: &Action, origin: Origin, permit: &Permit, received: Option<Instant>) -> Result<Outcome> {
+    fn rules(&self) -> (Mode, Permissions) { let s = &lock(&self.inner).settings; (s.mode, Permissions { blocked_apps: s.blocked_apps.clone() }) }
+
+    fn perform_inner(self: &Arc<Self>, a: &Action, origin: Origin, permit: &Permit, received: Option<Instant>) -> Result<Outcome> {
         permit.check()?;
-        let (mode, perms) = { let s = &lock(&self.inner).settings; (s.mode, Permissions { blocked_apps: s.blocked_apps.clone() }) };
+        let (mode, perms) = self.rules();
         if origin == Origin::Agent { self.wait_for_user_hands(permit)?; }
         self.settle();
         self.give_focus_back(a, permit)?;
@@ -1009,26 +1023,31 @@ impl Runtime {
         if let Action::Click { button: MouseButton::Left, count, .. } = &mut judged && lock(&self.inner).clicked.replace(Instant::now()).is_some_and(|t| t.elapsed() < Duration::from_secs(1)) { *count = (*count).max(2); }
         let mut looked = Some(Instant::now());
         let mut approved = false;
-        match judge(&judged, origin, mode, &before, &perms) {
-            Verdict::Allow => {}
+        let mut step = None;
+        let ask = match judge(&judged, origin, mode, &before, &perms) {
             Verdict::Deny { reason } => return Err(Denied(reason).into()),
-            Verdict::Approve { reason } => {
-                let detail = match (a, &before.window) {
-                    (Action::InvokeElement { .. } | Action::Click { .. }, Some(w)) => format!("In {} ({})", clip(&w.title, 80), w.app),
-                    // All of it, so that nobody approves words they have not seen.
-                    (Action::TypeText { text } | Action::SetElementText { text, .. }, _) => text.clone(),
-                    _ => describe(a),
-                };
-                let at = before.element.as_ref().filter(|e| matches!(a, Action::InvokeElement { .. } | Action::Click { .. }) && sends(&e.name)).map(|e| e.rect);
-                self.ask_approval(reason, detail, at, permit)?;
-                approved = true;
-                looked = None;
-                if origin == Origin::Agent { self.wait_for_user_hands(permit)?; }
-                permit.check()?;
-                // Pressing Allow moved the keyboard to Skyfall.
-                self.give_focus_back(a, permit)?;
-                seen = permit.takeovers();
+            // Kept apart from a yes to the second look, which allows nothing that these rules ask about.
+            Verdict::Approve { reason } => { approved = true; Some(reason) }
+            Verdict::Allow => {
+                if origin == Origin::Agent { step = self.unexplained(&judged, &before); }
+                match &step { Some(s) => self.doubt(s, permit)?, None => None }
             }
+        };
+        if let Some(reason) = ask {
+            let detail = step.clone().unwrap_or_else(|| match (a, &before.window) {
+                (Action::InvokeElement { .. } | Action::Click { .. }, Some(w)) => format!("In {} ({})", clip(&w.title, 80), w.app),
+                // All of it, so that nobody approves words they have not seen.
+                (Action::TypeText { text } | Action::SetElementText { text, .. }, _) => text.clone(),
+                _ => describe(a),
+            });
+            let at = before.element.as_ref().filter(|e| matches!(a, Action::InvokeElement { .. } | Action::Click { .. }) && sends(&e.name)).map(|e| e.rect);
+            self.ask_approval(reason, detail, at, permit)?;
+            looked = None;
+            if origin == Origin::Agent { self.wait_for_user_hands(permit)?; }
+            permit.check()?;
+            // Pressing Allow moved the keyboard to Skyfall.
+            self.give_focus_back(a, permit)?;
+            seen = permit.takeovers();
         }
         let show = if origin == Origin::Agent { pointer(a, before.element.as_ref()) } else { None };
         let careful = show.is_some() && lock(&self.inner).settings.pace == "careful";
@@ -1044,8 +1063,8 @@ impl Runtime {
         // The person may have changed what this step was judged on. Their own command goes on when they let go of the mouse.
         // Opening an app or copying a file does not depend on what is on the screen.
         let on_screen = before.window.is_some() || matches!(a, Action::Click { .. } | Action::Drag { .. } | Action::Hotkey { .. } | Action::TypeText { .. });
-        let step = if origin == Origin::Agent && on_screen { permit.until_takeover(seen) } else { permit.clone() };
-        let permit = &step;
+        let hands_off = if origin == Origin::Agent && on_screen { permit.until_takeover(seen) } else { permit.clone() };
+        let permit = &hands_off;
         let by_id = matches!(a, Action::InvokeElement { .. } | Action::SetElementText { .. });
         let _screen = by_id.then(|| lock(&self.screen));
         // Time went by, or the control may have been read anew under another name, so what was judged may be something else now.
@@ -1057,6 +1076,8 @@ impl Runtime {
                 Verdict::Approve { .. } if !approved => bail!("the target changed meanwhile; look again"),
                 _ => {}
             }
+            let new = if origin == Origin::Agent { self.unexplained(&judged, &now) } else { None };
+            if new.is_some() && new != step { bail!("the target changed meanwhile; look again"); }
         }
         // Drawn while the action goes ahead: nobody waits for the picture.
         if !careful && let Some((x, y, to, press)) = show { self.emit(UiEvent::Pointer { x, y, to, press }); }
@@ -1077,6 +1098,68 @@ impl Runtime {
         self.metrics.record(&format!("action.{kind}"), t.elapsed());
         lock(&self.inner).done.push(a.clone());
         Ok(o)
+    }
+
+    /// The user's own words: this request, a few before it, and their standing instructions. What the AI said is not among them.
+    fn wanted(&self) -> Value {
+        let i = lock(&self.inner);
+        let mut earlier: Vec<&str> = i.messages.iter().rev().filter(|m| m.role == "user").take(5).map(|m| m.text.as_str()).collect();
+        earlier.reverse();
+        json!({"earlier": earlier, "request": i.turn.as_ref().map(|t| &t.request), "standing_instructions": clip(i.settings.instructions.trim(), 2000)})
+    }
+    /// This step in words, if the rules let it pass but only the user's words could justify it, and they do not plainly do so.
+    fn unexplained(&self, a: &Action, t: &Target) -> Option<String> {
+        if !self.settings().second_look { return None; }
+        let w = self.wanted();
+        let said = w["earlier"].as_array().into_iter().flatten().chain([&w["request"], &w["standing_instructions"]]).filter_map(Value::as_str).collect::<Vec<_>>().join("\n");
+        let i = lock(&self.inner);
+        let bar = t.window.as_ref().and_then(|w| address_bar(w, i.elements.as_ref().filter(|(h, _)| *h == w.hwnd)?.1.as_slice()));
+        second_look(a, t, bar, &said)
+    }
+    /// Asks another AI whether the steps are what the user wanted. It sees their words and the steps, never the screen.
+    fn look_at(self: &Arc<Self>, steps: Vec<String>) -> Look {
+        let (tx, answer) = mpsc::channel();
+        let mut q = self.wanted();
+        q["steps"] = json!(steps);
+        let rt = self.clone();
+        std::thread::spawn(move || { let _ = tx.send(rt.second_opinion(&q.to_string())); });
+        Look { steps, since: Instant::now(), answer, known: None }
+    }
+    fn second_opinion(self: &Arc<Self>, question: &str) -> Option<bool> {
+        let t = Instant::now();
+        let ready = lock(&self.checker).take().filter(|c| c.ai.alive());
+        let c = match ready { Some(c) => c, None => self.start_checker().inspect_err(|e| tracing::warn!("second look: {e:#}")).ok()? };
+        // The next step may need one as well.
+        self.prepare_checker();
+        if self.out_of_allowance(&*c.ai).is_some() { return None; }
+        c.ai.send(question).ok()?;
+        // Goes on when nobody waits any more, so that its cost is counted.
+        let (mut said, until) = (String::new(), Instant::now() + Duration::from_secs(20));
+        loop {
+            match c.says.recv_timeout(until.saturating_duration_since(Instant::now())).ok()? {
+                Event::Text(x) => said.push_str(&x),
+                Event::TurnDone(r) => { r.ok()?; break }
+                Event::Exited(_) => return None,
+                _ => {}
+            }
+        }
+        self.metrics.record("second_look", t.elapsed());
+        match said.trim().trim_end_matches('.').to_lowercase().as_str() { "fits" => Some(true), "no" => Some(false), _ => None }
+    }
+    /// Waits for the second look at this step. The answer is what to ask the user, if anything.
+    fn doubt(self: &Arc<Self>, step: &str, permit: &Permit) -> Result<Option<String>> {
+        let mut slot = lock(&self.look);
+        let mut l = match slot.take() { Some(l) if l.steps.iter().any(|s| s == step) => l, _ => self.look_at(vec![step.to_owned()]) };
+        while l.known.is_none() {
+            if permit.cancelled() { return Err(Halt::Cancelled.into()); }
+            match l.answer.recv_timeout(Duration::from_millis(10)) {
+                Err(mpsc::RecvTimeoutError::Timeout) if l.since.elapsed() < SECOND_LOOK => {}
+                r => l.known = Some(r.ok().flatten()),
+            }
+        }
+        let fits = l.known.flatten();
+        *slot = Some(l);
+        Ok(match fits { Some(true) => None, Some(false) => Some("This may not be what you asked for".into()), None => Some("Skyfall could not make sure that you asked for this".into()) })
     }
 
     fn record(&self, seconds: u32, monitor: Option<u32>, area: Option<Rect>, window: Option<&WindowInfo>, origin: Origin, permit: &Permit) -> Result<Outcome> {
@@ -1215,6 +1298,16 @@ impl Runtime {
     fn who(&self) -> &'static str { if agent::is_openai(&self.settings().provider) { "ChatGPT" } else { "Claude" } }
 
     pub fn note_usage(&self, provider: &str, u: Usage) { lock(&self.inner).money.entry(provider.into()).or_default().usage = Some(u); }
+    fn count_cost(&self, provider: &str, dollars: f64) { if !agent::is_plan(provider) { lock(&self.inner).money.entry(provider.into()).or_default().cost += dollars; } }
+    /// News about the allowance. A task ends before it goes on at the user's expense.
+    fn used(self: &Arc<Self>, u: Usage) {
+        let s = self.settings();
+        let stop = u.paid && !s.paid_extra && agent::is_plan(&s.provider) && lock(&self.inner).turn.is_some();
+        let why = stop.then(|| spent_text(self.who(), &u));
+        self.note_usage(&s.provider, u);
+        // Not from this thread: the session waits for it to read the reply.
+        if let Some(why) = why { let rt = self.clone(); std::thread::spawn(move || { rt.stop(); rt.say("notice", &why); }); }
+    }
     pub fn forget_usage(&self, provider: &str) { lock(&self.inner).money.remove(provider); }
     pub fn spending(&self, provider: &str) -> Value {
         lock(&self.inner).money.get(provider).map_or(Value::Null, |m| json!({"usage": m.usage, "cost": m.cost, "last_limit": m.last_limit}))
@@ -1233,7 +1326,30 @@ impl Runtime {
         u.exhausted.then(|| spent_text(self.who(), &u))
     }
 
-    pub fn drop_session(&self) { if let Some(s) = lock(&self.session).take() { s.kill(); } }
+    pub fn drop_session(&self) {
+        if let Some(s) = lock(&self.session).take() { s.kill(); }
+        drop(lock(&self.checker).take());
+    }
+    /// Has an AI ready for the next second look.
+    fn prepare_checker(self: &Arc<Self>) {
+        if !self.settings().second_look { return; }
+        let rt = self.clone();
+        std::thread::spawn(move || {
+            let mut slot = lock(&rt.checker);
+            if slot.as_ref().is_some_and(|c| c.ai.alive()) { return; }
+            match rt.start_checker() { Ok(c) => *slot = Some(c), Err(e) => tracing::warn!("second look: {e:#}") }
+        });
+    }
+    fn start_checker(self: &Arc<Self>) -> Result<Checker> {
+        let (tx, says) = mpsc::channel();
+        let (weak, provider) = (Arc::downgrade(self), self.settings().provider);
+        let ai = self.start_ai(false, move |e| match (e, weak.upgrade()) {
+            (Event::Cost(c), Some(rt)) => rt.count_cost(&provider, c),
+            (Event::Usage(u), Some(rt)) => rt.used(u),
+            (e, _) => { let _ = tx.send(e); }
+        })?;
+        Ok(Checker { ai, says })
+    }
 
     pub fn prewarm(self: &Arc<Self>) {
         // Asked for with every few words; one start at a time is enough.
@@ -1248,25 +1364,29 @@ impl Runtime {
     fn ensure_session(self: &Arc<Self>) -> Result<Arc<dyn Agent>> {
         let mut slot = lock(&self.session);
         if let Some(s) = slot.as_ref().filter(|s| s.alive()) { return Ok(s.clone()); }
-        let s = self.settings();
-        let api_key = if agent::is_plan(&s.provider) { None } else { Some((self.hooks.api_key)(if s.provider == "direct" { "api" } else { &s.provider }).context("No AI provider is connected. Open Settings, AI providers")?) };
         let weak = Arc::downgrade(self);
         let generation = self.id();
+        let started = self.start_ai(true, move |e| if let Some(rt) = weak.upgrade() { rt.on_agent(e, generation) })?;
+        { let mut i = lock(&self.inner); i.session_gen = generation; i.session_cost = 0.0; i.seen = 0; i.shot = None; }
+        *slot = Some(started.clone());
+        Ok(started)
+    }
+
+    /// With Skyfall's tools for the tasks, without any for the second look.
+    fn start_ai(self: &Arc<Self>, tools: bool, on: impl Fn(Event) + Send + 'static) -> Result<Arc<dyn Agent>> {
+        let s = self.settings();
+        let api_key = if agent::is_plan(&s.provider) { None } else { Some((self.hooks.api_key)(if s.provider == "direct" { "api" } else { &s.provider }).context("No AI provider is connected. Open Settings, AI providers")?) };
         // The sign-in may have become a pay-per-use account since it was connected.
         if s.provider == "claude_code" && !s.paid_extra {
             let v = crate::claude::sign_in();
             if v["loggedIn"] == true && !crate::claude::on_a_plan(&v) { bail!("Claude Code is signed in to an account that is billed by use, not to a plan. Connect your plan again in Settings, AI providers"); }
         }
         let openai = agent::is_openai(&s.provider);
-        let launch = agent::Launch { system: agent::system_prompt(&s.instructions), model: if openai { &s.openai_model } else { &s.model }, api_key, pipe: &self.endpoint.pipe, token: &self.endpoint.token, data: &self.hooks.data };
-        let on = move |e| if let Some(rt) = weak.upgrade() { rt.on_agent(e, generation) };
-        let started: Arc<dyn Agent> = if openai { crate::codex::Session::start(launch, s.provider == "chatgpt", on)? } else if s.provider == "direct" {
+        let launch = agent::Launch { system: if tools { agent::system_prompt(&s.instructions) } else { agent::CHECK_PROMPT.into() }, model: if openai { &s.openai_model } else if tools { &s.model } else { agent::CHECK_MODEL }, api_key, tools, pipe: &self.endpoint.pipe, token: &self.endpoint.token, data: &self.hooks.data };
+        Ok(if openai { crate::codex::Session::start(launch, s.provider == "chatgpt", on)? } else if s.provider == "direct" {
             let weak = Arc::downgrade(self);
             crate::anthropic::Session::start(launch, crate::anthropic::URL, Arc::new(move |name, args| crate::mcp::call(&weak.upgrade().context("Skyfall is closing")?, name, args)), on)?
-        } else { crate::claude::Session::start(launch, on)? };
-        { let mut i = lock(&self.inner); i.session_gen = generation; i.session_cost = 0.0; i.seen = 0; i.shot = None; }
-        *slot = Some(started.clone());
-        Ok(started)
+        } else { crate::claude::Session::start(launch, on)? })
     }
 
     pub fn ask_ai(self: &Arc<Self>, text: &str) {
@@ -1300,6 +1420,8 @@ impl Runtime {
         // The same request fails again, and then visibly, once the words are final.
         if guess && sent.is_err() { self.drop_guess(); lock(&self.inner).turn = None; return; }
         if let Err(e) = sent { self.fail(&format!("{e:#}")); }
+        // Only this mode acts.
+        else if self.settings().mode == Mode::Execute { self.prepare_checker(); }
     }
 
     fn frame(self: &Arc<Self>, text: &str) -> String {
@@ -1409,20 +1531,10 @@ impl Runtime {
                 }
             }
             Event::Waiting(why) => if lock(&self.inner).turn.as_ref().is_some_and(|t| !t.permit.cancelled()) { self.say("notice", &why); },
-            Event::Usage(u) => {
-                let s = self.settings();
-                let stop = u.paid && !s.paid_extra && agent::is_plan(&s.provider) && lock(&self.inner).turn.is_some();
-                let why = stop.then(|| spent_text(self.who(), &u));
-                self.note_usage(&s.provider, u);
-                // Not from this thread: the session waits for it to read the reply.
-                if let Some(why) = why { let rt = self.clone(); std::thread::spawn(move || { rt.stop(); rt.say("notice", &why); }); }
-            }
+            Event::Usage(u) => self.used(u),
             Event::Cost(total) => {
-                let provider = self.settings().provider;
-                let mut i = lock(&self.inner);
-                let more = (total - i.session_cost).max(0.0);
-                i.session_cost = total;
-                if !agent::is_plan(&provider) { i.money.entry(provider).or_default().cost += more; }
+                let more = { let mut i = lock(&self.inner); (total - std::mem::replace(&mut i.session_cost, total)).max(0.0) };
+                self.count_cost(&self.settings().provider, more);
             }
             Event::Exited(err) => {
                 { let mut s = lock(&self.session); if s.as_ref().is_some_and(|s| !s.alive()) { *s = None; } }
@@ -1665,6 +1777,14 @@ impl Runtime {
         let shot = lock(&self.inner).shot;
         for (a, _) in actions.iter_mut().zip(placed).filter(|(_, p)| *p) { to_screen(a, shot)?; }
         self.set_state(TaskState::Executing);
+        // The second look at a later step begins while the first ones run, as one question about all of them. What the keyboard will be in by then is not known yet.
+        *lock(&self.look) = None;
+        if actions.len() > 1 && self.settings().second_look {
+            let (mode, perms) = self.rules();
+            let steps: Vec<String> = actions.iter().enumerate().filter(|(n, a)| (*n == 0 || !uses_front(a)) && !matches!(a, Action::Click { .. } | Action::Scroll { .. } | Action::Drag { .. }))
+                .filter_map(|(_, a)| { let t = self.target(a).ok()?; if judge(a, Origin::Agent, mode, &t, &perms) == Verdict::Allow { self.unexplained(a, &t) } else { None } }).collect();
+            if !steps.is_empty() { *lock(&self.look) = Some(self.look_at(steps)); }
+        }
         let mut results = vec![];
         for a in &actions {
             {
