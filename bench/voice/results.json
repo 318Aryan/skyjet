@@ -3006,29 +3006,88 @@
     }
   },
   "hindi": {
-    "engine": {
-      "peak_ram_mb": 1449.0,
+    "cloud": {
+      "cloud": {
+        "allowed": true,
+        "answers": 69,
+        "connected": true,
+        "dollars": 0.28699274999999996,
+        "fallbacks": 0,
+        "on": true,
+        "problem": null,
+        "seconds_sent": 147.688
+      },
+      "peak_ram_mb": 1464.0,
       "synthetic devanagari heldout": {
-        "clips": 60,
+        "answer_after_speech": {
+          "n": 27,
+          "p50": 868.0,
+          "p95": 1159.0
+        },
+        "clips": 35,
+        "commands_ignored": 0,
+        "gemini_answered": 34,
+        "interruptions": 0,
+        "non_commands_given_to_the_assistant": 4,
+        "nothing_heard": 0,
+        "right_command": 34,
+        "right_from_written_text": 31,
+        "right_or_recoverable": 34,
+        "seconds_per_second": 1.73,
+        "wer": 0.783,
+        "wrong_command_ran": 1
+      },
+      "synthetic hinglish heldout": {
+        "answer_after_speech": {
+          "n": 29,
+          "p50": 1023.0,
+          "p95": 1677.0
+        },
+        "clips": 35,
+        "commands_ignored": 0,
+        "gemini_answered": 35,
+        "interruptions": 0,
+        "non_commands_given_to_the_assistant": 2,
+        "nothing_heard": 0,
+        "right_command": 27,
+        "right_from_written_text": 28,
+        "right_or_recoverable": 27,
+        "seconds_per_second": 1.57,
+        "wrong_command_ran": 8
+      }
+    },
+    "engine": {
+      "peak_ram_mb": 1457.0,
+      "synthetic devanagari heldout": {
+        "answer_after_speech": {
+          "n": 35,
+          "p50": 811.0,
+          "p95": 816.0
+        },
+        "clips": 35,
         "interruptions": 0,
         "nothing_heard": 0,
-        "right_command": 43,
-        "right_from_written_text": 50,
-        "right_or_recoverable": 56,
-        "seconds_per_second": 2.05,
-        "wer": 0.226,
+        "right_command": 27,
+        "right_from_written_text": 31,
+        "right_or_recoverable": 33,
+        "seconds_per_second": 1.78,
+        "wer": 0.168,
         "wrong_command_ran": 0
       },
       "synthetic hinglish heldout": {
-        "clips": 65,
+        "answer_after_speech": {
+          "n": 35,
+          "p50": 812.0,
+          "p95": 872.0
+        },
+        "clips": 35,
         "interruptions": 0,
         "nothing_heard": 0,
-        "right_command": 17,
-        "right_from_written_text": 49,
-        "right_or_recoverable": 33,
-        "seconds_per_second": 1.79,
-        "wrong_command_ran": 2,
-        "voices": "Ravi only"
+        "right_command": 14,
+        "right_from_written_text": 28,
+        "right_or_recoverable": 23,
+        "seconds_per_second": 1.57,
+        "wrong_command_ran": 1
       },
       "synthetic stop heldout": {
         "clips": 36,
@@ -3137,15 +3196,7 @@
       }
     },
     "qwen3-asr-0.6B-int8": {
-      "synthetic stop heldout": {
-        "clips": 36,
-        "nothing_heard": 0,
-        "right_command": 9,
-        "right_from_written_text": 30,
-        "right_or_recoverable": 13,
-        "seconds_per_second": 0.63,
-        "wrong_command_ran": 1
-      },
+      "decision": "worse than the model in use on every set",
       "synthetic devanagari heldout": {
         "clips": 60,
         "nothing_heard": 0,
@@ -3165,7 +3216,15 @@
         "seconds_per_second": 0.56,
         "wrong_command_ran": 2
       },
-      "decision": "worse than the model in use on every set"
+      "synthetic stop heldout": {
+        "clips": 36,
+        "nothing_heard": 0,
+        "right_command": 9,
+        "right_from_written_text": 30,
+        "right_or_recoverable": 13,
+        "seconds_per_second": 0.63,
+        "wrong_command_ran": 1
+      }
     }
   },
   "hinglish_pipeline": {
@@ -3620,5 +3679,72 @@
     "false_interruptions": 0,
     "user_heard": 5,
     "user_talking_over_it": 12
+  },
+  "gemini_live": {
+    "_conditions": {
+      "power": {
+        "plugged_in": true
+      },
+      "clips": "70 random held-out clips (seed 1), synthetic voices: 47 commands, 23 sentences that are not commands"
+    },
+    "model": "gemini-4-live",
+    "rules": "measured before the wording of stop was changed; that was checked on 4 clips of the dev split only",
+    "commands_right": {
+      "hindi": {
+        "n": 23,
+        "gemini": 23,
+        "engine": 15,
+        "engine_right_or_recoverable": 21
+      },
+      "hinglish": {
+        "n": 24,
+        "gemini": 19,
+        "engine": 3,
+        "engine_right_or_recoverable": 12
+      }
+    },
+    "other_command_ran": {
+      "hindi": {
+        "gemini": 0,
+        "engine": 0
+      },
+      "hinglish": {
+        "gemini": 5,
+        "engine": 1
+      }
+    },
+    "acted_on_a_non_command": {
+      "hindi": {
+        "n": 12,
+        "gemini": 1,
+        "engine": 0
+      },
+      "hinglish": {
+        "n": 11,
+        "gemini": 3,
+        "engine": 0
+      }
+    },
+    "ms_after_speech": {
+      "hindi": {
+        "gemini_p50": 868,
+        "gemini_p95": 1159,
+        "engine_p50": 811,
+        "engine_p95": 816
+      },
+      "hinglish": {
+        "gemini_p50": 1023,
+        "gemini_p95": 1677,
+        "engine_p50": 812,
+        "engine_p95": 872
+      }
+    },
+    "dollars_at_paid_prices": {
+      "sample_of_70": 0.287,
+      "first_command_before": 0.0053,
+      "first_command_after": 0.0031,
+      "meeting_206_seconds_simulated_before": 1.6,
+      "meeting_206_seconds_simulated_after": 0.136
+    }
   }
 }

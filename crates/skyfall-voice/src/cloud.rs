@@ -13,6 +13,10 @@ pub const URL: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.gene
 const MODEL: &str = "models/gemini-4-live";
 /// Every turn is billed for the whole conversation so far, so a new one starts after this long without speech.
 const IDLE: Duration = Duration::from_secs(60);
+/// The first command of a conversation costs 0.0031 dollars. From this price on a new conversation is cheaper: at the next
+/// utterance, or already after this long without sound, so that nobody waits for it.
+const FULL: f64 = 0.0045;
+const LULL: Duration = Duration::from_secs(3);
 const SETUP: Duration = Duration::from_secs(5);
 /// After a failed connection the next utterances are not made to wait for another try.
 const REST: Duration = Duration::from_secs(15);
@@ -22,7 +26,7 @@ const POLL: Duration = Duration::from_millis(10);
 const GLANCE: Duration = Duration::from_millis(250);
 
 const RULES: &str = r#"You decide what a voice-controlled Windows computer does. A microphone hears a whole room; people speak English, Hindi or a mix. For every utterance call exactly one function, at once. Never speak.
-act: the person asks the computer, now, for simple things in its list. Put all of them in one call, in order. "stop", "ruko", "bas" is action stop.
+act: the person asks the computer, now, for simple things in its list. Put all of them in one call, in order. Only "stop", "ruko", "bas" said to you is action stop; stopping music is pause, and closing everything is ask.
 ask: the person asks the computer for anything else, including questions to it: "kitne baje hain", "write a mail to Rahul", "what is on my screen".
 ignore: everything else:
 - what somebody did or will do: "maine kal Spotify khola tha", "usne tab band kar diya", "did you close Chrome?", "tumne band kiya kya"
@@ -92,6 +96,8 @@ struct Line {
     tcp: TcpStream,
     /// The service asked us to leave.
     ending: bool,
+    /// The history has made it expensive.
+    full: bool,
 }
 /// The utterance that is being sent. `talking`: the service was told that somebody speaks. `asked`: an answer is due.
 struct Turn { utterance: u64, talking: bool, asked: bool, heard: String }
@@ -136,6 +142,11 @@ impl Worker {
                 Err(_) => return,
             }
             self.listen();
+            if used.elapsed() > LULL && self.line.as_ref().is_some_and(|l| l.full) && !self.busy() {
+                self.hang_up();
+                // If this fails, the next utterance tries again and says so.
+                if self.shared.usable() && let Ok(l) = self.connect() { self.line = Some(l); self.shared.status.lock().unwrap().connected = true }
+            }
             if used.elapsed() > IDLE || self.line.as_ref().is_some_and(|l| l.ending) && !self.busy() { self.hang_up() }
         }
     }
@@ -160,8 +171,8 @@ impl Worker {
         if self.skip == Some(u) { return Ok(()) }
         if !self.shared.usable() || self.refused { self.skip = Some(u); if self.busy() { self.turn = None; self.hang_up() } return Ok(()) }
         if self.turn.as_ref().is_none_or(|t| t.utterance != u) {
-            // The last one was broken off in the middle.
-            if self.turn.take().is_some_and(|t| t.talking) { self.hang_up() }
+            // The last one was broken off in the middle, or the history is long.
+            if self.turn.take().is_some_and(|t| t.talking) || self.line.as_ref().is_some_and(|l| l.full) { self.hang_up() }
             if self.line.is_none() {
                 if self.rest.is_some_and(|t| Instant::now() < t) { self.skip = Some(u); return Ok(()) }
                 self.line = Some(self.connect()?);
@@ -198,7 +209,7 @@ impl Worker {
         ws.send(Message::text(setup().to_string()))?;
         let start = Instant::now();
         while start.elapsed() < SETUP {
-            if read(&mut ws)?.is_some_and(|v| !v["setupComplete"].is_null()) { return Ok(Line { ws, tcp: same, ending: false }) }
+            if read(&mut ws)?.is_some_and(|v| !v["setupComplete"].is_null()) { return Ok(Line { ws, tcp: same, ending: false, full: false }) }
         }
         Err(other(&"the connection took too long"))
     }
@@ -215,7 +226,11 @@ impl Worker {
         }
     }
     fn hear(&mut self, v: &Value) {
-        if !v["usageMetadata"].is_null() { self.shared.status.lock().unwrap().dollars += dollars(&v["usageMetadata"]) }
+        if !v["usageMetadata"].is_null() {
+            let price = dollars(&v["usageMetadata"]);
+            self.shared.status.lock().unwrap().dollars += price;
+            if let Some(l) = &mut self.line { l.full |= price > FULL }
+        }
         if !v["goAway"].is_null() && let Some(l) = &mut self.line { l.ending = true }
         // Words come after the end of the speech they belong to; earlier ones are left over from the turn before.
         if let Some(w) = v["serverContent"]["inputTranscription"]["text"].as_str() && let Some(t) = self.turn.as_mut().filter(|t| !t.talking) {
@@ -223,8 +238,9 @@ impl Worker {
             (self.tell)(t.utterance, News::Heard(t.heard.trim().to_owned()));
         }
         if let Some(calls) = v["toolCall"]["functionCalls"].as_array() {
-            // Without an answer the service repeats all earlier calls together with the next one.
-            let done: Vec<Value> = calls.iter().map(|c| json!({ "id": c["id"], "name": c["name"], "response": { "result": "done" } })).collect();
+            // Without an answer the service repeats all earlier calls together with the next one. SILENT: otherwise it thinks about
+            // the answer too, which doubles the price.
+            let done: Vec<Value> = calls.iter().map(|c| json!({ "id": c["id"], "name": c["name"], "response": { "result": "done" }, "scheduling": "SILENT" })).collect();
             if let Err(f) = self.put(&json!({ "toolResponse": { "functionResponses": done } })) { return self.fail(f) }
             if let Some(c) = calls.first() { self.answer(wants(c)) }
         } else if v["serverContent"]["turnComplete"] == true && v["serverContent"]["interrupted"] != true { self.answer(News::Wants(vec![], None)) }
@@ -479,6 +495,23 @@ mod tests {
         thread::sleep(Duration::from_millis(600));
         speak(&c, 2);
         assert_eq!((next(&news), c.status().problem), ((2, done("next", "")), None));
+    }
+    #[test]
+    fn an_expensive_conversation_is_replaced_before_the_next_utterance() {
+        let s = server(|ws, n| { act(ws, "next", ""); say(ws, json!({ "serverContent": { "turnComplete": true }, "usageMetadata": { "promptTokenCount": if n == 2 { 7_000 } else { 3_000 } } })); true });
+        let (c, news, _) = client(&s.url);
+        let keys = |s: &Server| s.seen.try_iter().filter(|v| !v["key"].is_null()).count();
+        for u in 1..=2 { speak(&c, u); next(&news); thread::sleep(Duration::from_millis(400)) }
+        assert_eq!(keys(&s), 1);
+        speak(&c, 3);
+        assert_eq!(next(&news), (3, done("next", "")));
+        assert_eq!(keys(&s), 1, "a new one for the next utterance");
+        thread::sleep(Duration::from_millis(400));
+        speak(&c, 4);
+        next(&news);
+        thread::sleep(LULL + Duration::from_millis(900));
+        assert!(keys(&s) == 1 && c.status().connected, "and in advance when it is quiet");
+        assert!((c.status().dollars - 0.015).abs() < 1e-9);
     }
     #[test]
     fn nothing_more_is_sent_once_it_is_forbidden() {

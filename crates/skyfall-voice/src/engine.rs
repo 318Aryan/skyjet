@@ -77,8 +77,11 @@ const CLOUD_WAIT: Duration = Duration::from_millis(1_200);
 const CLOUD_CONFIDENCE: f32 = 0.95;
 /// Audio goes to the cloud in pieces of this size.
 const CLOUD_PIECE: usize = 16 * 100;
-/// Frames of quiet (a quarter second) after which the cloud is asked what is wanted. Someone who only paused is asked about again.
+/// Frames of quiet (a quarter second) after which the cloud is asked what is wanted. Someone who only paused is asked about once
+/// more, at the end of the turn: every question costs, and people who talk to each other pause all the time.
 const CLOUD_PAUSE: usize = 8;
+/// After this many answers in a row that nothing is wanted, people are talking to each other: only the end of a turn is asked about.
+const CLOUD_TALK: usize = 2;
 
 type Emit = Arc<dyn Fn(VoiceEvent) + Send + Sync>;
 
@@ -277,7 +280,7 @@ struct Pipeline {
     /// Samples of `heard` that went to the cloud, and whether it may have them (the voice was checked).
     clouded: usize, ours: bool,
     /// It was asked about all of them, it owes the answer, and its words so far.
-    asked: bool, owed: bool, words: Option<String>, /** It said that something is wanted. */ wanted: bool, waiting: Option<Waiting>, second: mpsc::Sender<Second>,
+    asked: bool, owed: bool, words: Option<String>, /** It said that something is wanted. */ wanted: bool, /** No question before the end of the turn any more. */ hold: bool, /** Answers in a row that nothing is wanted. */ ignored: usize, waiting: Option<Waiting>, second: mpsc::Sender<Second>,
     vad: VoiceActivityDetector, model: Offline,
     /// Loaded when a voice has to be checked or learned, which most people never ask for.
     speaker: OnceLock<Speaker>,
@@ -319,7 +322,7 @@ impl Pipeline {
         let (sh, em) = (shared.clone(), emit.clone());
         thread::Builder::new().name("voice-second".into()).spawn(move || second_opinion(&sh, &em, &jobs))?;
         let _ = second.send(second_model(&cfg));
-        let me = Self { shared, emit, cloud, clouded: 0, ours: false, asked: false, owed: false, words: None, wanted: false, waiting: None, second, vad, model, speaker: OnceLock::new(), hotwords: String::new(), vocabulary: vec![], busy: false, pending: vec![], clock: 0, floor: 0.002, loud: 0.0,
+        let me = Self { shared, emit, cloud, clouded: 0, ours: false, asked: false, owed: false, words: None, wanted: false, hold: false, ignored: 0, waiting: None, second, vad, model, speaker: OnceLock::new(), hotwords: String::new(), vocabulary: vec![], busy: false, pending: vec![], clock: 0, floor: 0.002, loud: 0.0,
             recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, confirmed: false, next_look: 0, doubt: false, unsure: 0, sent: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, enrolling: None };
         // Needed at once: a broken file should show now, not as commands that nobody accepts.
         if cfg.verify_speaker && me.shared.profile.read().unwrap().is_some() { let _ = me.speaker.set(Speaker::load(&Path::new(&cfg.model_dir).join("speaker.onnx"))?); }
@@ -429,7 +432,7 @@ impl Pipeline {
                 self.heard = self.recent.iter().copied().collect();
                 self.playback = echo::follows(&self.mic, &self.speakers) > PLAYBACK;
                 (self.clouded, self.ours) = (0, !self.checks_voice());
-                (self.asked, self.owed, self.words, self.wanted) = (false, false, None, false);
+                (self.asked, self.owed, self.words, self.wanted, self.hold) = (false, false, None, false, self.ignored >= CLOUD_TALK);
                 self.mic.drain(..self.mic.len().saturating_sub(PRE_ROLL / FRAME));
                 (self.fixed, self.reading) = (Fixed::default(), vec![]);
                 (self.seen, self.good) = (None, None);
@@ -463,7 +466,7 @@ impl Pipeline {
         if self.turn.active() {
             // Going on after a pause: the silence between is left out.
             if self.asked && voice && self.hush == 0 { self.asked = false; self.clouded = self.clouded.max(self.heard.len().saturating_sub(PRE_ROLL)) }
-            if !self.asked { self.share(CLOUD_PIECE); if self.hush >= CLOUD_PAUSE { self.ask_cloud() } }
+            if !self.asked { self.share(CLOUD_PIECE); if self.hush >= CLOUD_PAUSE && !self.hold { self.hold = true; self.ask_cloud() } }
         }
         self.voice = voice;
     }
@@ -503,6 +506,7 @@ impl Pipeline {
                 if new { self.interrupt(spoken) }
                 (self.emit)(VoiceEvent::Request { utterance: u, actions, ask, heard: self.words.clone().unwrap_or_default(), since_speech_end_ms: since });
                 self.wanted |= !nothing;
+                self.ignored = if nothing { self.ignored + 1 } else { 0 };
             }
         }
         self.owed = false;

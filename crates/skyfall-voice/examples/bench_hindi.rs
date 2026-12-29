@@ -63,6 +63,8 @@ enum Model { Live(Streaming), Whole(Offline), Qwen(OfflineRecognizer), Engine(Vo
 static INTERRUPTED: AtomicUsize = AtomicUsize::new(0);
 /// What Gemini wanted for one clip: all quick actions, or a request for the assistant, and how long after the voice.
 type Wanted = Option<(Vec<Wish>, Option<String>, f32)>;
+/// The words, how sure, and how long after the voice they came first.
+type Said = (String, f32, f32);
 /// Does it match a label of commands.tsv? As generous as the app: an app and its website are the same place.
 fn fits(want: &str, w: &Wish) -> bool {
     let t = w.target.to_lowercase();
@@ -85,12 +87,12 @@ fn fits(want: &str, w: &Wish) -> bool {
 fn as_wanted(want: &str, w: &[Wish]) -> bool { want.split('|').any(|one| { let parts: Vec<&str> = one.split('+').collect(); if one.contains("+app:") || one.contains("+vol:") || one.contains("+close:") { parts.len() == w.len() && parts.iter().zip(w).all(|(p, w)| fits(p, w)) } else { w.len() == 1 && fits(one, &w[0]) } }) }
 
 /// What the app would work with: the first model's words if they are a command, otherwise the second opinion.
-fn engine(v: &VoiceEngine, events: &Receiver<VoiceEvent>, x: &[f32], good: &dyn Fn(&str) -> bool) -> (String, f32, Wanted) {
+fn engine(v: &VoiceEngine, events: &Receiver<VoiceEvent>, x: &[f32], good: &dyn Fn(&str) -> bool) -> (Said, Wanted) {
     while events.try_recv().is_ok() {}
     v.feed(x, None, true);
     v.feed(&[0.0; 24000], None, true);
     let (mut said, mut open): (Vec<(u64, String, f32)>, _) = (vec![], false);
-    let mut wanted: Wanted = None;
+    let (mut wanted, mut late): (Wanted, _) = (None, 0.0);
     while let Ok(e) = events.recv_timeout(Duration::from_millis(if open { 6000 } else { 300 })) {
         match e {
             VoiceEvent::SpeechStart { .. } => open = true,
@@ -100,14 +102,15 @@ fn engine(v: &VoiceEngine, events: &Receiver<VoiceEvent>, x: &[f32], good: &dyn 
                 Some(w) => { w.0.extend(actions); w.1 = w.1.take().or(ask) }
             },
             VoiceEvent::Interruption { .. } => { INTERRUPTED.fetch_add(1, Relaxed); }
-            VoiceEvent::Final { utterance, text, confidence, secondary, .. } => {
+            VoiceEvent::Final { utterance, text, confidence, secondary, since_speech_end_ms, .. } => {
+                if said.is_empty() { late = since_speech_end_ms }
                 open = !secondary && confidence < UNCERTAIN;
                 match said.last_mut() { Some((u, t, c)) if *u == utterance => if !good(t) { (*t, *c) = (text, confidence) }, _ => said.push((utterance, text, confidence)) }
             }
             _ => {}
         }
     }
-    (said.iter().map(|s| s.1.as_str()).collect::<Vec<_>>().join(" "), said.first().map_or(0.0, |s| s.2), wanted)
+    ((said.iter().map(|s| s.1.as_str()).collect::<Vec<_>>().join(" "), said.first().map_or(0.0, |s| s.2), late), wanted)
 }
 
 fn main() -> Result<()> {
@@ -133,21 +136,21 @@ fn main() -> Result<()> {
         Model::Engine(v, rx)
     } else if dir.join("conv_frontend.onnx").is_file() { Model::Qwen(qwen(dir)?) } else { Streaming::load(dir, 2).map(Model::Live).ok().filter(|_| lang != "-").map_or_else(|| Offline::load(dir, 2, "hi", false).map(Model::Whole), Ok)? };
     let tail = std::env::var("TAIL").map_or(Ok(0.3), |v| v.parse::<f32>())?;
-    let hear = |file: &Path| -> Result<(String, f32, f64, f64, Wanted)> {
+    let hear = |file: &Path| -> Result<(Said, f64, f64, Wanted)> {
         let x = [&[0.0; 4800][..], &read_wav(file)?, &vec![0.0; (tail * 16e3) as usize]].concat();
         if cloud && let Model::Engine(v, _) = &model && v.cloud_status().dollars + TURN > most {
             if !spent.replace(true) { println!("stopped: {most} dollars would be passed") }
             return Ok(Default::default());
         }
-        let mut wanted = None;
+        let (mut wanted, mut late) = (None, 0.0);
         let t = Instant::now();
         let h = match &model {
             Model::Live(m) => { let mut s = m.stream("", Some(lang)); let x = if std::env::var_os("TWICE").is_some() && x.len() < 16000 * 2 { [&x[..], &x[..]].concat() } else { x.clone() }; x.chunks(8000).for_each(|c| { s.accept(c); }); s.finish() }
             Model::Whole(m) => m.decode(&x, ""),
             Model::Qwen(m) => { let s = m.create_stream(); s.accept_waveform(RATE, &x); m.decode(&s); Hypothesis { text: s.get_result().map(|r| r.text).unwrap_or_default(), confidence: 1.0 } }
-            Model::Engine(v, rx) => { let (text, confidence, w) = engine(v, rx, &x, &|t| common::acts(&common::signature(&common::say(&brain, t)))); wanted = w; Hypothesis { text, confidence } }
+            Model::Engine(v, rx) => { let ((text, confidence, ms), w) = engine(v, rx, &x, &|t| common::acts(&common::signature(&common::say(&brain, t)))); (wanted, late) = (w, ms); Hypothesis { text, confidence } }
         };
-        Ok((h.text, h.confidence, t.elapsed().as_secs_f64(), x.len() as f64 / 16e3, wanted))
+        Ok(((h.text, h.confidence, late), t.elapsed().as_secs_f64(), x.len() as f64 / 16e3, wanted))
     };
     let show = a.len() > 3;
     let count: usize = a.get(2).map_or(Ok(60), |v| v.parse())?;
@@ -173,7 +176,7 @@ fn main() -> Result<()> {
                 for (i, (text, want)) in text.lines().zip(want.lines()).enumerate() {
                     let judge = |said: &str| { let got = common::signature(&common::say(&brain, said)).replace(":chrome", ":fg"); (want.replace(":chrome", ":fg").split('|').any(|w| w == got || w == "-" && !common::acts(&got)), common::acts(&got), got) };
                     if spent.get() { break }
-                    let (heard, p, t, s, wanted) = hear(&audio.join(format!("{kind}_{split}_{v}_{i}.wav")))?;
+                    let ((heard, p, late), t, s, wanted) = hear(&audio.join(format!("{kind}_{split}_{v}_{i}.wav")))?;
                     if spent.get() { break }
                     let (mut ok, mut acts, mut got) = judge(&heard);
                     if let Some((actions, ask, delay)) = &wanted {
@@ -186,6 +189,7 @@ fn main() -> Result<()> {
                         if want == "-" { if ask.is_some() { asked_for_nothing += 1 } }
                         else if !ok && !acts && ask.is_none() { ignored += 1 }
                     }
+                    if wanted.is_none() && late > 0.0 { delays.push(f64::from(late)) }
                     n += 1; right += ok as usize; wrong += (!ok && acts) as usize; ideal += judge(text).0 as usize; took += t; length += s;
                     let saved = !ok && !acts && match &wanted { Some((_, ask, _)) => ask.as_ref().is_some_and(|a| recoverable(text, a) || recoverable(text, &heard)), None => recoverable(text, &heard) };
                     still += saved as usize; silent += heard.trim().is_empty() as usize;
@@ -196,7 +200,9 @@ fn main() -> Result<()> {
                 }
             }
             let mut v = json!({ "clips": n, "right_command": right, "right_or_recoverable": right + still, "nothing_heard": silent, "wrong_command_ran": wrong, "right_from_written_text": ideal, "seconds_per_second": (took / length * 100.0).round() / 100.0 });
-            if cloud { let d = summarize("ms", delays); v["gemini_answered"] = json!(reacted); v["commands_ignored"] = json!(ignored); v["non_commands_given_to_the_assistant"] = json!(asked_for_nothing); v["answer_after_speech"] = json!({ "n": d.count, "p50": d.p50_ms.round(), "p95": d.p95_ms.round() }) }
+            let d = summarize("ms", delays);
+            if matches!(model, Model::Engine(..)) { v["answer_after_speech"] = json!({ "n": d.count, "p50": d.p50_ms.round(), "p95": d.p95_ms.round() }) }
+            if cloud { v["gemini_answered"] = json!(reacted); v["commands_ignored"] = json!(ignored); v["non_commands_given_to_the_assistant"] = json!(asked_for_nothing) }
             // Hinglish may come back in either script, so words cannot be compared there.
             if kind == "devanagari" { v["wer"] = json!((e as f64 / total as f64 * 1000.0).round() / 1000.0) }
             if matches!(model, Model::Engine(..)) { v["interruptions"] = json!(INTERRUPTED.swap(0, Relaxed)) }
@@ -208,7 +214,7 @@ fn main() -> Result<()> {
     let rows = std::fs::read_to_string(audio.join("fleurs.tsv"))?;
     let rows: Vec<Vec<&str>> = rows.lines().map(|l| l.split('\t').collect()).collect();
     for r in rows.iter().step_by((rows.len() / count.max(1)).max(1)).take(count) {
-        let (heard, ..) = hear(&audio.join("fleurs").join(r[1]))?;
+        let ((heard, ..), ..) = hear(&audio.join("fleurs").join(r[1]))?;
         if spent.get() { break }
         let (want, h) = (words(r[3]), words(&heard));
         n += 1; total += want.len(); e += strsim::generic_levenshtein(&want, &h);
