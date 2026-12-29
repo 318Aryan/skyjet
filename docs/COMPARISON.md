@@ -21,12 +21,12 @@ The two were **not** measured side by side. What is said about Skydive comes fro
 | Follow-ups without repeating the context | Tested | |
 | Move a calendar event | Not tested | |
 | Read something held up to the camera | Missing | Skyfall does not use the camera |
-| Draw over a map or picture | Missing | Only boxes, arrows, labels and notes |
+| Draw over a map or picture | Parts tested | Lines, routes, shapes and labels; not yet tried with the AI |
 | Attach a screenshot to an email | Not tested | |
 | React to a finger snap | Missing | |
 | "Where do I turn this on?" points at the control | Tested | 5 of 5 in each of the last two runs, 2.0–4.3 s |
 | "Can you turn it on for me?" | Tested | 1.2 s |
-| Notes that stay on screen | Parts tested | They go after 45 s or when the window changes |
+| Notes that stay on screen | Parts tested | They go after two minutes or when the window changes |
 | Asks before sending | Tested | Waits for your yes. It never sends by itself after a delay |
 | Asks before permanent deletion | Parts tested | Always asks |
 | Yields when you move the mouse | Tested | Under 0.5 ms to let go, then goes on by itself |

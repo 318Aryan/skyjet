@@ -23,7 +23,7 @@ const FIRST_LOOK: usize = 8_000;
 const NEXT_LOOKS: usize = 12_000;
 const HANDS_OFF: Duration = Duration::from_secs(1);
 /// Marks that show the user something go away after this long.
-const POINT: Duration = Duration::from_secs(45);
+const POINT: Duration = Duration::from_secs(120);
 const MAX_MARKS: usize = 40;
 const MAX_POINTS: usize = 100;
 /// Browsers describe the new place about 0.6 s after scrolling. Nothing new by the end of the second wait means that nothing moved.
