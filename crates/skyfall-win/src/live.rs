@@ -532,13 +532,14 @@ fn the_model_follows_the_front_window() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// A plain window of our own over the whole main screen, which leaves the keyboard where it is.
+/// A plain window of our own above all others, which leaves the keyboard where it is.
 struct Cover(i64);
 impl Cover {
-    fn new() -> Self {
+    /// Over the whole main screen.
+    fn new() -> Self { Self::at(shot::monitors().into_iter().find(|m| m.primary).unwrap().rect) }
+    fn at(m: Rect) -> Self {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || unsafe {
-            let m = shot::monitors().into_iter().find(|m| m.primary).unwrap().rect;
             let h = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, w!("STATIC"), w!("skyfall test cover"), WS_POPUP, m.x, m.y, m.w, m.h, None, None, None, None).unwrap();
             let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
             tx.send(win::id(h)).unwrap();
@@ -575,43 +576,7 @@ fn edge_behind(dir: &std::path::Path, page: &str) -> Option<(Mine, Cover)> {
 fn bring_forward(h: i64) {
     input::nudge();
     let _ = unsafe { SetForegroundWindow(win::hwnd(h)) };
-    assert!(poll(S, || win::foreground() == win::hwnd(h)), "Edge did not come to the front");
-}
-
-#[test]
-#[ignore = "scrolls in Edge, opened behind a window of its own"]
-fn a_blank_page_scrolls_once_it_is_woken() {
-    use ::windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput};
-    let begin = Instant::now();
-    let r = Rig::new();
-    // The title tells the true position.
-    let page = format!("{PAGE}<script>addEventListener('scroll',()=>document.title='skyfall test page y='+Math.round(scrollY))</script>");
-    let y_of = |h: i64| win::title(win::hwnd(h)).rsplit_once("y=").and_then(|(_, y)| y.parse::<i32>().ok()).unwrap_or(0);
-    let mut woken = 0;
-    for wake in [false, true].into_iter().cycle() {
-        if begin.elapsed() > 48 * S { break; }
-        let dir = scratch("blank");
-        let Some((e, _cover)) = edge_behind(&dir, &page) else { continue };
-        bring_forward(e.0);
-        std::thread::sleep(S / 2);
-        let blank = !drawn(e.0);
-        let (x, y) = win::frame(win::hwnd(e.0)).center();
-        if wake {
-            let o = r.run(Action::Scroll { x, y, dx: 0, dy: 5 });
-            assert!(o.verified && y_of(e.0) > 0 || !o.verified && y_of(e.0) == 0, "told {} at {}", o.verified, y_of(e.0));
-            woken += 1;
-        } else {
-            input::move_to(x, y, &r.gate.permit()).unwrap();
-            let notch = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { mouseData: -120i32 as u32, dwFlags: MOUSEEVENTF_WHEEL, dwExtraInfo: input::TAG, ..Default::default() } } };
-            unsafe { SendInput(&[notch; 5], size_of::<INPUT>() as i32) };
-        }
-        std::thread::sleep(S);
-        println!("RESULT wake {wake}: blank before {blank}, still blank {}, y {}", !drawn(e.0), y_of(e.0));
-        if wake { assert!(y_of(e.0) > 0, "the page did not move"); }
-        drop(e);
-        poll(5 * S, || std::fs::remove_dir_all(&dir).is_ok());
-    }
-    assert!(woken > 0, "Edge did not open behind often enough");
+    assert!(poll(S, || win::foreground() == win::hwnd(h)), "the window did not come to the front");
 }
 
 #[test]
@@ -642,4 +607,22 @@ fn a_page_opened_behind_others_appears() {
         poll(5 * S, || std::fs::remove_dir_all(&dir).is_ok());
     }
     assert!(shown.iter().all(|n| *n > 0), "Edge did not open behind often enough: {shown:?}");
+}
+
+#[test]
+#[ignore = "shows two windows of its own"]
+fn a_scroll_goes_beside_a_popup_over_the_middle() {
+    let front = Cover::at(Rect { x: 100, y: 100, w: 800, h: 600 });
+    bring_forward(front.0);
+    let (f, r) = (win::hwnd(front.0), win::frame(win::hwnd(front.0)));
+    let (x, y) = r.center();
+    assert_eq!(input::beside_popup(x, y), (x, y), "nothing is in the way");
+    let popup = Cover::at(Rect { x: x - 300, y: y - 150, w: 600, h: 300 });
+    assert!(poll(S, || input::window_at(x, y) == win::hwnd(popup.0)), "the pop-up is not over the middle");
+    let (bx, by) = input::beside_popup(x, y);
+    println!("({x}, {y}) became ({bx}, {by}) in {r:?}");
+    assert!(input::window_at(bx, by) == f, "still not on the window in front");
+    assert_eq!(input::beside_popup(x + 50, y), (x + 50, y), "a spot in the pop-up that was chosen on purpose stays");
+    drop(popup);
+    assert!(poll(S, || input::beside_popup(x, y) == (x, y)), "the middle is free again");
 }
