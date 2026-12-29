@@ -26,6 +26,8 @@ const HANDS_OFF: Duration = Duration::from_secs(1);
 const POINT: Duration = Duration::from_secs(45);
 /// Browsers describe the new place about 0.6 s after scrolling. Nothing new by the end of the second wait means that nothing moved.
 const GLIDE: (Duration, Duration, Duration) = (Duration::from_millis(500), Duration::from_millis(700), Duration::from_millis(250));
+/// An app needs about this long to draw what a click did.
+const PAINT: Duration = Duration::from_millis(150);
 /// How long the AI points at something before it acts, in careful pace.
 const CAREFUL: Duration = Duration::from_millis(900);
 /// How long the offer to send must have been visible, and the keyboard quiet, before Tab counts.
@@ -65,8 +67,8 @@ pub trait Voice: Send + Sync {
     /// Seconds sent since the engine started, and what is wrong.
     fn cloud_use(&self) -> (f64, Option<String>) { (0.0, None) }
 }
-/// OpenAI's price for live transcription in December 2026, per second.
-const LISTENING_PRICE: f64 = 0.017 / 60.0;
+/// ElevenLabs' price for Scribe v3 Live in December 2026, per second.
+const LISTENING_PRICE: f64 = 0.22 / 3600.0;
 
 /// Takes a provider id.
 type KeyLookup = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -460,7 +462,7 @@ impl Runtime {
             (i.overheard < OVERHEARD || i.attentive.is_some_and(|t| Instant::now() < t), announce)
         };
         v.allow_cloud(!over && for_us);
-        if announce { self.say("notice", &format!("Listening with OpenAI reached today's limit of ${:.2}. Speech stays on this PC until tomorrow.", s.cloud_limit)); }
+        if announce { self.say("notice", &format!("Listening with ElevenLabs reached today's limit of ${:.2}. Speech stays on this PC until tomorrow.", s.cloud_limit)); }
     }
     pub fn listening_status(&self) -> Value {
         json!({"key": (self.hooks.api_key)(crate::providers::LISTENING).is_some(), "used": self.store.listened_today(0.0).unwrap_or(0.0) * LISTENING_PRICE, "problem": self.voice().and_then(|v| v.cloud_use().1)})
@@ -1502,7 +1504,17 @@ impl Runtime {
         }
         let more = scrolled && lock(&self.inner).elements.as_ref().is_some_and(|(_, els)| els.iter().any(|e| e.role == "document" && e.value.as_ref().is_some_and(|v| v.ends_with(skyfall_core::MORE_BELOW))));
         let more = if more { "The page still continues below.\n" } else if scrolled && news.is_empty() { "Nothing new came into view.\n" } else { "" };
-        Ok(vec![json!({"type": "text", "text": format!("{results}\n{more}{news}").trim_end()})])
+        let mut answer = vec![json!({"type": "text", "text": format!("{results}\n{more}{news}").trim_end()})];
+        // Whoever clicks by position works from pictures (a drawing, a map), so the next picture comes along instead of costing another step.
+        if actions.iter().any(|a| matches!(a, Action::Click { .. } | Action::Drag { .. })) && self.settings().screen_capture && skipped == 0 {
+            std::thread::sleep(PAINT);
+            match self.tool_inner("screenshot", json!({}), permit) {
+                Ok(picture) => answer.extend(picture),
+                Err(e) if e.is::<Halt>() => return Err(e),
+                Err(e) => tracing::debug!("no picture after a click: {e:#}"),
+            }
+        }
+        Ok(answer)
     }
 }
 

@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 
 /// Records what would have happened to the computer.
 #[derive(Default)]
-struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String> }
+struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool }
 
 impl Desktop for Fake {
     fn context(&self) -> DesktopContext { DesktopContext { windows: lock(&self.windows).clone() } }
@@ -19,7 +19,10 @@ impl Desktop for Fake {
     fn focused_element(&self) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
     fn selected_text(&self) -> Result<Option<String>> { Ok(None) }
     fn monitors(&self) -> Vec<Monitor> { vec![] }
-    fn screenshot(&self, _: ShotTarget, _: u32, _: &[String]) -> Result<Screenshot> { bail!("no screen") }
+    fn screenshot(&self, _: ShotTarget, _: u32, _: &[String]) -> Result<Screenshot> {
+        anyhow::ensure!(self.camera.load(SeqCst), "no screen");
+        Ok(Screenshot { jpeg: vec![1], origin: (0, 0), scale: 1.0, width: 1000, height: 1000 })
+    }
     fn release_inputs(&self) { self.released.fetch_add(1, SeqCst); }
     /// Version 1 is `screen` as it was; every step adds a control.
     fn changes(&self, since: u64, private: &[String], _: Duration) -> Result<Changes> {
@@ -973,12 +976,12 @@ fn paid_listening_stops_at_the_limit_and_for_talk_that_is_not_ours() {
     r.rt.mind_listening();
     assert_eq!(allowed(), Some(false), "a television is not worth paying for");
     r.rt.attend();
-    *lock(&v.sent) = 400.0;
+    *lock(&v.sent) = 1800.0;
     r.rt.mind_listening();
-    assert_eq!(allowed(), Some(false), "400 seconds cost more than 10 cents");
+    assert_eq!(allowed(), Some(false), "half an hour costs more than 10 cents");
     r.rt.mind_listening();
     assert_eq!(lock(&r.rt.inner).messages.iter().filter(|m| m.text.contains("today's limit")).count(), 1);
-    assert!((r.rt.listening_status()["used"].as_f64().unwrap() - 0.1133).abs() < 0.001, "counted once");
+    assert!((r.rt.listening_status()["used"].as_f64().unwrap() - 0.11).abs() < 0.001, "counted once");
     r.rt.save_settings(Settings { cloud_limit: 1.0, ..r.rt.settings() }).unwrap();
     r.rt.mind_listening();
     assert_eq!(allowed(), Some(true));
@@ -1024,6 +1027,18 @@ fn careful_pace_points_first_and_colours_are_from_the_list() {
         assert_eq!(last.as_deref(), want);
     }
     assert!(crate::agent::system_prompt(" ").ends_with("do the task.") && crate::agent::system_prompt("Write casually").ends_with("Write casually"));
+}
+#[test]
+fn a_click_by_position_brings_the_next_picture_along() {
+    let r = rig();
+    r.turn();
+    r.fake.camera.store(true, SeqCst);
+    *lock(&r.fake.element) = button("Next");
+    let kinds = |v: Vec<Value>| v.iter().map(|x| x["type"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    assert_eq!(kinds(r.act(json!({"kind": "click", "x": 5, "y": 7})).join().unwrap().unwrap()), ["text", "image", "text"]);
+    assert_eq!(kinds(r.act(json!({"kind": "hotkey", "keys": ["down"]})).join().unwrap().unwrap()), ["text"]);
+    r.rt.save_settings(Settings { screen_capture: false, ..r.rt.settings() }).unwrap();
+    assert_eq!(kinds(r.act(json!({"kind": "click", "x": 5, "y": 7})).join().unwrap().unwrap()), ["text"], "capture is off");
 }
 #[test]
 fn the_ai_shows_where_it_acts() {

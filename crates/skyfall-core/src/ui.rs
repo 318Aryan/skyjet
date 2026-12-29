@@ -68,7 +68,7 @@ pub struct Settings {
     pub instructions: String,
     /// `fast`, or `careful`: the AI shows where it is going a moment before it acts.
     pub pace: String,
-    /// Speech goes to OpenAI to be written down, with the user's own key. Off unless they switch it on.
+    /// Speech goes to ElevenLabs to be written down, with the user's own key. Off unless they switch it on.
     pub cloud_listening: bool,
     /// Dollars a day it may cost; after that speech stays on this PC.
     pub cloud_limit: f64,

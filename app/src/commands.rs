@@ -147,6 +147,7 @@ pub fn open_page(page: String) -> R<()> {
         "claude_keys" => "https://platform.claude.com/settings/keys",
         "claude_install" => "https://code.claude.com/docs/en/setup",
         "claude_terms" => "https://code.claude.com/docs/en/legal-and-compliance",
+        "elevenlabs_keys" => "https://elevenlabs.io/app/settings/api-keys",
         "openai_keys" => "https://platform.openai.com/api-keys",
         "openai_install" => "https://learn.chatgpt.com/docs/codex/cli",
         "openai_terms" => "https://learn.chatgpt.com/docs/app-server",

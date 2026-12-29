@@ -222,16 +222,16 @@ function CloudListening({ settings, save, run }: Props) {
   return (
     <section>
       <h2>Better listening for Hindi and Hinglish</h2>
-      <p className="hint">OpenAI writes down what you say; your chosen AI still does the work. While this is on, <strong>your voice is sent to OpenAI</strong> whenever Skyfall hears speech. It costs about $0.017 per minute of speech, billed by OpenAI to your own key, separately from any Claude or ChatGPT plan.</p>
+      <p className="hint">ElevenLabs writes down what you say; your chosen AI still does the work. While this is on, <strong>your voice is sent to ElevenLabs</strong> whenever Skyfall hears speech. It costs about $0.22 per hour of speech with your own ElevenLabs key, separately from any Claude or ChatGPT plan. In December 2026 their free plan included 2.5 hours.</p>
       {!st ? <p className="hint">Checking</p> : !st.key ? (
         <form className="row gap" onSubmit={submit}>
-          <input type="password" aria-label="OpenAI API key for listening" placeholder="Paste an OpenAI API key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+          <input type="password" aria-label="ElevenLabs API key for listening" placeholder="Paste an ElevenLabs API key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
           <button disabled={!key.trim() || busy}>{busy ? 'Checking' : 'Save key'}</button>
-          <button type="button" className="link" onClick={() => run(call('open_page', { page: 'openai_keys' }))}>Get a key</button>
+          <button type="button" className="link" onClick={() => run(call('open_page', { page: 'elevenlabs_keys' }))}>Get a key</button>
         </form>
       ) : (
         <>
-          <Switch label="Listen with OpenAI" hint="Quick commands and “stop” stay on this PC. Without internet Skyfall listens by itself." checked={on} disabled={!settings.voice_enabled} onChange={(cloud_listening) => save({ cloud_listening })} />
+          <Switch label="Listen with ElevenLabs" hint="Quick commands and “stop” stay on this PC. Without internet Skyfall listens by itself." checked={on} disabled={!settings.voice_enabled} onChange={(cloud_listening) => save({ cloud_listening })} />
           <Field label="Most it may cost per day" hint={`About $${st.used.toFixed(2)} used today. After the limit, speech stays on this PC.`}>
             <select aria-label="Most it may cost per day" value={settings.cloud_limit} onChange={(e) => save({ cloud_limit: Number(e.target.value) })}>
               {[0.1, 0.25, 0.5, 1, 2].map((x) => <option key={x} value={x}>${x.toFixed(2)}</option>)}

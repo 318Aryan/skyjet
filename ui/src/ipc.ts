@@ -45,7 +45,7 @@ export type Settings = {
   instructions: string
   /** `fast` or `careful` */
   pace: string
-  /** Speech is written down by OpenAI, with the user's own key. */
+  /** Speech is written down by ElevenLabs, with the user's own key. */
   cloud_listening: boolean
   /** Dollars a day. */
   cloud_limit: number
@@ -118,7 +118,7 @@ export type ProviderStatus = {
   last_limit: [number, string] | null
 }
 export type Connecting = { provider: Provider; stage: 'install' | 'sign_in' | 'done' | 'failed'; error: string | null }
-export type Page = `${'claude' | 'openai'}_${'keys' | 'install' | 'terms'}`
+export type Page = `${'claude' | 'openai'}_${'keys' | 'install' | 'terms'}` | 'elevenlabs_keys'
 
 export type Which = 'open' | 'listen' | 'stop'
 

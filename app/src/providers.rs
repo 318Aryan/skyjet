@@ -19,7 +19,7 @@ fn stage(provider: &str, stage: &'static str, error: Option<String>) { *now() = 
 pub const LISTENING: &str = "listening";
 
 fn entry(provider: &str) -> R<keyring::Entry> {
-    let name = match provider { "api" => "anthropic-api-key", "openai_api" => "openai-api-key", LISTENING => "openai-listening-key", _ => return Err("this provider has no key".into()) };
+    let name = match provider { "api" => "anthropic-api-key", "openai_api" => "openai-api-key", LISTENING => "elevenlabs-listening-key", _ => return Err("this provider has no key".into()) };
     keyring::Entry::new("Skyfall", name).map_err(e)
 }
 pub fn read_key(provider: &str) -> Option<String> { entry(provider).ok()?.get_password().ok() }
@@ -156,7 +156,7 @@ pub fn set_api_key(a: State<App>, provider: String, key: String) -> R<()> {
     let k = key.trim();
     if k.is_empty() || k.chars().any(|c| c.is_whitespace() || c.is_control()) { return Err("That does not look like an API key.".into()); }
     let slot = entry(&provider)?;
-    if accepted(&provider, k) == Some(false) { return Err(format!("{} did not accept this key. Copy it again.", if provider == LISTENING || agent::is_openai(&provider) { "OpenAI" } else { "Anthropic" })); }
+    if accepted(&provider, k) == Some(false) { return Err(format!("{} did not accept this key. Copy it again.", if provider == LISTENING { "ElevenLabs" } else if agent::is_openai(&provider) { "OpenAI" } else { "Anthropic" })); }
     slot.set_password(k).map_err(e)?;
     if provider == LISTENING { a.rt.apply_listening(); return Ok(()); }
     a.rt.forget_usage(&provider);
@@ -165,13 +165,16 @@ pub fn set_api_key(a: State<App>, provider: String, key: String) -> R<()> {
 /// Lists models, which is free. `None` when the service could not be reached. The key goes through stdin, never the command line.
 fn accepted(provider: &str, key: &str) -> Option<bool> {
     if key.contains(['"', '\\']) { return Some(false); }
-    let (url, header) = if provider == LISTENING || agent::is_openai(provider) { ("https://api.openai.com/v1/models", format!("header = \"authorization: Bearer {key}\"\n")) }
+    let (url, header) = if provider == LISTENING { ("https://api.elevenlabs.io/v1/models", format!("header = \"xi-api-key: {key}\"\n")) }
+        else if agent::is_openai(provider) { ("https://api.openai.com/v1/models", format!("header = \"authorization: Bearer {key}\"\n")) }
         else { ("https://api.anthropic.com/v1/models", format!("header = \"x-api-key: {key}\"\nheader = \"anthropic-version: 2023-06-01\"\n")) };
-    let mut c = agent::quiet(&PathBuf::from(std::env::var_os("SystemRoot")?).join("System32\\curl.exe")).args(["-s", "-m", "10", "-o", "NUL", "-w", "%{http_code}", "-K", "-", url])
+    let mut c = agent::quiet(&PathBuf::from(std::env::var_os("SystemRoot")?).join("System32\\curl.exe")).args(["-s", "-m", "10", "-w", "\n%{http_code}", "-K", "-", url])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     c.stdin.take()?.write_all(header.as_bytes()).ok()?;
     // 403 can mean a key that may use models but not list them.
-    match String::from_utf8_lossy(&c.wait_with_output().ok()?.stdout).trim() { "200" => Some(true), "401" => Some(false), _ => None }
+    let out = String::from_utf8_lossy(&c.wait_with_output().ok()?.stdout).into_owned();
+    // ElevenLabs also answers 401 to a good key that is limited to other uses, such as writing speech down.
+    match out.lines().last()? { "200" => Some(true), "401" if !out.contains("missing_permissions") => Some(false), _ => None }
 }
 
 /// The models Codex offers; empty when it is not installed.
