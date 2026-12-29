@@ -12,7 +12,7 @@ const GONE: usize = 20;
 /// Quietest sound that counts.
 const LOUD: f32 = 0.03;
 /// Change from sample to sample against loudness. Knocks, steps and voices are dull and stay far below.
-const SHARP: f32 = 0.35;
+const SHARP: f32 = 0.45;
 
 #[derive(Default)]
 pub struct Snaps { rest: Vec<f32>, last: f32, /** Loudness and sharpness of the newest blocks. */ blocks: VecDeque<(f32, f32)> }
@@ -101,7 +101,7 @@ mod tests {
         let (mut single, mut found) = (0, [[0; 4]; 3]);
         for f in std::fs::read_dir(root.join("clap")).into_iter().flatten().flatten() {
             let Ok(pcm) = crate::asr::read_wav(&f.path()) else { continue };
-            let level: Vec<f32> = pcm.chunks_exact(BLOCK).map(crate::echo::rms).collect();
+            let level: Vec<f32> = pcm.as_chunks::<BLOCK>().0.iter().map(|b| crate::echo::rms(b)).collect();
             let alone = |i: &usize| level[i - 25..*i - 1].iter().chain(&level[i + 35..i + 45]).all(|l| *l < level[*i] * 0.3);
             let Some(i) = (25..level.len().saturating_sub(45)).filter(|i| level[*i] > 0.03 && level[i - 25..i + 45].iter().all(|l| *l <= level[*i])).find(alone) else { continue };
             single += 1;
