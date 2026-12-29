@@ -221,20 +221,21 @@ function CloudListening({ settings, save, run }: Props) {
   const on = settings.cloud_listening && !!st?.key
   return (
     <section>
-      <h2>Better listening for Hindi and Hinglish</h2>
-      <p className="hint">ElevenLabs writes down what you say; your chosen AI still does the work. While this is on, <strong>your voice is sent to ElevenLabs</strong> whenever Skyfall hears speech. It costs about $0.22 per hour of speech with your own ElevenLabs key, separately from any Claude or ChatGPT plan. In December 2026 their free plan included 2.5 hours.</p>
+      <h2>Live listening with Google Gemini</h2>
+      <p className="hint">Gemini hears you directly, understands Hindi, Hinglish and English, and does quick things at once. Bigger tasks still go to your chosen AI. While this is on, <strong>your voice is sent to Google</strong> whenever Skyfall hears speech, with your own key.</p>
+      <p className="hint">With a free key it costs nothing, but Google may use what it hears to improve its products. With a paid key it does not, and it costs roughly $0.30 per hour of speech or more in long conversations. That is Google’s own information from December 2026.</p>
       {!st ? <p className="hint">Checking</p> : !st.key ? (
         <form className="row gap" onSubmit={submit}>
-          <input type="password" aria-label="ElevenLabs API key for listening" placeholder="Paste an ElevenLabs API key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+          <input type="password" aria-label="Google Gemini API key" placeholder="Paste a Gemini API key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
           <button disabled={!key.trim() || busy}>{busy ? 'Checking' : 'Save key'}</button>
-          <button type="button" className="link" onClick={() => run(call('open_page', { page: 'elevenlabs_keys' }))}>Get a key</button>
+          <button type="button" className="link" onClick={() => run(call('open_page', { page: 'gemini_keys' }))}>Get a key</button>
         </form>
       ) : (
         <>
-          <Switch label="Listen with ElevenLabs" hint="Quick commands and “stop” stay on this PC. Without internet Skyfall listens by itself." checked={on} disabled={!settings.voice_enabled} onChange={(cloud_listening) => save({ cloud_listening })} />
-          <Field label="Most it may cost per day" hint={`About $${st.used.toFixed(2)} used today. After the limit, speech stays on this PC.`}>
+          <Switch label="Listen with Gemini" hint="The models on this PC listen along, so “stop” never waits. Without internet they do it all." checked={on} disabled={!settings.voice_enabled} onChange={(cloud_listening) => save({ cloud_listening })} />
+          <Field label="Most it may cost per day" hint={`About $${st.used.toFixed(2)} today at paid prices. After the limit, speech stays on this PC. With a free key you can choose no limit.`}>
             <select aria-label="Most it may cost per day" value={settings.cloud_limit} onChange={(e) => save({ cloud_limit: Number(e.target.value) })}>
-              {[0.1, 0.25, 0.5, 1, 2].map((x) => <option key={x} value={x}>${x.toFixed(2)}</option>)}
+              {[0.25, 0.5, 1, 2, 0].map((x) => <option key={x} value={x}>{x ? `$${x.toFixed(2)}` : 'No limit'}</option>)}
             </select>
           </Field>
           {st.problem && <p className="why" role="alert"><Icon name="warning" />{st.problem}</p>}

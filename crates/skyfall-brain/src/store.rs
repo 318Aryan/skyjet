@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS memory(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, ke
 CREATE TABLE IF NOT EXISTS tasks(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, text TEXT NOT NULL, state TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS actions(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, label TEXT NOT NULL, status TEXT NOT NULL, origin TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id = 1), json TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS listened(day TEXT PRIMARY KEY, seconds REAL NOT NULL);";
+CREATE TABLE IF NOT EXISTS spent(day TEXT PRIMARY KEY, dollars REAL NOT NULL);";
 
 fn now_ms() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64) }
 
@@ -211,11 +211,11 @@ impl Store {
     }
 
     /// Fields that are missing or no longer valid fall back to their defaults one by one.
-    /// Seconds of speech sent to a paid service today, after adding `more`. Survives a restart, so the daily limit does too.
-    pub fn listened_today(&self, more: f64) -> Result<f64> {
+    /// What listening through a paid service cost today, after adding `more`. Survives a restart, so the daily limit does too.
+    pub fn spent_today(&self, more: f64) -> Result<f64> {
         let db = self.db();
-        if more > 0.0 { db.execute("INSERT INTO listened(day, seconds) VALUES(date('now', 'localtime'), ?1) ON CONFLICT(day) DO UPDATE SET seconds = seconds + ?1", [more])?; }
-        Ok(db.query_row("SELECT TOTAL(seconds) FROM listened WHERE day = date('now', 'localtime')", [], |r| r.get(0))?)
+        if more > 0.0 { db.execute("INSERT INTO spent(day, dollars) VALUES(date('now', 'localtime'), ?1) ON CONFLICT(day) DO UPDATE SET dollars = dollars + ?1", [more])?; }
+        Ok(db.query_row("SELECT TOTAL(dollars) FROM spent WHERE day = date('now', 'localtime')", [], |r| r.get(0))?)
     }
 
     pub fn load_settings(&self) -> Result<Settings> {

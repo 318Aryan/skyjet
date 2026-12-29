@@ -23,7 +23,7 @@ Skyfall can click and type on a real computer. The design assumes the model can 
 
 ## What leaves your computer
 
-Speech recognition and local commands stay on this machine, with one exception that is off until you switch it on: "Listen with ElevenLabs" in Settings, Voice sends the audio of what you say to ElevenLabs under your own key. It sends only while Skyfall hears a voice, not what your speakers play, and stops at the daily limit you set or when the microphone hears only talk that is not for Skyfall. When a request needs the AI, your words, the titles of
+Speech recognition and local commands stay on this machine, with one exception that is off until you switch it on: "Listen with Gemini" in Settings, Voice sends the audio of what you say to Google under your own key (with a free key Google may use it to improve its products). It sends only while Skyfall hears a voice, not what your speakers play, and stops at the daily limit you set or when the microphone hears only talk that is not for Skyfall. When a request needs the AI, your words, the titles of
 open windows, the controls and text of the window in front (never of private apps), and what the AI reads or photographs after that go to Anthropic or OpenAI, whichever you selected, under your own account. Turn screen capture off in
 Settings to stop screenshots and recordings. A picture or recording saved as a file stays on this PC until you send it, unless OneDrive or another program copies your Pictures or Videos folder to the internet.
 

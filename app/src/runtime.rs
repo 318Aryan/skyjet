@@ -4,7 +4,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use serde_json::{Value, json};
 use skyfall_brain::{Brain, Command, Input, Plan, Recent, Store};
-use skyfall_core::{metrics::Metrics, ui::*, *};
+use skyfall_core::{metrics::Metrics, ui::*, *, Wish};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, RwLock, atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::SeqCst}, mpsc};
 use std::time::{Duration, Instant};
@@ -40,6 +40,8 @@ const TAB_AFTER: Duration = Duration::from_secs(1);
 const ATTENTION: Duration = Duration::from_secs(45);
 /// After this many overheard sentences in a row it wants to hear its name, or a click on the orb.
 const OVERHEARD: u8 = 2;
+/// After this many utterances in a row that were not for Skyfall, no more sound is sent to the listening service.
+const STRANGERS: u8 = 6;
 /// Guesses per utterance, because each one that turns out wrong costs a little allowance.
 const GUESSES: u8 = 2;
 /// Resume a task paused by speech that never became a command.
@@ -68,11 +70,9 @@ pub trait Voice: Send + Sync {
     fn set_cloud(&self, _key: Option<String>) {}
     /// Whether speech may be sent at the moment.
     fn allow_cloud(&self, _allowed: bool) {}
-    /// Seconds sent since the engine started, and what is wrong.
+    /// Dollars since the engine started, at paid prices, and what is wrong.
     fn cloud_use(&self) -> (f64, Option<String>) { (0.0, None) }
 }
-/// ElevenLabs' price for Scribe v3 Live in December 2026, per second.
-const LISTENING_PRICE: f64 = 0.22 / 3600.0;
 
 /// Takes a provider id.
 type KeyLookup = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -98,12 +98,16 @@ struct Inner {
     last_partial: Option<Plan>,
     early: Option<Early>,
     guess: Option<Guess>,
-    /// Seconds sent to the listening service that are already counted, and whether today's limit was announced.
+    /// Dollars of the listening service that are already counted, and whether today's limit was announced.
     counted: (f64, bool),
     /// Until when speech counts as meant for Skyfall without sounding like a request.
     attentive: Option<Instant>,
     /// Requests in a row that were none.
     overheard: u8,
+    /// The same as judged by the listening service, which hears more than words.
+    strangers: u8,
+    /// The utterance that the listening service has dealt with, and whether it was a request.
+    served: Option<(u64, bool)>,
     /// The latest request to the AI was spoken.
     spoken: bool,
     /// How many guesses this utterance has had.
@@ -459,23 +463,24 @@ impl Runtime {
         let sent = v.cloud_use().0;
         let more = { let mut i = lock(&self.inner); let more = sent - i.counted.0; i.counted.0 = sent; more };
         if !s.cloud_listening && more <= 0.0 { return; }
-        let spent = match self.store.listened_today(more.max(0.0)) {
-            Ok(seconds) => seconds * LISTENING_PRICE,
+        let spent = match self.store.spent_today(more.max(0.0)) {
+            Ok(dollars) => dollars,
             // Without a count there is no limit, so nothing is sent.
             Err(e) => { tracing::warn!("listening count: {e:#}"); v.allow_cloud(false); return; }
         };
-        let over = spent >= s.cloud_limit;
+        // 0 is no limit, for a free key.
+        let over = s.cloud_limit > 0.0 && spent >= s.cloud_limit;
         let (for_us, announce) = {
             let mut i = lock(&self.inner);
             let announce = over && s.cloud_listening && !std::mem::replace(&mut i.counted.1, over);
             if !over { i.counted.1 = false; }
-            (i.overheard < OVERHEARD || i.attentive.is_some_and(|t| Instant::now() < t), announce)
+            (i.strangers < STRANGERS || i.attentive.is_some_and(|t| Instant::now() < t), announce)
         };
         v.allow_cloud(!over && for_us);
-        if announce { self.say("notice", &format!("Listening with ElevenLabs reached today's limit of ${:.2}. Speech stays on this PC until tomorrow.", s.cloud_limit)); }
+        if announce { self.say("notice", &format!("Listening with Gemini reached today's limit of ${:.2}. Speech stays on this PC until tomorrow.", s.cloud_limit)); }
     }
     pub fn listening_status(&self) -> Value {
-        json!({"key": (self.hooks.api_key)(crate::providers::LISTENING).is_some(), "used": self.store.listened_today(0.0).unwrap_or(0.0) * LISTENING_PRICE, "problem": self.voice().and_then(|v| v.cloud_use().1)})
+        json!({"key": (self.hooks.api_key)(crate::providers::LISTENING).is_some(), "used": self.store.spent_today(0.0).unwrap_or(0.0), "problem": self.voice().and_then(|v| v.cloud_use().1)})
     }
 
     fn watchdog(self: &Arc<Self>) {
@@ -549,6 +554,10 @@ impl Runtime {
                 self.hold(utterance);
                 self.metrics.record("interruption.suspend", t.elapsed());
             }
+            VoiceEvent::Request { utterance, actions, ask, heard, since_speech_end_ms } => {
+                self.metrics.record("request.after_speech", Duration::from_secs_f32(since_speech_end_ms.max(0.0) / 1e3));
+                self.requested(utterance, &actions, ask, &heard);
+            }
             VoiceEvent::Rejected { utterance, reason } => {
                 tracing::debug!(utterance, reason, "speech rejected");
                 self.emit(UiEvent::Partial { text: String::new() });
@@ -560,6 +569,13 @@ impl Runtime {
                 self.metrics.record(if secondary { "final.second_opinion" } else { "final.after_speech" }, Duration::from_secs_f32(since_speech_end_ms.max(0.0) / 1e3));
                 self.unflinch(Some(utterance));
                 if secondary && lock(&self.inner).dealt_with == Some(utterance) { return; }
+                let served = lock(&self.inner).served.filter(|(u, _)| *u == utterance);
+                if let Some((_, ours)) = served && (ours || !self.answers_us(&text)) {
+                    self.emit(UiEvent::Partial { text: String::new() });
+                    { let mut i = lock(&self.inner); i.early = None; i.last_partial = None; i.dealt_with = Some(utterance); }
+                    self.release_hold(utterance);
+                    return;
+                }
                 let doubtful = !secondary && confidence < skyfall_voice::UNCERTAIN && self.settings().voice.secondary_enabled
                     && !matches!(self.resolve(&text, &alternatives, confidence, false), Resolution::Act { .. } | Resolution::Control { .. });
                 if doubtful {
@@ -599,6 +615,55 @@ impl Runtime {
         self.handle(text, alternatives, confidence, Some(utterance));
         self.release_hold(utterance);
     }
+    /// Words the listening service does not judge: yes and no, stop, the user's own rules, an answer to a question, and Skyfall's name.
+    fn answers_us(&self, text: &str) -> bool {
+        names_us(text) || self.rule_for(text).is_some() || lock(&self.inner).clarify.is_some() || lock(&self.approvals).waiting.is_some()
+            || matches!(self.resolve(text, &[], 1.0, false), Resolution::Control { .. })
+    }
+    /// The listening service understood something, or found that it was not for us.
+    fn requested(self: &Arc<Self>, utterance: u64, wishes: &[Wish], ask: Option<String>, heard: &str) {
+        // It is told of no question or rule of ours, so their answers go the usual way.
+        if self.rule_for(heard).is_some() || lock(&self.inner).clarify.is_some() || lock(&self.approvals).waiting.is_some() { return; }
+        // A refusal can sound like its opposite: "Chrome ko band mat karna".
+        let refused = forbids(heard);
+        if refused || wishes.is_empty() && ask.is_none() {
+            let mut i = lock(&self.inner);
+            i.served = Some((utterance, false));
+            i.strangers = i.strangers.saturating_add(1);
+            return;
+        }
+        if wishes.iter().any(|w| w.action == "stop") { lock(&self.inner).served = Some((utterance, true)); self.stop(); return; }
+        self.attend();
+        let (ran, shown, broken) = {
+            let mut i = lock(&self.inner);
+            i.served = Some((utterance, true));
+            i.last_partial = None;
+            i.early.take().filter(|e| e.utterance == utterance).map_or_else(Default::default, |e| (e.ran, Some(e.shown), e.broken))
+        };
+        self.emit(UiEvent::Partial { text: String::new() });
+        match shown { Some(id) => self.restate(id, "user", heard), None => { self.say("user", heard); } }
+        self.stop_pointing();
+        lock(&self.inner).spoken = true;
+        let received = Instant::now();
+        let (mut commands, mut rest) = (vec![], ask);
+        for w in wishes {
+            match in_plain_words(w).map(|p| self.resolve(&p, &[], 1.0, false)) {
+                Some(Resolution::Act { actions, label, .. }) => commands.push(Command { actions, label, early: false, settled: true }),
+                // Not something Skyfall knows by itself, so the AI gets the whole sentence.
+                _ => rest = Some(heard.to_owned()),
+            }
+        }
+        let done = commands.iter().map(|c| c.label.clone()).collect::<Vec<_>>().join("; ");
+        let any = !commands.is_empty();
+        if any || rest.as_ref().is_some_and(|r| !lock(&self.inner).guess.as_ref().is_some_and(|g| same_words(&g.text, r))) { self.drop_guess(); }
+        for c in pending(commands, &ran) { self.queue(c.actions, c.label, received, Origin::User, &broken); }
+        if let Some(r) = rest {
+            if !any && self.confirm_guess(Some(utterance), &r, &[], 1.0) { return; }
+            self.ask_ai(&if any { format!("{r}\n(Heard: {heard})\n<done>{done}</done>") } else { r });
+        }
+        self.release_hold(utterance);
+    }
+
     fn settle_unsure(self: &Arc<Self>) {
         let u = lock(&self.inner).unsure.take();
         if let Some(u) = u { self.finished(u.utterance, &u.text, &u.alternatives, u.confidence); }
@@ -671,7 +736,7 @@ impl Runtime {
         let session = lock(&self.session).clone();
         if session.is_some_and(|s| s.interrupt().is_err()) { self.drop_session(); }
     }
-    fn attend(&self) { let mut i = lock(&self.inner); i.attentive = Some(Instant::now() + ATTENTION); i.overheard = 0; }
+    fn attend(&self) { let mut i = lock(&self.inner); i.attentive = Some(Instant::now() + ATTENTION); i.overheard = 0; i.strangers = 0; }
     /// A television or a person nearby must not reach the AI: that costs allowance and sends their words away.
     fn meant_for_us(&self, text: &str) -> bool {
         if names_us(text) { self.attend(); return true; }
@@ -1623,6 +1688,32 @@ const ENDINGS: &[&str] = &["kholo", "khol", "kholiye", "kholna", "karo", "kar", 
     "likho", "likhna", "bhejo", "bhejna", "chalao", "bajao", "batao", "batana", "bataiye", "dhundo", "dhoondo", "hatao", "banao", "band", "bandh", "lagao", "lagana", "badhao", "ghatao", "roko", "ruko", "jao", "jaiye", "chalo", "padho", "samjhao",
     "खोलो", "खोल", "खोलिए", "खोलना", "करो", "कर", "करना", "कीजिए", "दो", "दे", "देना", "दीजिए", "लो", "लेना", "लीजिए", "दिखाओ", "दिखाना", "दिखाइए", "लिखो", "लिखना", "भेजो", "भेजना", "चलाओ", "बजाओ", "बताओ", "बताना", "बताइए",
     "ढूंढो", "ढूँढो", "हटाओ", "बनाओ", "बंद", "लगाओ", "लगाना", "बढ़ाओ", "घटाओ", "रोको", "रुको", "जाओ", "जाइए", "चलो", "पढ़ो", "समझाओ"];
+/// "Don't", in any of the languages Skyfall hears. Whatever comes with it is not to be done.
+fn forbids(heard: &str) -> bool {
+    let w = spoken_words(heard);
+    w.iter().any(|w| ["mat", "मत", "don't", "dont", "never"].contains(&w.as_str())) || w.windows(2).any(|p| p[0] == "do" && p[1] == "not")
+}
+/// The wish of a listening service as the command a person would say, so that it takes the same way as every other command.
+fn in_plain_words(w: &Wish) -> Option<String> {
+    let t = w.target.trim();
+    let named = |verb: &str| (!t.is_empty()).then(|| format!("{verb} {t}"));
+    let this = |verb: &str| Some(if t.is_empty() { format!("{verb} this window") } else { format!("{verb} {t}") });
+    let fixed = |s: &str| Some(s.to_owned());
+    match w.action.as_str() {
+        "open_app" | "open_website" => named("open"),
+        "open_folder" => named("open").map(|s| if s.to_lowercase().ends_with("folder") { s } else { s + " folder" }),
+        "close_app" => this("close"), "minimize" => this("minimize"), "maximize" => this("maximize"),
+        "switch_to" => named("switch to"),
+        "web_search" => named("search for"),
+        "volume_up" => fixed("volume up"), "volume_down" => fixed("volume down"),
+        "volume_set" => { let n: String = t.chars().filter(char::is_ascii_digit).collect(); n.parse::<u8>().ok().filter(|n| *n <= 100).map(|n| format!("set volume to {n} percent")) }
+        "mute" => fixed("mute"), "unmute" => fixed("unmute"), "play" => fixed("play music"), "pause" => fixed("pause the music"), "next" => fixed("next song"), "previous" => fixed("previous song"),
+        "scroll_down" => fixed("scroll down"), "scroll_up" => fixed("scroll up"), "new_tab" => fixed("new tab"), "close_tab" => fixed("close tab"),
+        "next_tab" => fixed("next tab"), "previous_tab" => fixed("previous tab"), "back" => fixed("previous page"), "refresh" => fixed("refresh the page"),
+        "screenshot" => fixed("take a screenshot"), "copy" => fixed("copy"), "paste" => fixed("paste"), "save" => fixed("save"), "undo" => fixed("undo"),
+        _ => None,
+    }
+}
 /// Words in lower case without punctuation. Split at spaces, because Hindi signs inside a word are no letters to Rust; one spelling for letters with a dot.
 fn spoken_words(text: &str) -> Vec<String> {
     let text = text.replace("\u{921}\u{93c}", "\u{95c}").replace("\u{922}\u{93c}", "\u{95d}").replace("\u{91c}\u{93c}", "\u{95b}");

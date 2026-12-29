@@ -10,6 +10,9 @@ pub enum VoiceEvent {
     /// Streaming hypothesis. `audio_lag_ms` = now minus capture time of the newest sample decoded.
     /// `paused`: the voice has stopped for a moment, so the last word is complete.
     Partial { utterance: u64, text: String, audio_lag_ms: f32, paused: bool },
+    /// What a listening service understood, usually before the Final of the same utterance. `actions` are quick ones, `ask` is
+    /// a bigger request in the user's words. Both empty: it was not meant for the computer. Without this event the Final counts.
+    Request { utterance: u64, actions: Vec<Wish>, ask: Option<String>, heard: String, since_speech_end_ms: f32 },
     /// Real user speech passed every barge-in test while Skyfall was busy.
     Interruption { utterance: u64, latency_ms: f32 },
     Final { utterance: u64, text: String, confidence: f32, alternatives: Vec<String>, since_speech_end_ms: f32, secondary: bool },
@@ -38,3 +41,7 @@ impl Default for VoiceConfig {
         Self { model_dir: String::new(), input_device: None, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false }
     }
 }
+
+/// A quick action by name, such as `open_app`, and what it is about; empty when there is nothing to say.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wish { pub action: String, pub target: String }

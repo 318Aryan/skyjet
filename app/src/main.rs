@@ -50,7 +50,7 @@ impl Voice for VoiceLink {
     fn verifies_speaker(&self) -> bool { self.0.verifies_speaker() }
     fn set_cloud(&self, key: Option<String>) { self.0.set_cloud(key) }
     fn allow_cloud(&self, allowed: bool) { self.0.allow_cloud(allowed) }
-    fn cloud_use(&self) -> (f64, Option<String>) { let s = self.0.cloud_status(); (s.seconds_sent, s.problem) }
+    fn cloud_use(&self) -> (f64, Option<String>) { let s = self.0.cloud_status(); (s.dollars, s.problem) }
 }
 
 fn main() {

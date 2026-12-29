@@ -82,8 +82,8 @@ If another app already uses the talk keys, Skyfall picks free ones and tells you
 | Part | Where it runs | Needs |
 |---|---|---|
 | Everyday commands, memory, settings | Your PC | Nothing |
-| Speech recognition | Your PC. Audio is never saved, and never sent unless you switch on "Listen with ElevenLabs" | One download |
-| Listen with ElevenLabs (optional, off) | Your voice goes to ElevenLabs, which writes it down. Meant for Hindi and Hinglish | Your own ElevenLabs key, about $0.22 per hour of speech, with a daily limit |
+| Speech recognition | Your PC. Audio is never saved, and never sent unless you switch on "Listen with Gemini" | One download |
+| Listen with Gemini (optional, off) | Your voice goes to Google Gemini, which understands Hindi, Hinglish and English and does quick things at once | Your own Gemini key. Free keys let Google use what it hears; paid ones cost roughly $0.30 per hour of speech or more. Daily limit |
 | Longer tasks | Anthropic or OpenAI, over the internet. They receive your words, the window text the AI reads, and screenshots it asks for | A plan or an API key |
 
 There is no Skyfall account, server or telemetry. You can switch screenshots off, black out private apps and block others completely.

@@ -76,9 +76,9 @@ pub struct Settings {
     pub instructions: String,
     /// `fast`, or `careful`: the AI shows where it is going a moment before it acts.
     pub pace: String,
-    /// Speech goes to ElevenLabs to be written down, with the user's own key. Off unless they switch it on.
+    /// Speech goes to Google Gemini to be understood, with the user's own key. Off unless they switch it on.
     pub cloud_listening: bool,
-    /// Dollars a day it may cost; after that speech stays on this PC.
+    /// Dollars a day it may cost at paid prices, 0 for no limit; after that speech stays on this PC.
     pub cloud_limit: f64,
     pub voice: VoiceConfig,
     pub blocked_apps: Vec<String>,
@@ -94,7 +94,7 @@ impl Default for Settings {
         Self {
             theme: "system".into(), mode: Mode::Execute, model: "claude-haiku-5-5".into(), openai_model: String::new(), provider: "api".into(), paid_extra: false,
             shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),
-            voice_enabled: true, screen_capture: true, listen_on_open: false, typing: false, captions: false, instructions: String::new(), pace: "fast".into(), cloud_listening: false, cloud_limit: 0.25,
+            voice_enabled: true, screen_capture: true, listen_on_open: false, typing: false, captions: false, instructions: String::new(), pace: "fast".into(), cloud_listening: false, cloud_limit: 0.5,
             voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private, onboarded: false,
         }
     }

@@ -1036,13 +1036,13 @@ fn paid_listening_stops_at_the_limit_and_for_talk_that_is_not_ours() {
     r.rt.save_settings(Settings { cloud_listening: true, cloud_limit: 0.1, ..r.rt.settings() }).unwrap();
     r.rt.mind_listening();
     assert_eq!(allowed(), Some(true));
-    lock(&r.rt.inner).overheard = OVERHEARD;
+    lock(&r.rt.inner).strangers = STRANGERS;
     r.rt.mind_listening();
     assert_eq!(allowed(), Some(false), "a television is not worth paying for");
     r.rt.attend();
-    *lock(&v.sent) = 1800.0;
+    *lock(&v.sent) = 0.11;
     r.rt.mind_listening();
-    assert_eq!(allowed(), Some(false), "half an hour costs more than 10 cents");
+    assert_eq!(allowed(), Some(false), "more than 10 cents");
     r.rt.mind_listening();
     assert_eq!(lock(&r.rt.inner).messages.iter().filter(|m| m.text.contains("today's limit")).count(), 1);
     assert!((r.rt.listening_status()["used"].as_f64().unwrap() - 0.11).abs() < 0.001, "counted once");
@@ -1103,6 +1103,54 @@ fn a_click_by_position_brings_the_next_picture_along() {
     assert_eq!(kinds(r.act(json!({"kind": "hotkey", "keys": ["down"]})).join().unwrap().unwrap()), ["text"]);
     r.rt.save_settings(Settings { screen_capture: false, ..r.rt.settings() }).unwrap();
     assert_eq!(kinds(r.act(json!({"kind": "click", "x": 5, "y": 7})).join().unwrap().unwrap()), ["text"], "capture is off");
+}
+#[test]
+fn every_wish_of_the_listening_service_is_a_command_skyfall_knows() {
+    let r = rig();
+    for (action, target) in [("open_app", "Notepad"), ("open_website", "YouTube"), ("open_website", "gmail.com"), ("open_folder", "Downloads"), ("close_app", ""), ("minimize", ""), ("maximize", ""), ("web_search", "arijit singh songs"),
+        ("volume_up", ""), ("volume_down", ""), ("volume_set", "30%"), ("mute", ""), ("unmute", ""), ("play", ""), ("pause", ""), ("next", ""), ("previous", ""), ("scroll_down", ""), ("scroll_up", ""),
+        ("new_tab", ""), ("close_tab", ""), ("next_tab", ""), ("previous_tab", ""), ("back", ""), ("refresh", ""), ("screenshot", ""), ("copy", ""), ("paste", ""), ("save", ""), ("undo", "")] {
+        let words = in_plain_words(&Wish { action: action.into(), target: target.into() }).unwrap();
+        assert!(matches!(r.rt.resolve(&words, &[], 1.0, false), Resolution::Act { .. }), "{action} {target}: \"{words}\" gives {:?}", r.rt.resolve(&words, &[], 1.0, false));
+    }
+    assert!(in_plain_words(&Wish { action: "format_disk".into(), target: String::new() }).is_none() && in_plain_words(&Wish { action: "volume_set".into(), target: "300".into() }).is_none());
+}
+#[test]
+fn what_the_listening_service_understood_runs_once_and_refusals_never() {
+    let r = rig();
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    let wish = |action: &str, target: &str| Wish { action: action.into(), target: target.into() };
+    let hear = |utterance, actions: Vec<Wish>, ask: Option<&str>, heard: &str| r.rt.on_voice(VoiceEvent::Request { utterance, actions, ask: ask.map(str::to_owned), heard: heard.into(), since_speech_end_ms: 1.0 });
+    let end = |utterance, text: &str| r.rt.on_voice(VoiceEvent::Final { utterance, text: text.into(), confidence: 0.95, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
+    let sent = || lock(&ai.sent).len();
+    hear(1, vec![wish("open_website", "YouTube")], None, "यूट्यूब खोल दो ना");
+    until("opened", || r.acts() == 1);
+    end(1, "open youtube");
+    std::thread::sleep(Duration::from_millis(60));
+    assert_eq!((r.acts(), sent()), (1, 0), "the Final of the same words adds nothing");
+    hear(2, vec![wish("close_app", "Chrome")], None, "Chrome ko band mat karna");
+    end(2, "Chrome ko band mat karna");
+    hear(3, vec![], None, "maine kal Spotify khola tha");
+    end(3, "maine kal Spotify khola tha");
+    std::thread::sleep(Duration::from_millis(60));
+    assert_eq!((r.acts(), sent()), (1, 0), "a refusal and a story");
+    hear(4, vec![wish("mute", "")], Some("mail Rahul that I am late"), "awaaz band karo aur Rahul ko mail karo ki main late hoon");
+    until("both parts", || r.acts() == 2 && sent() == 1);
+    assert!(lock(&ai.sent)[0].contains("<done>") && lock(&ai.sent)[0].contains("Rahul"));
+    end(4, "whatever was heard here");
+    assert_eq!(sent(), 1);
+    let g = lock(&r.rt.inner).session_gen;
+    r.rt.on_agent(Event::TurnDone(Ok(())), g);
+    // Nothing came from the service: the words count as before.
+    end(5, "open gmail");
+    until("without the service", || r.acts() == 3);
+    // Not for us, it thinks, but the name is there.
+    hear(6, vec![], None, "Skyfall, open notepad");
+    end(6, "Skyfall, open notepad");
+    until("by name", || r.acts() == 4);
+    hear(7, vec![wish("stop", "")], None, "ruko");
+    assert_eq!(lock(&r.rt.inner).served, Some((7, true)));
 }
 #[test]
 fn the_ai_shows_where_it_acts() {

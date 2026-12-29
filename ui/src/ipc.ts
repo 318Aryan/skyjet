@@ -45,9 +45,9 @@ export type Settings = {
   instructions: string
   /** `fast` or `careful` */
   pace: string
-  /** Speech is written down by ElevenLabs, with the user's own key. */
+  /** Speech is understood by Google Gemini, with the user's own key. */
   cloud_listening: boolean
-  /** Dollars a day. */
+  /** Dollars a day, 0 for no limit. */
   cloud_limit: number
   voice: VoiceConfig
   blocked_apps: string[]
@@ -122,7 +122,7 @@ export type ProviderStatus = {
   last_limit: [number, string] | null
 }
 export type Connecting = { provider: Provider; stage: 'install' | 'sign_in' | 'done' | 'failed'; error: string | null }
-export type Page = `${'claude' | 'openai'}_${'keys' | 'install' | 'terms'}` | 'elevenlabs_keys'
+export type Page = `${'claude' | 'openai'}_${'keys' | 'install' | 'terms'}` | 'gemini_keys'
 
 export type Which = 'open' | 'listen' | 'stop'
 

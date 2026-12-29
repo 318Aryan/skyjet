@@ -14,7 +14,7 @@ pub use desktop::*;
 pub use intent::{Control, Resolution};
 pub use policy::{Origin, Permissions, Target, Verdict, app_key, clean_path, judge, key_name, listed};
 pub use task::{Mode, TaskState};
-pub use voice::{VoiceConfig, VoiceEvent};
+pub use voice::{VoiceConfig, VoiceEvent, Wish};
 pub use gate::{Gate, Halt, Permit};
 
 /// Ends the value of a page that has more below.
