@@ -143,6 +143,9 @@ input[type='checkbox'], input[type='range'] { accent-color: var(--accent); }
 .close:hover:not(:disabled) { background: #333; }
 .close .icon { font-size: 9px; }
 .say:hover .close, .close:focus-visible { opacity: 1; scale: 1; }
+.hide { top: 0; left: calc(50% - 44px); width: 20px; height: 20px; pointer-events: none; transition: opacity 160ms, scale var(--move), left var(--move); }
+.hide[data-on='true'] { opacity: 1; scale: 1; pointer-events: auto; }
+[data-bar='true'] .hide { top: -6px; left: -6px; }
 .ask { display: flex; flex-direction: column; align-items: center; }
 .option { min-height: 36px; margin-top: 6px; padding: 5px 18px; border: 0; border-radius: 18px; font-size: 16px; line-height: 24px; white-space: normal; transition: background-color 120ms, scale 120ms, opacity 160ms calc(var(--i) * 45ms + 60ms), translate var(--move) calc(var(--i) * 45ms + 60ms); }
 @starting-style { .option { opacity: 0; translate: 0 -12px; } }

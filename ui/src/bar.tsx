@@ -78,6 +78,7 @@ export function Bar() {
     <main className="dock" onPointerEnter={stay} onPointerLeave={leave}>
       <form className="head" data-bar={writing} data-part data-tauri-drag-region onSubmit={(e) => { e.preventDefault(); submit(text) }}>
         <button type="button" className="ball" aria-label={s.listening ? 'Stop listening' : 'Start listening'} disabled={micOff} onClick={() => listen(!s.listening)}><Orb state={busy ? s.state : (ended ?? 'idle')} listening={s.listening} /></button>
+        <button type="button" className="close hide" data-on={open} tabIndex={open ? 0 : -1} aria-label="Hide Skyfall" title="Hide" onClick={() => run(call('hide_bar'))}><Icon name="close" /></button>
         <div className="pill glass" data-open={open} data-uneven={open && !writing && busy} data-tauri-drag-region>
           <Slide on={open && !writing}>{mic}</Slide>
           <Words text={writing ? (text ? '' : hint) : label} hint={writing} busy={busy && !paused && s.state !== 'awaiting_approval'} icon={!writing && good && <Icon name={good.sure ? 'check' : 'info'} />} letters={writing ? text.length : null}>

@@ -1,5 +1,6 @@
 name: CI
-on: [push, pull_request]
+# Not on every push: Windows runners use up a private repository's free minutes quickly.
+on: [pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -13,8 +14,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm build
-      - uses: actions/upload-artifact@v4
-        with: { name: ui-dist, path: ui/dist }
   rust:
     needs: ui
     runs-on: windows-latest
@@ -24,8 +23,13 @@ jobs:
         crate: [skyfall-core, skyfall-brain, skyfall-win, skyfall-voice, skyfall]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: ui-dist, path: ui/dist }
+      # Only the app itself contains the interface.
+      - if: matrix.crate == 'skyfall'
+        uses: pnpm/action-setup@v4
+        with: { version: 12 }
+      - if: matrix.crate == 'skyfall'
+        working-directory: ui
+        run: pnpm install --frozen-lockfile && pnpm build
       # Tests that need a desktop, a microphone or speech models are #[ignore]d and run locally.
       - run: cargo test -p ${{ matrix.crate }} --locked
       - run: cargo clippy -p ${{ matrix.crate }} --locked --all-targets -- -D warnings

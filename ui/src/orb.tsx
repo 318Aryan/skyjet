@@ -4,15 +4,15 @@ import { swell } from './logic'
 
 /** What the orb is asked to do in each state. It eases from one row to the next, so no state starts or ends with a jump. */
 const LOOKS = {
-  //      flow  turn  breath think work amber dusk mute  size  light
-  rest:   [0,   0,    0,     0,    0,   0,    0,   0.45, 0.94, 0],
-  listen: [0.9, 0,    0.014, 0,    0,   0,    0,   0,    0.97, 0.16],
-  think:  [1.8, 4.2,  0.01,  1,    0,   0,    0,   0,    0.94, 0.5],
-  work:   [1.5, 2.6,  0,     0,    1,   0,    0,   0,    0.97, 0.18],
-  ask:    [0.8, 0,    0.03,  0,    0,   1,    0,   0,    0.97, 0.25],
-  pause:  [0,   0,    0,     0,    0,   1,    0,   0.3,  0.94, 0],
-  done:   [1.2, 0,    0,     0,    0,   0,    0,   0,    1,    0.6],
-  fail:   [0,   0,    0,     0,    0,   0,    1,   0.2,  0.92, 0],
+  //      flow  turn  breath think work amber dusk mute  size  light shape
+  rest:   [0,   0,    0,     0,    0,   0,    0,   0.45, 0.94, 0,    0.02],
+  listen: [0.9, 0.4,  0.012, 0,    0,   0,    0,   0,    0.96, 0.2,  0.055],
+  think:  [1.6, 1,    0.01,  1,    0,   0,    0,   0,    0.95, 0.5,  0.065],
+  work:   [1.3, 0.7,  0.01,  0,    1,   0,    0,   0,    0.96, 0.28, 0.06],
+  ask:    [0.8, 0.25, 0.03,  0,    0,   1,    0,   0,    0.97, 0.25, 0.035],
+  pause:  [0,   0,    0,     0,    0,   1,    0,   0.3,  0.94, 0,    0.02],
+  done:   [1.2, 0.6,  0,     0,    0,   0,    0,   0,    1,    0.6,  0.05],
+  fail:   [0,   0,    0,     0,    0,   0,    1,   0.2,  0.92, 0,    0.02],
 }
 type Look = keyof typeof LOOKS
 const LOOK: Partial<Record<TaskState, Look>> = {
@@ -21,7 +21,7 @@ const LOOK: Partial<Record<TaskState, Look>> = {
 /** A push on the spring the orb's size hangs on: a hop when work begins, a jump for joy, a small sag. */
 const PUSH: Partial<Record<Look, number>> = { think: 0.6, done: 2.4, fail: -0.9 }
 
-/** Skyfall's signature: a small evening sky that breathes while it listens, swells with the voice and turns while it works. */
+/** Skyfall's signature: a small evening sky in a soft drop whose edge never stands still while it listens or works, and which swells with the voice. */
 export function Orb({ state, listening }: { state: TaskState; listening: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const orb = useRef<ReturnType<typeof animate>>(null)
@@ -46,7 +46,7 @@ function animate(canvas: HTMLCanvasElement) {
   const paint = painter(canvas)
   let look: Look = 'rest', now = LOOKS.rest
   let heard = 0, heardAt = 0, level = 0, voice = 0
-  let flow = 2, turn = 0, breath = 0, angle = 0, kick = 0, speed = 0
+  let flow = 2, turn = 0, breath = 0, kick = 0, speed = 0
   let last = 0, frame = 0, timer = 0
 
   const draw = (at: number) => {
@@ -64,20 +64,17 @@ function animate(canvas: HTMLCanvasElement) {
     flow = (flow + (now[0]! + voice * 3) * s) % CYCLE
     turn = (turn + now[1]! * s) % CYCLE
     breath += (1.5 + now[5]! * 1.3) * s
-    // Work turns the sky; afterwards it rolls on until it is upright.
-    const round = 2 * Math.PI, upright = Math.ceil(angle / round - 0.001) * round - angle
-    angle += look === 'work' ? now[1]! * now[4]! * s : Math.min(upright * (1 - Math.exp(-s * 5)), 5 * s)
     speed -= (200 * kick + 13 * speed) * s
     kick += speed * s
 
     const near = now.every((v, i) => Math.abs(v - goal[i]!) < 0.004) && Math.abs(kick) + Math.abs(speed) < 0.004
-    const settled = near && upright < 0.01 && voice < 0.004 && !heard && (still.matches || (!goal[0] && !goal[1]))
-    if (settled) { now = goal; level = voice = kick = speed = angle = 0 }
+    const settled = near && voice < 0.004 && !heard && (still.matches || (!goal[0] && !goal[1]))
+    if (settled) { now = goal; level = voice = kick = speed = 0 }
     const air = now[2]! * Math.sin(breath), sway = still.matches ? 0 : voice
-    paint([flow, turn, angle, voice, sway, now[3]!, now[4]!, now[5]!, now[6]!, now[7]!, now[8]! + air + sway * 0.08 + kick, now[9]! + air * 7 + voice * 0.75 + Math.max(0, kick) * 6])
+    paint([flow, turn, now[10]!, voice, sway, now[3]!, now[4]!, now[5]!, now[6]!, now[7]!, now[8]! + air + sway * 0.08 + kick, now[9]! + air * 7 + voice * 0.75 + Math.max(0, kick) * 6])
     if (settled) return
-    // Slow breathing moves less than half a pixel in a frame: 20 a second look the same as 60, and silence can last for hours.
-    if (near && voice < 0.02 && (look === 'listen' || look === 'ask')) timer = window.setTimeout(() => { timer = 0; frame = requestAnimationFrame(draw) }, 40)
+    // The edge creeps along at a few pixels a second: 30 pictures a second look the same as 60, and silence can last for hours.
+    if (near && voice < 0.02 && (look === 'listen' || look === 'ask')) timer = window.setTimeout(() => { timer = 0; frame = requestAnimationFrame(draw) }, 22)
     else frame = requestAnimationFrame(draw)
   }
   const wake = () => {
@@ -122,7 +119,7 @@ const FRAGMENT = `precision highp float;
 uniform float u[13];
 #define FLOW u[0]
 #define TURN u[1]
-#define ANGLE u[2]
+#define SHAPE u[2]
 #define VOICE u[3]
 #define SWAY u[4]
 #define THINK u[5]
@@ -137,14 +134,15 @@ void main() {
   vec2 p = gl_FragCoord.xy * PIXEL - 1.4;
   p.y -= SWAY * .03;
   float r = length(p), a = r > 0. ? atan(p.y, p.x) : 0.;
-  float wave = .72 * sin(2. * a + FLOW * 1.3) + .16 * sin(3. * a - FLOW * 1.7 + 1.) + .12 * sin(5. * a + FLOW * 2.3);
-  float edge = SIZE * (1. + (.008 + .07 * SWAY) * wave + .012 * WORK * sin(2. * a - TURN * 2.));
+  // Three broad swellings, never quite alike, that go round while the colours stay upright.
+  float b = a - TURN;
+  float wave = (.44 + .16 * sin(FLOW * .5)) * cos(3. * b + .5 * sin(FLOW * .7)) + .4 * cos(2. * b - FLOW * .6) + .2 * cos(5. * b + FLOW * .9);
+  float edge = SIZE * (1. + (SHAPE + .04 * SWAY) * wave);
 
   // The sky, seen as if painted on a ball and stirred a little.
   vec2 q = p / edge;
   float d = length(q);
   vec2 s = q * (1.15 - .3 * sqrt(max(0., 1. - d * d)));
-  s = mat2(cos(ANGLE), -sin(ANGLE), sin(ANGLE), cos(ANGLE)) * s;
   s += (.09 + .13 * SWAY) * vec2(sin(s.y * 3.2 + FLOW * 1.1), sin(s.x * 2.7 - FLOW * 1.4));
   float h = s.y;
   vec3 c = mix(vec3(.19, .23, .40), vec3(.34, .39, .57), smoothstep(-1., -.55, h));
@@ -157,16 +155,20 @@ void main() {
   c = mix(c, vec3(dot(c, vec3(.3, .55, .15))) * .92, MUTE);
 
   // One light inside, which the voice feeds. While it thinks there are two, circling each other.
-  vec2 sun = mix(vec2(.24 * sin(FLOW * .7), -.14 + .14 * sin(FLOW * .9)), .4 * vec2(cos(TURN), sin(TURN)), THINK);
+  vec2 sun = mix(vec2(.24 * sin(FLOW * .7), -.14 + .14 * sin(FLOW * .9)), .4 * vec2(cos(TURN * 4.), sin(TURN * 4.)), THINK);
   float wide = mix(5.5, 9., THINK) / (1. + 1.8 * VOICE);
   float glow = exp(-wide * dot(q - sun, q - sun)) + THINK * exp(-wide * dot(q + sun, q + sun));
   c = 1. - (1. - c) * (1. - min(vec3(1., .76, .54) * glow * LIGHT, 1.));
 
-  // Glass: a lit upper rim, a darker foot, a highlight, and a gleam that runs round while it works.
+  // The voice deepens the colours.
+  c = max(mix(vec3(dot(c, vec3(.3, .55, .15))), c, 1. + .35 * VOICE), 0.);
+
+  // Glass: a lit upper rim, a darker foot, a highlight, and every few seconds a pale gleam along the edge.
   c *= 1. - .22 * d * d * d * smoothstep(.3, -1., q.y);
   c += pow(d, 7.) * (.05 + .2 * smoothstep(-.3, 1., q.y));
   c += .16 * exp(-26. * dot(q - vec2(-.34, .55), q - vec2(-.34, .55)));
-  c += WORK * .32 * vec3(1., .9, .82) * smoothstep(.55, 1., d) * pow(.5 + .5 * cos(a - TURN * 1.6), 5.);
+  float gleam = pow(.5 + .5 * sin(FLOW * 1.4), 3.) * pow(.5 + .5 * cos(a + FLOW * .8), 2.) * (1. - MUTE * 2.);
+  c = mix(c, vec3(1., .96, .94), (.62 + .2 * WORK) * smoothstep(.5, 1., d) * smoothstep(-.75, .1, q.y) * max(0., gleam));
 
   float inside = smoothstep(.8 * PIXEL, -.8 * PIXEL, r - edge), out_ = smoothstep(1.4, 1.1, r);
   float halo = out_ * exp(-8. * max(0., r - edge)) * min(.7, .5 * VOICE + .18 * LIGHT);
