@@ -269,6 +269,7 @@ dd { overflow-wrap: anywhere; }
 .offer circle + circle { stroke: #fff; stroke-dasharray: 1; rotate: -90deg; transform-origin: center; animation: ring 5s linear; }
 @keyframes ring { from { stroke-dashoffset: 1; } }
 .pointer { position: absolute; top: 0; left: 0; margin: -3px 0 0 -3px; animation: show 160ms; }
+.pointer, .pointer svg { transform-origin: 4px 4px; }
 .pointer path { fill: #0b0b0d; stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; }
 .pointer svg { filter: drop-shadow(0 2px 3px rgb(16 20 34 / 0.45)); }
 .pointer i { position: absolute; left: -13px; top: -13px; width: 32px; height: 32px; border: 2.5px solid #0b0b0d; outline: 1px solid rgb(255 255 255 / 0.8); border-radius: 50%; opacity: 0; }

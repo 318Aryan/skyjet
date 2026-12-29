@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { watchOrigin, type Mark, type Point, type Rect, type UiEvent } from './ipc'
-import { closed, glide, stroke, toCss, visible } from './logic'
+import { closed, lean, resting, spring, stroke, toCss, visible, type Body } from './logic'
 import { Arrow, Look } from './look'
 import { useSkyfall } from './shared'
 
@@ -96,23 +96,33 @@ function Path({ mark: { rect: r, label, color, width }, points }: { mark: Mark; 
 /** The AI's own pointer: glides to where it acts and shows the press. The person's pointer stays theirs. */
 function Pointer({ origin, at, last }: { origin: Point; last: RefObject<Point | null>; at: { x: number; y: number; to: [number, number] | null; press: boolean } }) {
   const el = useRef<HTMLDivElement>(null)
+  const body = useRef<Body | null>(null)
   useEffect(() => {
     const css = (x: number, y: number) => ({ x: (x - origin.x) / devicePixelRatio, y: (y - origin.y) / devicePixelRatio })
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const node = el.current!, still = matchMedia('(prefers-reduced-motion: reduce)').matches
     const stops = [css(at.x, at.y), ...(at.to ? [css(...at.to)] : [])]
-    // It appears a little below its first target, so that it is seen coming.
-    let from = last.current ?? { x: stops[0]!.x + 60, y: stops[0]!.y + 80 }
-    let gone = false
-    ;(async () => {
-      for (const [i, to] of stops.entries()) {
-        const move = el.current!.animate({ translate: [`${from.x}px ${from.y}px`, `${to.x}px ${to.y}px`] }, { duration: still ? 0 : glide(from, to), easing: 'cubic-bezier(0.3, 0, 0.1, 1)', fill: 'forwards' })
-        await move.finished.catch(() => {})
-        if (gone) return
-        last.current = from = to
-        if (at.press && i === 0) el.current?.querySelector('i')?.animate({ scale: [0.2, 1.5], opacity: [0.75, 0] }, { duration: 420, easing: 'ease-out' })
+    // The first time it comes from a little below, so that it is seen coming.
+    const b = (body.current ??= resting(last.current ?? { x: stops[0]!.x + 90, y: stops[0]!.y + 120 }))
+    let i = 0, before = 0, id = 0
+    const put = () => { last.current = { x: b.x, y: b.y }; node.style.translate = `${b.x}px ${b.y}px`; node.style.rotate = `${lean(b)}deg` }
+    const step = (now: number) => {
+      const to = stops[i]!
+      const there = still ? !!Object.assign(b, resting(to)) : spring(b, to, before ? now - before : 16)
+      before = now
+      put()
+      if (there) {
+        if (at.press && i === 0) {
+          node.querySelector('i')!.animate({ scale: [0.2, 1.5], opacity: [0.75, 0] }, { duration: 420, easing: 'ease-out' })
+          if (!still) node.querySelector('svg')!.animate({ scale: [1, 0.8, 1] }, { duration: 240, easing: 'ease-out' })
+        }
+        if (++i === stops.length) return
       }
-    })()
-    return () => { gone = true; const now = el.current && getComputedStyle(el.current).translate.split(' ').map(parseFloat); if (now?.length === 2) last.current = { x: now[0]!, y: now[1]! } }
+      id = requestAnimationFrame(step)
+    }
+    put()
+    id = requestAnimationFrame(step)
+    // The next target takes over place and speed, so several steps are one flowing movement.
+    return () => cancelAnimationFrame(id)
   }, [at, origin])
   return (
     <div ref={el} className="pointer" aria-hidden="true"><i />

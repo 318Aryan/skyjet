@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { closed, cut, pace, stroke, accelerator, armed, ending, glide, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets, sides, frame, visits } from './logic'
+import { closed, cut, pace, stroke, accelerator, armed, ending, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets, sides, frame, visits, resting, spring, type Body } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null, tier: 1 } as const
@@ -93,7 +93,17 @@ test('the view moves in on small things only, never past the edge, and neighbour
   expect([sides([m(a), m(b), m(far)]), sides([m(r(0, 10, 50, 20))])]).toEqual([[true, false, true], [false]])
 })
 
-test('the pointer takes longer over a longer way, up to a limit', () => expect([[0, 0], [300, 400], [3000, 0]].map(([x, y]) => glide({ x: 0, y: 0 }, { x: x!, y: y! }))).toEqual([90, 230, 320]))
+test('the pointer arrives softly, never swings over, keeps its speed and survives a late frame', () => {
+  const run = (b: Body, to: { x: number; y: number }, ms: number) => { let n = 0, far = 0; while (!spring(b, to, ms) && n < 999) { n++; far = Math.max(far, b.x) } return { time: n * ms, far } }
+  const near = run(resting({ x: 0, y: 0 }), { x: 100, y: 0 }, 16), wide = run(resting({ x: 0, y: 0 }), { x: 1800, y: 900 }, 16)
+  expect([near.time < 500, wide.time < 700, near.far <= 100, wide.far <= 1800]).toEqual([true, true, true, true])
+  expect(run(resting({ x: 0, y: 0 }), { x: 1800, y: 0 }, 400).far).toBeLessThanOrEqual(1800)
+  const b = resting({ x: 0, y: 0 })
+  for (let i = 0; i < 5; i++) spring(b, { x: 1000, y: 0 }, 16)
+  const speed = b.vx
+  spring(b, { x: 1000, y: 600 }, 16)
+  expect(b.vx / speed).toBeGreaterThan(0.7)
+})
 
 test('a message stays long enough to read, but not for ever', () => expect(['Done', 'x'.repeat(200), 'x'.repeat(5000)].map(reading)).toEqual([3220, 14_000, 30_000]))
 

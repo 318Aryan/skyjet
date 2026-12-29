@@ -100,8 +100,25 @@ export function stroke(p: Point[]): string {
     return `C${n(a.x + s.x * d)} ${n(a.y + s.y * d)} ${n(b.x - e.x * d)} ${n(b.y - e.y * d)} ${n(b.x)} ${n(b.y)}`
   }).join('')
 }
-/** Longer ways take longer, but never as long as to hold the eye up. */
-export const glide = (from: Point, to: Point) => Math.round(Math.min(320, 90 + Math.hypot(to.x - from.x, to.y - from.y) * 0.28))
+/** Where the pointer is, how fast it moves in pixels a second, and the place it is drawn to, which runs ahead to the target. */
+export type Body = Point & { vx: number; vy: number; ax: number; ay: number }
+export const resting = (p: Point): Body => ({ x: p.x, y: p.y, vx: 0, vy: 0, ax: p.x, ay: p.y })
+/** One frame of a spring that sets off gently and arrives without swinging over. It keeps its speed when the target changes. True once it is there. */
+export function spring(b: Body, to: Point, ms: number): boolean {
+  // Exact for any frame length, so a late frame never makes it jump past.
+  const w = 24, t = Math.min(ms, 50) / 1000, e = Math.exp(-w * t)
+  for (const [p, v, a] of [['x', 'vx', 'ax'], ['y', 'vy', 'ay']] as const) {
+    b[a] = to[p] + (b[a] - to[p]) * e
+    const d = b[p] - b[a], c = b[v] + w * d
+    b[p] = b[a] + (d + c * t) * e
+    b[v] = (b[v] - w * c * t) * e
+  }
+  if (Math.hypot(b.x - to.x, b.y - to.y) > 0.4 || Math.hypot(b.vx, b.vy) > 12) return false
+  Object.assign(b, resting(to))
+  return true
+}
+/** It leans a little into fast sideways moves, in degrees. */
+export const lean = (b: Body) => Math.max(-10, Math.min(10, b.vx / 220))
 /** Scale and shift of a view that has moved in. */
 export type View = { k: number; x: number; y: number }
 export const union = (r: Rect[]): Rect => {
