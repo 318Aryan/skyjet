@@ -19,7 +19,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
 - **Everyday speech:** filler words, restarts ("open Chrome, no, Edge"), common mishearings, Hinglish and Devanagari.
 - **A second model** checks unclear speech and can correct the first one; a command never runs twice because of it.
 - **Interrupting:** a task freezes the moment a voice starts. Real words pause or replace it; a cough or a click lets it carry on.
-- **Voice profile (optional):** with your consent, only your voice is accepted. Stored on this PC, deleted with one button.
+- **Voice profile (optional):** with your consent, voices that are clearly not yours are ignored, apart from "stop"; "Only accept my voice" is stricter. A similar voice can still get through. Stored on this PC, deleted with one button.
 
 ## Doing things
 

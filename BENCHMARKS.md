@@ -23,7 +23,17 @@ the AI worked on a practice page in Edge. Times count from sending the request.
 
 - **16 of 17 tasks passed** in the first run. The other one, reading text far down a page, passed 3 of 3 times afterwards.
 - **Standing instructions** were followed 0 of 3 times in that build. Since then they are sent with every request, and the next build followed them 3 of 3 times.
-- That next build also passed all 17 checks of the new features, run once. The 17 everyday tasks above have not been repeated on it.
+- **Later builds of the same day,** each round being the 17 everyday tasks and 17 checks of newer features:
+
+  | Round | Everyday tasks | Newer features | What failed |
+  |---|---|---|---|
+  | 1 | 17 of 17 | 16 of 17 | Scrolled to the answer, then said nothing |
+  | 2 | 17 of 17 | 17 of 17 | |
+  | 3, same build as 2 | 13 of 17 | 14 of 17 | Gave up on a long page after one scroll, and three tasks after it suffered; left out the standing instructions 3 times |
+
+  So the same build can pass everything and then miss something the AI was told. The reminders now stand at the end of each request, where the model reads them last. After that both weak spots passed
+  8 of 8 checks in two fresh starts. A full round has not been repeated yet.
+- **Opening Calculator through the Start menu** worked 4 of 4 times and took 0.5–0.7 s, opening it directly 0.15 s (2 times).
 - **Long scrolls in a browser:** all 40 arrived. On an idle page it took 0.70 s at P50 and 0.73 s at most until the new place was confirmed, on a busy page up to 3.2 s.
 
 **Recording the screen** at 1920 x 1080 reached 30 pictures a second and used 33–39% of one processor thread (29 December 2026).
@@ -57,7 +67,7 @@ Except for the emergency stop, measured on 28 December 2026 with an earlier buil
 | Emergency stop | under 100 ms | 31 ms on 29 December; 28–60 ms in 11 earlier runs | Yes |
 | First words recognised | under 300 ms | 264 ms P50 Indian English, 296 ms synthetic; P95 558 and 400 ms | On average only |
 | Final text after you stop | 500 ms for the whole command | 266 ms P50 synthetic commands, 477 ms Indian English; P95 358 and 742 ms | On average only |
-| Interrupting by voice | 150–350 ms | 464 ms P50, 957 ms P95 | **No** |
+| Interrupting by voice | 150–350 ms | 464 ms P50, 957 ms P95 until words confirm it; the task already freezes 261 ms P50 after a voice starts | **No** |
 
 ## Controlling Windows
 
@@ -94,6 +104,8 @@ Browsers describe a new place on a page only 0.5–0.65 s after scrolling, so re
 
 - **Other sounds:** clicks, coughs, fans, knocks, sneezes and typing interrupted a task 0 times in 48; laughs 1 time in 8.
 - **Other people talking interrupted a task every time** (24 of 24).
+- **With a voice profile** (recordings, not a real microphone): the owner was never refused in 56 checks on real voices; 11 of 17 clips of strangers were ignored. Under 0.8 s of voice is never refused.
+- **Cut off in mid-sentence** in meeting recordings nobody had tuned for: 8 of 25 turns, before the last change 10 of 29.
 - **"Stop" said over other talk** was heard 9 of 16 times.
 
 ## Memory of the voice engine
