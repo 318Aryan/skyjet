@@ -52,7 +52,7 @@ function Welcome(_: Props) {
         <thead><tr><th>What it does</th><th>Where it runs</th><th>What it needs</th></tr></thead>
         <tbody>
           <tr><th scope="row">Everyday commands<small>Open apps, volume, windows, files</small></th><td>On this PC</td><td>Nothing. Works offline and is free</td></tr>
-          <tr><th scope="row">Understanding your voice</th><td>On this PC. Audio is never saved or sent</td><td>One free download</td></tr>
+          <tr><th scope="row">Understanding your voice</th><td>On this PC. Audio is never saved, and only sent if you switch on Listen with Gemini</td><td>One free download</td></tr>
           <tr><th scope="row">Longer tasks<small>Several steps, or reading the screen</small></th><td>Claude or ChatGPT, over the internet. It gets your words, window text and sometimes a screenshot</td><td>A Claude or ChatGPT plan, or an API key</td></tr>
         </tbody>
       </table>
