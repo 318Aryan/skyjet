@@ -165,34 +165,35 @@ impl WinDesktop {
         Ok((Self::to_front(hwnd, permit)?, serde_json::json!({"hwnd": hwnd, "opened_in": how})))
     }
 
-    /// While a page is busy, Chromium merges all wheel notches into one event, and one event moves it by at most one
-    /// screenful. So after a long way this waits for the page to arrive and sends what is missing. Verified if it arrived.
-    fn scroll(&self, x: i32, y: i32, dx: i32, dy: i32, permit: &Permit) -> Result<bool> {
+    /// Verified if the page in a Chromium window moved as far as it should. While a page is busy, Chromium merges all
+    /// wheel notches into one event, and one event moves it by at most one screenful, so what is missing is sent again.
+    fn scroll(&self, x: i32, y: i32, dx: i32, dy: i32, permit: &Permit) -> Result<(bool, String)> {
+        let done = |verified| Ok((verified, "Scrolled".to_string()));
         let h = input::window_at(x, y);
-        // Five notches are less than a screenful.
-        let notch = if dy.abs() > 5 && win::is_chromium(h) { input::notch(h) } else { None };
+        let notch = if dy != 0 && win::is_chromium(h) { input::notch(h) } else { None };
         let start = notch.and_then(|n| Some((n, self.uia.place(win::id(h), Some((x, y)))?)));
         input::scroll(x, y, dx, dy, permit)?;
-        let Some((notch, start)) = start else { return Ok(false) };
+        let Some((notch, start)) = start else { return done(false) };
         let way = f64::from(dy.clamp(-100, 100)) * notch;
-        if way.abs() < start.view * 0.9 { return Ok(false); }
+        let long = way.abs() >= start.view * 0.9;
         let (end, mut seen, mut since, mut moved) = (Instant::now() + Duration::from_secs(5), start.at, Instant::now(), false);
         while Instant::now() < end {
             permit.check()?;
-            let Some(now) = self.uia.place(win::id(h), None) else { return Ok(false) };
+            let Some(now) = self.uia.place(win::id(h), None) else { return done(false) };
             let missing = now.missing(start.at + way, way, notch);
-            if missing == 0 { return Ok(now.at != start.at); }
+            if missing == 0 { return done(now.at != start.at); }
             if (now.at - seen).abs() >= 1.0 { (seen, since, moved) = (now.at, Instant::now(), true); }
             // Browsers tell the new place up to 650 ms late, and a busy page moves later still.
-            if since.elapsed() > Duration::from_millis(if moved { 700 } else { 1500 }) {
-                // Nothing moves here, or not by the wheel.
-                if !moved { return Ok(false); }
+            if since.elapsed() > Duration::from_millis(if moved { 700 } else if long { 1500 } else { 1000 }) {
+                if !moved && seen == start.at { return Ok((false, "Scrolled, but the page did not move".into())); }
+                // A short way may end early on purpose, where a page snaps into place.
+                if !moved || !long { return done(!long); }
                 input::scroll(x, y, 0, missing, permit)?;
                 (since, moved) = (Instant::now(), false);
             }
             std::thread::sleep(Duration::from_millis(30));
         }
-        Ok(false)
+        done(false)
     }
 
     fn type_text(&self, text: &str, permit: &Permit) -> Result<bool> {
@@ -358,7 +359,7 @@ impl Desktop for WinDesktop {
             }
             Action::Scroll { x, y, dx, dy } => {
                 let _one = one_at_a_time();
-                (self.scroll(*x, *y, *dx, *dy, permit)?, "Scrolled".into())
+                self.scroll(*x, *y, *dx, *dy, permit)?
             }
             Action::Drag { from, to } => {
                 let _one = one_at_a_time();
