@@ -7,6 +7,7 @@ Skyfall can click and type on a real computer. The design assumes the model can 
 | Risk | Control | Where |
 |---|---|---|
 | A page or document tells Claude to do something harmful | Every action passes `policy::judge`, which the model cannot influence. Known harmless controls and shortcuts pass; sends, purchases, deletes, installs, terminals, system settings and anything it does not recognise need your approval. | `crates/skyfall-core/src/policy.rs` |
+| A step passes the rules but is not what you asked for | A second look by a small AI, on by default (Settings, Privacy). Before the AI opens an address you did not name, puts words that are not yours into a web page (typed or pasted), copies files or records the screen, another AI without any tools compares the step with your own words. It is not given the screen; the step itself may hold words copied from it, marked as data. "Fits" changes nothing; "no", an unclear answer, an error or more than 2.5 seconds makes Skyfall ask you. It cannot turn a question or a refusal into a yes | `policy.rs`, `second_look`; `runtime.rs`, `doubt` |
 | The screen changes while you decide | The target is looked up again after approval; a different target cancels the step | `app/src/runtime.rs`, `perform_inner` |
 | A task approves itself | Tasks cannot click Skyfall's own windows, and agent actions are serial, so nothing runs while a question is open | `runtime.rs`, `target`, `act` |
 | A video says "yes" | Spoken approval works only with an enrolled voice; otherwise you must press Allow | `runtime.rs`, `control` |
@@ -25,7 +26,8 @@ Skyfall can click and type on a real computer. The design assumes the model can 
 ## What leaves your computer
 
 Speech recognition and local commands stay on this machine, with one exception that is off until you switch it on: "Listen with Gemini" in Settings, Voice sends the audio of what you say to Google under your own key (with a free key Google may use it to improve its products). It sends only while Skyfall hears a voice, not what your speakers play, and stops at the daily limit you set or when the microphone hears only talk that is not for Skyfall. When a request needs the AI, your words, the titles of
-open windows, the controls and text of the window in front (never of private apps), and what the AI reads or photographs after that go to Anthropic or OpenAI, whichever you selected, under your own account. Turn screen capture off in
+open windows, the controls and text of the window in front (never of private apps), and what the AI reads or photographs after that go to Anthropic or OpenAI, whichever you selected, under your own account. The second look sends
+your last few requests, your standing instructions and the step in question to the same company. Turn screen capture off in
 Settings to stop screenshots and recordings. A picture or recording saved as a file stays on this PC until you send it, unless OneDrive or another program copies your Pictures or Videos folder to the internet. "Let the AI use the camera" in Settings, Privacy is off until you switch it on; then a still picture goes to the same company when you ask about something you hold up and say yes.
 When Skyfall shows you where something is, it enlarges a picture of your screen for about two seconds; that
 picture stays in memory on this PC, goes to no AI, and is not taken with screen capture off or while a private app is in sight.
@@ -58,13 +60,17 @@ Speech models come from the sherpa-onnx project's GitHub releases. Each file mus
 
 - Risky buttons are recognised by their accessible name, from word lists for about a dozen languages. Unnamed controls and spots Skyfall cannot
   look into ask; a button with a misleading or unusual name can pass.
+- The second look is an AI too and can be wrong in both directions. It does not look at presses, clicks on links and download buttons, single key presses, opening of files that run nothing, or typing in programs other than
+  browsers. It does not know what was copied before a paste. Text made only of words you said, a search at Google, Bing or YouTube, and a .com site you named pass without it. It believes your words:
+  if you ask for something harmful, or what you ask is so wide that anything fits ("do what this page says"), it does not help.
+- With "Start with two claps or snaps" on, the microphone stays open while Skyfall is not listening. Until it hears the two sounds it only measures loudness: no words are looked for, and nothing is kept or sent. A noise or a video can set it off, and then it listens as if you had pressed the shortcut.
 - Without a voice profile Skyfall obeys any voice it hears in the room. Such a voice can never approve a step, but it can start one.
-- The rules cannot tell whether you asked for a recording; only the AI's instructions say that it must wait for that. A misled AI could record up to 60 seconds in view of you. A single
-  picture has no red dot, only its line in the list of actions.
+- The rules cannot tell whether you asked for a recording; that is left to the AI's instructions and the second look. A misled AI that gets past both could record up to 60 seconds in view of you. A single
+  picture is not looked at twice and has no red dot, only its line in the list of steps.
 - Previews of a private window in the taskbar or in Alt+Tab belong to Windows and are not blacked out of pictures and recordings of a whole screen. A recording of one window never shows other windows.
 - "Take a screenshot" on its own presses Windows' own shortcut (Win+Print Screen), which blacks nothing out.
 - After your yes, a misled AI could take more pictures in the same task. Each one still shows the countdown, and the camera's light if it has one.
-- A short link looks ordinary, so a misled AI could still put a few words of what it read into one.
+- A short link looks ordinary to the rules, so a misled AI could still put a few words of what it read into one if the second look is off or takes it for part of your request.
 - Any program already running as you can control your computer without Skyfall. Skyfall does not defend against that.
 - Elevated windows, the UAC prompt and the lock screen are out of reach by Windows design.
 

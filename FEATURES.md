@@ -42,6 +42,8 @@ What works today. Anything planned or known to be weak is listed at the end, and
 - **Careful speed:** Skyfall points at each button for a moment before it presses it, so that you can stop it.
 - Pause, resume and stop by button or voice, or `Esc` twice to stop. Approval before sending, buying, deleting for good and similar actions, with
   the full text shown before it is typed anywhere it could be sent. A plain send can also be approved with `Tab`; without your yes nothing is sent.
+- **A second look at risky steps:** before the AI opens an address you did not name, puts words that are not yours into a web page, copies files or records the screen, a second, small AI compares the step
+  with what you said. If it does not fit, Skyfall asks you. It takes about a second and can be wrong; the switch is in Settings, Privacy.
 - Asked where something is, Skyfall moves the view in on it for about two seconds and comes back; its pointer and a label stay there. Any
   mouse or key press of yours ends the movement. With "Animation effects" off in Windows, or a private app in sight, it only dims the rest.
 - Marks that show you where to click stay until the window changes, at most two minutes.
@@ -57,6 +59,8 @@ What works today. Anything planned or known to be weak is listed at the end, and
 
 - The installer is not code-signed, so Windows shows a warning.
 - The interface is in English only.
+- **Starting with two claps or snaps** (Settings, Voice; off at first) finds only some claps: in a test with 18 claps cut from recordings of applause, 10 were found. Finger snaps were never tried, and some microphones filter such sounds out.
 - Echo cancellation depends on the PC's audio driver. Without it, talking over loud speakers is often missed.
 - Risky buttons are recognised by their names, in about a dozen languages. An unusual name can slip through.
+- The second look does not cover presses and clicks, so a misleading button or link is still up to you.
 - Elevated windows cannot be controlled, because Skyfall does not run as administrator.

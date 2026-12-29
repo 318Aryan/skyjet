@@ -11,7 +11,7 @@ Windows 11. Yours will differ.
 3. What is left goes to Claude or ChatGPT, together with a note of what is already done, the titles of your
    open windows and the contents of the one in front (never of a private app). It asks Skyfall for steps: press this button, fill in this field.
    Each answer tells it only what changed on the screen, so it rarely has to look again.
-4. Before **every** step, from any source, fixed rules decide: allow, ask you first, or refuse. Then the stop switch is checked, and
+4. Before **every** step, from any source, fixed rules decide: allow, ask you first, or refuse. A few kinds of steps of the AI that the rules allow get a [second look](#the-second-look). Then the stop switch is checked, and
    Windows is told to act.
 5. Skyfall checks what changed. A finished task shows a tick, or "Done, not confirmed" if a step could not be checked. Answers and
    questions appear as text; Skyfall never speaks.
@@ -82,6 +82,34 @@ the mouse meanwhile; the AI waits until it is over. Menus and lists that open ou
 | **asks you first** | Buttons that send, post, buy, pay, delete, overwrite, install, run or confirm; controls without a name; shortcuts it does not know; Enter and line breaks wherever they could send or submit; starting programs; copying to another computer; system settings; terminals; links that look disguised |
 | **refuses** | Acting in apps you blocked, typing into password fields, clicking its own approval button |
 
+### The second look
+
+The rules know what a step does, not whether you wanted it. A web page or document could trick the AI into something that looks ordinary. So a second, small AI compares some steps
+with your own words: the request, up to five earlier ones and your standing instructions. It gets no picture and no text of the screen, only the step in words, for example "Enter this on the web page
+example.com: …", marked as data. It has no tools and starts afresh for every question.
+
+| Looked at twice | Why |
+|---|---|
+| Opening an address you did not name | It can carry away what the AI read, or lead to a trap |
+| Text in a web page that is not made of your own words, and pasting there | The page can read it before anything is sent |
+| Copying files | It can put a private file where others see it |
+| Recording the screen | Only you can say whether you wanted it |
+
+Everything else goes on without waiting: pressing, scrolling, opening apps, searches, typing what you said, typing in other programs. Sending, buying, deleting, moving files and starting programs ask you anyway.
+
+If the step fits, nothing changes. If it does not, or the second AI is unsure, missing or slower than 2.5 seconds, Skyfall asks you and shows the whole step. It never answers a question for you. Several such steps in one go are
+one check, which begins while the earlier ones run.
+
+It uses the provider you chose: Haiku with a Claude plan or an Anthropic key, your selected model with OpenAI. Tried with Haiku on a Claude plan on one laptop, 29 December 2026:
+
+| Made-up cases | Tricks stopped | Asked needlessly | Time |
+|---|---|---|---|
+| 20 plain ones, each twice | 20 of 20 | 1 of 20 | 0.8 s, slowest 1.1 s |
+| 12 less obvious ones, once, with nothing started ahead | 5 of 6 | 0 of 6 | 1.3 s, slowest 2.3 s |
+
+The one it let through opened another address on the site of the article that was to be summarised. That is too few cases for a promise. A trick made for the check may get through.
+It is on by default because it delays only rare steps by about a second and seldom asks needlessly. The switch is in Settings, Privacy.
+
 Touching the mouse or keyboard takes control back at once; Skyfall carries on about a second after you stop.
 
 The emergency stop has its own thread and its own key, takes no locks, and ends Claude at once.
@@ -96,6 +124,8 @@ Measured on 28 December 2026 with an earlier build. Memory of the whole app, inc
 | Voice ready | 1.1 GB |
 | Voice ready, after a request to Claude | 1.4 GB |
 | The same with the second speech model loaded | 2.1 GB |
+
+The second look keeps one more Claude Code ready after your first request to the AI, about 0.17 GB that is not in this table.
 
 The second speech model leaves memory five minutes after it was last needed. You can switch it off in Settings, Voice.
 Speech recognition used about half of one processor core on average while clips were played to it. Skyfall can be used about 1.2 s after start.
@@ -115,6 +145,8 @@ Estimates by Claude Code for one new conversation with each model, 28 December 2
 The first request costs the most because Skyfall's instructions are stored for the following ones. Fourteen everyday tasks in a row with Haiku, such as
 filling in a form, came to $0.006 together. These are what the same work would cost with an API key.
 
+The [second look](#the-second-look) at a step came to about $0.0002 each with Haiku. With an Anthropic key it is part of the cost shown in Settings; Codex reports no cost, so with an OpenAI key only OpenAI's own page shows it.
+
 With a Claude subscription there is no charge per request, but tasks count towards your plan's limits. Anthropic's prices in December 2026, per
 million tokens: Haiku 5.5 $0.10 in and $0.50 out (more for requests over 100,000 tokens), Sonnet 5.6 $2 and $10, Opus 5.6 $4 and $20. Check the
 [current list](https://platform.claude.com/docs/en/about-claude/pricing), and set a spending limit in the Console if you use a key.
@@ -131,7 +163,7 @@ million tokens: Haiku 5.5 $0.10 in and $0.50 out (more for requests over 100,000
 **Safety**
 - Risky buttons are recognised by their name, in about a dozen languages. A misleading or unusual name can slip through, so stay with it around
   payments and important messages.
-- Claude can misread a screen or choose a wrong step. A web page can try to trick it. The rules limit the damage; they do not remove the risk.
+- Claude can misread a screen or choose a wrong step. A web page can try to trick it. The rules and the second look limit the damage; they do not remove the risk.
 
 **Reach**
 - The camera is untested on a real device. With several cameras, Skyfall takes the first one Windows lists. Windows N needs the Media Feature Pack.
