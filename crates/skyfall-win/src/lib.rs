@@ -6,6 +6,7 @@ pub mod hotkeys;
 mod input;
 #[cfg(test)]
 mod live;
+mod record;
 mod scene;
 mod shot;
 mod uia;
@@ -371,6 +372,7 @@ impl Desktop for WinDesktop {
             Action::MovePath { from, to } => files::transfer(from, to, false, permit)?,
             Action::CopyPath { from, to } => files::transfer(from, to, true, permit)?,
             Action::DeletePath { path, permanent } => files::delete(path, *permanent, permit)?,
+            Action::Record { .. } => bail!("a recording needs to know the private apps"),
         };
         Ok(Outcome { verified, detail, data })
     }
@@ -387,6 +389,7 @@ impl Desktop for WinDesktop {
     fn monitors(&self) -> Vec<Monitor> { shot::monitors() }
     fn screenshot(&self, target: ShotTarget, max_edge: u32, excluded: &[String]) -> Result<Screenshot> { shot::take(target, max_edge, excluded, 0)?.1.ok_or_else(|| anyhow!("no picture")) }
     fn screenshot_since(&self, target: ShotTarget, max_edge: u32, excluded: &[String], last: u64) -> Result<(u64, Option<Screenshot>)> { shot::take(target, max_edge, excluded, last) }
+    fn record(&self, target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], permit: &Permit) -> Result<Outcome> { record::keep(target, area, seconds, excluded, permit) }
     fn changes(&self, since: u64, private: &[String], wait: Duration) -> Result<Changes> { self.scene.person_touched(self.person.last()); Ok(self.scene.changes(since, private, wait)) }
     fn release_inputs(&self) { input::release_all(); }
 }

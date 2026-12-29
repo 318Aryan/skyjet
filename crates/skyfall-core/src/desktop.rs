@@ -118,6 +118,12 @@ pub trait Desktop: Send + Sync {
         let _ = last;
         Ok((0, Some(self.screenshot(target, max_edge, excluded)?)))
     }
+    /// Saves `target`, or the part of it inside `area`, as a file and names its path. 0 seconds is a still picture.
+    /// Ends as soon as the permit is cancelled, and then leaves no file. A pause or a takeover does not end it.
+    fn record(&self, target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], permit: &Permit) -> Result<Outcome> {
+        let _ = (target, area, seconds, excluded, permit);
+        anyhow::bail!("this desktop cannot record")
+    }
     /// What changed since a version returned earlier; 0 gives everything. Waits up to `wait` for something to change.
     /// `private` are app names that are left out and never read.
     fn changes(&self, since: u64, private: &[String], wait: Duration) -> Result<Changes> {

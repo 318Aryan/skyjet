@@ -22,6 +22,8 @@ pub enum UiEvent {
     /// Where the AI is about to act, for the pointer drawn on the overlay. `to` is the end of a drag. Physical virtual-desktop pixels.
     Pointer { x: i32, y: i32, to: Option<(i32, i32)>, press: bool },
     Settings { settings: Box<Settings> },
+    /// The screen is being recorded for this many more seconds; 0 when it ends.
+    Recording { seconds: u32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

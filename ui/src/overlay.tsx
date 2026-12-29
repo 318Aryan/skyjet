@@ -25,6 +25,7 @@ export function Overlay() {
   const notes = marks.filter((m) => m.shape === 'note')
   return (
     <>
+      {s.recording > 0 && <Recording seconds={s.recording} />}
       <div className="notes">{notes.map((m, i) => <Note key={i} text={m.label ?? ''} color={m.color} />)}</div>
       {marks.filter((m) => m.shape !== 'note').map((m, i) => {
         if (m.shape === 'path') return <Path key={i} mark={m} points={(m.path ?? []).map(([x, y]) => toCss({ x, y, w: 0, h: 0 }, origin!, devicePixelRatio))} />
@@ -55,6 +56,13 @@ export function Overlay() {
       {origin && pointer && <Pointer origin={origin} at={pointer} />}
     </>
   )
+}
+
+/** On every monitor for as long as the screen is recorded, away from the orb at the top. The recording itself does not show it. */
+function Recording({ seconds }: { seconds: number }) {
+  const [left, setLeft] = useState(seconds)
+  useEffect(() => { const end = Date.now() + seconds * 1000; const t = setInterval(() => setLeft(Math.max(0, Math.ceil((end - Date.now()) / 1000))), 200); return () => clearInterval(t) }, [seconds])
+  return <div className="recording" role="timer"><i />Recording the screen, {left} s<span>Esc twice stops it</span></div>
 }
 
 /** A line drawn by the AI. Its label is past the end, for a closed one above it; a single point is only the label. */

@@ -296,7 +296,8 @@ pub fn on_event(app: &AppHandle, e: &UiEvent) {
             peek(app);
         }
         UiEvent::State { state: TaskState::Preparing, .. } => if let Err(e) = overlays(app) { tracing::warn!("overlay: {e:#}") },
-        UiEvent::State { .. } | UiEvent::Overlay { .. } if app.try_state::<App>().is_some_and(|a| a.rt.overlay_done()) => {
+        UiEvent::Recording { seconds: 1.. } => if let Err(e) = overlays(app) { tracing::warn!("overlay: {e:#}") },
+        UiEvent::State { .. } | UiEvent::Overlay { .. } | UiEvent::Recording { .. } if app.try_state::<App>().is_some_and(|a| a.rt.overlay_done()) => {
             for (l, w) in app.webview_windows() { if l.starts_with("overlay-") { let _ = w.hide(); } }
         }
         _ => {}

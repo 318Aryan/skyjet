@@ -145,18 +145,20 @@ window{op: minimize|maximize|restore|close|snap_left|snap_right, hwnd}; volume{o
 media{op: play|pause|play_pause|next|previous|stop}; hotkey{keys: [\"ctrl\",\"t\"]}; type_text{text} into the focused control; \
 invoke_element{hwnd,element} (press a control, best way to click); set_element_text{hwnd,element,text} (replace a field's text); \
 click{x,y,button: left|right|middle,count}; move_cursor{x,y}; scroll{dy} in wheel notches, positive scrolls down (add x,y for a certain spot, dx for sideways; without x,y it is the middle of the front window); drag{from:[x,y],to:[x,y]}; \
-create_folder{path}; move_path{from,to}; copy_path{from,to}; delete_path{path,permanent}.\n\
+create_folder{path}; move_path{from,to}; copy_path{from,to}; delete_path{path,permanent}; record{seconds,hwnd or monitor,area}.\n\
+record saves the screen as a file the user can keep or send, only when they ask for a screenshot, picture or recording of it, never on your own account and never just to look (that is `screenshot`). seconds 0 is a PNG picture, 1 to 60 an MP4 video without sound; act returns when it is over. Without hwnd or monitor it is the front window; area {x,y,w,h} in pixels of the latest screenshot keeps only that part, such as one chart. The result names the full path, for a file dialog.\n\
 Enter submits a search in a browser's search or address field; opening the address with open_url needs no Enter. Enter or a typed line break elsewhere asks the user first, so in a dialog press its button instead (to pick a file: put the full path into the file name field, then press Open); set_element_text may contain line breaks. Text cannot contain tabs: fill one field at a time. Double-clicks in File Explorer and unusual shortcuts ask too: use open_path and named controls.\n\
 Returns each result and what changed in the front window.",
          "inputSchema": {"type": "object", "properties": {"goal": {"type": "string", "description": "2 to 4 words naming the whole task for the user, such as Draft email. First call only."}, "actions": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "object",
             "properties": {
                 "kind": {"enum": ["open_url","launch_app","open_path","search_files","focus_window","previous_window","window","volume","media","hotkey","type_text",
-                    "invoke_element","set_element_text","click","move_cursor","scroll","drag","create_folder","move_path","copy_path","delete_path"]},
+                    "invoke_element","set_element_text","click","move_cursor","scroll","drag","create_folder","move_path","copy_path","delete_path","record"]},
                 "url": {"type": "string"}, "app_id": {"type": "string"}, "name": {"type": "string"}, "path": {"type": "string"}, "query": {"type": "string"},
                 "hwnd": hwnd, "title": {"type": "string"}, "op": {}, "keys": {"type": "array", "items": {"type": "string"}}, "text": {"type": "string"},
                 "element": {"type": "integer"}, "x": point("Screenshot pixels"), "y": point("Screenshot pixels"), "dx": {"type": "integer"}, "dy": {"type": "integer"},
                 "button": {"enum": ["left","right","middle"]}, "count": {"type": "integer"},
-                "from": {}, "to": {}, "permanent": {"type": "boolean"}
+                "from": {}, "to": {}, "permanent": {"type": "boolean"},
+                "seconds": {"type": "integer"}, "monitor": {"type": "integer"}, "area": {"type": "object", "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}, "w": {"type": "integer"}, "h": {"type": "integer"}}}
             }, "required": ["kind"]}}}, "required": ["actions"]}}
     ]})
 }

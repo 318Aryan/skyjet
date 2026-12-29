@@ -3,7 +3,7 @@ use crate::win;
 use anyhow::{Result, anyhow, ensure};
 use jpeg_encoder::{ColorType, Encoder};
 use skyfall_core::{Monitor, Rect, Screenshot, ShotTarget};
-use std::{hash::{DefaultHasher, Hash, Hasher}, time::Duration};
+use std::{hash::{DefaultHasher, Hash, Hasher}, time::{Duration, Instant}};
 use windows::Win32::{
     Foundation::{HWND, LPARAM, RECT},
     Graphics::Gdi::*,
@@ -35,9 +35,9 @@ struct ScreenDc(HDC);
 impl Drop for ScreenDc { fn drop(&mut self) { unsafe { ReleaseDC(None, self.0) }; } }
 
 /// A top-down 32-bit bitmap that GDI can draw into.
-struct Canvas { dc: HDC, bitmap: HBITMAP, old: HGDIOBJ, bits: *const u8, w: i32, h: i32 }
+pub(crate) struct Canvas { pub dc: HDC, bitmap: HBITMAP, old: HGDIOBJ, bits: *const u8, pub w: i32, pub h: i32 }
 impl Canvas {
-    fn new(w: i32, h: i32) -> Result<Self> {
+    pub fn new(w: i32, h: i32) -> Result<Self> {
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() },
             ..Default::default()
@@ -49,8 +49,8 @@ impl Canvas {
             Ok(Self { dc, bitmap, old: SelectObject(dc, bitmap.into()), bits: bits.cast(), w, h })
         }
     }
-    fn black(&self, r: Rect) { let _ = unsafe { PatBlt(self.dc, r.x, r.y, r.w, r.h, BLACKNESS) }; }
-    fn pixels(&self) -> &[u8] {
+    pub fn black(&self, r: Rect) { let _ = unsafe { PatBlt(self.dc, r.x, r.y, r.w, r.h, BLACKNESS) }; }
+    pub fn pixels(&self) -> &[u8] {
         unsafe { let _ = GdiFlush(); std::slice::from_raw_parts(self.bits, (self.w * self.h * 4) as usize) }
     }
 }
@@ -99,21 +99,30 @@ fn finish(from: &Canvas, x: i32, y: i32, area: Rect, max_edge: u32, last: u64) -
     Ok((stamp, Some(Screenshot { jpeg, width: w as u32, height: h as u32, origin: (area.x, area.y), scale: area.w as f32 / w as f32 })))
 }
 
-fn monitor(index: u32, max_edge: u32, excluded: &[String], last: u64) -> Result<Shot> {
-    let area = monitors().into_iter().find(|m| m.index == index).ok_or_else(|| anyhow!("there is no monitor {index}"))?.rect;
-    let full = Canvas::new(area.w, area.h)?;
-    let mut private = private_areas(excluded);
-    {
-        let screen = ScreenDc(unsafe { GetDC(None) });
-        unsafe { BitBlt(full.dc, 0, 0, area.w, area.h, Some(screen.0), area.x, area.y, SRCCOPY) }.map_err(|_| anyhow!("Windows refused the screenshot; the screen may be locked"))?;
-    }
-    // Looked up on both sides of the copy, in case a private window moved meanwhile.
-    private.extend(private_areas(excluded));
-    for r in private { full.black(Rect { x: r.x - area.x, y: r.y - area.y, ..r }); }
-    finish(&full, 0, 0, area, max_edge, last)
+pub(crate) fn monitor_rect(index: u32) -> Result<Rect> {
+    Ok(monitors().into_iter().find(|m| m.index == index).ok_or_else(|| anyhow!("there is no monitor {index}"))?.rect)
 }
 
-fn window(h: HWND, max_edge: u32, excluded: &[String], last: u64) -> Result<Shot> {
+/// Windows fades a window out for about this long after it stopped being listed as open.
+const FADE: Duration = Duration::from_millis(500);
+
+/// Copies `area` of the desktop to `to`, private windows in black. `private` is where those were lately, for the next picture.
+pub(crate) fn copy_screen(to: &Canvas, area: Rect, excluded: &[String], private: &mut Vec<(Instant, Rect)>) -> Result<()> {
+    private.retain(|(seen, _)| seen.elapsed() < FADE);
+    let mut look = || private.extend(private_areas(excluded).into_iter().map(|r| (Instant::now(), r)));
+    look();
+    {
+        let screen = ScreenDc(unsafe { GetDC(None) });
+        unsafe { BitBlt(to.dc, 0, 0, area.w, area.h, Some(screen.0), area.x, area.y, SRCCOPY) }.map_err(|_| anyhow!("Windows refused the screenshot; the screen may be locked"))?;
+    }
+    // Looked up on both sides of the copy, in case a private window moved meanwhile.
+    look();
+    for (_, r) in private.iter() { to.black(Rect { x: r.x - area.x, y: r.y - area.y, ..*r }); }
+    Ok(())
+}
+
+/// What a window shows, even if others cover it, and where the visible part of it begins in that. All black if its app is private.
+pub(crate) fn copy_window(h: HWND, excluded: &[String]) -> Result<(Canvas, i32, i32, Rect)> {
     ensure!(unsafe { IsWindow(Some(h)) }.as_bool(), "that window no longer exists");
     ensure!(!win::minimized(h), "that window is minimized");
     ensure!(!unsafe { IsHungAppWindow(h) }.as_bool(), "that window is not responding");
@@ -123,7 +132,19 @@ fn window(h: HWND, max_edge: u32, excluded: &[String], last: u64) -> Result<Shot
     if excluded.is_empty() || !is_private(h, excluded) {
         ensure!(unsafe { PrintWindow(h, full.dc, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)) }.as_bool(), "that window could not be captured");
     }
-    finish(&full, area.x - outer.x, area.y - outer.y, area, max_edge, last)
+    Ok((full, area.x - outer.x, area.y - outer.y, area))
+}
+
+fn monitor(index: u32, max_edge: u32, excluded: &[String], last: u64) -> Result<Shot> {
+    let area = monitor_rect(index)?;
+    let full = Canvas::new(area.w, area.h)?;
+    copy_screen(&full, area, excluded, &mut vec![])?;
+    finish(&full, 0, 0, area, max_edge, last)
+}
+
+fn window(h: HWND, max_edge: u32, excluded: &[String], last: u64) -> Result<Shot> {
+    let (full, x, y, area) = copy_window(h, excluded)?;
+    finish(&full, x, y, area, max_edge, last)
 }
 
 pub fn take(target: ShotTarget, max_edge: u32, excluded: &[String], last: u64) -> Result<Shot> {

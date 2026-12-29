@@ -1,5 +1,5 @@
 //! Decides whether an action may run. This is code, not a prompt: the model cannot talk its way past it.
-use crate::{Action, Mode, MouseButton, UiElement, WindowInfo, WindowOp};
+use crate::{Action, MAX_RECORDING, Mode, MouseButton, UiElement, WindowInfo, WindowOp};
 use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
@@ -169,6 +169,7 @@ pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permiss
     if matches!(mode, Mode::Ask | Mode::Guide) {
         return deny("Ask and Guide modes only look and explain. Switch to Execute mode to act");
     }
+    if let Record { seconds, .. } = a && *seconds > MAX_RECORDING { return deny("a recording can be at most 60 seconds long"); }
     if let OpenUrl { url } = a && !web_url(url) { return deny("only http and https links can be opened"); }
     let ends = [Some(t), t.drop.as_deref()];
     if origin != Origin::User && ends.iter().flatten().any(|t| t.window.as_ref().is_some_and(|w| listed(&w.app, &perms.blocked_apps))) {

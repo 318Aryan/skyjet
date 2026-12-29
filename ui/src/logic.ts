@@ -11,10 +11,12 @@ export type State = {
   clarify: Clarify | null
   partial: string
   marks: Mark[]
+  /** The screen is being recorded for this many more seconds. */
+  recording: number
 }
 export const initial: State = {
   state: 'idle', task: null, listening: false, settings: null,
-  messages: [], steps: [], approval: null, clarify: null, partial: '', marks: [],
+  messages: [], steps: [], approval: null, clarify: null, partial: '', marks: [], recording: 0,
 }
 
 const KEEP = 200
@@ -60,6 +62,8 @@ export function reduce(s: State, e: UiEvent | { type: 'snapshot'; snapshot: Snap
       return { ...s, marks: e.marks }
     case 'settings':
       return { ...s, settings: e.settings }
+    case 'recording':
+      return { ...s, recording: e.seconds }
     case 'level':
     case 'pointer':
       return s

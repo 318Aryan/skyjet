@@ -24,6 +24,8 @@ const NEXT_LOOKS: usize = 12_000;
 const HANDS_OFF: Duration = Duration::from_secs(1);
 /// Marks that show the user something go away after this long.
 const POINT: Duration = Duration::from_secs(120);
+/// The sign that the screen is being recorded is there this long before the recording begins.
+const SIGN_FIRST: Duration = Duration::from_millis(300);
 const MAX_MARKS: usize = 40;
 const MAX_POINTS: usize = 100;
 /// Browsers describe the new place about 0.6 s after scrolling. Nothing new by the end of the second wait means that nothing moved.
@@ -114,6 +116,8 @@ struct Inner {
     tab: Option<(i64, Instant)>,
     /// The window that marks for the user point into, where it was, and since when.
     pointing: Option<(i64, Rect, Instant)>,
+    /// The screen is being recorded, until about then.
+    recording: Option<Instant>,
     turn: Option<Turn>,
     /// Actions of the latest task, for "save as workflow".
     done: Vec<Action>,
@@ -282,7 +286,8 @@ impl Runtime {
     pub fn snapshot(&self) -> Value {
         let approval = lock(&self.approvals).waiting.as_ref().map(|w| w.0.clone());
         let i = lock(&self.inner);
-        json!({"state": i.state, "task": i.task, "listening": i.listening, "settings": i.settings,
+        let recording = i.recording.map_or(0, |t| t.saturating_duration_since(Instant::now()).as_secs() + 1);
+        json!({"recording": recording, "state": i.state, "task": i.task, "listening": i.listening, "settings": i.settings,
                "messages": i.messages, "steps": i.steps, "approval": approval})
     }
 
@@ -314,6 +319,7 @@ impl Runtime {
         self.store.save_settings(&s)?;
         let old = std::mem::replace(&mut lock(&self.inner).settings, s.clone());
         if old.instructions != s.instructions { self.drop_session(); }
+        if !s.screen_capture && lock(&self.inner).recording.is_some() { self.stop(); }
         if (&old.model, &old.openai_model, &old.provider) != (&s.model, &s.openai_model, &s.provider) {
             // Some limits belong to one model.
             if old.provider == s.provider { self.forget_usage(&s.provider); }
@@ -396,6 +402,8 @@ impl Runtime {
         if self.acting.load(SeqCst) == 0 || (self.hooks.own_focused)() || lock(&self.approvals).waiting.is_some() { return; }
         {
             let mut i = lock(&self.inner);
+            // A recording does not use the mouse, and what the user does may be what is to be recorded.
+            if i.recording.is_some() { return; }
             // A pause of the user's own stays until they end it.
             if i.hands || self.agent_gate.is_paused() && i.flinch.is_none() && i.held_by.is_none() { return; }
             i.hands = true;
@@ -504,7 +512,7 @@ impl Runtime {
     /// Nothing is being done and nothing is being pointed at, so the overlay may go.
     pub fn overlay_done(&self) -> bool {
         let i = lock(&self.inner);
-        i.pointing.is_none() && (i.state.terminal() || matches!(i.state, TaskState::Idle | TaskState::Listening))
+        i.pointing.is_none() && i.recording.is_none() && (i.state.terminal() || matches!(i.state, TaskState::Idle | TaskState::Listening))
     }
 
     fn stop_pointing(&self) {
@@ -732,6 +740,7 @@ impl Runtime {
         let received = Instant::now();
         let text = text.trim();
         if text.is_empty() { return; }
+        if lock(&self.inner).recording.is_some() && ends_recording(text) { self.say("user", text); self.stop(); return; }
         let ruled = self.rule_for(text);
         if ruled.is_some() { self.drop_guess(); self.attend(); }
         let text = ruled.as_deref().unwrap_or(text);
@@ -759,6 +768,8 @@ impl Runtime {
             Resolution::Act { .. } | Resolution::Escalate { .. } if clarify.is_none() && self.settings().mode == Mode::Execute => self.plan(text, confidence, false),
             _ => Plan::default(),
         };
+        // Whoever goes on with the picture has to know its file, and the keys for a screenshot do not tell.
+        let plan = if plan.rest.is_some() && plan.commands.iter().any(|c| c.actions == [hotkey("win+printscreen")]) { Plan::default() } else { plan };
         if !plan.commands.is_empty() {
             let known: Vec<String> = plan.commands.iter().map(|c| c.label.clone()).collect();
             for c in pending(plan.commands, &ran) { self.queue(c.actions, c.label, received, Origin::User, &broken); }
@@ -867,6 +878,7 @@ impl Runtime {
             Hotkey { .. } | TypeText { .. } => Target { window: ctx.foreground().cloned(), element: self.desktop.focused_element().unwrap_or(None), drop: None },
             Window { hwnd: Some(h), .. } | FocusWindow { hwnd: h, .. } => Target { window: by_hwnd(*h), ..Default::default() },
             Window { hwnd: None, .. } => Target { window: ctx.foreground().cloned(), ..Default::default() },
+            Record { monitor: None, hwnd, .. } => Target { window: hwnd.map_or_else(|| self.view().foreground().cloned(), by_hwnd), ..Default::default() },
             _ => Target::default(),
         })
     }
@@ -973,7 +985,10 @@ impl Runtime {
         if waiting.elapsed() > STALE { bail!("the task was paused just before this step, so it was not done; look again"); }
         if let Some(t) = received { self.metrics.record("dispatch", t.elapsed()); }
         let t = Instant::now();
-        let mut o = self.desktop.execute(a, permit)?;
+        let mut o = match a {
+            Action::Record { seconds, monitor, area, .. } => self.record(*seconds, *monitor, *area, before.window.as_ref(), origin, permit)?,
+            _ => self.desktop.execute(a, permit)?,
+        };
         // Titles of private apps stay on this PC.
         if origin == Origin::Agent {
             for w in self.desktop.context().windows.into_iter().chain(before.window).filter(|w| !w.title.is_empty() && self.hidden(&w.app)) { o.detail = o.detail.replace(&w.title, "a private window"); }
@@ -982,6 +997,22 @@ impl Runtime {
         self.metrics.record(&format!("action.{kind}"), t.elapsed());
         lock(&self.inner).done.push(a.clone());
         Ok(o)
+    }
+
+    fn record(&self, seconds: u32, monitor: Option<u32>, area: Option<Rect>, window: Option<&WindowInfo>, origin: Origin, permit: &Permit) -> Result<Outcome> {
+        if !self.settings().screen_capture { bail!("the user has turned screen capture off"); }
+        // Many short recordings in a row would be a long one.
+        let before: u32 = lock(&self.inner).done.iter().map(|a| if let Action::Record { seconds, .. } = a { *seconds } else { 0 }).sum();
+        if origin == Origin::Agent && before + seconds > MAX_RECORDING { bail!("one request can record at most {MAX_RECORDING} seconds in all; tell the user"); }
+        let target = match (monitor, window) {
+            (Some(index), _) => ShotTarget::Monitor { index },
+            (None, Some(w)) if self.hidden(&w.app) => bail!("the user has marked this app private"),
+            (None, Some(w)) => ShotTarget::Window { hwnd: w.hwnd },
+            (None, None) => bail!("that window is gone; call windows again"),
+        };
+        let _sign = (seconds > 0).then(|| Sign::show(self, seconds));
+        if seconds > 0 { std::thread::sleep(SIGN_FIRST); }
+        self.desktop.record(target, area, seconds, &self.private(), permit)
     }
 
     /// The user may have typed into Skyfall's bar; "copy" or "minimize this" means the app behind it.
@@ -1536,6 +1567,22 @@ impl Runtime {
     }
 }
 
+/// While it lives, the user sees that the screen is being recorded.
+struct Sign<'a>(&'a Runtime);
+impl<'a> Sign<'a> {
+    fn show(rt: &'a Runtime, seconds: u32) -> Self {
+        lock(&rt.inner).recording = Some(Instant::now() + SIGN_FIRST + Duration::from_secs(seconds.into()));
+        rt.emit(UiEvent::Recording { seconds });
+        Self(rt)
+    }
+}
+impl Drop for Sign<'_> { fn drop(&mut self) { lock(&self.0.inner).recording = None; self.0.emit(UiEvent::Recording { seconds: 0 }); } }
+/// "Stop recording", which is nobody's command otherwise.
+fn ends_recording(text: &str) -> bool {
+    let words = spoken_words(text);
+    words.first().is_some_and(|w| ["stop", "end", "finish", "cancel"].contains(&w.as_str())) && words.iter().any(|w| ["recording", "record", "video"].contains(&w.as_str()))
+}
+
 /// Counted while it lives.
 struct Acting<'a>(&'a AtomicU32);
 impl<'a> Acting<'a> { fn new(n: &'a AtomicU32) -> Self { n.fetch_add(1, SeqCst); Self(n) } }
@@ -1567,7 +1614,7 @@ fn sounds_like_a_request(text: &str) -> bool {
     let two = rest.iter().take(2).copied().collect::<Vec<_>>().join(" ");
     let (start, whole) = (["where do", "where is", "where can", "how do", "how can", "which button", "what is", "what's on", "what does", "what are"].contains(&two.as_str()), rest.join(" "));
     // A question counts when it is about the computer.
-    VERBS.contains(first) || start && ["screen", "page", "this", "button", "window", "app", "file", "email", "mail", "tab", "setting", "document"].iter().any(|w| whole.contains(w))
+    VERBS.contains(first) || ["take", "record", "capture"].contains(first) && ["screen", "recording", "window", "picture of this", "second"].iter().any(|w| whole.contains(w)) || start && ["screen", "page", "this", "button", "window", "app", "file", "email", "mail", "tab", "setting", "document"].iter().any(|w| whole.contains(w))
         // Hindi puts the verb last, at times with a "please" or a "brother" after it.
         || { let mut all = words.iter().rev().skip_while(|w| AFTER.iter().any(|e| same_letters(e, w))); all.next().is_some_and(|w| ENDINGS.iter().any(|e| same_letters(e, w))) && all.next().is_some() }
 }
@@ -1708,13 +1755,23 @@ fn to_screen(a: &mut Action, shot: Option<Shot>) -> Result<()> {
     match a {
         Action::Click { x, y, .. } | Action::MoveCursor { x, y } | Action::Scroll { x, y, .. } => map(x, y),
         Action::Drag { from, to } => { map(&mut from.0, &mut from.1)?; map(&mut to.0, &mut to.1) }
+        Action::Record { area: Some(r), hwnd, monitor, .. } => {
+            if r.w < 1 || r.h < 1 { bail!("the area is empty"); }
+            let (mut right, mut bottom) = (r.x.saturating_add(r.w - 1), r.y.saturating_add(r.h - 1));
+            map(&mut r.x, &mut r.y)?;
+            map(&mut right, &mut bottom)?;
+            (r.w, r.h) = (right - r.x + 1, bottom - r.y + 1);
+            // The area was seen in that picture, so it is a part of what was in it.
+            if let (None, None, Some(s)) = (*hwnd, *monitor, shot) { match s.of.0 { ShotTarget::Window { hwnd: h } => *hwnd = Some(h), ShotTarget::Monitor { index } => *monitor = Some(index) } }
+            Ok(())
+        }
         _ => Ok(()),
     }
 }
 
 fn replayable(a: &Action) -> bool {
     use Action::*;
-    !matches!(a, InvokeElement { .. } | SetElementText { .. } | Click { .. } | MoveCursor { .. } | Scroll { .. } | Drag { .. } | Window { hwnd: Some(_), .. })
+    !matches!(a, InvokeElement { .. } | SetElementText { .. } | Click { .. } | MoveCursor { .. } | Scroll { .. } | Drag { .. } | Window { hwnd: Some(_), .. } | Record { hwnd: Some(_), .. } | Record { area: Some(_), .. })
 }
 
 fn describe_with(a: &Action, els: &[UiElement]) -> String {
@@ -1746,6 +1803,8 @@ pub fn describe(a: &Action) -> String {
         MoveCursor { .. } => "Move the cursor".into(),
         Scroll { .. } => "Scroll".into(),
         Drag { .. } => "Drag".into(),
+        Record { seconds: 0, .. } => "Save a picture of the screen".into(),
+        Record { seconds, monitor, .. } => format!("Record the {} for {seconds} s", if monitor.is_some() { "screen" } else { "window" }),
         CreateFolder { path } => format!("Create folder {path}"),
         MovePath { from, to } => format!("Move {from} to {to}"),
         CopyPath { from, to } => format!("Copy {from} to {to}"),

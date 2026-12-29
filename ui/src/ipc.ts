@@ -74,6 +74,8 @@ export type UiEvent =
   | { type: 'overlay'; marks: Mark[] }
   | { type: 'pointer'; x: number; y: number; to: [number, number] | null; press: boolean }
   | { type: 'settings'; settings: Settings }
+  /** For this many more seconds; 0 when it ends. */
+  | { type: 'recording'; seconds: number }
 
 export type Snapshot = {
   state: TaskState
@@ -83,6 +85,8 @@ export type Snapshot = {
   messages: Message[]
   steps: Step[]
   approval: Approval | null
+  /** Seconds the screen is still being recorded. */
+  recording: number
 }
 export type MemoryItem = { id: number; key: string; value: string }
 /** `at` is Unix milliseconds. */

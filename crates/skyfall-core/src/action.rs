@@ -1,4 +1,8 @@
+use crate::Rect;
 use serde::{Deserialize, Serialize};
+
+/// The longest recording in seconds, and the most the AI may record for one request.
+pub const MAX_RECORDING: u32 = 60;
 
 /// Everything Skyfall can do to the computer. There is deliberately no "run a shell command" variant.
 /// Coordinates are physical pixels on the virtual desktop, so they may be negative.
@@ -32,6 +36,8 @@ pub enum Action {
     CopyPath { from: String, to: String },
     /// `permanent: false` sends to the Recycle Bin.
     DeletePath { path: String, permanent: bool },
+    /// Saves what a window or monitor shows as a file; 0 seconds is a still picture. Neither of them means the window in front.
+    Record { #[serde(default)] seconds: u32, hwnd: Option<i64>, monitor: Option<u32>, area: Option<Rect> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

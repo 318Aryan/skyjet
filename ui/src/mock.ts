@@ -24,6 +24,7 @@ const goal = 'Sort the invoices'
 const task = 'Move this year’s invoices from Downloads into one folder'
 const live = scene === 'running' || scene === 'approval'
 const snapshot: Snapshot = {
+  recording: scene === 'recording' ? 12 : 0,
   state: scene === 'running' ? 'executing' : scene === 'approval' ? 'awaiting_approval' : scene === 'done' ? 'completed' : scene === 'listening' ? 'listening' : 'idle',
   task: live || scene === 'done' ? goal : null, listening: scene === 'listening', settings,
   messages: live || scene === 'done' ? [

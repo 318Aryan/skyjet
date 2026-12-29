@@ -24,6 +24,14 @@ impl Desktop for Fake {
         Ok(Screenshot { jpeg: vec![1], origin: (0, 0), scale: 1.0, width: 1000, height: 1000 })
     }
     fn release_inputs(&self) { self.released.fetch_add(1, SeqCst); }
+    /// Goes on until it is stopped when `slow`.
+    fn record(&self, target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], p: &Permit) -> Result<Outcome> {
+        assert!(excluded.contains(&"keepass".to_string()));
+        while self.slow.load(SeqCst) { if p.cancelled() { return Err(Halt::Cancelled.into()); } std::thread::sleep(Duration::from_millis(2)); }
+        let (hwnd, monitor) = match target { ShotTarget::Window { hwnd } => (Some(hwnd), None), ShotTarget::Monitor { index } => (None, Some(index)) };
+        lock(&self.log).push(Action::Record { seconds, hwnd, monitor, area });
+        Ok(Outcome { verified: true, detail: "Saved C:\\x.mp4".into(), ..Default::default() })
+    }
     /// Version 1 is `screen` as it was; every step adds a control.
     fn changes(&self, since: u64, private: &[String], _: Duration) -> Result<Changes> {
         let version = 1 + lock(&self.log).len() as u64;
@@ -1190,4 +1198,80 @@ fn a_long_scroll_on_the_real_desktop() {
     let _ = child.wait();
     std::thread::sleep(Duration::from_millis(500));
     if let Err(e) = ran { std::panic::resume_unwind(e); }
+}
+
+#[test]
+fn a_recording_shows_its_sign_and_names_its_file() {
+    let r = rig();
+    r.turn();
+    let said = text(&r.act(json!({"kind": "record", "seconds": 3})).join().unwrap().unwrap());
+    assert!(said.contains("x.mp4"), "{said}");
+    let signs: Vec<u32> = lock(&r.events).iter().filter_map(|e| if let UiEvent::Recording { seconds } = e { Some(*seconds) } else { None }).collect();
+    assert_eq!(signs, [3, 0]);
+    // A still, of a part of the last picture.
+    lock(&r.rt.inner).shot = Some(Shot { origin: (100, 50), scale: 2.0, size: (400, 300), of: (ShotTarget::Monitor { index: 1 }, Rect::default()), stamp: 0 });
+    r.act(json!({"kind": "record", "area": {"x": 10, "y": 20, "w": 100, "h": 50}})).join().unwrap().unwrap();
+    assert_eq!(*lock(&r.fake.log), [
+        Action::Record { seconds: 3, hwnd: Some(7), monitor: None, area: None },
+        Action::Record { seconds: 0, hwnd: None, monitor: Some(1), area: Some(Rect { x: 120, y: 90, w: 199, h: 99 }) },
+    ]);
+    for bad in [json!({"kind": "record", "area": {"x": 390, "y": 20, "w": 100, "h": 50}}), json!({"kind": "record", "area": {"x": 1, "y": 1, "w": 0, "h": 5}})] { assert!(r.act(bad).join().unwrap().is_err()); }
+}
+
+#[test]
+fn recordings_keep_to_the_rules() {
+    let r = rig();
+    r.turn();
+    let refused = |v: Value, why: &str| { let t = text(&r.act(v).join().unwrap().unwrap()); assert!(t.contains("\"ok\":false") && t.contains(why), "{t}"); };
+    refused(json!({"kind": "record", "seconds": 61}), "at most 60");
+    refused(json!({"kind": "record", "seconds": 3, "hwnd": 99}), "gone");
+    r.act(json!({"kind": "record", "seconds": 40})).join().unwrap().unwrap();
+    refused(json!({"kind": "record", "seconds": 21}), "in all");
+    for mode in [Mode::Ask, Mode::Guide] {
+        r.rt.set_mode(mode);
+        refused(json!({"kind": "record"}), "Execute mode");
+    }
+    r.rt.set_mode(Mode::Execute);
+    for (private_apps, blocked_apps) in [(vec!["chrome".to_string(), "keepass".into()], vec![]), (vec!["keepass".into()], vec!["chrome".to_string()])] {
+        r.rt.save_settings(Settings { private_apps, blocked_apps, ..Default::default() }).unwrap();
+        refused(json!({"kind": "record"}), "app");
+    }
+    r.rt.save_settings(Settings { screen_capture: false, ..Default::default() }).unwrap();
+    refused(json!({"kind": "record"}), "screen capture off");
+    assert_eq!(r.acts(), 1);
+}
+
+#[test]
+fn a_recording_goes_on_under_the_users_hands_and_ends_on_stop() {
+    let r = rig();
+    for end in [|rt: &Arc<Runtime>| rt.submit("stop recording"), |rt: &Arc<Runtime>| rt.stop_if_busy(), |rt: &Arc<Runtime>| { rt.halt(); rt.after_emergency() },
+        |rt: &Arc<Runtime>| rt.save_settings(Settings { screen_capture: false, ..Default::default() }).unwrap()] {
+        r.fake.slow.store(true, SeqCst);
+        r.turn();
+        let act = r.act(json!({"kind": "record", "seconds": 30}));
+        until("it records", || lock(&r.rt.inner).recording.is_some());
+        assert_eq!(r.rt.snapshot()["recording"], 31);
+        r.rt.hands();
+        assert!(!r.rt.agent_gate.is_paused() && !r.rt.overlay_done());
+        std::thread::sleep(SIGN_FIRST + Duration::from_millis(50));
+        assert!(!act.is_finished());
+        end(&r.rt);
+        assert!(act.join().unwrap().unwrap_err().to_string().contains("stopped"));
+        assert!(lock(&r.rt.inner).recording.is_none());
+    }
+    assert_eq!(r.acts(), 0);
+}
+
+#[test]
+fn requests_for_a_recording_reach_the_ai_whole() {
+    let r = rig();
+    for t in ["make a three second recording of this window", "record this window for ten seconds", "take a screenshot of this chart", "take a screenshot of this chart and mail it to Ana", "take a screenshot and email it to Ana"] {
+        let whole = matches!(r.rt.resolve(t, &[], 1.0, false), Resolution::Escalate { .. });
+        let plan = r.rt.plan(t, 1.0, false);
+        let kept = plan.commands.is_empty() || plan.rest.is_some() && plan.commands.iter().any(|c| c.actions == [hotkey("win+printscreen")]);
+        assert!(whole && kept, "{t}: {:?} {plan:?}", r.rt.resolve(t, &[], 1.0, false));
+        assert!(sounds_like_a_request(t), "{t}");
+    }
+    assert!(!sounds_like_a_request("take care of yourself"));
+    assert!(ends_recording("stop the recording") && !ends_recording("stop") && !ends_recording("make a recording"));
 }
