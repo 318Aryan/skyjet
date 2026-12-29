@@ -124,6 +124,11 @@ pub trait Desktop: Send + Sync {
         let _ = (target, area, seconds, excluded, permit);
         anyhow::bail!("this desktop cannot record")
     }
+    /// One still picture from the camera, which is on only during this call. A cancelled permit closes it at once.
+    fn photo(&self, max_edge: u32, permit: &Permit) -> Result<Screenshot> {
+        let _ = (max_edge, permit);
+        anyhow::bail!("this desktop has no camera")
+    }
     /// What changed since a version returned earlier; 0 gives everything. Waits up to `wait` for something to change.
     /// `private` are app names that are left out and never read.
     fn changes(&self, since: u64, private: &[String], wait: Duration) -> Result<Changes> {

@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 
 /// Records what would have happened to the computer.
 #[derive(Default)]
-struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool }
+struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool, photos: AtomicU32 }
 
 impl Desktop for Fake {
     fn context(&self) -> DesktopContext { DesktopContext { windows: lock(&self.windows).clone() } }
@@ -22,6 +22,11 @@ impl Desktop for Fake {
     fn screenshot(&self, _: ShotTarget, _: u32, _: &[String]) -> Result<Screenshot> {
         anyhow::ensure!(self.camera.load(SeqCst), "no screen");
         Ok(Screenshot { jpeg: vec![1], origin: (0, 0), scale: 1.0, width: 1000, height: 1000 })
+    }
+    fn photo(&self, _: u32, p: &Permit) -> Result<Screenshot> {
+        p.check()?;
+        self.photos.fetch_add(1, SeqCst);
+        Ok(Screenshot { jpeg: vec![2], origin: (0, 0), scale: 1.0, width: 4, height: 3 })
     }
     fn release_inputs(&self) { self.released.fetch_add(1, SeqCst); }
     /// Goes on until it is stopped when `slow`.
@@ -85,7 +90,7 @@ impl Rig {
     /// A Claude turn without Claude.
     fn turn(&self) {
         lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
-            last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false, idle: false });
+            last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false, idle: false, camera: false });
         self.rt.begin("t");
         lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
     }
@@ -1151,6 +1156,49 @@ fn what_the_listening_service_understood_runs_once_and_refusals_never() {
     until("by name", || r.acts() == 4);
     hear(7, vec![wish("stop", "")], None, "ruko");
     assert_eq!(lock(&r.rt.inner).served, Some((7, true)));
+}
+#[test]
+fn the_camera_needs_its_switch_a_yes_per_task_and_a_countdown() {
+    let r = rig();
+    let shoot = |r: &Rig| { let rt = r.rt.clone(); std::thread::spawn(move || rt.tool("camera", json!({}))) };
+    let photos = || r.fake.photos.load(SeqCst);
+    let counting = || lock(&r.events).iter().rev().find_map(|e| match e { UiEvent::Overlay { marks } => Some(marks.first().is_some_and(|m| m.label.as_ref().unwrap().starts_with("Picture in"))), _ => None }).unwrap_or(false);
+    assert!(shoot(&r).join().unwrap().is_err(), "no task runs");
+    r.turn();
+    let said = shoot(&r).join().unwrap().unwrap_err().to_string();
+    assert!(said.contains("Settings, Privacy") && r.approval().is_none(), "{said}");
+    r.rt.save_settings(Settings { camera: true, ..r.rt.settings() }).unwrap();
+
+    let h = shoot(&r);
+    until("asks", || r.approval().is_some());
+    r.rt.answer(r.approval().unwrap(), false);
+    assert!(h.join().unwrap().unwrap_err().is::<Denied>());
+    assert_eq!(photos(), 0);
+
+    let h = shoot(&r);
+    until("asks again after a no", || r.approval().is_some());
+    r.rt.answer(r.approval().unwrap(), true);
+    until("counts down", counting);
+    assert_eq!(photos(), 0, "not before the countdown is over");
+    let got = h.join().unwrap().unwrap();
+    assert_eq!((got[0]["type"].as_str(), photos(), counting()), (Some("image"), 1, false));
+
+    // The second picture of the task counts down too, and a stop then prevents it.
+    let h = shoot(&r);
+    until("counts down again", counting);
+    assert!(r.approval().is_none());
+    r.rt.stop_if_busy();
+    assert!(h.join().unwrap().is_err());
+    assert_eq!((photos(), counting()), (1, false));
+
+    // The next task asks anew.
+    r.turn();
+    let h = shoot(&r);
+    until("asks in the next task", || r.approval().is_some());
+    r.rt.stop();
+    assert!(h.join().unwrap().is_err());
+    assert_eq!(photos(), 1);
+    assert_eq!(std::fs::read_dir(&r._dir.0).unwrap().filter(|f| !f.as_ref().unwrap().file_name().to_string_lossy().starts_with("t.db")).count(), 0, "nothing is written");
 }
 #[test]
 fn the_ai_shows_where_it_acts() {

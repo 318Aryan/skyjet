@@ -134,7 +134,7 @@ impl Chat {
                 "cache_control": {"type": "ephemeral"},
                 // Within a long request the server leaves old results out. Not these: the runtime reports only changes to them.
                 "context_management": {"edits": [{"type": "clear_tool_uses_20250919", "trigger": {"type": "input_tokens", "value": 50_000},
-                    "keep": {"type": "tool_uses", "value": 3}, "clear_at_least": {"type": "input_tokens", "value": 10_000}, "exclude_tools": ["act", "wait", "screenshot"]}]},
+                    "keep": {"type": "tool_uses", "value": 3}, "clear_at_least": {"type": "input_tokens", "value": 10_000}, "exclude_tools": ["act", "wait", "screenshot", "camera"]}]},
             });
             let req = self.http.post(format!("{}/v1/messages", self.url)).body(body.to_string());
             let mut end = {
@@ -215,7 +215,7 @@ impl Chat {
         let mut shots = images(&mut self.messages);
         if shots.len() <= SHOTS { return; }
         shots.pop();
-        for s in shots { *s = json!({"type": "text", "text": "(an old screenshot, removed)"}); }
+        for s in shots { *s = json!({"type": "text", "text": "(an old picture, removed)"}); }
         for m in &mut self.messages { if let Some(c) = m["content"].as_array_mut() { c.retain(|b| b["type"] != "thinking" && b["type"] != "redacted_thinking"); } }
         self.messages.retain(|m| m["content"].as_array().is_none_or(|c| !c.is_empty()));
     }
@@ -282,7 +282,7 @@ fn event(v: &Value, r: &mut Reply, on: &On, tool: &Tool, stop: &Arc<AtomicBool>,
                 let (name, tool, stop, order) = (b["name"].as_str().unwrap_or_default().to_owned(), tool.clone(), stop.clone(), order.clone());
                 let run = tokio::spawn(async move {
                     let args = args.context("the input was not complete, valid JSON, so nothing was run")?;
-                    let alone = matches!(name.as_str(), "act" | "highlight" | "wait");
+                    let alone = matches!(name.as_str(), "act" | "highlight" | "wait" | "camera");
                     // The lock is first come, first served, and tasks of one thread start in the order they were made.
                     let (_all, _one) = if alone { (Some(order.write().await), None) } else { (None, Some(order.read().await)) };
                     tokio::task::spawn_blocking(move || {

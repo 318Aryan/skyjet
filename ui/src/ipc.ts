@@ -36,6 +36,8 @@ export type Settings = {
   listen_mode: string
   voice_enabled: boolean
   screen_capture: boolean
+  /** The AI may take a still picture with the camera. */
+  camera: boolean
   listen_on_open: boolean
   /** A text box in the bar. */
   typing: boolean

@@ -49,6 +49,13 @@ impl Canvas {
             Ok(Self { dc, bitmap, old: SelectObject(dc, bitmap.into()), bits: bits.cast(), w, h })
         }
     }
+    /// From top-down BGRA pixels.
+    fn of(w: i32, h: i32, bgra: &[u8]) -> Result<Self> {
+        ensure!(w > 0 && h > 0 && bgra.len() == w as usize * h as usize * 4, "the picture has the wrong size");
+        let c = Self::new(w, h)?;
+        unsafe { std::ptr::copy_nonoverlapping(bgra.as_ptr(), c.bits.cast_mut(), bgra.len()) };
+        Ok(c)
+    }
     pub fn black(&self, r: Rect) { let _ = unsafe { PatBlt(self.dc, r.x, r.y, r.w, r.h, BLACKNESS) }; }
     pub fn pixels(&self) -> &[u8] {
         unsafe { let _ = GdiFlush(); std::slice::from_raw_parts(self.bits, (self.w * self.h * 4) as usize) }
@@ -97,6 +104,11 @@ fn finish(from: &Canvas, x: i32, y: i32, area: Rect, max_edge: u32, last: u64) -
     let mut jpeg = Vec::with_capacity((w * h / 4) as usize);
     Encoder::new(&mut jpeg, 80).encode(small.pixels(), w as u16, h as u16, ColorType::Bgra)?;
     Ok((stamp, Some(Screenshot { jpeg, width: w as u32, height: h as u32, origin: (area.x, area.y), scale: area.w as f32 / w as f32 })))
+}
+
+/// Shrinks and encodes a picture that is not from the screen.
+pub(crate) fn encode(w: i32, h: i32, bgra: &[u8], max_edge: u32) -> Result<Screenshot> {
+    finish(&Canvas::of(w, h, bgra)?, 0, 0, Rect { x: 0, y: 0, w, h }, max_edge, 0)?.1.ok_or_else(|| anyhow!("no picture"))
 }
 
 pub(crate) fn monitor_rect(index: u32) -> Result<Rect> {
