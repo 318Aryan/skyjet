@@ -234,18 +234,19 @@ impl Uia {
 
     pub fn browser(&self, hwnd: i64) -> Option<Browser> { self.call(Duration::from_secs(2), move |s| s.browser(hwnd)).ok() }
 
-    /// Automation id and name of the one selected entry in the window of the Windows search, which Enter opens.
-    pub fn best_match(&self, hwnd: i64) -> Option<(String, String)> {
+    /// The entries that the window of the Windows search shows, in order: automation id, name, and whether Enter opens it.
+    pub fn found(&self, hwnd: i64) -> Vec<(String, String, bool)> {
         self.call(Duration::from_millis(500), move |s| unsafe {
-            let is = |p, v| s.auto.CreatePropertyCondition(p, &v);
-            let entry = s.auto.CreateAndCondition(&is(UIA_ControlTypePropertyId, VARIANT::from(UIA_ListItemControlTypeId.0))?, &is(UIA_SelectionItemIsSelectedPropertyId, VARIANT::from(true))?)?;
+            let entry = s.auto.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_ListItemControlTypeId.0))?;
             let cache = s.auto.CreateCacheRequest()?;
-            for p in [UIA_NamePropertyId, UIA_AutomationIdPropertyId] { cache.AddProperty(p)?; }
+            for p in [UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId, UIA_SelectionItemIsSelectedPropertyId] { cache.AddProperty(p)?; }
             let all = s.auto.ElementFromHandle(win::hwnd(hwnd))?.FindAllBuildCache(TreeScope_Descendants, &entry, &cache)?;
-            ensure!(all.Length()? == 1, "nothing or several selected");
-            let e = all.GetElement(0)?;
-            Ok((e.CachedAutomationId()?.to_string(), e.CachedName()?.to_string()))
-        }).ok()
+            // The page's own menus are list items too, but the arrow keys pass them by.
+            (0..all.Length()?).map(|i| all.GetElement(i)).filter(|e| !e.as_ref().is_ok_and(|e| e.CachedClassName().is_ok_and(|c| !c.to_string().contains("selectable")))).map(|e| {
+                let e = e?;
+                Ok((e.CachedAutomationId()?.to_string(), e.CachedName()?.to_string(), bool::try_from(&e.GetCachedPropertyValue(UIA_SelectionItemIsSelectedPropertyId)?)?))
+            }).collect()
+        }).unwrap_or_default()
     }
 
     pub fn is_focused(&self, hwnd: i64, id: u32) -> bool {

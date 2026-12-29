@@ -11,6 +11,8 @@ const LIMIT: Duration = Duration::from_millis(1200);
 /// For the whole name: quick, but to be seen.
 const TYPING: Duration = Duration::from_millis(200);
 
+type Entry = (String, String, bool);
+
 pub trait Pc {
     /// Start or its search has the keyboard.
     fn in_start(&self) -> bool;
@@ -19,8 +21,8 @@ pub trait Pc {
     fn keys(&self) -> u32;
     fn press(&self, key: VIRTUAL_KEY, permit: &Permit) -> Result<()>;
     fn put(&self, c: char, permit: &Permit) -> Result<()>;
-    /// What Enter would open: automation id and name.
-    fn best(&self) -> Option<(String, String)>;
+    /// What the search shows, in order: automation id, name, and whether Enter opens it.
+    fn found(&self) -> Vec<Entry>;
 }
 
 pub struct Keyboard<'a> { pub uia: &'a Uia, pub person: &'a UserInput }
@@ -30,15 +32,17 @@ impl Pc for Keyboard<'_> {
     fn keys(&self) -> u32 { self.person.keys() }
     fn press(&self, key: VIRTUAL_KEY, permit: &Permit) -> Result<()> { input::press(key, permit) }
     fn put(&self, c: char, permit: &Permit) -> Result<()> { input::put(c, permit) }
-    fn best(&self) -> Option<(String, String)> { self.uia.best_match(win::id(win::foreground())) }
+    fn found(&self) -> Vec<Entry> { self.uia.found(win::id(win::foreground())) }
 }
 
 /// Windows tells what kind of thing an entry is: `PPNotepad` and "Notepad, App, Press right to…" for the app, but `EPnotepad`
 /// and "notepad, Web search, …" for the web, and a path for a file. Windows' own tools say "System". Both have to fit.
-fn is_app((id, label): &(String, String), name: &str) -> bool {
-    // Invisible marks enclose the letters that match what was typed.
-    let plain = |s: &str| s.replace(['\u{e000}', '\u{e001}'], "");
-    plain(id).strip_prefix("PP") == Some(name) && plain(label).trim().strip_prefix(name).is_some_and(|rest| rest.starts_with(", App,") || rest.starts_with(", System,"))
+/// Invisible marks in the id enclose what was searched for. All of the name has to be inside: entries for its first
+/// letters come sooner, and what Enter opens can still change after them.
+fn is_app((id, label, _): &Entry, name: &str) -> bool {
+    let (mut inside, mut whole, mut plain) = (false, true, String::new());
+    for c in id.chars() { match c { '\u{e000}' => inside = true, '\u{e001}' => inside = false, c => { whole &= inside || !c.is_alphanumeric() || plain.len() < 2; plain.push(c); } } }
+    whole && plain.strip_prefix("PP") == Some(name) && label.trim().strip_prefix(name).is_some_and(|rest| rest.starts_with(", App,") || rest.starts_with(", System,"))
 }
 
 /// The kind of a result is a word in the language of Windows, and only the English one is known.
@@ -76,14 +80,21 @@ fn attempt(pc: &impl Pc, name: &str, keys: u32, permit: &Permit) -> Result<bool>
         pc.put(c, permit)?;
         std::thread::sleep(gap);
     }
-    let mut before = false;
+    let (mut sure, mut left) = (false, None);
     loop {
-        let found = pc.best().is_some_and(|b| is_app(&b, name));
+        let found = pc.found();
+        let is = |i: usize| found.get(i).is_some_and(|e| is_app(e, name));
+        let mut chosen = (0..found.len()).filter(|i| found[*i].2);
+        let at = chosen.next().filter(|_| chosen.next().is_none());
         permit.check()?;
         if !mine() || begun.elapsed() > LIMIT { return Ok(false); }
-        // Seen twice, because the results may still be those for the letters before.
-        if found && before { return pc.press(VK_RETURN, permit).map(|()| true); }
-        before = found;
+        match at {
+            // Seen twice, because more results may still push in.
+            Some(i) if is(i) => { if sure { return pc.press(VK_RETURN, permit).map(|()| true); } sure = true; }
+            // "Notepad" is also a command, which Windows puts above the app, with a heading in between. One step at a time.
+            Some(i) if (i + 1..i + 4).any(is) => { sure = false; if left.replace(i) != Some(i) { pc.press(VK_DOWN, permit)?; } }
+            _ => sure = false,
+        }
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -94,15 +105,15 @@ mod tests {
     use std::{cell::{Cell, RefCell}, sync::Arc};
 
     #[derive(Default)]
-    struct Fake { gate: Arc<Gate>, open: Cell<bool>, stuck: bool, held: bool, person: Cell<u32>, sent: RefCell<String>, best: Option<(&'static str, &'static str)>, /** After "^Not". */ then: Option<fn(&Fake)> }
+    struct Fake { gate: Arc<Gate>, open: Cell<bool>, stuck: bool, held: bool, person: Cell<u32>, sent: RefCell<String>, found: Vec<(&'static str, &'static str)>, at: Cell<usize>, /** After "^Not". */ then: Option<fn(&Fake)> }
     impl Pc for Fake {
         fn in_start(&self) -> bool { self.open.get() }
         fn modifiers_free(&self) -> bool { !self.held }
         fn keys(&self) -> u32 { self.person.get() }
         fn press(&self, key: VIRTUAL_KEY, permit: &Permit) -> Result<()> {
-            let c = match key { VK_LWIN => '^', VK_RETURN => '!', VK_ESCAPE => '~', _ => panic!("{key:?}") };
+            let c = match key { VK_LWIN => '^', VK_RETURN => '!', VK_ESCAPE => '~', VK_DOWN => 'v', _ => panic!("{key:?}") };
             self.put(c, permit)?;
-            self.open.set(key == VK_LWIN && !self.stuck);
+            if key == VK_DOWN { self.at.set(self.at.get() + 1); } else { self.open.set(key == VK_LWIN && !self.stuck); }
             Ok(())
         }
         fn put(&self, c: char, permit: &Permit) -> Result<()> {
@@ -111,28 +122,34 @@ mod tests {
             if let Some(f) = self.then && *self.sent.borrow() == "^Not" { f(self); }
             Ok(())
         }
-        fn best(&self) -> Option<(String, String)> { self.best.map(|(a, b)| (a.into(), b.into())) }
+        fn found(&self) -> Vec<Entry> { self.found.iter().enumerate().map(|(i, (a, b))| (a.to_string(), b.to_string(), i == self.at.get())).collect() }
     }
-    const APP: Option<(&str, &str)> = Some(("PP\u{e000}Notepad\u{e001}", " Notepad, App, Press right to view options"));
+    const APP: (&str, &str) = ("PP\u{e000}Notepad\u{e001}", " Notepad, App, Press right to view options");
+    const COMMAND: (&str, &str) = ("C:\\x\\Notepad.exe", " Notepad, Run command, Press right to switch preview");
+    const WEB: (&str, &str) = ("EP\u{e000}notepad\u{e001}", " notepad, Web search, Press right to switch preview");
     /// What came of it, and the keys: ^ Windows, ! Enter, ~ Esc.
     fn run(f: &Fake) -> (Result<bool>, String) { let r = enter(f, "Notepad", &f.gate.permit()); (r, f.sent.take()) }
 
     #[test]
     fn enter_opens_only_that_very_app() {
-        let (r, keys) = run(&Fake { best: APP, ..Default::default() });
+        let (r, keys) = run(&Fake { found: vec![APP, WEB], ..Default::default() });
         assert_eq!((r.unwrap(), keys.as_str()), (true, "^Notepad!"));
-        assert!(is_app(&("PP\u{e000}Character Map\u{e001}".into(), " Character Map, System, Press right to view options".into()), "Character Map"));
-        for (id, label) in [("EPnotepad", " notepad, Web search, Press right to switch preview"), ("PPNotepad++", " Notepad++, App, Press right to view options"), ("PPNotepad", " Notepad, System settings, x"),
-            ("C:\\x\\Notepad.exe", " Notepad, Run command, x"), ("C:\\x\\Notepad, App,.txt", " Notepad, App,.txt, Text Document"), ("SWNotepad", " Notepad, See more search results, x"), ("PPNotepad", " Notepad, Editor, App, x"), ("", "")] {
-            assert!(!is_app(&(id.into(), label.into()), "Notepad"), "{id} {label}");
+        let (r, keys) = run(&Fake { found: vec![COMMAND, APP, WEB], ..Default::default() });
+        assert_eq!((r.unwrap(), keys.as_str()), (true, "^Notepadv!"));
+        let (r, keys) = run(&Fake { found: vec![COMMAND, ("gr", "Apps"), APP], ..Default::default() });
+        assert_eq!((r.unwrap(), keys.as_str()), (true, "^Notepadvv!"));
+        assert!(is_app(&("PP\u{e000}Character Map\u{e001}".into(), " Character Map, System, Press right to view options".into(), true), "Character Map"));
+        for (id, label) in [WEB, COMMAND, ("PP\u{e000}Notepad\u{e001}++", " Notepad++, App, x"), ("PP\u{e000}Notepad\u{e001}", " Notepad, System settings, x"), ("PP\u{e000}Note\u{e001}pad", APP.1), ("PPNotepad", APP.1),
+            ("C:\\x\\Notepad, App,.txt", " Notepad, App,.txt, Text Document"), ("SW", " Notepad, See more search results, x"), (APP.0, " Notepad, Editor, App, x"), ("", "")] {
+            assert!(!is_app(&(id.into(), label.into(), true), "Notepad"), "{id} {label}");
         }
     }
 
     #[test]
     fn without_a_sure_match_start_closes_again() {
-        for best in [None, Some(("EPnotepad", " notepad, Web search, x"))] {
+        for found in [vec![], vec![WEB], vec![WEB, WEB, WEB, WEB, APP], vec![("PP\u{e000}Note\u{e001}pad", APP.1)]] {
             let t = Instant::now();
-            let f = Fake { best, ..Default::default() };
+            let f = Fake { found, ..Default::default() };
             let (r, keys) = run(&f);
             assert_eq!((r.unwrap(), keys.as_str(), f.open.get()), (false, "^Notepad~", false));
             assert!(t.elapsed() < LIMIT + Duration::from_millis(400));
@@ -144,7 +161,7 @@ mod tests {
 
     #[test]
     fn stop_takeover_and_another_window_end_the_typing() {
-        let run = |f: fn(&Fake)| { let f = Fake { best: APP, then: Some(f), ..Default::default() }; let (r, keys) = run(&f); (r.map_err(|e| e.downcast::<Halt>().unwrap()), keys, f.open.get()) };
+        let run = |f: fn(&Fake)| { let f = Fake { found: vec![APP, WEB], then: Some(f), ..Default::default() }; let (r, keys) = run(&f); (r.map_err(|e| e.downcast::<Halt>().unwrap()), keys, f.open.get()) };
         assert_eq!(run(|f| f.gate.cancel_all()), (Err(Halt::Cancelled), "^Not~".into(), false));
         assert_eq!(run(|f| f.gate.take_over()), (Ok(false), "^Not".into(), true), "Start belongs to the person now");
         assert_eq!(run(|f| f.person.set(1)), (Ok(false), "^Not".into(), true));
