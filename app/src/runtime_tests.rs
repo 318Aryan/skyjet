@@ -1642,3 +1642,24 @@ fn what_the_page_in_front_offers_is_opened_there() {
     until("pressed", || r.acts() == 1);
     assert_eq!(*lock(&r.fake.log), [Action::InvokeElement { hwnd: 7, element: 3 }]);
 }
+#[test]
+fn words_that_point_at_the_screen_are_never_taken_literally() {
+    let r = rig();
+    for t in ["see the question on screen and then open chatgpt and search how to factor the numerator", "open chatgpt and search how to factor the numerator", "google this error", "is sawaal ko chatgpt pe search karo",
+        "screen pe dekho aur google karo", "search the web for the equation", "इस सवाल को गूगल पर सर्च करो"] {
+        assert!(matches!(r.rt.resolve(t, &[], 1.0, false), Resolution::Escalate { .. }) && r.rt.plan(t, 1.0, false).commands.is_empty(), "{t}");
+    }
+    for t in ["open chatgpt", "search for best laptops", "take a screenshot", "search for error 404", "type the question is hard", "full screen", "search how to solve quadratic equations"] { assert!(!about_screen(t), "{t}"); }
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    // The page goes along when an early command has covered it.
+    *lock(&r.fake.screen) = vec![UiElement { id: 1, role: "text".into(), name: "Simplify (x^2+5x+6)/(x+2)".into(), ..Default::default() }];
+    let before = r.rt.in_front();
+    assert!(before.contains("Simplify (x^2+5x+6)/(x+2)") && before.contains("Shop"));
+    lock(&r.rt.inner).early = Some(Early { utterance: 5, ran: vec![Action::OpenUrl { url: "https://chatgpt.com".into() }], shown: 1, broken: Arc::default(), before });
+    r.rt.on_voice(VoiceEvent::Request { utterance: 5, actions: vec![Wish { action: "open_website".into(), target: "ChatGPT".into() }, Wish { action: "web_search".into(), target: "how to factor the numerator".into() }], ask: None,
+        heard: "open chatgpt and search how to factor the numerator".into(), since_speech_end_ms: 1.0 });
+    until("asked", || !lock(&ai.sent).is_empty());
+    assert!(lock(&ai.sent)[0].contains("Simplify (x^2+5x+6)/(x+2)") && lock(&ai.sent)[0].contains("<done>Open chatgpt.com"), "{:?}", lock(&ai.sent));
+    assert_eq!(r.acts(), 0, "nothing is searched word for word");
+}

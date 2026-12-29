@@ -126,7 +126,7 @@ pub const SITES: &[(&str, &str, &str)] = &[
     ("Google Analytics", "https://analytics.google.com", ""),
     ("Google Search Console|Search Console", "https://search.google.com/search-console", ""),
     ("Gemini|Google Gemini", "https://gemini.google.com", ""),
-    ("ChatGPT|Chat G P T", "https://chatgpt.com", ""),
+    ("ChatGPT|Chat G P T|GPT", "https://chatgpt.com", "https://chatgpt.com/?q="),
     ("Claude|Claude AI", "https://claude.ai", ""),
     ("Perplexity", "https://www.perplexity.ai", "https://www.perplexity.ai/search?q="),
     ("GitHub", "https://github.com", "https://github.com/search?q="),

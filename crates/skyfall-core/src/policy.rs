@@ -195,6 +195,8 @@ pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permiss
     }
     match a {
         // A hijacked model could leak what it read by putting it in a link.
+        // A question to the user's own ChatGPT is long by nature, and nobody else can read it there.
+        OpenUrl { url } if url.starts_with("https://chatgpt.com/?q=") && url.len() <= 1500 => Verdict::Allow,
         OpenUrl { url } if url.len() > 200 || url.split('/').nth(2).is_some_and(|h| h.contains('@')) => ask(format!("Open this unusual link: {url}")),
         OpenPath { path } if active(path) => ask(format!("Open {path}, which can run code of its own")),
         DeletePath { path, .. } => ask(format!("Move {path} to the Recycle Bin")),

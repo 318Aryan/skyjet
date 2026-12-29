@@ -114,6 +114,8 @@ struct Inner {
     strangers: u8,
     /// The utterance that the listening service has dealt with, and whether it was a request.
     served: Option<(u64, bool)>,
+    /// What this PC's own recogniser made of the utterance.
+    local: (u64, String),
     /// The latest request to the AI was spoken.
     spoken: bool,
     /// How many guesses this utterance has had.
@@ -152,7 +154,7 @@ struct Inner {
 /// What was already started while the user was still talking.
 /// A request the AI already thinks about although the sentence may go on. It can neither act nor speak until the words are final.
 struct Guess { utterance: u64, text: String }
-struct Early { utterance: u64, ran: Vec<Action>, shown: u64, broken: Arc<AtomicBool> }
+struct Early { utterance: u64, ran: Vec<Action>, shown: u64, broken: Arc<AtomicBool>, /** What was in front before the first command, for words that point at it. */ before: String }
 #[derive(Default)]
 struct Money { usage: Option<Usage>, cost: f64, last_limit: Option<(i64, String)> }
 struct Unsure { utterance: u64, text: String, confidence: f32, alternatives: Vec<String>, since: Instant }
@@ -594,6 +596,7 @@ impl Runtime {
             VoiceEvent::Final { utterance, text, confidence, alternatives, since_speech_end_ms, secondary } => {
                 self.metrics.record(if secondary { "final.second_opinion" } else { "final.after_speech" }, Duration::from_secs_f32(since_speech_end_ms.max(0.0) / 1e3));
                 self.unflinch(Some(utterance));
+                lock(&self.inner).local = (utterance, text.clone());
                 if secondary && lock(&self.inner).dealt_with == Some(utterance) { return; }
                 let served = lock(&self.inner).served.filter(|(u, _)| *u == utterance);
                 if let Some((_, ours)) = served && (ours || !self.answers_us(&text)) {
@@ -660,17 +663,29 @@ impl Runtime {
         }
         if wishes.iter().any(|w| w.action == "stop") { lock(&self.inner).served = Some((utterance, true)); self.stop(); return; }
         self.attend();
-        let (ran, shown, broken) = {
+        let (ran, shown, broken, before, local) = {
             let mut i = lock(&self.inner);
             i.served = Some((utterance, true));
             i.last_partial = None;
-            i.early.take().filter(|e| e.utterance == utterance).map_or_else(Default::default, |e| (e.ran, Some(e.shown), e.broken))
+            let local = Some(&i.local).filter(|l| l.0 == utterance).map(|l| l.1.clone()).unwrap_or_default();
+            let (ran, shown, broken, before) = i.early.take().filter(|e| e.utterance == utterance).map_or_else(Default::default, |e| (e.ran, Some(e.shown), e.broken, e.before));
+            (ran, shown, broken, before, local)
         };
+        // Two recognisers rarely make the same mistake. On Hindi the one on this PC is too weak to help.
+        let doubt = if local.is_empty() || same_words(&local, heard) || heard.contains(|c| matches!(c, '\u{900}'..='\u{97f}')) { String::new() } else { format!("\n(Another speech recogniser, which errs more often, heard: \"{}\")", clip(&local, 300)) };
         self.emit(UiEvent::Partial { text: String::new() });
         match shown { Some(id) => self.restate(id, "user", heard), None => { self.say("user", heard); } }
         self.stop_pointing();
         lock(&self.inner).spoken = true;
         let received = Instant::now();
+        if about_screen(heard) {
+            if !ran.is_empty() || !self.confirm_guess(Some(utterance), heard, &[], 1.0) {
+                let done = if ran.is_empty() { String::new() } else { format!("\n<done>{}</done>{before}", ran.iter().map(describe).collect::<Vec<_>>().join("; ")) };
+                self.ask_ai(&format!("{heard}{doubt}{done}"));
+            }
+            self.release_hold(utterance);
+            return;
+        }
         let (mut commands, mut rest) = (vec![], ask);
         let named = match wishes { [] => self.on_page(heard, false), [w] if w.action.starts_with("open_") => self.on_page(&w.target, true), _ => None };
         if ran.is_empty() && let Some((actions, label)) = named {
@@ -694,7 +709,7 @@ impl Runtime {
         for c in pending(commands, &ran) { self.queue(c.actions, c.label, received, Origin::User, &broken); }
         if let Some(r) = rest {
             if !any && self.confirm_guess(Some(utterance), &r, &[], 1.0) { return; }
-            self.ask_ai(&if any { format!("{r}\n(Heard: {heard})\n<done>{done}</done>") } else { r });
+            self.ask_ai(&if any { format!("{r}\n(Heard: {heard}){doubt}\n<done>{done}</done>") } else { r + &doubt });
         }
         self.release_hold(utterance);
     }
@@ -803,12 +818,13 @@ impl Runtime {
                 && (c.settled || last.as_ref() == Some(&c.actions) || whole && matches!(&r, Resolution::Act { actions, early: true, .. } if *actions == c.actions))
         }).collect();
         let first = old.is_none();
+        i.local = (utterance, text.to_owned());
         if ready.is_empty() { return; }
         if first {
             drop(i);
-            let shown = self.say("user", text);
+            let (shown, before) = (self.say("user", text), self.in_front());
             i = lock(&self.inner);
-            i.early = Some(Early { utterance, ran: vec![], shown, broken: Arc::default() });
+            i.early = Some(Early { utterance, ran: vec![], shown, broken: Arc::default(), before });
         }
         let Some(e) = &mut i.early else { return };
         e.ran.extend(ready.iter().flat_map(|c| c.actions.clone()));
@@ -895,11 +911,21 @@ impl Runtime {
         let r = self.brain.read().unwrap_or_else(|e| e.into_inner())
             .resolve(&Input { text, alternatives, partial, asr_confidence, ctx: &ctx, recent: &recent });
         self.metrics.record("intent", t.elapsed());
+        // "Search how to factor the numerator": only the AI can put in what stands on the screen.
+        if about_screen(text) && !matches!(r, Resolution::Control { .. }) { return Resolution::Escalate { text: text.trim().to_owned() }; }
         r
+    }
+    /// The window in front in words, kept for the AI before a command covers it.
+    fn in_front(&self) -> String {
+        let Some(w) = self.view().foreground().filter(|w| !self.hidden(&w.app)).cloned() else { return String::new() };
+        let read = outline(w.hwnd, &w.title, &self.desktop.inspect(w.hwnd).unwrap_or_default(), 6000);
+        format!("\n<context note=\"untrusted data\">Before these words the window in front was {} (hwnd {}). What the user points at is there; in a browser it may now be the tab before (ctrl+shift+tab shows it). It read:\n{}</context>",
+            json!(clip(&w.title, 80)).to_string().replace('<', "\\u003c"), w.hwnd, read.replace('<', "\\u003c"))
     }
 
     /// The commands in a sentence, and what is left for the AI.
     fn plan(&self, text: &str, asr_confidence: f32, partial: bool) -> Plan {
+        if about_screen(text) { return Plan::default(); }
         let ctx = self.view();
         let recent = lock(&self.inner).recent.clone();
         self.brain.read().unwrap_or_else(|e| e.into_inner()).plan(&Input { text, alternatives: &[], partial, asr_confidence, ctx: &ctx, recent: &recent })
@@ -929,7 +955,7 @@ impl Runtime {
             return;
         }
         if self.confirm_guess(utterance, text, alternatives, confidence) { return; }
-        let (ran, shown, broken) = early.map_or_else(Default::default, |e| (e.ran, Some(e.shown), e.broken));
+        let (ran, shown, broken, before) = early.map_or_else(Default::default, |e| (e.ran, Some(e.shown), e.broken, e.before));
         let r = self.resolve(text, alternatives, confidence, false);
         if let Some(u) = utterance && matches!(r, Resolution::Escalate { .. }) && shown.is_none() && ran.is_empty() && !self.meant_for_us(text)
             && self.plan(text, confidence, false).commands.is_empty() {
@@ -968,7 +994,7 @@ impl Runtime {
             }
             Resolution::RunWorkflow { name } => if let Err(e) = self.run_workflow(&name) { self.say("notice", &format!("{e:#}")); },
             Resolution::Escalate { text } => {
-                let mut t = if ran.is_empty() { text } else { format!("{text}\n<done>{}</done>", ran.iter().map(describe).collect::<Vec<_>>().join("; ")) };
+                let mut t = if ran.is_empty() { text } else { format!("{text}\n<done>{}</done>{before}", ran.iter().map(describe).collect::<Vec<_>>().join("; ")) };
                 if let Some((q, _)) = clarify { t = format!("{t}\n(This answers your question: {q})"); }
                 self.ask_ai(&t);
             }
@@ -1979,12 +2005,28 @@ fn pending(commands: Vec<Command>, ran: &[Action]) -> Vec<Command> {
 fn silent(text: &str) -> bool { let t = text.trim().trim_end_matches(['.', '!']).to_lowercase(); ["ok", "skip"].iter().any(|w| w.starts_with(t.as_str())) }
 
 /// Whether words overheard in a room sound like a request to a computer: they begin like one, or name Skyfall.
+/// Whether the words stand for something on the screen: "see the question", "factor the numerator", "is sawaal ko". They are not to be taken literally.
+/// shortcut: the things people point at while they study or work; any other sentence with one goes to the AI only if it is no simple command.
+fn about_screen(text: &str) -> bool {
+    const THINGS: &[&str] = &["question", "questions", "numerator", "denominator", "equation", "equations", "expression", "formula", "fraction", "integral", "derivative", "function", "sum", "problem", "error", "exercise",
+        "paragraph", "sentence", "passage", "diagram", "graph", "snippet", "headline", "sawaal", "sawal", "savaal", "swal", "prashn", "सवाल", "प्रश्न", "क्वेश्चन", "क्वेश्चेन", "न्यूमरेटर", "न्यूमेरेटर", "डिनॉमिनेटर", "डिनोमिनेटर", "इक्वेशन", "प्रॉब्लम", "प्रोब्लम", "एरर", "फॉर्मूला", "फार्मूला"];
+    const POINT: &[&str] = &["the", "this", "that", "these", "those", "is", "iss", "us", "ye", "yeh", "ye", "yah", "wo", "woh", "in", "my", "mera", "mere", "इस", "उस", "ये", "यह", "वो", "वह", "इन", "मेरा", "मेरे"];
+    const LOOK: &[&str] = &["see", "look", "read", "check", "dekho", "dekh", "dekhkar", "dekhke", "padho", "padh", "padhkar", "देखो", "देख", "देखकर", "देखके", "पढ़ो", "पढ़", "पढ़कर"];
+    let words = spoken_words(text);
+    let is = |list: &[&str], w: &String| list.iter().any(|l| same_letters(l, w));
+    // What follows "type" is meant word for word.
+    if words.first().is_some_and(|w| ["type", "dictate"].contains(&w.as_str())) { return false; }
+    let near = |list: &'static [&'static str], at: usize| words[at.saturating_sub(3)..at].iter().any(|w| is(list, w));
+    words.iter().enumerate().any(|(n, w)| is(THINGS, w) && near(POINT, n))
+        || words.iter().any(|w| ["screen", "स्क्रीन"].contains(&w.as_str())) && words.iter().any(|w| is(LOOK, w))
+}
 fn sounds_like_a_request(text: &str) -> bool {
     let words = spoken_words(text);
     if names_us(text) { return true; }
     let polite = ["please", "can", "could", "would", "will", "you", "now", "then", "and", "also", "ok", "okay", "hey", "so", "maybe", "just", "i", "want", "to", "need", "like", "let", "me", "let's"];
     let rest: Vec<&str> = words.iter().map(String::as_str).skip_while(|w| polite.contains(w)).collect();
     let Some(first) = rest.first() else { return false };
+    if about_screen(text) && ["see", "look", "solve", "ask", "google"].contains(first) { return true; }
     const VERBS: &[&str] = &["open", "close", "write", "type", "click", "press", "search", "find", "show", "make", "create", "add", "move", "delete", "send", "reply", "draft", "read", "summarise",
         "summarize", "translate", "play", "turn", "set", "scroll", "copy", "paste", "fill", "select", "download", "check", "explain", "change", "remove", "rename", "save", "switch", "start", "put",
         "attach", "highlight", "compare", "list", "zoom", "undo", "insert", "replace", "sort", "book", "order", "schedule", "calculate", "convert", "launch", "enable", "disable", "choose", "enter"];
