@@ -77,6 +77,24 @@ export const armed = (shownAt: number, now: number) => now - shownAt >= APPROVAL
 export const toCss = (r: Rect, origin: Point, scale: number): Rect => ({
   x: (r.x - origin.x) / scale, y: (r.y - origin.y) / scale, w: r.w / scale, h: r.h / scale,
 })
+export const closed = (p: Point[]) => p.length > 3 && p[0]!.x === p.at(-1)!.x && p[0]!.y === p.at(-1)!.y
+/** An SVG path through all points as a hand would draw it: gentle turns are rounded, sharp ones stay corners. */
+export function stroke(p: Point[]): string {
+  const loop = closed(p)
+  const way = (a: Point, b: Point) => { const d = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.x - a.x) / d, y: (b.y - a.y) / d } }
+  const turn = p.map((b, i) => {
+    const a = p[i - 1] ?? (loop ? p.at(-2) : undefined), c = p[i + 1] ?? (loop ? p[1] : undefined)
+    if (!a || !c) return { x: 0, y: 0 }
+    const u = way(a, b), v = way(b, c)
+    return u.x * v.x + u.y * v.y < 0.17 ? { x: 0, y: 0 } : way(a, c)
+  })
+  const n = (v: number) => +v.toFixed(1)
+  return p.map((b, i) => {
+    if (!i) return `M${n(b.x)} ${n(b.y)}`
+    const a = p[i - 1]!, s = turn[i - 1]!, e = turn[i]!, d = Math.hypot(b.x - a.x, b.y - a.y) / 3
+    return `C${n(a.x + s.x * d)} ${n(a.y + s.y * d)} ${n(b.x - e.x * d)} ${n(b.y - e.y * d)} ${n(b.x)} ${n(b.y)}`
+  }).join('')
+}
 /** Longer ways take longer, but never as long as to hold the eye up. */
 export const glide = (from: Point, to: Point) => Math.round(Math.min(320, 90 + Math.hypot(to.x - from.x, to.y - from.y) * 0.28))
 export const visible = (r: Rect, w: number, h: number) => r.x < w && r.y < h && r.x + r.w > 0 && r.y + r.h > 0

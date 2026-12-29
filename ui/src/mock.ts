@@ -114,6 +114,22 @@ if (scene === 'listening') {
 }
 if (scene === 'clarify') setTimeout(() => emit({ type: 'clarify', question: 'Which report?', options: ['Q3 report.docx', 'Q3 report final.docx', 'Quarterly report 2025.pdf'] }), 100)
 if (scene === 'pointer') setTimeout(() => { state('executing', task); const go = (x: number, y: number, press = true) => emit({ type: 'pointer', x, y, to: null, press }); go(200, 120); setTimeout(() => go(640, 300), 700); setTimeout(() => go(420, 420), 1400) }, 100)
+if (scene === 'draw') setTimeout(() => {
+  state('executing', task)
+  const path = (points: [number, number][], label: string | null = null, color: string | null = null, width: string | null = null) => {
+    const [x, y] = [Math.min(...points.map((p) => p[0])), Math.min(...points.map((p) => p[1]))]
+    return { rect: { x, y, w: Math.max(...points.map((p) => p[0])) - x + 1, h: Math.max(...points.map((p) => p[1])) - y + 1 }, shape: 'path', label, color, path: points, width }
+  }
+  emit({ type: 'overlay', marks: [
+    path([[60, 420], [150, 330], [260, 350], [340, 240], [460, 200], [560, 90]], 'Station'),
+    path([[60, 520], [200, 520], [200, 460], [420, 460], [420, 560]], 'Day 2', 'blue', 'thick'),
+    path([[700, 80], [780, 60], [860, 80], [890, 130], [860, 180], [780, 200], [700, 180], [670, 130], [700, 80]], 'Old town', 'green'),
+    path([[640, 300], [780, 300], [780, 360], [640, 360], [640, 300]], null, 'white', 'thin'), path([[710, 330]], '<b>Shop</b>', 'white'),
+    path([[780, 330], [900, 330]], null, 'black', 'thin'), path([[885, 320], [900, 330], [885, 340]], null, 'black', 'thin'),
+    path([[640, 430], [760, 510]], null, 'red', 'thick'), path([[760, 430], [640, 510]], null, 'red', 'thick'),
+    path([[840, 470], [870, 500], [930, 420]], null, 'yellow'), path([[988, 30]], '10 out of 10', 'orange'), path([[900, 560], [990, 595]], 'Ends in the corner', 'yellow'),
+  ] })
+}, 100)
 if (scene === 'guide') setTimeout(() => {
   state('executing', task)
   emit({ type: 'overlay', marks: [

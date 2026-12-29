@@ -18,7 +18,7 @@ impl Desktop for Fake {
     fn element_at(&self, _: i32, _: i32) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
     fn focused_element(&self) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
     fn selected_text(&self) -> Result<Option<String>> { Ok(None) }
-    fn monitors(&self) -> Vec<Monitor> { vec![] }
+    fn monitors(&self) -> Vec<Monitor> { screens() }
     fn screenshot(&self, _: ShotTarget, _: u32, _: &[String]) -> Result<Screenshot> {
         anyhow::ensure!(self.camera.load(SeqCst), "no screen");
         Ok(Screenshot { jpeg: vec![1], origin: (0, 0), scale: 1.0, width: 1000, height: 1000 })
@@ -67,6 +67,10 @@ fn until(what: &str, f: impl Fn() -> bool) {
     let t = Instant::now();
     while !f() { assert!(t.elapsed() < Duration::from_secs(5), "timed out: {what}"); std::thread::sleep(Duration::from_millis(2)); }
 }
+/// The second one is to the left, higher up and at another scale.
+fn screens() -> Vec<Monitor> {
+    vec![Monitor { index: 0, rect: Rect { x: 0, y: 0, w: 1920, h: 1080 }, scale: 1.0, primary: true }, Monitor { index: 1, rect: Rect { x: -2560, y: -240, w: 2560, h: 1440 }, scale: 1.5, primary: false }]
+}
 fn button(name: &str) -> Option<UiElement> { Some(UiElement { role: "button".into(), name: name.into(), ..Default::default() }) }
 fn click(x: i32) -> Action { Action::Click { x, y: x, button: MouseButton::Left, count: 1 } }
 impl Rig {
@@ -75,7 +79,7 @@ impl Rig {
         lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
             last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false, idle: false });
         self.rt.begin("t");
-        lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect::default()), stamp: 0 });
+        lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
     }
     fn acts(&self) -> usize { lock(&self.fake.log).len() }
     fn approval(&self) -> Option<u64> { lock(&self.rt.approvals).waiting.as_ref().map(|w| w.0.id) }
@@ -658,6 +662,58 @@ fn marks_for_the_user_outlive_the_answer_until_the_window_changes() {
     r.rt.tool("highlight", json!({"marks": [{"element": 1, "note": "Click this"}]})).unwrap();
     let last = lock(&r.events).iter().rev().find_map(|e| match e { UiEvent::Overlay { marks } => marks.first().cloned(), _ => None }).unwrap();
     assert_eq!((last.shape.as_str(), last.label.as_deref()), ("box", Some("Click this")), "a note about a control does not replace its box");
+}
+#[test]
+fn drawings_land_where_they_were_meant_on_every_monitor() {
+    let shot = Some(Shot { origin: (-2560, -240), scale: 2.0, size: (1280, 720), of: (ShotTarget::Monitor { index: 1 }, Rect::default()), stamp: 0 });
+    let go = |v: Value, within, shot| trace(v.as_array().unwrap(), within, shot, &screens());
+    assert_eq!(go(json!([[0, 0], [640.4, 10], [1279, 719]]), None, shot).unwrap(), [(-2560, -240), (-1280, -220), (-2, 1198)]);
+    // Fractions reach the last pixel and not the one after it.
+    let full = Some(Rect { x: 0, y: 0, w: 1920, h: 1080 });
+    assert_eq!(go(json!([[0, 0], [0.5, 1], [1, 1]]), full, None).unwrap(), [(0, 0), (960, 1079), (1919, 1079)]);
+    assert_eq!(go(json!([[0.5, 0.5], [10, 20]]), full, shot).unwrap()[1], (-2540, -200), "pixels stay pixels when a control is named too");
+    let no = |v: Value, within, shot, why: &str| { let e = go(v, within, shot).unwrap_err().to_string(); assert!(e.contains(why), "{e}"); };
+    no(json!([[1280, 5]]), None, shot, "outside the screenshot");
+    no(json!([[-5, 5]]), None, shot, "outside the screenshot");
+    no(json!([[50, 5]]), None, None, "take a screenshot");
+    no(json!([[0.2, 0.3], [0.5, 0.5]]), None, shot, "need an element");
+    no(json!([[0, 0], [1, 1]]), Some(Rect { x: 1500, y: 0, w: 900, h: 100 }), None, "outside every monitor");
+    // Above the first monitor there is nothing, though the second one reaches as high.
+    no(json!([[0, 0]]), Some(Rect { x: 10, y: -100, w: 50, h: 50 }), None, "outside every monitor");
+    no(json!([[0, 0]]), Some(Rect::default()), None, "not on the screen");
+    no(json!([]), None, shot, "1 to 100");
+    no(json!(vec![[5, 5]; 101]), None, shot, "1 to 100");
+    no(json!([["M0 0", 3]]), None, shot, "list of [x, y]");
+}
+#[test]
+fn drawings_are_limited_and_go_like_other_marks() {
+    let r = rig();
+    r.turn();
+    let marks = || lock(&r.events).iter().rev().find_map(|e| match e { UiEvent::Overlay { marks } => Some(marks.clone()), _ => None }).unwrap_or_default();
+    // Another window was inspected before the picture was taken.
+    lock(&r.fake.windows).push(WindowInfo { hwnd: 8, ..Default::default() });
+    lock(&r.rt.inner).elements = Some((8, vec![]));
+    r.rt.tool("highlight", json!({"color": "blue", "marks": [
+        {"path": [[10, 300], [200, 40]], "label": "Day 1", "color": "red", "width": "thick"}, {"path": [[5, 6]], "label": "<b>7</b>", "color": "url(x)", "width": "9px"}, {"hwnd": 7, "path": [[0, 0], [1, 1]]}]})).unwrap();
+    let m = marks();
+    assert_eq!((m[0].rect, m[0].color.as_deref(), m[0].width.as_deref()), (Rect { x: 10, y: 40, w: 191, h: 261 }, Some("red"), Some("thick")));
+    assert_eq!((m[1].label.as_deref(), m[1].color.as_deref(), m[1].width.as_deref()), (Some("<b>7</b>"), Some("blue"), None));
+    assert_eq!(m[2].path, [(0, 0), (999, 999)]);
+    let many = |n: usize| json!({"marks": vec![json!({"path": [[5, 6], [70, 80]]}); n]});
+    assert!(r.rt.tool("highlight", many(41)).is_err() && r.rt.tool("highlight", json!({"marks": [{"path": [[5, 6]]}]})).is_err());
+    assert_eq!(marks().len(), 3, "what is refused changes nothing");
+    r.rt.on_agent(Event::TurnDone(Ok(())), 0);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(marks().len(), 3, "stays after the answer");
+    lock(&r.fake.windows)[0].rect.x = 50;
+    until("cleared", || marks().is_empty());
+    r.turn();
+    assert!(r.rt.tool("highlight", many(1)).unwrap_err().to_string().contains("screenshot"), "the window is no longer where it was in the picture");
+    lock(&r.fake.windows)[0].rect.x = 0;
+    r.rt.tool("highlight", many(40)).unwrap();
+    assert_eq!(marks().len(), 40);
+    r.rt.submit("open gmail");
+    until("a new request clears", || marks().is_empty());
 }
 #[test]
 fn touching_the_mouse_takes_over_and_letting_go_gives_back() {

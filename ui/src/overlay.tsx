@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { watchOrigin, type Point, type Rect, type UiEvent } from './ipc'
-import { glide, toCss, visible } from './logic'
+import { watchOrigin, type Mark, type Point, type Rect, type UiEvent } from './ipc'
+import { closed, glide, stroke, toCss, visible } from './logic'
 import { useSkyfall } from './shared'
 
 export function Overlay() {
@@ -27,6 +27,7 @@ export function Overlay() {
     <>
       <div className="notes">{notes.map((m, i) => <Note key={i} text={m.label ?? ''} color={m.color} />)}</div>
       {marks.filter((m) => m.shape !== 'note').map((m, i) => {
+        if (m.shape === 'path') return <Path key={i} mark={m} points={(m.path ?? []).map(([x, y]) => toCss({ x, y, w: 0, h: 0 }, origin!, devicePixelRatio))} />
         const { x, y, w, h } = m.rect
         const arrow = m.shape === 'arrow'
         const above = y > 80
@@ -53,6 +54,25 @@ export function Overlay() {
       {origin && s.approval?.at && <Offer rect={toCss(s.approval.at, origin, devicePixelRatio)} reason={s.approval.reason} />}
       {origin && pointer && <Pointer origin={origin} at={pointer} />}
     </>
+  )
+}
+
+/** A line drawn by the AI. Its label is past the end, for a closed one above it; a single point is only the label. */
+function Path({ mark: { rect: r, label, color, width }, points }: { mark: Mark; points: Point[] }) {
+  const end = points.at(-1)!, before = points.at(-2)
+  const loop = closed(points)
+  const { x, y } = loop ? { x: r.x + r.w / 2, y: r.y } : end
+  const down = !loop && !!before && end.y > before.y
+  const d = stroke(points), w = width === 'thin' ? 3 : width === 'thick' ? 10 : 5
+  // Percentages are of the label itself: it stays on the monitor whatever its size.
+  const inside = (want: string, at: number, size: number) => `clamp(${8 - at}px, ${want}, calc(${size - 8 - at}px - 100%))`
+  return (
+    <div data-color={color ?? undefined}>
+      {before && <svg className="path"><path d={d} strokeWidth={w + 3} /><path d={d} strokeWidth={w} /></svg>}
+      {label && visible({ x, y, w: 1, h: 1 }, innerWidth, innerHeight) && (
+        <div className="tag" style={{ left: x, top: y, translate: `${inside('-50%', x, innerWidth)} ${inside(!before ? '-50%' : down ? `${w + 6}px` : `calc(-100% - ${w + 6}px)`, y, innerHeight)}` }}>{label}</div>
+      )}
+    </div>
   )
 }
 

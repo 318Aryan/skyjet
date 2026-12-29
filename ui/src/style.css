@@ -218,13 +218,16 @@ dd { overflow-wrap: anywhere; }
 /* Overlay: fixed colours, because it sits on whatever the desktop shows. */
 .box { position: absolute; margin: -5px; padding: 5px; box-sizing: content-box; border: 2.5px solid var(--mark, #e5383b); border-radius: 48% 52% 46% 54% / 22px 26px 20px 24px; rotate: -0.6deg; filter: drop-shadow(0 0 1px #fff); animation: land 320ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes land { from { opacity: 0; scale: 1.25; } }
-.tag { position: absolute; width: max-content; max-width: min(340px, 90vw); padding: 5px 14px; border-radius: 18px; background: var(--mark, #000); color: var(--on-mark, #fff); font-size: 16px; line-height: 24px; animation: show 240ms 120ms backwards; overflow-wrap: anywhere; }
+.tag { position: absolute; z-index: 1; width: max-content; max-width: min(340px, 90vw); padding: 5px 14px; border-radius: 18px; background: var(--mark, #000); color: var(--on-mark, #fff); font-size: 16px; line-height: 24px; animation: show 240ms 120ms backwards; overflow-wrap: anywhere; }
 .notes { position: absolute; top: 48px; right: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; max-width: min(420px, 90vw); }
 .note { max-height: calc(100vh - 96px); overflow: hidden; padding: 12px 20px; border-radius: 21px; background: var(--mark, #000); color: var(--on-mark, #fff); font-size: 17px; line-height: 26px; overflow-wrap: anywhere; animation: show 240ms backwards; }
 .note p { min-height: 26px; }
 .note p[data-done='true']::before { content: '\e73e'; margin-right: 10px; color: #33c458; font: 600 15px/1 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; }
-.arrow { position: absolute; fill: none; stroke: #fff; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.arrow, .path { position: absolute; fill: none; stroke: #fff; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
 .arrow path + path { stroke: var(--mark, #000); stroke-width: 3; }
+/* The rim is what the line is not, so that one of them shows on any background. */
+.path { inset: 0; width: 100%; height: 100%; stroke: var(--on-mark, #fff); animation: show 240ms backwards; }
+.path path + path { stroke: var(--mark, #e5383b); }
 [data-color='red'] { --mark: #d92c2f; }
 [data-color='orange'] { --mark: #e8710a; --on-mark: #000; }
 [data-color='yellow'] { --mark: #ffd43b; --on-mark: #000; }

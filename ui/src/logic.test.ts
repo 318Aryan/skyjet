@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { accelerator, armed, ending, glide, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets } from './logic'
+import { closed, stroke, accelerator, armed, ending, glide, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null, tier: 1 } as const
@@ -41,6 +41,16 @@ test('overlay coordinates: negative origin and mixed scale', () => {
   expect(toCss({ x: 1930, y: 20, w: 50, h: 50 }, { x: 1920, y: 0 }, 1)).toEqual({ x: 10, y: 20, w: 50, h: 50 })
   expect(visible(toCss({ x: -100, y: 0, w: 50, h: 50 }, { x: 0, y: 0 }, 1), 1920, 1080)).toBe(false)
   expect(visible(toCss({ x: -20, y: 0, w: 50, h: 50 }, { x: 0, y: 0 }, 1), 1920, 1080)).toBe(true)
+})
+
+test('drawn lines: gentle turns are smooth, corners stay, and ending at the start closes', () => {
+  const p = (...xy: number[][]) => xy.map(([x, y]) => ({ x: x!, y: y! }))
+  expect(stroke(p([5, 6]))).toBe('M5 6')
+  expect(stroke(p([0, 0], [30, 0], [30, 30]))).toBe('M0 0C0 0 30 0 30 0C30 0 30 30 30 30')
+  // The way in and the way out of a gentle turn lie on one line.
+  expect(stroke(p([0, 0], [30, 0], [60, 10]))).toMatch(/^M0 0C0 0 20\.\d -1\.\d 30 0C40\.\d 1\.\d 60 10 60 10$/)
+  expect(stroke(p([5, 5], [5, 5], [5, 5]))).not.toContain('NaN')
+  expect([closed(p([0, 0], [9, 0], [9, 9], [0, 0])), closed(p([0, 0], [9, 0], [0, 0])), closed(p([0, 0]))]).toEqual([true, false, false])
 })
 
 test('approval ignores clicks for the first 400 ms', () => {

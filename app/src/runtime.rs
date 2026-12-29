@@ -24,6 +24,8 @@ const NEXT_LOOKS: usize = 12_000;
 const HANDS_OFF: Duration = Duration::from_secs(1);
 /// Marks that show the user something go away after this long.
 const POINT: Duration = Duration::from_secs(45);
+const MAX_MARKS: usize = 40;
+const MAX_POINTS: usize = 100;
 /// Browsers describe the new place about 0.6 s after scrolling. Nothing new by the end of the second wait means that nothing moved.
 const GLIDE: (Duration, Duration, Duration) = (Duration::from_millis(500), Duration::from_millis(700), Duration::from_millis(250));
 /// An app needs about this long to draw what a click did.
@@ -1407,13 +1409,29 @@ impl Runtime {
                 let screen = screens.iter().find(|m| front.is_some_and(|(x, y)| m.rect.contains(x, y))).or(screens.iter().find(|m| m.primary)).map(|m| m.rect).unwrap_or_default();
                 // Some models send the list as text.
                 let given = args["marks"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_else(|| args["marks"].clone());
-                let color = args["color"].as_str().filter(|c| skyfall_core::ui::COLORS.contains(c)).map(str::to_owned);
-                let marks = given.as_array().context("marks must be a list; nothing is shown")?.iter().map(|m| {
-                    if m["element"].is_null() && let Some(n) = m["note"].as_str() { return Ok(Mark { rect: screen, shape: "note".into(), label: Some(clip(n, 1200)), color: color.clone() }); }
+                let given = given.as_array().context("marks must be a list; nothing is shown")?;
+                if given.len() > MAX_MARKS { bail!("at most {MAX_MARKS} marks at once; nothing is shown"); }
+                let marks = given.iter().map(|m| {
+                    let color = [&m["color"], &args["color"]].into_iter().filter_map(Value::as_str).find(|c| skyfall_core::ui::COLORS.contains(c)).map(str::to_owned);
+                    if let Some(points) = m["path"].as_array() {
+                        let within = match (m["element"].as_u64(), m["hwnd"].as_i64()) {
+                            (Some(id), _) => Some(els.iter().find(|e| u64::from(e.id) == id).context("unknown element id; inspect first")?.rect),
+                            (_, Some(h)) => Some(ctx.windows.iter().find(|w| w.hwnd == h).context("that window is gone; call windows again")?.rect),
+                            _ => None,
+                        };
+                        // A drawing made for where the window was would lie beside its subject.
+                        let shot = i.shot.filter(|s| match s.of.0 { ShotTarget::Window { hwnd } => ctx.windows.iter().any(|w| w.hwnd == hwnd && w.rect == s.of.1), _ => true });
+                        let path = trace(points, within, shot, &screens)?;
+                        let label = m["label"].as_str().or(m["note"].as_str()).map(|l| clip(l, 80));
+                        if path.len() == 1 && label.is_none() { bail!("a single point needs a label; nothing is shown"); }
+                        return Ok(Mark { rect: around(&path), shape: "path".into(), label, color, path, width: m["width"].as_str().filter(|w| ["thin", "thick"].contains(w)).map(str::to_owned) });
+                    }
+                    if m["element"].is_null() && let Some(n) = m["note"].as_str() { return Ok(Mark { rect: screen, shape: "note".into(), label: Some(clip(n, 1200)), color, ..Default::default() }); }
                     let e = els.iter().find(|e| Some(u64::from(e.id)) == m["element"].as_u64()).context("unknown element id; inspect first")?;
-                    Ok(Mark { rect: e.rect, shape: m["shape"].as_str().unwrap_or("box").into(), label: m["label"].as_str().or(m["note"].as_str()).map(|l| clip(l, 80)), color: color.clone() })
+                    Ok(Mark { rect: e.rect, shape: m["shape"].as_str().unwrap_or("box").into(), label: m["label"].as_str().or(m["note"].as_str()).map(|l| clip(l, 80)), color, ..Default::default() })
                 }).collect::<Result<Vec<_>>>()?;
-                i.pointing = on.or(ctx.foreground()).filter(|_| !marks.is_empty()).map(|w| (w.hwnd, w.rect, Instant::now()));
+                // A drawing belongs to what is in front, whichever window was inspected last.
+                i.pointing = on.filter(|_| marks.iter().all(|m| m.path.is_empty())).or(ctx.foreground()).filter(|_| !marks.is_empty()).map(|w| (w.hwnd, w.rect, Instant::now()));
                 drop(i);
                 let n = marks.len();
                 self.emit(UiEvent::Overlay { marks });
@@ -1652,14 +1670,41 @@ fn report(hwnd: i64, title: &str, c: &Changes, max: usize) -> String {
 }
 
 /// Claude's coordinates are pixels in the screenshot it saw last.
+fn on_desktop(shot: Option<Shot>, x: i32, y: i32) -> Result<(i32, i32)> {
+    let s = shot.context("take a screenshot before using coordinates")?;
+    if x < 0 || y < 0 || x as u32 >= s.size.0 || y as u32 >= s.size.1 { bail!("({x}, {y}) is outside the screenshot"); }
+    Ok((s.origin.0 + (x as f32 * s.scale).round() as i32, s.origin.1 + (y as f32 * s.scale).round() as i32))
+}
+
+/// Where the points of a drawing are on the desktop: fractions of `within`, or pixels in the screenshot.
+fn trace(points: &[Value], within: Option<Rect>, shot: Option<Shot>, screens: &[Monitor]) -> Result<Vec<(i32, i32)>> {
+    if points.is_empty() || points.len() > MAX_POINTS { bail!("a path takes 1 to {MAX_POINTS} points; nothing is shown"); }
+    let points = points.iter().map(|p| Some((p[0].as_f64()?, p[1].as_f64()?))).collect::<Option<Vec<_>>>().context("a path is a list of [x, y] points; nothing is shown")?;
+    // Models name the control and give pixels all the same, so the numbers decide.
+    let part = if points.iter().all(|(x, y)| (0.0..=1.0).contains(x) && (0.0..=1.0).contains(y)) {
+        Some(within.context("points from 0 to 1 need an element or hwnd; nothing is shown")?)
+    } else { None };
+    if part.is_some_and(|r| r.w < 1 || r.h < 1) { bail!("that is not on the screen; nothing is shown"); }
+    points.into_iter().map(|(x, y)| {
+        let (x, y) = match part {
+            Some(r) => (r.x + (x * f64::from(r.w - 1)).round() as i32, r.y + (y * f64::from(r.h - 1)).round() as i32),
+            None => on_desktop(shot, x.round() as i32, y.round() as i32)?,
+        };
+        if !screens.iter().any(|m| m.rect.contains(x, y)) { bail!("a point is outside every monitor; nothing is shown"); }
+        Ok((x, y))
+    }).collect()
+}
+
+/// The smallest space that contains all points.
+fn around(path: &[(i32, i32)]) -> Rect {
+    path.iter().map(|&(x, y)| Rect { x, y, w: 1, h: 1 }).reduce(|a, b| {
+        let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+        Rect { x, y, w: (a.x + a.w).max(b.x + b.w) - x, h: (a.y + a.h).max(b.y + b.h) - y }
+    }).unwrap_or_default()
+}
+
 fn to_screen(a: &mut Action, shot: Option<Shot>) -> Result<()> {
-    let map = |x: &mut i32, y: &mut i32| -> Result<()> {
-        let s = shot.context("take a screenshot before using coordinates")?;
-        if *x < 0 || *y < 0 || *x as u32 >= s.size.0 || *y as u32 >= s.size.1 { bail!("({x}, {y}) is outside the screenshot"); }
-        *x = s.origin.0 + (*x as f32 * s.scale).round() as i32;
-        *y = s.origin.1 + (*y as f32 * s.scale).round() as i32;
-        Ok(())
-    };
+    let map = |x: &mut i32, y: &mut i32| -> Result<()> { (*x, *y) = on_desktop(shot, *x, *y)?; Ok(()) };
     match a {
         Action::Click { x, y, .. } | Action::MoveCursor { x, y } | Action::Scroll { x, y, .. } => map(x, y),
         Action::Drag { from, to } => { map(&mut from.0, &mut from.1)?; map(&mut to.0, &mut to.1) }

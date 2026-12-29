@@ -28,14 +28,20 @@ pub enum UiEvent {
 #[serde(rename_all = "snake_case")]
 pub enum StepStatus { Running, Done, Unverified, Failed, Denied, Cancelled }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Mark {
     pub rect: Rect,
-    /// `box`, `arrow` (points at the rect) or `note` (a panel with `label`, on the monitor that `rect` covers).
+    /// `box`, `arrow` (points at the rect) `note` (a panel with `label`, on the monitor that `rect` covers) or `path`.
     pub shape: String,
     pub label: Option<String>,
     /// One of `COLORS`; `None` is the usual look.
     pub color: Option<String>,
+    /// Drawn for `path`, whose `rect` is the space it takes. Ends where it began: closed. One point: only the label, there.
+    #[serde(default)]
+    pub path: Vec<(i32, i32)>,
+    /// `thin` or `thick`; anything else is normal.
+    #[serde(default)]
+    pub width: Option<String>,
 }
 pub const COLORS: [&str; 7] = ["red", "orange", "yellow", "green", "blue", "white", "black"];
 

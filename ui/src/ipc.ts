@@ -9,7 +9,7 @@ export type TaskState =
 export type Mode = 'ask' | 'guide' | 'execute' | 'workflow'
 export type StepStatus = 'running' | 'done' | 'unverified' | 'failed' | 'denied' | 'cancelled'
 export type Rect = { x: number; y: number; w: number; h: number }
-export type Mark = { rect: Rect; shape: string; label: string | null; color?: string | null }
+export type Mark = { rect: Rect; shape: string; label: string | null; color?: string | null; path?: [number, number][]; width?: string | null }
 export type Monitor = { index: number; rect: Rect; scale: number; primary: boolean }
 
 export type VoiceConfig = {
