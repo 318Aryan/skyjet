@@ -44,7 +44,7 @@ export function Providers({ settings, save, run, simple }: Props & { simple?: bo
       {GROUPS.map((g) => (
         <section key={g.plan} aria-labelledby={`p-${g.plan}`}>
           <h2 id={`p-${g.plan}`} className={simple ? 'sr' : undefined}>{g.name}</h2>
-          <Plan g={g} settings={settings} save={save} run={run} now={now} connect={async () => { if (await run(call('connect', { provider: g.plan }))) setNow({ provider: g.plan, stage: 'sign_in', error: null }) }} />
+          <Plan g={g} settings={settings} save={save} run={run} now={now} simple={simple} connect={async () => { if (await run(call('connect', { provider: g.plan }))) setNow({ provider: g.plan, stage: 'sign_in', error: null }) }} />
           {!simple && <Key g={g} settings={settings} save={save} run={run} now={now} />}
         </section>
       ))}
@@ -90,11 +90,26 @@ function Pick({ provider, title, tag, connected, settings, save, children }: { p
   )
 }
 
-function Plan({ g, settings, save, run, now, connect }: RowProps & { connect: () => void }) {
+function Plan({ g, settings, save, run, now, connect, simple }: RowProps & { connect: () => void; simple?: boolean }) {
   const [st, checking, reload] = useStatus(run, g.plan, now)
   const mine = now?.provider === g.plan ? now : null
   const waiting = busy(mine)
   const plan = st?.plan && `${st.plan[0]!.toUpperCase()}${st.plan.slice(1)} plan`
+  const problem = (mine?.error || st?.problem) && !waiting && <p className="why" role="alert"><Icon name="warning" />{mine?.error ?? st?.problem}</p>
+  if (simple) return (
+    <div className="item">
+      <div className="field">
+        <div><span>{g.name}</span><small role="status">{!st ? 'Checking' : waiting ? (mine!.stage === 'install' ? `Installing ${g.program}. Follow the window that opened.` : `Finish signing in ${g.plan === 'chatgpt' ? 'in your browser' : 'in the window that opened'}.`) : st.connected ? ['Connected', plan].filter(Boolean).join(', ') : g.hint}</small></div>
+        <div className="row">
+          {waiting ? <button onClick={() => run(call('cancel_connect'))}>Cancel</button>
+            : st?.connected ? (settings.provider === g.plan ? <span className="ok"><Icon name="check" />In use</span> : <button onClick={() => save({ provider: g.plan })}>Use this</button>)
+            : <button className="primary" disabled={!st} onClick={connect}>Connect</button>}
+        </div>
+      </div>
+      {problem}
+      {st && !st.connected && <More title={`${g.maker}’s rules for this`}>{!st.installed && `This also installs ${g.program}, ${g.maker}’s own program. `}{g.terms} <button className="link" onClick={() => run(call('open_page', { page: g.pages.terms }))}>Read the terms</button></More>}
+    </div>
+  )
   return (
     <Pick provider={g.plan} title={`My ${g.name} plan`} tag="Included in your subscription" connected={!!st?.connected} settings={settings} save={save}>
       {!st ? <p className="hint">Checking</p> : waiting ? (
@@ -121,7 +136,7 @@ function Plan({ g, settings, save, run, now, connect }: RowProps & { connect: ()
           <p className="hint">{g.hint}</p>
         </>
       )}
-      {(mine?.error || st?.problem) && !waiting && <p className="why" role="alert"><Icon name="warning" />{mine?.error ?? st?.problem}</p>}
+      {problem}
       <More title={`${g.maker}’s rules for this`}>{g.terms} <button className="link" onClick={() => run(call('open_page', { page: g.pages.terms }))}>Read the terms</button></More>
     </Pick>
   )

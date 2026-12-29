@@ -47,7 +47,7 @@ function Home({ settings, run, live, go }: PageProps) {
   return (
     <>
       <section className="hero">
-        <button className="big-orb" disabled={off} aria-label={live.listening ? 'Stop listening' : 'Start listening'} onClick={() => run(call('set_listening', { on: !live.listening }))}><Orb state={live.state} listening={live.listening} /></button>
+        <button className="big-orb" disabled={off} aria-label={live.listening ? 'Stop listening' : 'Start listening'} onClick={() => run(call('set_listening', { on: !live.listening }))}><Orb large state={live.state} listening={live.listening} /></button>
         <h1 aria-live="polite">{live.listening ? live.partial || 'Listening' : off ? 'Voice is off' : 'Say “open YouTube”'}</h1>
         <p className="quiet-text">{off ? 'Switch it on in Settings, Voice.' : <>Click the orb, or press <Keys keys={settings.listen_shortcut} /> in any app</>}</p>
       </section>

@@ -64,7 +64,7 @@ export function Models() {
   return (
     <div className="download">
       {need > 0
-        ? <><p>Skyfall needs its speech model once. After that, voice works without the internet.</p>{more > 0 && <label className="tick"><input type="checkbox" checked={hindi} onChange={(e) => setHindi(e.target.checked)} />Also get the Hindi and Hinglish model ({size(more)}). It helps with unclear speech too, and uses about 700 MB more memory while it is needed.</label>}</>
+        ? <>{more > 0 && <label className="tick"><input type="checkbox" checked={hindi} onChange={(e) => setHindi(e.target.checked)} />Also get the Hindi and Hinglish model ({size(more)}). It helps with unclear speech too, and uses about 700 MB more memory while it is needed.</label>}</>
         : <p>The Hindi and Hinglish model is not downloaded. It also helps with unclear speech.</p>}
       <div className="row gap"><button className="primary" onClick={() => call('download_models', { optional: need ? hindi : true })}>Download {size(need + (need && !hindi ? 0 : more))}</button></div>
       {d.error && <p className="why" role="alert"><Icon name="warning" />{d.error}</p>}
@@ -74,7 +74,7 @@ export function Models() {
 
 const Hero = ({ on, live, label, disabled, onClick, title, children }: { on: boolean; live: State; label: string; disabled: boolean; onClick: () => void; title: string; children: React.ReactNode }) => (
   <section className="hero">
-    <button className="big-orb" aria-label={label} aria-pressed={on} disabled={disabled} onClick={onClick}><Orb state={live.state === 'listening' ? 'idle' : live.state} listening={on} /></button>
+    <button className="big-orb" aria-label={label} aria-pressed={on} disabled={disabled} onClick={onClick}><Orb large state={live.state === 'listening' ? 'idle' : live.state} listening={on} /></button>
     <h1 tabIndex={-1}>{title}</h1>
     {children}
   </section>
@@ -94,12 +94,12 @@ function Voice({ settings, save, run, live }: StepProps) {
   useEffect(() => { if (on && live.partial) setHeard(live.partial) }, [on, live.partial])
   return (
     <>
-      <Hero on={on} live={live} label={on ? 'Stop the microphone' : 'Try the microphone'} disabled={!ready} title={heard ? `“${heard}”` : 'Say “open YouTube”'} onClick={() => { setHeard(''); setOn(!on) }}>
-        <p className="quiet-text" role="status">{heard ? <><Icon name="check" /> Skyfall can hear you</> : on ? 'Listening. This is practice, so nothing opens yet.' : ready ? 'Click the orb, then speak. This is practice, so nothing opens yet.' : st?.required_bytes ? 'First, Skyfall needs to learn to listen.' : st?.voice.error ?? 'Getting ready to listen'}</p>
+      <Hero on={on} live={live} label={on ? 'Stop the microphone' : 'Try the microphone'} disabled={!ready} title={heard ? `“${heard}”` : st?.required_bytes || st?.download.active ? 'Let Skyfall hear you' : 'Say “open YouTube”'} onClick={() => { setHeard(''); setOn(!on) }}>
+        <p className="quiet-text" role="status">{heard ? <><Icon name="check" /> Skyfall can hear you</> : on ? 'Listening. This is practice, so nothing opens yet.' : ready ? 'Click the orb, then speak. This is practice, so nothing opens yet.' : st?.required_bytes || st?.download.active ? 'This needs one download. Then your voice works without the internet.' : st?.voice.error ?? 'Getting ready to listen'}</p>
       </Hero>
       <section>
         <Models />
-        <Microphone settings={settings} save={save} run={run} />
+        {ready && <Microphone settings={settings} save={save} run={run} />}
         <p className="hint after">Your voice becomes text on this PC and is never saved. It leaves the PC only if you switch on listening with Google Gemini.</p>
       </section>
     </>
@@ -127,7 +127,11 @@ function Try({ settings, run, live }: StepProps) {
   const [from] = useState(() => Math.max(0, ...live.messages.map((m) => m.id), ...live.steps.map((x) => x.id)))
   const turn = turns(live.messages.filter((m) => m.id > from), live.steps.filter((x) => x.id > from)).at(-1)
   const steps = turn?.items.flatMap((x) => ('steps' in x ? x.steps : [])) ?? []
-  const done = steps.length > 0 && steps.every((x) => x.status === 'done')
+  const busy = !['idle', 'listening', 'completed', 'failed', 'cancelled'].includes(live.state)
+  // Windows cannot always confirm that a page has opened, and that is no failure.
+  const done = !busy && steps.length > 0 && steps.every((x) => x.status === 'done' || x.status === 'unverified')
+  const failed = !busy && !!turn && (live.state === 'failed' || steps.some((x) => x.status === 'failed'))
+  const said = turn?.items.findLast((x) => 'message' in x)?.message.text
   const ready = !!st?.voice.ready && settings.voice_enabled
   const listen = (go: boolean) => { setOn(go); run(call('set_listening', { on: go })) }
   useEffect(() => { if (on && !live.listening && live.state === 'idle') setOn(false) }, [live.listening, live.state])
@@ -135,11 +139,12 @@ function Try({ settings, run, live }: StepProps) {
   useEffect(() => () => { call('set_listening', { on: false }).catch(() => {}) }, [])
   return (
     <>
-      <Hero on={on} live={live} label={on ? 'Stop listening' : 'Start listening'} disabled={!ready} title={done ? 'That is all there is to it' : on && live.partial ? `“${live.partial}”` : 'Now for real: “open YouTube”'} onClick={() => listen(!on)}>
-        <p className="quiet-text" role="status">{done ? 'Say it, and Skyfall does it.' : on ? 'Listening' : ready ? 'Click the orb and say it. This time it opens.' : 'Voice is not ready yet.'}</p>
+      <Hero on={on} live={live} label={on ? 'Stop listening' : 'Start listening'} disabled={!ready} title={done ? 'That is all there is to it' : busy ? 'Working' : failed && !on ? 'That did not work' : on && live.partial ? `“${live.partial}”` : 'Now for real: “open YouTube”'} onClick={() => listen(!on)}>
+        <p className="quiet-text" role="status">{done ? 'Say it, and Skyfall does it.' : on ? 'Listening' : ready ? failed ? 'Click the orb to try again, or go on and try later.' : 'Click the orb and say it. This time it opens.' : 'Voice is not ready yet, so use the button.'}</p>
       </Hero>
-      {!done && !on && <p className="center"><button onClick={() => run(call('submit', { text: 'open youtube' }))}>Do it without speaking</button></p>}
+      {!done && !on && !busy && <p className="center"><button className={ready ? undefined : 'primary'} onClick={() => run(call('submit', { text: 'open youtube' }))}>Do it without speaking</button></p>}
       {turn && <ul className="actions">{steps.map((x) => <li key={x.id}>{x.status === 'done' && <Icon name="check" />}<span>{x.label}</span><span className={x.status === 'failed' ? 'bad' : 'quiet-text'}>{x.status === 'done' ? '' : STATUS[x.status]}</span></li>)}</ul>}
+      {said && !done && <p className="center quiet-text" role="status">{said}</p>}
       <section className="keys-recap">
         <p>Talk from any app <Keys keys={settings.listen_shortcut} /></p>
         <p>Stop everything at once <Keys keys={settings.stop_shortcut} /></p>

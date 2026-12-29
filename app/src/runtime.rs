@@ -370,7 +370,7 @@ impl Runtime {
     pub fn set_listening(self: &Arc<Self>, on: bool) {
         if on && !self.settings().voice_enabled { self.say("notice", "Voice commands are off. Turn them on in Settings, Voice."); return; }
         let Some(v) = self.voice() else {
-            if on { self.say("notice", "Voice is not ready. See Settings, Diagnostics."); }
+            if on { self.say("notice", "Voice is not ready. See Settings, Advanced."); }
             return;
         };
         v.set_listening(on);

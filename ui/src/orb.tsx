@@ -22,11 +22,12 @@ const LOOK: Partial<Record<TaskState, Look>> = {
 const PUSH: Partial<Record<Look, number>> = { think: 0.6, done: 2.4, fail: -0.9 }
 
 /** Skyfall's signature: a green flower that never stands still while it listens or works, and which swells with the voice. */
-export function Orb({ state, listening }: { state: TaskState; listening: boolean }) {
+/** `large`: the one in Home and setup, modelled in more depth and never quite still. */
+export function Orb({ state, listening, large = false }: { state: TaskState; listening: boolean; large?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const orb = useRef<ReturnType<typeof animate>>(null)
   const look = LOOK[state] ?? (listening ? 'listen' : 'rest')
-  useLayoutEffect(() => { orb.current = animate(canvas.current!); return orb.current.end }, [])
+  useLayoutEffect(() => { orb.current = animate(canvas.current!, large); return orb.current.end }, [])
   useLayoutEffect(() => orb.current!.show(look), [look])
   useEffect(() => {
     if (!listening) return
@@ -41,9 +42,9 @@ export function Orb({ state, listening }: { state: TaskState; listening: boolean
 const CYCLE = 20 * Math.PI
 
 /** Draws only while something moves: at rest there is no loop. */
-function animate(canvas: HTMLCanvasElement) {
+function animate(canvas: HTMLCanvasElement, large: boolean) {
   const still = matchMedia('(prefers-reduced-motion: reduce)')
-  const paint = painter(canvas)
+  const paint = painter(canvas, large)
   let look: Look = 'rest', now = LOOKS.rest
   let heard = 0, heardAt = 0, level = 0, voice = 0
   let flow = 2, turn = 0, breath = 0, kick = 0, speed = 0
@@ -61,20 +62,20 @@ function animate(canvas: HTMLCanvasElement) {
     // The second, short smoothing rounds off the corners between the 30 levels a second.
     voice += (level - voice) * (1 - Math.exp(-dt / 28))
     // Positions add up from speeds, so a change of speed is never a change of place.
-    flow = (flow + (now[0]! + voice * 3) * s) % CYCLE
+    flow = (flow + ((large ? Math.max(now[0]!, 0.45) : now[0]!) + voice * 3) * s) % CYCLE
     turn = (turn + now[1]! * s) % CYCLE
     breath += (1.5 + now[5]! * 1.3) * s
     speed -= (200 * kick + 13 * speed) * s
     kick += speed * s
 
     const near = now.every((v, i) => Math.abs(v - goal[i]!) < 0.004) && Math.abs(kick) + Math.abs(speed) < 0.004
-    const settled = near && voice < 0.004 && !heard && (still.matches || (!goal[0] && !goal[1]))
+    const settled = near && voice < 0.004 && !heard && (still.matches || (!large && !goal[0] && !goal[1]))
     if (settled) { now = goal; level = voice = kick = speed = 0 }
     const air = now[2]! * Math.sin(breath), sway = still.matches ? 0 : voice
     paint([flow, turn, now[10]!, voice, sway, now[3]!, now[4]!, now[5]!, now[6]!, now[7]!, now[8]! + air + sway * 0.08 + kick, now[9]! + air * 7 + voice * 0.75 + Math.max(0, kick) * 6])
     if (settled) return
     // The edge creeps along at a few pixels a second: 30 pictures a second look the same as 60, and silence can last for hours.
-    if (near && voice < 0.02 && (look === 'listen' || look === 'ask')) timer = window.setTimeout(() => { timer = 0; frame = requestAnimationFrame(draw) }, 22)
+    if (near && voice < 0.02 && (look === 'listen' || look === 'ask' || look === 'rest' || look === 'pause' || look === 'fail')) timer = window.setTimeout(() => { timer = 0; frame = requestAnimationFrame(draw) }, 22)
     else frame = requestAnimationFrame(draw)
   }
   const wake = () => {
@@ -116,7 +117,7 @@ function animate(canvas: HTMLCanvasElement) {
 const VERTEX = 'attribute vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }'
 /** The canvas, 70 px for an orb of 50, reaches 1.4 orb radii from the middle, which leaves room for the swell, the glow and the shadow. */
 const FRAGMENT = `precision highp float;
-uniform float u[13];
+uniform float u[15];
 #define FLOW u[0]
 #define TURN u[1]
 #define SHAPE u[2]
@@ -130,21 +131,31 @@ uniform float u[13];
 #define SIZE u[10]
 #define LIGHT u[11]
 #define PIXEL u[12]
+#define LARGE u[13]
+// How many orb radii the canvas reaches from the middle.
+#define REACH u[14]
 #define GREEN vec3(.30, .72, .43)
 // Seven soft petals, a tenth deep: how far out the edge is at an angle, as circles centred at half the size.
 float petals(float a) {
   float t = mod(a + .4488, .8976) - .4488, o = .5 * sin(t);
   return .5 * cos(t) + sqrt(.26 - o * o);
 }
+// The large flower: petals with soft valleys between them, and how high its surface is, from which the light follows.
+float leaf(float a) { float c = cos(3.5 * a); return .885 + .115 * sqrt(c * c + .05); }
+float height(vec2 q) {
+  // Round in the middle, petalled only towards the rim.
+  float l = length(q), d = l / mix(.96, leaf(atan(q.y, q.x) - TURN), smoothstep(.3, 1., l));
+  return .8 * sqrt(max(0., 1. - d * d));
+}
 void main() {
-  vec2 p = gl_FragCoord.xy * PIXEL - 1.4;
+  vec2 p = gl_FragCoord.xy * PIXEL - REACH;
   p.y -= SWAY * .03;
   float r = length(p), a = r > 0. ? atan(p.y, p.x) : 0.;
   // The flower goes round while the colours stay upright, and three broad swellings pass through it, never quite alike.
   float b = a - TURN;
   float wave = (.44 + .16 * sin(FLOW * .5)) * cos(3. * b + .5 * sin(FLOW * .7)) + .4 * cos(2. * b - FLOW * .6);
   float body = SIZE * (1. + (SHAPE + .04 * SWAY) * wave);
-  float petal = petals(b), edge = body * petal;
+  float petal = LARGE > .5 ? leaf(b) : petals(b), edge = body * petal;
   // Between two petals the edge runs steeply, and there it needs a wider seam to look smooth.
   float seam = PIXEL * min(2.5, length(vec2(1., (petals(b + .01) - petals(b - .01)) / .02)));
 
@@ -156,6 +167,19 @@ void main() {
   float h = s.y;
   vec3 c = mix(vec3(.10, .45, .27), GREEN, smoothstep(-1., -.1, h));
   c = mix(c, vec3(.62, .88, .62), smoothstep(.1, 1., h));
+ vec3 n = vec3(0., 0., 1.);
+  if (LARGE > .5) {
+    vec2 k = q * min(1., .985 / max(d, .001)), e = vec2(.012, 0.);
+    n = normalize(vec3(height(k - e.xy) - height(k + e.xy), height(k - e.yx) - height(k + e.yx), .034));
+    float lit = .5 + .5 * dot(n, normalize(vec3(-.42, .74, .52)));
+    // Two slow currents of colour, as in stirred paint.
+    vec2 m = q * 1.5 + .5 * vec2(sin(q.y * 2.3 + FLOW * .7), cos(q.x * 2.1 - FLOW * .5));
+    float silk = .5 + .5 * sin(m.x * 1.7 + 1.4 * sin(m.y * 1.9 + FLOW * .4) + FLOW * .3);
+    c = mix(vec3(.01, .24, .14), vec3(.10, .62, .34), smoothstep(.12, .62, lit));
+    c = mix(c, vec3(.45, .90, .52), smoothstep(.55, 1., lit) * .7);
+    c = mix(c, vec3(.72, .98, .58), silk * silk * .62 * smoothstep(.2, .85, lit));
+    c = mix(c, vec3(.0, .42, .30), (1. - silk) * (1. - silk) * .55);
+  }
   vec3 lamp = mix(vec3(.47, .29, .05), vec3(.92, .68, .30), smoothstep(-.95, -.1, h));
   c = mix(c, mix(lamp, vec3(.99, .92, .77), smoothstep(-.1, .8, h)), AMBER);
   c = mix(c, vec3(.30, .11, .15) + c * .35, DUSK);
@@ -171,24 +195,37 @@ void main() {
   c = max(mix(vec3(dot(c, vec3(.3, .55, .15))), c, 1. + .35 * VOICE), 0.);
 
   // Glass: a lit upper rim, a darker foot, a highlight, and every few seconds a pale gleam along the edge.
+  if (LARGE < .5) {
   c *= 1. - .22 * d * d * d * smoothstep(.3, -1., q.y);
   c += pow(d, 7.) * (.05 + .2 * smoothstep(-.3, 1., q.y));
   c += .16 * exp(-26. * dot(q - vec2(-.34, .55), q - vec2(-.34, .55)));
+  } else {
+    // The window it is lit by, and the light that comes through at the rim.
+    vec2 w = (q - vec2(-.30, .50)) * mat2(.86, .50, -.50, .86) * vec2(2.6, 5.2);
+    c += vec3(.92, 1., .93) * (.46 * exp(-dot(w, w) * 1.6) + .15 * exp(-dot(w, w) * .28)) * (1. - MUTE);
+    // A second, faint one opposite, as glass has.
+    w = (q - vec2(.36, -.56)) * mat2(.86, .50, -.50, .86) * vec2(2.2, 5.5);
+    c += vec3(.60, 1., .72) * .22 * exp(-dot(w, w)) * (1. - MUTE);
+    c += vec3(.42, .95, .58) * .42 * pow(1. - n.z, 3.) * (.35 + .65 * smoothstep(-1., .6, n.y)) * (1. - MUTE);
+  }
   float gleam = pow(.5 + .5 * sin(FLOW * 1.4), 3.) * pow(.5 + .5 * cos(a + FLOW * .8), 2.) * (1. - MUTE * 2.);
-  c = mix(c, vec3(.95, 1., .94), (.62 + .2 * WORK) * smoothstep(.5, 1., d) * smoothstep(-.75, .1, q.y) * max(0., gleam));
+  c = mix(c, vec3(.95, 1., .94), (1. - .65 * LARGE) * (.62 + .2 * WORK) * smoothstep(.5, 1., d) * smoothstep(-.75, .1, q.y) * max(0., gleam));
 
-  float inside = smoothstep(.8 * seam, -.8 * seam, r - edge), out_ = smoothstep(1.4, 1.1, r);
-  float halo = out_ * exp(-8. * max(0., r - body * .93)) * min(.7, .5 * VOICE + .18 * LIGHT);
+  float inside = smoothstep(.8 * seam, -.8 * seam, r - edge), out_ = smoothstep(REACH, REACH - .3, r);
+  float halo = out_ * exp(-mix(8., 4.5, LARGE) * max(0., r - body * .93)) * min(.7, .5 * VOICE + .18 * LIGHT);
   // Round, not petalled: following the petals it would show rays between them.
   float shade = .42 * smoothstep(1.4, .78, length(p + vec2(0., .07)) / SIZE);
+  // Under the large one the light has gone through green glass.
+  if (LARGE > .5) shade = .30 * smoothstep(1.45, .55, length((p + vec2(0., .30)) * vec2(1., 1.12)));
   vec3 back = mix(GREEN, vec3(.96, .74, .40), AMBER) * halo;
+  back += vec3(.03, .42, .20) * LARGE * shade * (1. - halo);
   gl_FragColor = vec4(mix(back, min(c, 1.), inside), mix(halo + shade * (1. - halo), 1., inside));
 }`
 
 /** Returns what draws one picture. Without WebGL the sky in the style sheet stays, and only its size moves. */
-function painter(canvas: HTMLCanvasElement) {
+function painter(canvas: HTMLCanvasElement, large: boolean) {
   const gl = canvas.getContext('webgl', { antialias: false, depth: false, powerPreference: 'low-power' })
-  const box = canvas.parentElement!
+  const box = canvas.parentElement!, reach = large ? 1.9 : 1.4
   if (!gl) return (u: number[]) => { box.style.scale = String(u[10]) }
   let at: WebGLUniformLocation | null = null
   const start = () => {
@@ -218,7 +255,7 @@ function painter(canvas: HTMLCanvasElement) {
   return (u: number[]) => {
     const size = Math.round(canvas.clientWidth * devicePixelRatio)
     if (canvas.width !== size) { canvas.width = canvas.height = size; gl.viewport(0, 0, size, size) }
-    gl.uniform1fv(at, [...u, 2.8 / size])
+    gl.uniform1fv(at, [...u, (2 * reach) / size, +large, reach])
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 }
