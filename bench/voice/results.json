@@ -3005,6 +3005,73 @@
       }
     }
   },
+  "gemini_live": {
+    "_conditions": {
+      "clips": "70 random held-out clips (seed 1), synthetic voices: 47 commands, 23 sentences that are not commands",
+      "power": {
+        "plugged_in": true
+      }
+    },
+    "acted_on_a_non_command": {
+      "hindi": {
+        "engine": 0,
+        "gemini": 1,
+        "n": 12
+      },
+      "hinglish": {
+        "engine": 0,
+        "gemini": 3,
+        "n": 11
+      }
+    },
+    "commands_right": {
+      "hindi": {
+        "engine": 15,
+        "engine_right_or_recoverable": 21,
+        "gemini": 23,
+        "n": 23
+      },
+      "hinglish": {
+        "engine": 3,
+        "engine_right_or_recoverable": 12,
+        "gemini": 19,
+        "n": 24
+      }
+    },
+    "dollars_at_paid_prices": {
+      "first_command_after": 0.0031,
+      "first_command_before": 0.0053,
+      "meeting_206_seconds_simulated_after": 0.136,
+      "meeting_206_seconds_simulated_before": 1.6,
+      "sample_of_70": 0.287
+    },
+    "model": "gemini-4-live",
+    "ms_after_speech": {
+      "hindi": {
+        "engine_p50": 811,
+        "engine_p95": 816,
+        "gemini_p50": 868,
+        "gemini_p95": 1159
+      },
+      "hinglish": {
+        "engine_p50": 812,
+        "engine_p95": 872,
+        "gemini_p50": 1023,
+        "gemini_p95": 1677
+      }
+    },
+    "other_command_ran": {
+      "hindi": {
+        "engine": 0,
+        "gemini": 0
+      },
+      "hinglish": {
+        "engine": 1,
+        "gemini": 5
+      }
+    },
+    "rules": "measured before the wording of stop was changed; that was checked on 4 clips of the dev split only"
+  },
   "hindi": {
     "cloud": {
       "cloud": {
@@ -3680,71 +3747,306 @@
     "user_heard": 5,
     "user_talking_over_it": 12
   },
-  "gemini_live": {
-    "_conditions": {
-      "power": {
-        "plugged_in": true
-      },
-      "clips": "70 random held-out clips (seed 1), synthetic voices: 47 commands, 23 sentences that are not commands"
+  "voice_profile": {
+    "embed": {
+      "count": 1048,
+      "max_ms": 142.59050000000002,
+      "name": "ms",
+      "p50_ms": 37.1424,
+      "p95_ms": 93.74300000000001,
+      "p99_ms": 119.2178
     },
-    "model": "gemini-4-live",
-    "rules": "measured before the wording of stop was changed; that was checked on 4 clips of the dev split only",
-    "commands_right": {
-      "hindi": {
-        "n": 23,
-        "gemini": 23,
-        "engine": 15,
-        "engine_right_or_recoverable": 21
+    "model": "speaker.onnx",
+    "owner": {
+      "real english clean 1.0 s": {
+        "n": 28,
+        "refused_at": {
+          "0.10": 0,
+          "0.15": 0,
+          "0.20": 0,
+          "0.25": 0,
+          "0.30": 0,
+          "0.35": 0,
+          "0.40": 0,
+          "0.45": 0
+        }
       },
-      "hinglish": {
-        "n": 24,
-        "gemini": 19,
-        "engine": 3,
-        "engine_right_or_recoverable": 12
+      "real english clean 3.0 s": {
+        "n": 28,
+        "refused_at": {
+          "0.10": 0,
+          "0.15": 0,
+          "0.20": 0,
+          "0.25": 0,
+          "0.30": 0,
+          "0.35": 0,
+          "0.40": 0,
+          "0.45": 0
+        }
+      },
+      "real english clean short": {
+        "n": 2,
+        "refused_at": {
+          "0.10": 0,
+          "0.15": 0,
+          "0.20": 0,
+          "0.25": 0,
+          "0.30": 0,
+          "0.35": 0,
+          "0.40": 0,
+          "0.45": 0
+        }
+      },
+      "real english noise 10 dB 1.0 s": {
+        "n": 28,
+        "refused_at": {
+          "0.10": 0,
+          "0.15": 0,
+          "0.20": 0,
+          "0.25": 0,
+          "0.30": 0,
+          "0.35": 0,
+          "0.40": 0,
+          "0.45": 1
+        }
+      },
+      "real english noise 10 dB 3.0 s": {
+        "n": 28,
+        "refused_at": {
+          "0.10": 0,
+          "0.15": 0,
+          "0.20": 0,
+          "0.25": 0,
+          "0.30": 0,
+          "0.35": 0,
+          "0.40": 0,
+          "0.45": 0
+        }
+      },
+      "real english noise 10 dB short": {
+        "n": 2,
+        "refused_at": {
+          "0.10": 0,
+          "0.15": 0,
+          "0.20": 0,
+          "0.25": 0,
+          "0.30": 0,
+          "0.35": 0,
+          "0.40": 0,
+          "0.45": 0
+        }
+      },
+      "synthetic english clean 1.0 s": {
+        "n": 20,
+        "refused_at": {
+          "0.10": 0,
+          "0.15": 0,
+          "0.20": 0,
+          "0.25": 0,
+          "0.30": 0,
+          "0.35": 0,
+          "0.40": 0,
+          "0.45": 0
+        }
+      },
+      "synthetic english clean 3.0 s": {
+        "n": 20,
+        "refused_at": {
+          "0.10": 0,
+          "0.15": 0,
+          "0.20": 0,
+          "0.25": 0,
+          "0.30": 0,
+          "0.35": 1,
+          "0.40": 1,
+          "0.45": 1
+        }
+      },
+      "synthetic english clean short": {
+        "n": 48,
+        "refused_at": {
+          "0.10": 2,
+          "0.15": 3,
+          "0.20": 6,
+          "0.25": 11,
+          "0.30": 15,
+          "0.35": 21,
+          "0.40": 25,
+          "0.45": 27
+        }
+      },
+      "synthetic english noise 10 dB 1.0 s": {
+        "n": 20,
+        "refused_at": {
+          "0.10": 0,
+          "0.15": 0,
+          "0.20": 0,
+          "0.25": 0,
+          "0.30": 1,
+          "0.35": 2,
+          "0.40": 3,
+          "0.45": 5
+        }
+      },
+      "synthetic english noise 10 dB 3.0 s": {
+        "n": 20,
+        "refused_at": {
+          "0.10": 0,
+          "0.15": 0,
+          "0.20": 0,
+          "0.25": 0,
+          "0.30": 0,
+          "0.35": 1,
+          "0.40": 2,
+          "0.45": 4
+        }
+      },
+      "synthetic english noise 10 dB short": {
+        "n": 48,
+        "refused_at": {
+          "0.10": 0,
+          "0.15": 0,
+          "0.20": 0,
+          "0.25": 0,
+          "0.30": 9,
+          "0.35": 16,
+          "0.40": 19,
+          "0.45": 27
+        }
+      },
+      "synthetic hindi clean 1.0 s": {
+        "n": 80,
+        "refused_at": {
+          "0.10": 0,
+          "0.15": 0,
+          "0.20": 0,
+          "0.25": 0,
+          "0.30": 0,
+          "0.35": 0,
+          "0.40": 0,
+          "0.45": 0
+        }
+      },
+      "synthetic hindi clean 3.0 s": {
+        "n": 80,
+        "refused_at": {
+          "0.10": 0,
+          "0.15": 0,
+          "0.20": 0,
+          "0.25": 0,
+          "0.30": 0,
+          "0.35": 0,
+          "0.40": 0,
+          "0.45": 0
+        }
+      },
+      "synthetic hindi noise 10 dB 1.0 s": {
+        "n": 80,
+        "refused_at": {
+          "0.10": 0,
+          "0.15": 0,
+          "0.20": 0,
+          "0.25": 0,
+          "0.30": 1,
+          "0.35": 2,
+          "0.40": 10,
+          "0.45": 21
+        }
+      },
+      "synthetic hindi noise 10 dB 3.0 s": {
+        "n": 80,
+        "refused_at": {
+          "0.10": 0,
+          "0.15": 0,
+          "0.20": 0,
+          "0.25": 0,
+          "0.30": 0,
+          "0.35": 0,
+          "0.40": 2,
+          "0.45": 9
+        }
       }
     },
-    "other_command_ran": {
-      "hindi": {
-        "gemini": 0,
-        "engine": 0
+    "stranger": {
+      "real 1.0 s": {
+        "n": 2028,
+        "refused_at": {
+          "0.10": 1298,
+          "0.15": 1615,
+          "0.20": 1814,
+          "0.25": 1916,
+          "0.30": 1970,
+          "0.35": 2007,
+          "0.40": 2015,
+          "0.45": 2020
+        }
       },
-      "hinglish": {
-        "gemini": 5,
-        "engine": 1
+      "real 3.0 s": {
+        "n": 2028,
+        "refused_at": {
+          "0.10": 1159,
+          "0.15": 1518,
+          "0.20": 1749,
+          "0.25": 1867,
+          "0.30": 1935,
+          "0.35": 1989,
+          "0.40": 2012,
+          "0.45": 2018
+        }
+      },
+      "synthetic 1.0 s": {
+        "n": 2304,
+        "refused_at": {
+          "0.10": 1278,
+          "0.15": 1650,
+          "0.20": 1963,
+          "0.25": 2143,
+          "0.30": 2255,
+          "0.35": 2289,
+          "0.40": 2301,
+          "0.45": 2304
+        }
+      },
+      "synthetic 3.0 s": {
+        "n": 2304,
+        "refused_at": {
+          "0.10": 1152,
+          "0.15": 1490,
+          "0.20": 1757,
+          "0.25": 1989,
+          "0.30": 2133,
+          "0.35": 2183,
+          "0.40": 2217,
+          "0.45": 2251
+        }
       }
     },
-    "acted_on_a_non_command": {
-      "hindi": {
-        "n": 12,
-        "gemini": 1,
-        "engine": 0
+    "limit": {
+      "clear_stranger_below": 0.25,
+      "only_accept_my_voice": 0.45
+    }
+  },
+  "free_talk_cut_offs": {
+    "_conditions": "160 seconds from each of three meeting recordings per split, on battery; before is commit c64b4d6 with the 30 second limit",
+    "tune": {
+      "before": {
+        "turns": 29,
+        "cut_off_mid_sentence": 11
       },
-      "hinglish": {
-        "n": 11,
-        "gemini": 3,
-        "engine": 0
+      "after": {
+        "turns": 19,
+        "cut_off_mid_sentence": 4
       }
     },
-    "ms_after_speech": {
-      "hindi": {
-        "gemini_p50": 868,
-        "gemini_p95": 1159,
-        "engine_p50": 811,
-        "engine_p95": 816
+    "held": {
+      "before": {
+        "turns": 29,
+        "cut_off_mid_sentence": 10
       },
-      "hinglish": {
-        "gemini_p50": 1023,
-        "gemini_p95": 1677,
-        "engine_p50": 812,
-        "engine_p95": 872
+      "after": {
+        "turns": 25,
+        "cut_off_mid_sentence": 8
       }
-    },
-    "dollars_at_paid_prices": {
-      "sample_of_70": 0.287,
-      "first_command_before": 0.0053,
-      "first_command_after": 0.0031,
-      "meeting_206_seconds_simulated_before": 1.6,
-      "meeting_206_seconds_simulated_after": 0.136
     }
   }
 }

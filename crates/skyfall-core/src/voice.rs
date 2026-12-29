@@ -34,7 +34,7 @@ pub struct VoiceConfig {
     /// 0 = hard to interrupt, 1 = interrupts eagerly.
     pub sensitivity: f32,
     pub secondary_enabled: bool,
-    /// Only accept the enrolled speaker. Ignored until a voice profile exists.
+    /// Only accept the enrolled speaker. Without this a voice profile shuts out nobody but clear strangers.
     pub verify_speaker: bool,
     /// Keeps the microphone open while not listening, only to notice two claps or finger snaps.
     pub snap: bool,

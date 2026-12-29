@@ -155,7 +155,8 @@ million tokens: Haiku 5.5 $0.10 in and $0.50 out (more for requests over 100,000
 
 **Understanding**
 - Nearby talk can be taken as a request while the microphone is on, and then goes to the AI as text. Hold to talk or a voice profile avoids
-  this. Without a voice profile no voice can approve a step.
+  most of this: a voice that is clearly not yours is neither obeyed nor sent to Gemini, unless it says "stop" or only a word or two.
+  Without "Only accept my voice" no voice can approve a step.
 - Without echo cancellation in the PC's audio driver, speaking over loud speakers is often missed.
 - Hindi and Hinglish work for common commands, not for free conversation. No native Hindi speaker has reviewed the test phrases.
 - Muffled speech and rooms with several speakers are the weakest cases. See [BENCHMARKS.md](../BENCHMARKS.md).

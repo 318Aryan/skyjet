@@ -753,30 +753,50 @@ fn decode() -> Result<()> {
 }
 
 /// Enrols each Indian-English speaker on three clips and scores everyone's other clips.
+/// Profiles of 12 s of English; tried on other sentences of the same voice, also in noise and in Hindi, and on everybody else.
+/// HINDI_AUDIO adds the clips of hindi.py: synthetic Hindi and Hinglish voices, and real FLEURS speakers as strangers.
 fn speakers(model: &Path) -> Result<Value> {
     use skyfall_voice::speaker::{Speaker, similarity};
     let m = Speaker::load(model)?;
-    let mut by: BTreeMap<String, Vec<Vec<f32>>> = BTreeMap::new();
-    for c in clips()?.into_iter().filter(|c| c.set == "indian_english") { by.entry(c.speaker.clone()).or_default().push(load(&c.file)?) }
-    let mut out = json!({ "model": model.file_name().unwrap().to_string_lossy() });
-    for (name, len) in [("full_clip", usize::MAX), ("first_1.0_s", 16000), ("first_0.6_s", 9600)] {
-        let (mut same, mut other, mut cost) = (vec![], vec![], vec![]);
-        for (who, mine) in &by {
-            let me = m.embed(&mine[..3].concat()).context("no embedding")?;
-            for (whose, theirs) in &by {
-                for x in &theirs[3..] {
-                    let from = (speech_onset(x) * 16e3) as usize;
+    let mut by: BTreeMap<String, Vec<(&str, Vec<f32>)>> = BTreeMap::new();
+    for c in clips()?.into_iter().filter(|c| ["indian_english", "synthetic"].contains(&c.set.as_str())) { by.entry(c.speaker.clone()).or_default().push(("english", load(&c.file)?)) }
+    for v in by.values_mut() { v.sort_by_key(|x| std::cmp::Reverse(x.1.len())) }
+    if let Some(dir) = std::env::var_os("HINDI_AUDIO").map(PathBuf::from) {
+        for voice in ["Heera", "Ravi"] { for i in 0..40 { by.entry(voice.into()).or_default().push(("hindi", read_wav(&dir.join(format!("hinglish_heldout_{voice}_{i}.wav")))?)) } }
+        let mut real: Vec<_> = std::fs::read_dir(dir.join("fleurs"))?.flatten().map(|e| e.path()).collect();
+        real.sort();
+        for f in real.iter().step_by((real.len() / 60).max(1)) { by.entry(format!("fleurs {}", f.display())).or_default().push(("hindi", read_wav(f)?)) }
+    }
+    // Synthetic voices of one maker are easier to tell apart than people, so they are counted separately.
+    let kind = |who: &str| if who.starts_with(|c: char| c.is_uppercase()) { "synthetic" } else { "real" };
+    let (mut own, mut other, mut cost) = (BTreeMap::<String, Vec<f32>>::new(), BTreeMap::<String, Vec<f32>>::new(), vec![]);
+    let mut profiles = vec![];
+    for (who, mine) in by.iter().filter(|b| !b.0.starts_with("fleurs")) {
+        let (mut profile, mut used) = (vec![], 0);
+        while profile.len() < 12 * 16000 && mine[used].0 == "english" { profile.extend_from_slice(&mine[used].1); used += 1 }
+        profiles.push((who, used, m.embed(&profile).context("no embedding")?));
+    }
+    for (whose, theirs) in &by {
+        for (i, (lang, x)) in theirs.iter().enumerate() {
+            let from = (speech_onset(x) * 16e3) as usize;
+            // The engine does not refuse a turn with less voice than this.
+            let long = x.iter().rev().skip_while(|v| v.abs() < 0.02).count().saturating_sub(from) >= 12_800;
+            for (sound, x) in [("clean", x), ("noise 10 dB", &mix(x, &pink(x.len()), 10.0))] {
+                for (length, n) in [("1.0 s", 16000), ("3.0 s", 48000)] {
                     let t = Instant::now();
-                    let e = m.embed(&x[from..(from.saturating_add(len)).min(x.len())]).context("no embedding")?;
+                    let Some(e) = m.embed(&x[from.min(x.len())..(from + n).min(x.len())]) else { continue };
                     cost.push(t.elapsed().as_secs_f64() * 1e3);
-                    if who == whose { same.push(similarity(&me, &e)) } else { other.push(similarity(&me, &e)) }
+                    for (who, used, me) in &profiles {
+                        if *who != whose { other.entry(format!("{} {length}", kind(whose))).or_default().push(similarity(me, &e)) }
+                        else if i >= *used { own.entry(format!("{} {lang} {sound} {}", kind(who), if long { length } else { "short" })).or_default().push(similarity(me, &e)) }
+                    }
                 }
             }
         }
-        let at = |t: f32| json!({ "owner_refused": same.iter().filter(|s| **s < t).count() as f64 / same.len() as f64, "stranger_accepted": other.iter().filter(|s| **s >= t).count() as f64 / other.len() as f64 });
-        out[name] = json!({ "own": same.len(), "strangers": other.len(), "embed": summarize("ms", cost),
-            "thresholds": ([0.3f32, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.7].iter().map(|t| (format!("{t:.2}"), at(*t))).collect::<BTreeMap<_, _>>()) });
     }
+    let limits = [0.10f32, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45];
+    let below = |all: &BTreeMap<String, Vec<f32>>| all.iter().map(|(k, s)| (k.clone(), json!({ "n": s.len(), "refused_at": limits.iter().map(|t| (format!("{t:.2}"), s.iter().filter(|s| *s < t).count())).collect::<BTreeMap<_, _>>() }))).collect::<BTreeMap<_, _>>();
+    let out = json!({ "model": model.file_name().unwrap().to_string_lossy(), "embed": summarize("ms", cost), "owner": below(&own), "stranger": below(&other) });
     println!("{}", serde_json::to_string(&out)?);
     Ok(out)
 }
@@ -799,10 +819,7 @@ fn main() -> Result<()> {
         Some("memory") => engine_memory(),
         Some("second") => second(a.get(1).map_or("tune", String::as_str)),
         Some("say") => say(&a[1..]),
-        Some("speakers") => {
-            let d = root().join("models/_dl/speaker");
-            save("speaker_check", json!([speakers(&d.join("campplus.onnx"))?, speakers(&d.join("wespeaker_en_voxceleb_resnet34_LM.onnx"))?]))
-        }
+        Some("speakers") => save("voice_profile", speakers(&root().join("models/speaker.onnx"))?),
         Some("one") => { println!("{}", one(a[1].as_ref(), &a[2], &a[3], a[4].parse()?, a.len() > 5)?); Ok(()) }
         _ => anyhow::bail!("usage: bench_voice eval <tune|held> <label> [latency|flow|rejection|video|cutoff|quality] | say <clip>... | memory | second <tune|held> | faint <tune|held> <label> <dBFS>... | decode | asr [every-nth-clip] [name] | speakers"),
     }

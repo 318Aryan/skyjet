@@ -203,7 +203,7 @@ function Voice({ settings, save, run }: Props) {
             <span role="status">{recording && 'Recording. Speak normally until this finishes.'}</span>
           </div>
         )}
-        <Switch label="Only accept my voice" checked={v.verify_speaker && !!enrolled} disabled={!enrolled} onChange={(verify_speaker) => voice({ verify_speaker })} />
+        <Switch label="Only accept my voice" hint="With a profile, voices that are clearly not yours are ignored, except for “stop”. This is stricter: it lets you approve by voice, and may sometimes not know you either." checked={v.verify_speaker && !!enrolled} disabled={!enrolled} onChange={(verify_speaker) => voice({ verify_speaker })} />
       </section>
     </>
   )

@@ -57,8 +57,14 @@ const DOUBT: f32 = 0.6;
 const WORTH_LOADING: f32 = 0.012;
 /// Frames of voice (0.8 s) that are worth a second opinion although no words came out.
 const HINDI: usize = 25;
-/// Cosine similarity needed to count as the enrolled speaker.
+/// Cosine similarity needed to count as the enrolled speaker, who alone may command when the user wants that.
 const SAME_SPEAKER: f32 = 0.45;
+/// Below this it is clearly someone else. With a voice profile that is enough to ignore a voice, also without that wish.
+const SOMEONE_ELSE: f32 = 0.25;
+/// The newest part of an utterance, which is all this milder check looks at.
+const VOICE_SAMPLE: usize = 16 * 3_000;
+/// Frames of voice (0.8 s) that tell people apart. After less, a finished turn is not refused for its voice.
+const VOICE_KNOWN: usize = 25;
 /// Loudness correlation above which the microphone is hearing our own speakers.
 const PLAYBACK: f32 = 0.80;
 
@@ -482,6 +488,8 @@ impl Pipeline {
     fn share(&mut self, least: usize) {
         if !self.cloud.usable() { return }
         let u = self.shared.utterance.load(SeqCst);
+        // Hindi often gets no words here, and they are what the voice is otherwise checked with.
+        if !self.ours && self.clouded == 0 && self.voiced == VOICE_KNOWN { self.ours = self.is_owner() }
         // Known once, true for the whole utterance: MAX means never. A voice that is not checked yet can still turn out to be ours.
         if self.playback || !self.ours && self.clouded > 0 { self.cloud.send(Order::Drop(u)); self.clouded = usize::MAX }
         if !self.ours { return }
@@ -622,11 +630,11 @@ impl Pipeline {
         self.speaker.get()?.embed(pcm)
     }
 
-    fn checks_voice(&self) -> bool { self.shared.config.read().unwrap().verify_speaker && self.shared.profile.read().unwrap().is_some() }
+    fn checks_voice(&self) -> bool { self.shared.profile.read().unwrap().is_some() }
     fn is_owner(&self) -> bool {
-        if !self.shared.config.read().unwrap().verify_speaker { return true }
-        let profile = self.shared.profile.read().unwrap().clone();
-        profile.is_none_or(|p| self.embed(&self.heard).is_some_and(|e| speaker::similarity(&p, &e) >= SAME_SPEAKER))
+        let Some(p) = self.shared.profile.read().unwrap().clone() else { return true };
+        if self.shared.config.read().unwrap().verify_speaker { return self.embed(&self.heard).is_some_and(|e| speaker::similarity(&p, &e) >= SAME_SPEAKER) }
+        self.embed(&self.heard[self.heard.len().saturating_sub(VOICE_SAMPLE)..]).is_none_or(|e| speaker::similarity(&p, &e) >= SOMEONE_ELSE)
     }
 
     fn interrupt(&self, at: Instant) {
@@ -641,7 +649,7 @@ impl Pipeline {
         let utterance = self.shared.utterance.load(SeqCst);
         let since = (self.clock - self.turn.last_voice() + VAD_HANGOVER_MS) as f32;
         let (guarded, playback) = self.scene();
-        let owner = self.is_owner();
+        let owner = self.is_owner() || self.voiced < VOICE_KNOWN && !self.shared.config.read().unwrap().verify_speaker;
         let sensitivity = self.shared.config.read().unwrap().sensitivity;
         let sure = !is_noise(&h.text, h.confidence);
         let latency_ms = (self.clock - self.turn.started() + VAD_ONSET_MS) as f32 + ms(at.elapsed());
