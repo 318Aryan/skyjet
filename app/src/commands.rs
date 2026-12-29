@@ -19,6 +19,13 @@ pub fn control(a: State<App>, op: String) {
 #[tauri::command] pub fn approve(a: State<App>, id: u64, allow: bool) { a.rt.answer(id, allow) }
 #[tauri::command] pub fn set_bar_parts(app: AppHandle, width: u32, height: u32, parts: Vec<skyfall_core::Rect>) -> R<()> { shell::set_bar_parts(&app, width, height, parts).map_err(e) }
 #[tauri::command] pub fn hide_bar(app: AppHandle) { shell::hide_bar(&app) }
+/// The monitor below an overlay, for the moment its view moves in on a mark. Kept only in memory, and only by that page.
+#[tauri::command(async)]
+pub fn view(w: tauri::WebviewWindow, a: State<App>) -> R<tauri::ipc::Response> {
+    let private = a.rt.may_look().filter(|_| w.label().starts_with("overlay-")).ok_or("no picture now")?;
+    let (p, s) = (w.inner_position().map_err(e)?, w.inner_size().map_err(e)?);
+    skyfall_win::view(skyfall_core::Rect { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32 }, private).map(tauri::ipc::Response::new).map_err(e)
+}
 #[tauri::command] pub fn quit(app: AppHandle) { shell::quit(&app) }
 #[tauri::command(async)] pub fn open_settings(app: AppHandle) -> R<()> { shell::open_settings(&app).map_err(e) }
 

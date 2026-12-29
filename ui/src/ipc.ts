@@ -75,6 +75,7 @@ export type UiEvent =
   | { type: 'level'; rms: number }
   | { type: 'overlay'; marks: Mark[] }
   | { type: 'pointer'; x: number; y: number; to: [number, number] | null; press: boolean }
+  | { type: 'settle' }
   | { type: 'settings'; settings: Settings }
   /** For this many more seconds; 0 when it ends. */
   | { type: 'recording'; seconds: number }
@@ -137,6 +138,8 @@ export type Commands = {
   /** Physical pixels. */
   set_bar_parts(a: { width: number; height: number; parts: Rect[] }): void
   hide_bar(): void
+  /** The monitor below this overlay as a bitmap file. Rejects when there must be no picture. */
+  view(): ArrayBuffer
   quit(): void
   new_conversation(): void
   /** Rejects with the reason the keys cannot be used. */

@@ -32,6 +32,8 @@ const MAX_POINTS: usize = 100;
 const GLIDE: (Duration, Duration, Duration) = (Duration::from_millis(500), Duration::from_millis(700), Duration::from_millis(250));
 /// An app needs about this long to draw what a click did.
 const PAINT: Duration = Duration::from_millis(150);
+/// The view does not move in on a mark while the user's hand is moving.
+const AT_REST: Duration = Duration::from_millis(300);
 /// How long the AI points at something before it acts, in careful pace.
 const CAREFUL: Duration = Duration::from_millis(900);
 /// Seconds before the camera takes a picture.
@@ -200,6 +202,8 @@ pub struct Runtime {
     talks: AtomicU64, warming: AtomicBool,
     /// An AI action is being carried out right now.
     acting: AtomicU32,
+    /// The overlay may still be moving in on a mark.
+    looking: AtomicBool,
     /// Held while the list of controls is replaced, and while one of them is judged and pressed.
     screen: Mutex<()>,
     /// Setup is trying the microphone: speech is shown and never acted on.
@@ -218,7 +222,7 @@ impl Runtime {
             user_gate: Gate::new(), agent_gate: Gate::new(), hooks,
             inner: Mutex::new(Inner { settings, ..Default::default() }),
             agent_lane: Mutex::new(()), approvals: Mutex::default(), answered: Condvar::new(),
-            session: Mutex::new(None), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1), talks: AtomicU64::new(0), warming: AtomicBool::new(false), rehearsal: AtomicBool::new(false), acting: AtomicU32::new(0), screen: Mutex::default(),
+            session: Mutex::new(None), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1), talks: AtomicU64::new(0), warming: AtomicBool::new(false), rehearsal: AtomicBool::new(false), acting: AtomicU32::new(0), looking: AtomicBool::new(false), screen: Mutex::default(),
         });
         let weak = Arc::downgrade(&rt);
         std::thread::Builder::new().name("commands".into()).spawn(move || {
@@ -403,8 +407,16 @@ impl Runtime {
         self.drop_session();
         self.say("notice", "Emergency stop. Everything was halted.");
     }
+    /// The overlay lets go of what it moved in on: someone is about to use the screen.
+    fn settle(&self) { if self.looking.swap(false, SeqCst) { self.emit(UiEvent::Settle); } }
+    /// What to keep out of the overlay's picture of the screen, or `None` if there must be no picture at all.
+    pub fn may_look(&self) -> Option<Vec<String>> {
+        let busy = (self.hooks.since_user_input)().is_some_and(|d| d < AT_REST);
+        (self.looking.load(SeqCst) && !busy && self.settings().screen_capture).then(|| self.private())
+    }
     /// The user touched the mouse or keyboard. Called from the thread that watches them, so it must be quick.
     pub fn hands(&self) {
+        self.settle();
         if self.acting.load(SeqCst) == 0 || (self.hooks.own_focused)() || lock(&self.approvals).waiting.is_some() { return; }
         {
             let mut i = lock(&self.inner);
@@ -988,6 +1000,7 @@ impl Runtime {
         permit.check()?;
         let (mode, perms) = { let s = &lock(&self.inner).settings; (s.mode, Permissions { blocked_apps: s.blocked_apps.clone() }) };
         if origin == Origin::Agent { self.wait_for_user_hands(permit)?; }
+        self.settle();
         self.give_focus_back(a, permit)?;
         let mut seen = permit.takeovers();
         let before = self.target(a)?;
@@ -1525,12 +1538,13 @@ impl Runtime {
                     }
                     if m["element"].is_null() && let Some(n) = m["note"].as_str() { return Ok(Mark { rect: screen, shape: "note".into(), label: Some(clip(n, 1200)), color, ..Default::default() }); }
                     let e = els.iter().find(|e| Some(u64::from(e.id)) == m["element"].as_u64()).context("unknown element id; inspect first")?;
-                    Ok(Mark { rect: e.rect, shape: m["shape"].as_str().unwrap_or("box").into(), label: m["label"].as_str().or(m["note"].as_str()).map(|l| clip(l, 80)), color, ..Default::default() })
+                    Ok(Mark { rect: e.rect, shape: if m["shape"] == "arrow" { "arrow" } else { "box" }.into(), label: m["label"].as_str().or(m["note"].as_str()).map(|l| clip(l, 80)), color, ..Default::default() })
                 }).collect::<Result<Vec<_>>>()?;
                 // A drawing belongs to what is in front, whichever window was inspected last.
                 i.pointing = on.filter(|_| marks.iter().all(|m| m.path.is_empty())).or(ctx.foreground()).filter(|_| !marks.is_empty()).map(|w| (w.hwnd, w.rect, Instant::now()));
                 drop(i);
                 let n = marks.len();
+                self.looking.store(marks.iter().any(|m| m.shape == "box"), SeqCst);
                 self.emit(UiEvent::Overlay { marks });
                 text(format!("Showing {n} marks."))
             }

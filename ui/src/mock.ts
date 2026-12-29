@@ -99,6 +99,7 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   connecting: () => signing, cancel_connect: () => { signing = null },
   disconnect: ({ provider }) => { providers[provider as Provider] = status({}) },
   set_api_key: ({ provider }) => { providers[provider as Provider] = status({ connected: true }); emit({ type: 'settings', settings: { ...settings, provider } }) },
+  view: async () => { await wait(+(q.get('slow') ?? 60)); if (!q.has('bg')) throw 'no picture'; return (await fetch(q.get('bg')!)).arrayBuffer() },
   openai_models: () => [['gpt-6.3-astra', 'GPT-6.3-Astra'], ['gpt-6-luna', 'GPT-6-Luna']],
 }
 
@@ -133,6 +134,13 @@ if (scene === 'draw') setTimeout(() => {
     path([[640, 430], [760, 510]], null, 'red', 'thick'), path([[760, 430], [640, 510]], null, 'red', 'thick'),
     path([[840, 470], [870, 500], [930, 420]], null, 'yellow'), path([[988, 30]], '10 out of 10', 'orange'), path([[900, 560], [990, 595]], 'Ends in the corner', 'yellow'),
   ] })
+}, 100)
+// `&bg=<url>`: a picture of an app to point into. `&marks=<json>`: what to point at.
+if (scene === 'look') setTimeout(() => {
+  document.body.style.background = `url(${q.get('bg')}) 0 0 / 100% 100%`
+  state('executing', task)
+  Object.assign(globalThis, { emit })
+  emit({ type: 'overlay', marks: JSON.parse(q.get('marks')!) })
 }, 100)
 if (scene === 'guide') setTimeout(() => {
   state('executing', task)

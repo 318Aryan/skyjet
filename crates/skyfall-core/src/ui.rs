@@ -21,6 +21,8 @@ pub enum UiEvent {
     Overlay { marks: Vec<Mark> },
     /// Where the AI is about to act, for the pointer drawn on the overlay. `to` is the end of a drag. Physical virtual-desktop pixels.
     Pointer { x: i32, y: i32, to: Option<(i32, i32)>, press: bool },
+    /// Ends the moment in which the overlay has moved in on a mark. The marks stay.
+    Settle,
     Settings { settings: Box<Settings> },
     /// The screen is being recorded for this many more seconds; 0 when it ends.
     Recording { seconds: u32 },
@@ -33,7 +35,7 @@ pub enum StepStatus { Running, Done, Unverified, Failed, Denied, Cancelled }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Mark {
     pub rect: Rect,
-    /// `box`, `arrow` (points at the rect) `note` (a panel with `label`, on the monitor that `rect` covers) or `path`.
+    /// `box` (the view moves in on it for a moment), `arrow` (points at the rect), `note` (a panel with `label`, on the monitor that `rect` covers) or `path`.
     pub shape: String,
     pub label: Option<String>,
     /// One of `COLORS`; `None` is the usual look.

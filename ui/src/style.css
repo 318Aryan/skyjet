@@ -236,8 +236,13 @@ dl { margin-bottom: 10px; }
 dd { overflow-wrap: anywhere; }
 
 /* Overlay: fixed colours, because it sits on whatever the desktop shows. */
-.box { position: absolute; margin: -5px; padding: 5px; box-sizing: content-box; border: 2.5px solid var(--mark, #e5383b); border-radius: 48% 52% 46% 54% / 22px 26px 20px 24px; rotate: -0.6deg; filter: drop-shadow(0 0 1px #fff); animation: land 320ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-@keyframes land { from { opacity: 0; scale: 1.25; } }
+.look, .view { position: absolute; inset: 0; }
+.view { transform-origin: 0 0; }
+.view canvas, .dim { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.dim > rect { fill: rgb(12 14 22 / 0.38); }
+/* A shadow shows on light apps, a shine on dark ones. */
+.lift { position: absolute; margin: -4px; padding: 4px; box-sizing: content-box; border-radius: 9px; box-shadow: 0 0 16px 2px var(--mark, rgb(255 255 255 / 0.4)), 0 5px 18px var(--mark, rgb(14 18 32 / 0.4)); animation: show 360ms 200ms backwards; }
+.look .tag { animation: show 300ms 330ms backwards; }
 .tag { position: absolute; z-index: 1; width: max-content; max-width: min(340px, 90vw); padding: 5px 14px; border-radius: 18px; background: var(--mark, #000); color: var(--on-mark, #fff); font-size: 16px; line-height: 24px; animation: show 240ms 120ms backwards; overflow-wrap: anywhere; }
 .recording { position: absolute; z-index: 2; bottom: 64px; left: 50%; translate: -50%; display: flex; align-items: center; gap: 10px; padding: 5px 16px; border: 1px solid #ffffff59; border-radius: 18px; background: #000; color: #fff; font-size: 15px; line-height: 24px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .recording i { width: 11px; height: 11px; border-radius: 50%; background: #ff3b3f; }
@@ -250,7 +255,7 @@ dd { overflow-wrap: anywhere; }
 .arrow path + path { stroke: var(--mark, #000); stroke-width: 3; }
 /* The rim is what the line is not, so that one of them shows on any background. */
 .path { inset: 0; width: 100%; height: 100%; stroke: var(--on-mark, #fff); animation: show 240ms backwards; }
-.path path + path { stroke: var(--mark, #e5383b); }
+.path path + path { stroke: var(--mark, #000); }
 [data-color='red'] { --mark: #d92c2f; }
 [data-color='orange'] { --mark: #e8710a; --on-mark: #000; }
 [data-color='yellow'] { --mark: #ffd43b; --on-mark: #000; }
@@ -346,7 +351,7 @@ progress::-webkit-progress-value { background: var(--accent); transition: width 
   .segment :checked + span, .tabs [aria-selected='true'], [role='switch']:checked { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   [role='switch']::before, [role='switch']:checked::before { forced-color-adjust: none; background: ButtonText; }
   [role='switch']:checked::before { background: HighlightText; }
-  .box { border-color: Highlight; }
+  .lift { outline: 3px solid Highlight; }
   .tabs [aria-selected='true'] .icon { color: inherit; }
   .setup [aria-current] { border-color: Highlight; outline: 1px solid Highlight; }
   option:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }

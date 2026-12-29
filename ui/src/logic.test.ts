@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { closed, cut, pace, stroke, accelerator, armed, ending, glide, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets } from './logic'
+import { closed, cut, pace, stroke, accelerator, armed, ending, glide, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets, sides, frame, visits } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null, tier: 1 } as const
@@ -75,6 +75,22 @@ test('each request keeps its own steps and replies in order', () => {
   const st = (id: number) => ({ id, label: '', status: 'done' as const, detail: null, ms: 1, tier: 1 })
   const t = turns([m(1, 'notice'), m(2, 'user'), m(5, 'assistant'), m(7, 'user')], [st(3), st(4), st(6), st(8)])
   expect(t.map((x) => [x.ask, x.items.map((i) => ('steps' in i ? i.steps.map((y) => y.id) : i.message.id))])).toEqual([[null, [1]], ['2', [[3, 4], 5, [6]]], ['7', [[8]]]])
+})
+
+test('the view moves in on small things only, never past the edge, and neighbours share a stop', () => {
+  const r = (x: number, y: number, w: number, h: number) => ({ x, y, w, h })
+  expect(frame(r(900, 500, 100, 40), 1920, 1080)).toEqual({ k: 1.28, x: 960 - 1.28 * 950, y: 540 - 1.28 * 520 })
+  for (const c of [r(0, 0, 40, 40), r(1880, 1040, 40, 40), r(-20, 500, 60, 30)]) {
+    const v = frame(c, 1920, 1080)
+    expect(v.x <= 0 && v.y <= 0 && v.x + v.k * 1920 >= 1920 - 1e-6 && v.y + v.k * 1080 >= 1080 - 1e-6).toBe(true)
+  }
+  expect(frame(r(100, 100, 1000, 500), 1920, 1080).k).toBeCloseTo(1.152)
+  expect(frame(r(0, 0, 1500, 900), 1920, 1080)).toEqual({ k: 1, x: 0, y: 0 })
+  const [a, b, far] = [r(100, 100, 80, 30), r(200, 100, 80, 30), r(1700, 900, 80, 30)]
+  expect(visits([a, b, far], 1920, 1080)).toEqual([[a, b], [far]])
+  expect(visits([a, far, a, far, a], 1920, 1080)).toHaveLength(1)
+  const m = (rect: typeof a) => ({ rect, shape: 'box', label: 'Click here' })
+  expect([sides([m(a), m(b), m(far)]), sides([m(r(0, 10, 50, 20))])]).toEqual([[true, false, true], [false]])
 })
 
 test('the pointer takes longer over a longer way, up to a limit', () => expect([[0, 0], [300, 400], [3000, 0]].map(([x, y]) => glide({ x: 0, y: 0 }, { x: x!, y: y! }))).toEqual([90, 230, 320]))

@@ -677,6 +677,32 @@ fn marks_for_the_user_outlive_the_answer_until_the_window_changes() {
     assert_eq!((last.shape.as_str(), last.label.as_deref()), ("box", Some("Click this")), "a note about a control does not replace its box");
 }
 #[test]
+fn moving_in_on_a_mark_ends_when_anyone_uses_the_screen() {
+    let r = rig();
+    r.turn();
+    let settled = || lock(&r.events).iter().filter(|e| matches!(e, UiEvent::Settle)).count();
+    let show = |shape: &str| {
+        lock(&r.rt.inner).elements = Some((7, vec![UiElement { id: 1, ..Default::default() }]));
+        r.rt.tool("highlight", json!({"marks": [{"element": 1, "shape": shape}]})).unwrap()
+    };
+    r.rt.hands();
+    assert!(settled() == 0 && r.rt.may_look().is_none(), "nothing is shown");
+    show("arrow");
+    assert!(r.rt.may_look().is_none(), "an arrow needs no picture");
+    show("box");
+    assert!(r.rt.may_look().unwrap().contains(&"keepass".into()));
+    r.rt.hands();
+    r.rt.hands();
+    assert!(settled() == 1 && r.rt.may_look().is_none(), "told once");
+    show("box");
+    *lock(&r.fake.element) = button("Next");
+    r.act(json!({"kind": "click", "x": 5, "y": 7})).join().unwrap().unwrap();
+    assert_eq!(settled(), 2, "the AI acts");
+    r.rt.save_settings(Settings { screen_capture: false, ..r.rt.settings() }).unwrap();
+    show("box");
+    assert!(r.rt.may_look().is_none(), "capture is off");
+}
+#[test]
 fn drawings_land_where_they_were_meant_on_every_monitor() {
     let shot = Some(Shot { origin: (-2560, -240), scale: 2.0, size: (1280, 720), of: (ShotTarget::Monitor { index: 1 }, Rect::default()), stamp: 0 });
     let go = |v: Value, within, shot| trace(v.as_array().unwrap(), within, shot, &screens());

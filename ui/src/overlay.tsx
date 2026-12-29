@@ -1,15 +1,22 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { watchOrigin, type Mark, type Point, type Rect, type UiEvent } from './ipc'
 import { closed, glide, stroke, toCss, visible } from './logic'
+import { Arrow, Look } from './look'
 import { useSkyfall } from './shared'
 
 export function Overlay() {
   const [origin, setOrigin] = useState<Point | null>(null)
   const [pointer, setPointer] = useState<Extract<UiEvent, { type: 'pointer' }> | null>(null)
-  const { s } = useSkyfall((e) => { if (e.type === 'pointer') setPointer(e) })
+  const last = useRef<Point | null>(null)
+  const settle = useRef(() => {})
+  const { s } = useSkyfall((e) => {
+    if (e.type === 'pointer') setPointer(e)
+    if (e.type === 'overlay') setPointer(null)
+    if (e.type === 'pointer' || e.type === 'settle') settle.current()
+  })
   const working = s.state !== 'idle' && s.state !== 'listening' && s.state !== 'completed' && s.state !== 'failed' && s.state !== 'cancelled'
   useEffect(() => { if (!working) setPointer(null) }, [working])
-  const [, redraw] = useState(0)
+  const [size, redraw] = useState(0)
 
   useEffect(() => {
     let off = () => {}
@@ -21,30 +28,32 @@ export function Overlay() {
   }, [])
 
   // devicePixelRatio, not Tauri's scaleFactor: WebView2 also multiplies in the Windows text-size setting.
-  const marks = origin ? s.marks.map((m) => ({ ...m, rect: toCss(m.rect, origin, devicePixelRatio) })).filter((m) => visible(m.rect, innerWidth, innerHeight)) : []
-  const notes = marks.filter((m) => m.shape === 'note')
+  const [boxes, drawn, notes] = useMemo(() => {
+    const marks = origin ? s.marks.map((m) => ({ ...m, rect: toCss(m.rect, origin, devicePixelRatio) })).filter((m) => visible(m.rect, innerWidth, innerHeight)) : []
+    const drawn = marks.filter((m) => m.shape === 'arrow' || m.shape === 'path'), notes = marks.filter((m) => m.shape === 'note')
+    return [marks.filter((m) => !drawn.includes(m) && !notes.includes(m)), drawn, notes]
+  }, [s.marks, origin, size])
   return (
     <>
       {s.recording > 0 && <Recording seconds={s.recording} />}
       <div className="notes">{notes.map((m, i) => <Note key={i} text={m.label ?? ''} color={m.color} />)}</div>
-      {marks.filter((m) => m.shape !== 'note').map((m, i) => {
+      {/* What is drawn on the screen would not move with the view. */}
+      <Look marks={boxes} zoom={!drawn.length} acting={!!pointer} last={last} settle={settle} />
+      {drawn.map((m, i) => {
         if (m.shape === 'path') return <Path key={i} mark={m} points={(m.path ?? []).map(([x, y]) => toCss({ x, y, w: 0, h: 0 }, origin!, devicePixelRatio))} />
         const { x, y, w, h } = m.rect
-        const arrow = m.shape === 'arrow'
         const above = y > 80
         const right = x + w / 2 > innerWidth / 2
         const cx = Math.min(innerWidth - 8, Math.max(8, x + w / 2))
         return (
           <div key={i} data-color={m.color ?? undefined}>
-            {arrow
-              ? <svg className="arrow" style={{ left: cx - 8, top: above ? y - 44 : y + h + 4 }} width="16" height="40" viewBox="0 0 16 40">
+            <svg className="arrow" style={{ left: cx - 8, top: above ? y - 44 : y + h + 4 }} width="16" height="40" viewBox="0 0 16 40">
                   <path d={above ? 'M8 0V37M2 30l6 7 6-7' : 'M8 40V3M2 10l6-7 6 7'} /><path d={above ? 'M8 0V37M2 30l6 7 6-7' : 'M8 40V3M2 10l6-7 6 7'} />
                 </svg>
-              : <div className="box" style={{ left: x, top: y, width: w, height: h }} />}
             {m.label && (
               <div className="tag" style={{
-                left: Math.min(innerWidth - 8, Math.max(8, arrow ? cx : right ? x + w : x)),
-                top: above ? y - (arrow ? 48 : 6) : y + h + (arrow ? 48 : 6),
+                left: Math.min(innerWidth - 8, Math.max(8, cx)),
+                top: above ? y - 48 : y + h + 48,
                 // Labels near the right edge grow leftwards so they stay on the monitor.
                 translate: `${right ? '-100%' : '0'} ${above ? '-100%' : '0'}`,
               }}>{m.label}</div>
@@ -53,7 +62,7 @@ export function Overlay() {
         )
       })}
       {origin && s.approval?.at && <Offer rect={toCss(s.approval.at, origin, devicePixelRatio)} reason={s.approval.reason} />}
-      {origin && pointer && <Pointer origin={origin} at={pointer} />}
+      {origin && pointer && <Pointer origin={origin} at={pointer} last={last} />}
     </>
   )
 }
@@ -85,9 +94,8 @@ function Path({ mark: { rect: r, label, color, width }, points }: { mark: Mark; 
 }
 
 /** The AI's own pointer: glides to where it acts and shows the press. The person's pointer stays theirs. */
-function Pointer({ origin, at }: { origin: Point; at: { x: number; y: number; to: [number, number] | null; press: boolean } }) {
+function Pointer({ origin, at, last }: { origin: Point; last: RefObject<Point | null>; at: { x: number; y: number; to: [number, number] | null; press: boolean } }) {
   const el = useRef<HTMLDivElement>(null)
-  const last = useRef<Point | null>(null)
   useEffect(() => {
     const css = (x: number, y: number) => ({ x: (x - origin.x) / devicePixelRatio, y: (y - origin.y) / devicePixelRatio })
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -108,7 +116,7 @@ function Pointer({ origin, at }: { origin: Point; at: { x: number; y: number; to
   }, [at, origin])
   return (
     <div ref={el} className="pointer" aria-hidden="true"><i />
-      <svg width="24" height="24" viewBox="0 0 24 24"><path d="M4.2 3.4 19.4 8.9Q21 9.6 19.5 10.6L13.4 13.4 10.6 19.5Q9.6 21 8.9 19.4L3.4 4.2Q3.2 3.2 4.2 3.4Z" /></svg>
+      <Arrow />
     </div>
   )
 }

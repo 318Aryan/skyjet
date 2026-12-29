@@ -8,12 +8,14 @@ use tauri::{menu::{Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIc
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect, IsWindowVisible, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, ShowWindow};
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect, IsWindowVisible, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, HWND_TOPMOST, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindow};
 
 /// Until the page reports its real size. Mirrors `ui/src/bar.tsx`.
 const WIDTH: f64 = 520.0;
 const HEIGHT: f64 = 640.0;
 const SPARE: [&str; 4] = ["Ctrl+Alt+K", "Ctrl+Alt+J", "Ctrl+Shift+Space", "Ctrl+Alt+F9"];
+/// Longer than `BACK` and the fade after it in `ui/src/look.tsx`.
+const SETTLE: std::time::Duration = std::time::Duration::from_millis(330);
 const LINGER: std::time::Duration = std::time::Duration::from_secs(4);
 
 pub fn build(app: &AppHandle) -> Result<()> {
@@ -298,11 +300,22 @@ pub fn on_event(app: &AppHandle, e: &UiEvent) {
         UiEvent::State { state: TaskState::Preparing, .. } => if let Err(e) = overlays(app) { tracing::warn!("overlay: {e:#}") },
         UiEvent::Recording { seconds: 1.. } => if let Err(e) = overlays(app) { tracing::warn!("overlay: {e:#}") },
         UiEvent::State { .. } | UiEvent::Overlay { .. } | UiEvent::Recording { .. } if app.try_state::<App>().is_some_and(|a| a.rt.overlay_done()) => {
-            for (l, w) in app.webview_windows() { if l.starts_with("overlay-") { let _ = w.hide(); } }
+            // The page needs a moment to come back from what it moved in on.
+            let app = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(SETTLE);
+                if app.state::<App>().rt.overlay_done() { for (_, w) in overlay_windows(&app) { let _ = w.hide(); } }
+            });
         }
+        // Above the orb, which is in the picture that the view moves in on.
+        UiEvent::Overlay { marks } if marks.iter().any(|m| m.shape == "box") => for (_, w) in overlay_windows(app) {
+            if let Ok(h) = w.hwnd() { let _ = unsafe { SetWindowPos(HWND(h.0), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) }; }
+        },
         _ => {}
     }
 }
+
+fn overlay_windows(app: &AppHandle) -> impl Iterator<Item = (String, WebviewWindow)> { app.webview_windows().into_iter().filter(|(l, _)| l.starts_with("overlay-")) }
 
 /// One click-through window per monitor, created the first time Claude works.
 fn overlays(app: &AppHandle) -> Result<()> {

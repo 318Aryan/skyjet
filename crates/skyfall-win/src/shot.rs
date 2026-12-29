@@ -8,7 +8,7 @@ use windows::Win32::{
     Foundation::{HWND, LPARAM, RECT},
     Graphics::Gdi::*,
     Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow},
-    UI::{HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI}, WindowsAndMessaging::{IsHungAppWindow, IsWindow, MONITORINFOF_PRIMARY, PW_RENDERFULLCONTENT}},
+    UI::{HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI}, WindowsAndMessaging::{GWL_EXSTYLE, GetWindowDisplayAffinity, GetWindowLongW, IsHungAppWindow, IsWindow, WS_EX_LAYERED, MONITORINFOF_PRIMARY, PW_RENDERFULLCONTENT}},
 };
 use windows::core::BOOL;
 
@@ -106,6 +106,51 @@ fn finish(from: &Canvas, x: i32, y: i32, area: Rect, max_edge: u32, last: u64) -
     Ok((stamp, Some(Screenshot { jpeg, width: w as u32, height: h as u32, origin: (area.x, area.y), scale: area.w as f32 / w as f32 })))
 }
 
+/// Something on `area` that would be black or missing in a picture: a private app, or a window that forbids capture. What the front window hides does not count.
+fn unfit(area: Rect, excluded: &[String]) -> bool {
+    let front = win::root(win::foreground());
+    let layered = unsafe { GetWindowLongW(front, GWL_EXSTYLE) } as u32 & WS_EX_LAYERED.0 != 0;
+    let cover = (!layered && win::shown(front)).then(|| win::frame(front));
+    // Listed front first, so only what comes after the front window can be hidden by it.
+    let mut behind = false;
+    win::top_level().into_iter().any(|h| {
+        let covered = behind;
+        behind |= h == front;
+        if !win::shown(h) || win::minimized(h) || win::pid_of(h) == std::process::id() { return false; }
+        let mut affinity = 0;
+        let r = win::frame(h);
+        let seen = r.w > 0 && r.h > 0 && r.x < area.x + area.w && r.y < area.y + area.h && r.x + r.w > area.x && r.y + r.h > area.y && !(covered && cover.is_some_and(|c| within(r, area, c)));
+        seen && ((unsafe { GetWindowDisplayAffinity(h, &mut affinity) }.is_ok() && affinity != 0) || !excluded.is_empty() && is_private(h, excluded))
+    })
+}
+/// Whether `cover` hides all of `r` that is on `area`.
+fn within(r: Rect, area: Rect, cover: Rect) -> bool {
+    let (x, y, right, bottom) = (r.x.max(area.x), r.y.max(area.y), (r.x + r.w).min(area.x + area.w), (r.y + r.h).min(area.y + area.h));
+    x >= cover.x && y >= cover.y && right <= cover.x + cover.w && bottom <= cover.y + cover.h
+}
+
+/// The screen as it is, for the overlay to enlarge for a moment. A bitmap file, because making and reading one costs next to nothing.
+pub fn view(area: Rect, excluded: Vec<String>) -> Result<Vec<u8>> {
+    crate::timed(Duration::from_secs(1), "the picture took too long", move || view_now(area, &excluded))
+}
+fn view_now(area: Rect, excluded: &[String]) -> Result<Vec<u8>> {
+    let fit = || { ensure!(!unfit(area, excluded), "something on this screen must not be in a picture"); Ok(()) };
+    fit()?;
+    let full = Canvas::new(area.w, area.h)?;
+    copy_screen(&full, area, &[], &mut vec![])?;
+    // Checked on both sides of the copy, in case a private window appeared meanwhile.
+    fit()?;
+    Ok(bitmap_file(&full))
+}
+fn bitmap_file(c: &Canvas) -> Vec<u8> {
+    let pixels = c.pixels();
+    let mut out = Vec::with_capacity(54 + pixels.len());
+    out.extend(b"BM");
+    for v in [54 + pixels.len() as u32, 0, 54, 40, c.w as u32, -c.h as u32, 1 | 32 << 16, 0, pixels.len() as u32, 0, 0, 0, 0] { out.extend(v.to_le_bytes()); }
+    out.extend(pixels);
+    out
+}
+
 /// Shrinks and encodes a picture that is not from the screen.
 pub(crate) fn encode(w: i32, h: i32, bgra: &[u8], max_edge: u32) -> Result<Screenshot> {
     finish(&Canvas::of(w, h, bgra)?, 0, 0, Rect { x: 0, y: 0, w, h }, max_edge, 0)?.1.ok_or_else(|| anyhow!("no picture"))
@@ -193,6 +238,23 @@ mod tests {
         assert!(first.is_some() && finish(&c, 0, 0, area, 20, stamp).unwrap().1.is_none());
         let _ = unsafe { PatBlt(c.dc, 0, 0, 9, 9, WHITENESS) };
         assert!(finish(&c, 0, 0, area, 20, stamp).unwrap().1.is_some());
+    }
+
+    #[test]
+    fn a_window_behind_the_front_one_is_not_in_the_picture() {
+        let r = |x, y, w, h| Rect { x, y, w, h };
+        let screen = r(0, 0, 1920, 1080);
+        assert!(within(r(-8, -8, 1936, 1096), screen, screen) && within(r(100, 100, 50, 50), screen, r(90, 90, 100, 100)));
+        assert!(!within(r(100, 100, 50, 50), screen, r(110, 90, 100, 100)) && !within(screen, screen, r(0, 0, 1920, 1040)));
+    }
+
+    #[test]
+    fn a_bitmap_file_has_the_pixels_from_the_top() {
+        let c = Canvas::new(3, 2).unwrap();
+        let _ = unsafe { PatBlt(c.dc, 0, 0, 3, 1, WHITENESS) };
+        let f = bitmap_file(&c);
+        assert_eq!((f.len(), &f[..2], i32::from_le_bytes(f[22..26].try_into().unwrap()), u16::from_le_bytes([f[28], f[29]])), (54 + 24, &b"BM"[..], -2, 32));
+        assert!(f[54..57] == [255; 3] && f[66..69] == [0; 3]);
     }
 
     #[test]

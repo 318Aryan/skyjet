@@ -71,6 +71,8 @@ pub fn set_dpi_aware() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 }
 
+pub use shot::view;
+
 pub struct WinDesktop {
     apps: Arc<apps::Registry>,
     uia: uia::Uia,

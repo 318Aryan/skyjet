@@ -66,6 +66,7 @@ export function reduce(s: State, e: UiEvent | { type: 'snapshot'; snapshot: Snap
       return { ...s, recording: e.seconds }
     case 'level':
     case 'pointer':
+    case 'settle':
       return s
   }
 }
@@ -101,6 +102,42 @@ export function stroke(p: Point[]): string {
 }
 /** Longer ways take longer, but never as long as to hold the eye up. */
 export const glide = (from: Point, to: Point) => Math.round(Math.min(320, 90 + Math.hypot(to.x - from.x, to.y - from.y) * 0.28))
+/** Scale and shift of a view that has moved in. */
+export type View = { k: number; x: number; y: number }
+export const union = (r: Rect[]): Rect => {
+  const x = Math.min(...r.map((a) => a.x)), y = Math.min(...r.map((a) => a.y))
+  return { x, y, w: Math.max(...r.map((a) => a.x + a.w)) - x, h: Math.max(...r.map((a) => a.y + a.h)) - y }
+}
+/** Brings `r` towards the middle and nearer, the less the larger it is. Never shows anything from beyond the screen. */
+export function frame(r: Rect, w: number, h: number): View {
+  const k = Math.min(1.28, (w * 0.6) / r.w, (h * 0.6) / r.h)
+  if (k < 1.12) return { k: 1, x: 0, y: 0 }
+  const shift = (mid: number, size: number) => Math.min(0, Math.max(size * (1 - k), size / 2 - k * mid))
+  return { k, x: shift(r.x + r.w / 2, w), y: shift(r.y + r.h / 2, h) }
+}
+/** What the view goes to, in order. Neighbours share a stop, and more than four stops would take too long. */
+export function visits(rects: Rect[], w: number, h: number): Rect[][] {
+  const stops: Rect[][] = []
+  for (const r of rects) {
+    const near = stops.at(-1)
+    const both = near && union([...near, r])
+    if (both && both.w < w * 0.42 && both.h < h * 0.42) near.push(r)
+    else stops.push([r])
+  }
+  return stops.length > 4 ? [rects] : stops
+}
+/** Which labels go above their control: all that have room there, except where the one before is in the way. */
+export function sides(marks: Mark[]): boolean[] {
+  const out: boolean[] = []
+  marks.forEach(({ rect: r, label }, i) => {
+    const before = marks[i - 1], reach = (Math.max(label?.length ?? 0, before?.label?.length ?? 0) + 4) * 8.5
+    const crowded = !!before?.label && Math.abs(before.rect.y - r.y) < 34 && Math.abs(before.rect.x + before.rect.w - r.x - r.w) < reach
+    out.push(crowded ? !out[i - 1] : r.y > 80)
+  })
+  return out
+}
+/** Where the pointer rests: on the control, but not on its words. */
+export const tip = (r: Rect): Point => ({ x: r.x + r.w - Math.min(r.w * 0.25, 18), y: r.y + r.h - Math.min(r.h * 0.35, 14) })
 export const visible = (r: Rect, w: number, h: number) => r.x < w && r.y < h && r.x + r.w > 0 && r.y + r.h > 0
 
 type Keys = Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey' | 'code'>
