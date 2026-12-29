@@ -341,6 +341,7 @@ fn harmless_enter(t: &Target, typed: &str) -> bool {
 }
 const EDITORS: &[&str] = &["notepad", "wordpad", "winword", "excel", "powerpnt", "onenote", "soffice", "notepad++", "obsidian"];
 const BROWSERS: &[&str] = &["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc"];
+pub fn is_browser(app: &str) -> bool { BROWSERS.contains(&app) }
 
 fn judge_hotkey(keys: &[String], t: &Target, on: &str) -> Verdict {
     let k: Vec<String> = keys.iter().map(|k| key_name(k)).collect();

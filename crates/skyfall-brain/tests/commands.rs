@@ -202,3 +202,28 @@ fn dictation_is_literal_and_case_survives() {
     assert_eq!(signature(&say(&b, "type नमस्ते दोस्त")), "type:नमस्ते दोस्त");
     assert_eq!(say(&b, "राहुल को मैसेज भेजो"), Resolution::Escalate { text: "राहुल को मैसेज भेजो".into() });
 }
+
+/// Which site is in front decides where a search goes, unless the words say it.
+#[test]
+fn a_search_stays_on_the_site_in_front() {
+    let b = brain();
+    let on = |title: &str, text: &str| signature(&b.resolve(&Input { text, alternatives: &[], partial: false, asr_confidence: 1.0, recent: &Recent::default(),
+        ctx: &DesktopContext { windows: vec![window(1, "chrome", title)] } }));
+    let plan = |title: &str, text: &str| b.plan(&Input { text, alternatives: &[], partial: false, asr_confidence: 1.0, recent: &Recent::default(),
+        ctx: &DesktopContext { windows: vec![window(1, "chrome", title)] } }).commands.into_iter().map(|c| c.actions).collect::<Vec<_>>().concat();
+    let youtube = "url:youtube.com/results?search_query=mr+beast";
+    let google = "url:google.com/search?q=mr+beast";
+    for text in ["yaha se mr beast search karo", "yahan se mr beast search karo", "yaha par mr beast search karo", "yahan mr beast search karo", "isme mr beast search karo", "mr beast yaha search karo", "isi tab mein mr beast search karo",
+        "mr beast search karo", "search for mr beast", "search mr beast here", "search for mr beast on this site", "search for mr beast in the same tab", "yahan se mr beast dhoondo"] {
+        for title in ["YouTube - Google Chrome", "(3) cats - YouTube - Google Chrome", "YouTube and 3 more pages - Personal - Microsoft Edge"] { assert_eq!(on(title, text), youtube, "{text:?} on {title:?}"); }
+        assert_eq!(plan("YouTube - Google Chrome", text), [Action::OpenUrl { url: "https://www.youtube.com/results?search_query=mr+beast".into() }], "{text:?}");
+    }
+    for text in ["google mr beast", "search the web for mr beast", "search for mr beast on google", "google par mr beast search karo", "mr beast google karo", "mr beast google pe search karo"] { assert_eq!(on("YouTube - Google Chrome", text), google, "{text:?}"); }
+    assert_eq!(on("YouTube - Google Chrome", "search for mr beast in a new tab"), format!("key:ctrl+t+{youtube}"));
+    assert_eq!(on("YouTube - Google Chrome", "naye tab mein mr beast search karo"), format!("key:ctrl+t+{youtube}"));
+    assert_eq!(on("YouTube - Google Chrome", "search for wish you were here"), "url:youtube.com/results?search_query=wish+you+were+here");
+    // The title of a page may only mention a site.
+    for title in ["YouTube explained - Some Blog - Google Chrome", "New Tab - Google Chrome", "cats - Google Search - Google Chrome"] { assert_eq!(on(title, "search for mr beast"), google, "{title:?}"); }
+    // Only the AI can use the search field of a site we do not know.
+    assert_eq!(on("Some Shop - Google Chrome", "yaha se mr beast search karo"), "escalate");
+}

@@ -24,7 +24,7 @@ const OPENED: i64 = i64::MIN;
 /// A weaker match waits for the end of the sentence.
 const ACT_EARLY: f32 = 0.8;
 
-const BROWSERS: &[&str] = &["chrome", "msedge", "edge", "firefox", "brave", "opera", "vivaldi"];
+pub(super) const BROWSERS: &[&str] = &["chrome", "msedge", "edge", "firefox", "brave", "opera", "vivaldi"];
 /// Keys that only change the view, or open something that is as easily closed.
 const VIEW_KEYS: &[&str] = &["ctrl+t", "ctrl+shift+t", "ctrl+tab", "ctrl+shift+tab", "win+d", "win+tab", "ctrl+plus", "ctrl+minus", "ctrl+0", "f11", "ctrl+home", "ctrl+end", "ctrl+f"];
 
@@ -127,7 +127,11 @@ impl Front {
             },
             Some(Action::Window { op: WindowOp::Minimize | WindowOp::Close, .. }) => Front { ctx: Some(front(OPENED)), place: Place::Web, lost: true, typing: false },
             Some(a) if *a == key_action("win+d") => Front { ctx: Some(front(OPENED)), place: Place::Web, lost: true, typing: false },
-            Some(a) if *a == key_action("ctrl+t") => Front { place: Place::Web, ..self },
+            Some(a) if *a == key_action("ctrl+t") => {
+                let mut c = current.clone();
+                for w in c.windows.iter_mut().filter(|w| w.foreground) { w.title.clear(); }
+                Front { ctx: Some(c), place: Place::Web, ..self }
+            }
             _ => self,
         }
     }

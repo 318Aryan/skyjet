@@ -98,11 +98,11 @@ dev	path:documents	open my documents folder
 dev	files:resume	find my resume file
 dev	files:tax return	search my files for tax return
 dev	url:google.com/search?q=weather+in+delhi	google weather in delhi
-dev	url:google.com/search?q=best+laptops	search for best laptops
+dev	url:youtube.com/results?search_query=best+laptops	search for best laptops
 dev	url:youtube.com/results?search_query=lofi+beats	search youtube for lofi beats
 dev	url:youtube.com/results?search_query=lofi+beats	search lofi beats on youtube
 dev	url:amazon.com/s?k=usb+c+cable	search amazon for usb c cable
-dev	url:google.com/search?q=how+to+delete+a+file	search for how to delete a file
+dev	url:youtube.com/results?search_query=how+to+delete+a+file	search for how to delete a file
 dev	type:hello world	type hello world
 dev	type:Meet me at 5, Rahul	type Meet me at 5, Rahul
 dev	app:notepad+vol:mute	open notepad and mute
@@ -297,7 +297,7 @@ dev	path:desktop	open the desktop folder
 dev	path:pictures	open my pictures
 dev	files:invoice march	find the file called invoice march
 dev	files:project plan	search for project plan in my files
-dev	url:google.com/search?q=cheap+flights+to+goa	look up cheap flights to goa
+dev	url:youtube.com/results?search_query=cheap+flights+to+goa	look up cheap flights to goa
 dev	url:google.com/search?q=rust+lifetimes	search the web for rust lifetimes
 dev	url:youtube.com/results?search_query=cooking+videos	play cooking videos on youtube
 dev	url:en.wikipedia.org/w/index.php?search=alan+turing	search wikipedia for alan turing

@@ -168,8 +168,30 @@ impl WinDesktop {
         Ok((self.open_and_watch(&format!("shell:AppsFolder\\{}", app.id), limit, permit, mine)?, format!("Opened {}", app.name)))
     }
 
+    /// Goes on in the tab in front, by typing into its address bar, when that is where the user is. None if a new tab is right.
+    fn same_tab(&self, url: &str, permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
+        let Some(w) = win::list().into_iter().find(|w| w.foreground && BROWSERS.contains(&w.app.as_str())) else { return Ok(None) };
+        let shown = || self.uia.browser(w.hwnd).and_then(|b| b.address);
+        if !shown().is_some_and(|a| stays(&a, url)) { return Ok(None); }
+        let _one = self.input.lock().unwrap_or_else(PoisonError::into_inner);
+        let in_front = || win::foreground() == win::hwnd(w.hwnd);
+        if !in_front() { return Ok(None); }
+        input::hotkey(&["ctrl".into(), "l".into()], permit)?;
+        // Typing before the address bar has the keys would write into the page.
+        if !poll(Duration::from_millis(700), || self.uia.in_address_bar(w.hwnd)) || !in_front() { return Ok(None); }
+        input::type_text(url, permit)?;
+        // Takes away what the browser adds from its history.
+        input::press(VK_DELETE, permit)?;
+        if !poll(Duration::from_millis(700), || shown().is_some_and(|a| a.trim() == url)) || !self.uia.in_address_bar(w.hwnd) || !in_front() { return Ok(None); }
+        input::hotkey(&["enter".into()], permit)?;
+        let gone = poll(Duration::from_secs(3), || permit.cancelled() || !self.uia.in_address_bar(w.hwnd));
+        permit.check()?;
+        Ok(Some((gone && in_front(), serde_json::json!({"hwnd": w.hwnd, "opened_in": "same_tab"}))))
+    }
+
     /// Verified only once a browser shows the address in a tab or window that was not showing it before.
     fn open_url(&self, url: &str, permit: &Permit) -> Result<(bool, serde_json::Value)> {
+        if let Some(done) = self.same_tab(url, permit)? { return Ok(done); }
         let Some(browser) = browser() else {
             self.open(apps::shell_open(url, permit), Duration::ZERO, permit, |opened| opened)?;
             return Ok((false, serde_json::Value::Null));
@@ -263,6 +285,18 @@ fn host(address: &str) -> String {
     let a = a.split_once("://").map_or(a.as_str(), |(_, rest)| rest);
     let a = a.split(['/', '?', '#']).next().unwrap_or_default();
     a.strip_prefix("www.").unwrap_or(a).to_owned()
+}
+
+const BROWSERS: &[&str] = &["chrome", "msedge", "firefox", "brave", "opera", "vivaldi"];
+
+/// Whether an address replaces the page in front: in an empty tab, or as a search on the site that is open there.
+/// Anything else gets its own tab, so that a video, a call or a half-written text is not lost.
+/// shortcut: searches are known by how their addresses look; let the action say it when a site is missed.
+fn stays(now: &str, url: &str) -> bool {
+    let (from, to, l) = (host(now), host(url), url.to_lowercase());
+    if now.trim().is_empty() || ["chrome://newtab", "edge://newtab", "chrome://new-tab-page", "brave://newtab", "about:blank", "about:newtab"].iter().any(|n| now.trim().starts_with(n)) { return true; }
+    let search = ["search", "?q=", "&q=", "?k=", "?query=", "?term=", "_nkw="].iter().any(|s| l.contains(s));
+    search && (from == to || to == "google.com" && from.starts_with("google."))
 }
 
 /// Where a link opened, or None while there is no sign of it.
@@ -436,6 +470,15 @@ mod tests {
         // Skyfall in front: 1 is where the user came from, so 3 is the previous one.
         assert_eq!(pick_previous(&[1, 3], &[w(1, false), w(2, false), w(3, false)]).unwrap().hwnd, 3);
         assert!(pick_previous(&[1], &[w(1, true)]).is_none());
+    }
+
+    #[test]
+    fn only_a_search_on_the_same_site_or_an_empty_tab_keeps_the_tab() {
+        let find = "https://www.youtube.com/results?search_query=mr%20beast";
+        for (now, url) in [("youtube.com/watch?v=1", find), ("https://www.youtube.com/", find), ("google.co.in/search?q=a", "https://www.google.com/search?q=cats"), ("", "https://github.com"), ("chrome://newtab/", find),
+            ("amazon.com/dp/1", "https://www.amazon.com/s?k=lamp")] { assert!(stays(now, url), "{now} {url}"); }
+        for (now, url) in [("youtube.com/watch?v=1", "https://www.google.com/search?q=cats"), ("youtube.com", "https://www.youtube.com/watch?v=2"), ("meet.google.com/abc", "https://www.google.com/search?q=a"),
+            ("youtube.com.evil.example", find)] { assert!(!stays(now, url), "{now} {url}"); }
     }
 
     #[test]

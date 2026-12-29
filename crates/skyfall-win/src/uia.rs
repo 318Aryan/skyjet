@@ -234,6 +234,19 @@ impl Uia {
 
     pub fn browser(&self, hwnd: i64) -> Option<Browser> { self.call(Duration::from_secs(2), move |s| s.browser(hwnd)).ok() }
 
+    /// Whether the keys go to a field of the browser itself, not to one inside the page.
+    pub fn in_address_bar(&self, hwnd: i64) -> bool {
+        self.call(Duration::from_millis(500), move |s| unsafe {
+            let mut e = s.auto.GetFocusedElementBuildCache(&s.cache)?;
+            if !matches!(role(e.CachedControlType()?), "edit" | "combobox") { return Ok(false); }
+            loop {
+                if role(e.CachedControlType()?) == "document" { return Ok(false); }
+                if win::id(e.CurrentNativeWindowHandle()?) == hwnd { return Ok(true); }
+                e = s.walker.GetParentElementBuildCache(&e, &s.cache)?;
+            }
+        }).unwrap_or(false)
+    }
+
     /// The entries that the window of the Windows search shows, in order: automation id, name, and whether Enter opens it.
     pub fn found(&self, hwnd: i64) -> Vec<(String, String, bool)> {
         self.call(Duration::from_millis(500), move |s| unsafe {

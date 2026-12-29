@@ -14,7 +14,7 @@ impl Desktop for Fake {
         lock(&self.log).push(a.clone());
         Ok(Outcome { verified: !self.unverified.load(SeqCst), detail: lock(&self.detail).clone(), ..Default::default() })
     }
-    fn inspect(&self, _: i64) -> Result<Vec<UiElement>> { Ok(vec![]) }
+    fn inspect(&self, _: i64) -> Result<Vec<UiElement>> { Ok(lock(&self.screen).clone()) }
     fn element_at(&self, _: i32, _: i32) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
     fn focused_element(&self) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
     fn selected_text(&self) -> Result<Option<String>> { Ok(None) }
@@ -1598,4 +1598,43 @@ fn requests_for_a_recording_reach_the_ai_whole() {
     }
     assert!(!sounds_like_a_request("take care of yourself"));
     assert!(ends_recording("stop the recording") && !ends_recording("stop") && !ends_recording("make a recording"));
+}
+#[test]
+fn a_search_from_the_listening_service_goes_where_the_words_say() {
+    let r = rig();
+    let title = |t: &str| lock(&r.fake.windows)[0].title = t.into();
+    let url = |what: &str, heard: &str, opened: Option<&str>| match r.rt.resolve(&r.rt.search_words(what, heard, opened).unwrap(), &[], 1.0, false) {
+        Resolution::Act { actions, .. } => actions.iter().map(|a| match a { Action::OpenUrl { url } => url.trim_start_matches("https://www.").to_owned(), Action::Hotkey { keys } => keys.join("+"), a => format!("{a:?}") }).collect::<Vec<_>>().join(" "),
+        o => format!("{o:?}"),
+    };
+    let (youtube, google) = ("youtube.com/results?search_query=mr+beast", "google.com/search?q=mr+beast");
+    title("YouTube - Google Chrome");
+    for heard in ["yaha se mr beast search karo", "यहाँ से मिस्टर बीस्ट सर्च करो", "mr beast search karo"] { assert_eq!(url("mr beast", heard, None), youtube, "{heard}"); }
+    for heard in ["google pe mr beast search karo", "गूगल पर मिस्टर बीस्ट सर्च करो"] { assert_eq!(url("mr beast", heard, None), google, "{heard}"); }
+    assert_eq!(url("mr beast", "naye tab mein mr beast search karo", None), format!("ctrl+t {youtube}"));
+    assert_eq!(url("mr beast", "naya tab kholo aur mr beast search karo", Some("")), google);
+    title("Shop - Google Chrome");
+    assert_eq!(url("mr beast", "youtube kholo aur mr beast search karo", Some("YouTube")), youtube);
+    assert_eq!(url("mr beast", "search mr beast on youtube", None), youtube);
+    assert_eq!(url("mr beast", "mr beast search karo", None), google);
+    assert!(url("mr beast", "yaha se mr beast search karo", None).starts_with("Escalate"));
+}
+#[test]
+fn what_the_page_in_front_offers_is_opened_there() {
+    let r = rig();
+    let el = |id, depth, role: &str, name: &str| UiElement { id, depth, role: role.into(), name: name.into(), enabled: true, ..Default::default() };
+    *lock(&r.fake.screen) = vec![el(1, 1, "button", "Extensions"), el(2, 1, "document", "YouTube"), el(3, 2, "link", "Shorts"), el(4, 2, "button", "Settings"), el(5, 2, "link", "Notepad"),
+        el(6, 2, "button", "Reply"), el(7, 2, "button", "Reply"), el(8, 2, "button", "Reply")];
+    let on = |text: &str, bare| r.rt.on_page(text, bare).map(|(a, _)| match a[..] { [Action::InvokeElement { hwnd: 7, element }] => element, _ => 0 });
+    for text in ["open shorts", "shorts kholo", "yaha se shorts kholo", "Shorts pe click karo", "go to Shorts", "शॉर्ट्स खोलो"] { assert_eq!(on(text, false), (!text.starts_with('श')).then_some(3), "{text}"); }
+    assert_eq!((on("Shorts", true), on("shorts", false)), (Some(3), None));
+    assert_eq!(on("open settings", false), Some(4), "the settings of the page");
+    assert_eq!(on("open notepad", false), None, "a page cannot catch the name of an app");
+    assert_eq!((on("open extensions", false), on("click reply", false), on("open history", false)), (None, None, None), "the browser's own button, one of a list, not there");
+    lock(&r.fake.windows)[0].app = "notepad".into();
+    assert_eq!(on("open shorts", false), None);
+    lock(&r.fake.windows)[0].app = "chrome".into();
+    r.rt.submit("shorts kholo");
+    until("pressed", || r.acts() == 1);
+    assert_eq!(*lock(&r.fake.log), [Action::InvokeElement { hwnd: 7, element: 3 }]);
 }

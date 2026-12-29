@@ -31,9 +31,9 @@ app:notepad;>	open notepad and scroll down
 app:notepad;>	open notepad and close it
 url:youtube.com;key:f11	open youtube and go full screen
 url:youtube.com;>	open youtube and type hello
-url:google.com/search?q=salt+and+pepper+shakers	search for salt and pepper shakers
-url:google.com/search?q=cats;app:notepad	search for cats and open notepad
-url:google.com/search?q=cats;app:notepad	search for cats then open notepad
+url:youtube.com/results?search_query=salt+and+pepper+shakers	search for salt and pepper shakers
+url:youtube.com/results?search_query=cats;app:notepad	search for cats and open notepad
+url:youtube.com/results?search_query=cats;app:notepad	search for cats then open notepad
 url:google.com/search?q=how+to+copy+and+paste|-	google how to copy and paste
 -	type hello and press enter
 -	type hello and open chrome
@@ -84,8 +84,8 @@ scroll:down	scroll a bit
 media:pause	can you pause that song
 media:next	skip to the next one
 media:next	next one please
-url:google.com/search?q=best+laptops+2025	can you search best laptops 2025
-url:google.com/search?q=weather+in+jaipur	look up weather in jaipur please
+url:youtube.com/results?search_query=best+laptops+2025	can you search best laptops 2025
+url:youtube.com/results?search_query=weather+in+jaipur	look up weather in jaipur please
 url:youtube.com	take me to youtube
 url:youtube.com	get me to youtube
 url:youtube.com|-	yo utube kholo
@@ -162,7 +162,7 @@ url:youtube.com/results?search_query=python+tutorials	show me python tutorials o
 url:youtube.com;url:youtube.com/results?search_query=python+tutorials	open youtube and look up python tutorials
 url:youtube.com/results?search_query=python+tutorials	pull up python tutorials on youtube
 url:google.com/search?q=pizza+near+me	search pizza near me on google
-url:google.com/search?q=pizza+near+me	do a search for pizza near me
+url:youtube.com/results?search_query=pizza+near+me	do a search for pizza near me
 url:google.com/search?q=pizza+near+me	google search pizza near me
 url:google.com/maps/search/?api=1&query=jaipur+airport	search for jaipur airport on google maps
 url:google.com/maps/search/?api=1&query=jaipur+airport	find jaipur airport on maps

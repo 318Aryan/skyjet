@@ -94,6 +94,14 @@ pub const PHRASES: &[(&str, Do)] = &[
       copy everything on page|play something|play something else|move this|open this|open it|open that|show me|go home|make it work|undo everything|take me home|select this|cut video|pause download", Claude),
 ];
 
+/// "On the page I am on", before and after what to search for.
+pub const HERE_FIRST: &[&str] = &["isi tab me", "isi tab mein", "isi tab par", "isi tab pe", "isi tab for", "same tab me", "same tab mein", "same tab for", "this site for", "this website for", "on here for", "here for",
+    "yaha se", "yahan se", "yahi se", "yahin se", "yaha par", "yahan par", "yahi par", "yahin par", "yaha pe", "yahan pe", "yahi pe", "yahin pe", "yaha for", "yahan for", "yahi for", "yahin for", "yaha", "yahan", "yahi", "yahin",
+    "is me", "is mein", "is pe", "is par", "is for", "isi me", "isi mein", "isi pe", "isi par", "isi for", "isme", "ismein", "ispe", "ispar", "idhar"];
+pub const HERE_LAST: &[&str] = &["isi tab me", "isi tab mein", "isi tab par", "isi tab pe", "same tab me", "same tab mein", "in the same tab", "in same tab", "in this tab", "on this site", "on this website", "from here", "right here", "over here", "on here", "in here", "here",
+    "yaha se", "yahan se", "yahi se", "yahin se", "yaha par", "yahan par", "yahi par", "yahin par", "yaha pe", "yahan pe", "yahi pe", "yahin pe", "yaha", "yahan", "yahi", "yahin", "isme", "ismein", "ispe", "ispar", "idhar"];
+pub const NEW_TAB_FIRST: &[&str] = &["new tab me", "new tab mein", "new tab for", "naye tab me", "naye tab mein", "naye tab for", "nayi tab me", "nayi tab mein", "nayi tab for", "naya tab for"];
+pub const NEW_TAB_LAST: &[&str] = &["in a new tab", "in new tab", "on a new tab", "in another tab", "new tab me", "new tab mein", "naye tab me", "naye tab mein", "nayi tab me", "nayi tab mein"];
 pub const WEB_SEARCH: &str = "https://www.google.com/search?q=";
 /// name|aliases, address, address prefix for a search on that site ("" = none).
 pub const SITES: &[(&str, &str, &str)] = &[
@@ -224,7 +232,7 @@ pub const REWRITES: &[(&str, &str)] = &[
     ("i feel like opening", "open"),
     ("krdo", "karo"), ("kijiye", "karo"), ("khol", "kholo"), ("yah", "yeh"), ("kholo hai", "kholo"), ("karo hai", "karo"), ("kare hai", "karo"), ("gaane ki awaaz", "awaaz"), ("thodi si", "thodi"), ("bandh", "band"), ("bund karo", "band karo"), ("close karo", "band karo"),
     ("open karo", "kholo"), ("chalu karo", "kholo"), ("start karo", "kholo"), ("on karo", "kholo"),
-    ("play karo", "chalao"), ("barhao", "badhao"), ("badha", "badhao"), ("aur badhao", "badhao"), ("aur kam", "kam"), ("aur zyada", "zyada"), ("thora", "thoda"), ("thori", "thodi"), ("search karo", "dhoondo"), ("google karo", "dhoondo"),
+    ("play karo", "chalao"), ("barhao", "badhao"), ("badha", "badhao"), ("aur badhao", "badhao"), ("aur kam", "kam"), ("aur zyada", "zyada"), ("thora", "thoda"), ("thori", "thodi"), ("search karo", "dhoondo"),
 ];
 
 /// Romanised Hindi has no fixed spelling. Any spelling that folds to the same letters (see `text::fold`) becomes this one.
