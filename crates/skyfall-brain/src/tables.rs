@@ -95,12 +95,12 @@ pub const PHRASES: &[(&str, Do)] = &[
 ];
 
 /// "On the page I am on", before and after what to search for.
-pub const HERE_FIRST: &[&str] = &["isi tab me", "isi tab mein", "isi tab par", "isi tab pe", "isi tab for", "same tab me", "same tab mein", "same tab for", "this site for", "this website for", "on here for", "here for",
+pub const HERE_FIRST: &[&str] = &["is site me", "is site mein", "is site par", "is site pe", "is site for", "isi site me", "isi site mein", "isi site par", "isi site pe", "isi site for", "is tab me", "is tab mein", "is tab par", "is tab pe", "is tab for", "is page me", "is page mein", "is page par", "is page pe", "is page for", "isi tab me", "isi tab mein", "isi tab par", "isi tab pe", "isi tab for", "same tab me", "same tab mein", "same tab for", "this site for", "this website for", "on here for", "here for",
     "yaha se", "yahan se", "yahi se", "yahin se", "yaha par", "yahan par", "yahi par", "yahin par", "yaha pe", "yahan pe", "yahi pe", "yahin pe", "yaha for", "yahan for", "yahi for", "yahin for", "yaha", "yahan", "yahi", "yahin",
-    "is me", "is mein", "is pe", "is par", "is for", "isi me", "isi mein", "isi pe", "isi par", "isi for", "isme", "ismein", "ispe", "ispar", "idhar"];
-pub const HERE_LAST: &[&str] = &["isi tab me", "isi tab mein", "isi tab par", "isi tab pe", "same tab me", "same tab mein", "in the same tab", "in same tab", "in this tab", "on this site", "on this website", "from here", "right here", "over here", "on here", "in here", "here",
+    "is me", "is mein", "is pe", "is par", "is for", "isi me", "isi mein", "isi pe", "isi par", "isi for", "isme", "ismein", "ismen", "ispe", "ispar", "idhar"];
+pub const HERE_LAST: &[&str] = &["is site me", "is site mein", "is site par", "is site pe", "isi site me", "isi site mein", "isi site par", "isi site pe", "is tab me", "is tab mein", "is tab par", "is tab pe", "is page me", "is page mein", "is page par", "is page pe", "isi tab me", "isi tab mein", "isi tab par", "isi tab pe", "same tab me", "same tab mein", "in the same tab", "in same tab", "in this tab", "on this site", "on this website", "from here", "right here", "over here", "on here", "in here", "here",
     "yaha se", "yahan se", "yahi se", "yahin se", "yaha par", "yahan par", "yahi par", "yahin par", "yaha pe", "yahan pe", "yahi pe", "yahin pe", "yaha", "yahan", "yahi", "yahin", "isme", "ismein", "ispe", "ispar", "idhar"];
-pub const NEW_TAB_FIRST: &[&str] = &["new tab me", "new tab mein", "new tab for", "naye tab me", "naye tab mein", "naye tab for", "nayi tab me", "nayi tab mein", "nayi tab for", "naya tab for"];
+pub const NEW_TAB_FIRST: &[&str] = &["ek naye tab me", "ek naye tab mein", "ek naye tab for", "ek new tab me", "ek new tab mein", "ek new tab for", "ne tab me", "ne tab mein", "ne tab for", "nyu tab me", "nyu tab mein", "nyu tab for", "new tab me", "new tab mein", "new tab for", "naye tab me", "naye tab mein", "naye tab for", "nayi tab me", "nayi tab mein", "nayi tab for", "naya tab for"];
 pub const NEW_TAB_LAST: &[&str] = &["in a new tab", "in new tab", "on a new tab", "in another tab", "new tab me", "new tab mein", "naye tab me", "naye tab mein", "nayi tab me", "nayi tab mein"];
 pub const WEB_SEARCH: &str = "https://www.google.com/search?q=";
 /// name|aliases, address, address prefix for a search on that site ("" = none).

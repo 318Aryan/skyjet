@@ -132,6 +132,12 @@ impl Front {
                 for w in c.windows.iter_mut().filter(|w| w.foreground) { w.title.clear(); }
                 Front { ctx: Some(c), place: Place::Web, ..self }
             }
+            // Another tab, and nobody knows which page it shows.
+            Some(Action::Hotkey { keys }) if matches!(keys.join("+").as_str(), "ctrl+tab" | "ctrl+shift+tab" | "ctrl+w" | "ctrl+shift+t") || matches!(keys.as_slice(), [c, n] if c == "ctrl" && n.parse::<u8>().is_ok_and(|n| n > 0)) => {
+                let mut c = current.clone();
+                for w in c.windows.iter_mut().filter(|w| w.foreground) { w.title.clear(); }
+                Front { ctx: Some(c), place: Place::Inside, ..self }
+            }
             _ => self,
         }
     }
@@ -241,7 +247,7 @@ impl Brain {
         let Some(Resolution::Act { mut actions, confidence, mut label, .. }) = res else { return Heard::Unclear };
         // "search for cats" after "open youtube" is a search there. "google cats" and "search the web for cats" are not.
         let named_web = after(&toks, &["google", "do a google search"]).is_some() || toks.iter().take(4).any(|w| has(&["web", "internet", "online", "google"], &w.norm));
-        if !named_web && let [Action::OpenUrl { url }] = actions.as_mut_slice() && let Some(q) = url.strip_prefix(t::WEB_SEARCH) {
+        if !named_web && let [.., Action::OpenUrl { url }] = actions.as_mut_slice() && let Some(q) = url.strip_prefix(t::WEB_SEARCH) {
             match front.place {
                 Place::Web => {}
                 Place::Site(name, prefix) => { *url = format!("{prefix}{q}"); label = label.replacen("the web", name, 1); }

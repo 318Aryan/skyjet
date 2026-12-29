@@ -1613,6 +1613,10 @@ fn a_search_from_the_listening_service_goes_where_the_words_say() {
     for heard in ["google pe mr beast search karo", "गूगल पर मिस्टर बीस्ट सर्च करो"] { assert_eq!(url("mr beast", heard, None), google, "{heard}"); }
     assert_eq!(url("mr beast", "naye tab mein mr beast search karo", None), format!("ctrl+t {youtube}"));
     assert_eq!(url("mr beast", "naya tab kholo aur mr beast search karo", Some("")), google);
+    assert_eq!(url("mr beast", "naya tab kholo aur youtube pe mr beast search karo", Some("")), youtube);
+    assert_eq!(url("google pixel 9", "google pixel 9 search karo", None), "youtube.com/results?search_query=google+pixel+9");
+    assert_eq!(r.rt.search_words("shoes", "myntra kholo aur shoes search karo", Some("Myntra")), None, "the AI looks for the search field there");
+    assert!(url("invoice", "google drive pe invoice search karo", None).starts_with("https://drive.google.com"));
     title("Shop - Google Chrome");
     assert_eq!(url("mr beast", "youtube kholo aur mr beast search karo", Some("YouTube")), youtube);
     assert_eq!(url("mr beast", "search mr beast on youtube", None), youtube);

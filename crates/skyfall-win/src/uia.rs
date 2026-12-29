@@ -460,19 +460,21 @@ impl State {
 
     fn browser(&self, hwnd: i64) -> Result<Browser> {
         let end = Instant::now() + Duration::from_millis(700);
-        let mut found = Browser::default();
+        let (mut found, mut empty) = (Browser::default(), false);
         let mut stack = vec![(unsafe { self.auto.ElementFromHandleBuildCache(win::hwnd(hwnd), &self.deep) }?, true)];
         while let Some((e, cached)) = stack.pop() {
             match unsafe { e.CachedControlType() }.map_or("custom", role) {
                 // The page itself: large, and its own fields must not pass for the address bar.
                 "document" => continue,
                 "tabitem" => { found.tabs += 1; continue; }
-                "edit" | "combobox" if found.address.is_none() => found.address = describe(&e, 0, 0).value,
+                "edit" | "combobox" if found.address.is_none() => { found.address = describe(&e, 0, 0).value; empty = true; }
                 _ => {}
             }
             stack.extend(self.children(&e, cached).map(|k| (k, !cached)));
-            if Instant::now() > end { break; }
+            if Instant::now() > end { return Ok(found); }
         }
+        // An empty field has no value. Only after a look at all of them is that the address of an empty tab.
+        if empty { found.address.get_or_insert_default(); }
         Ok(found)
     }
 

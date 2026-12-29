@@ -131,10 +131,10 @@ uniform float u[13];
 #define LIGHT u[11]
 #define PIXEL u[12]
 #define GREEN vec3(.30, .72, .43)
-// Twelve round petals: how far out the edge is at an angle, for petals centred at .8 of the size.
+// Seven soft petals, a tenth deep: how far out the edge is at an angle, as circles centred at half the size.
 float petals(float a) {
-  float t = mod(a + .2618, .5236) - .2618, o = .8 * sin(t);
-  return .8 * cos(t) + sqrt(max(.0465 - o * o, .0005));
+  float t = mod(a + .4488, .8976) - .4488, o = .5 * sin(t);
+  return .5 * cos(t) + sqrt(.26 - o * o);
 }
 void main() {
   vec2 p = gl_FragCoord.xy * PIXEL - 1.4;

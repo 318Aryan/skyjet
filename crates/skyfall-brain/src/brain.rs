@@ -89,9 +89,11 @@ fn after<'a>(toks: &'a [Tok], list: &[&str]) -> Option<&'a [Tok]> { list.iter().
 
 /// Takes a phrase of either list off the ends of a search. The flag tells whether there was one.
 fn without<'a>(q: &'a [Tok], first: &[&str], last: &[&str]) -> (&'a [Tok], bool) {
+    // "how to open links in a new tab"
+    if q.first().is_some_and(|w| has(&["how", "what", "why", "when", "where", "who", "which"], &w.norm)) { return (q, false); }
     let start = after(q, first).unwrap_or(q);
     // "wish you were here"
-    let part_of_text = |at: usize| start[at].norm == "here" && at > 0 && has(&["were", "was", "is", "are", "am", "im", "be", "been", "got", "get", "come", "comes"], &start[at - 1].norm);
+    let part_of_text = |at: usize| start[at].norm == "here" && at > 0 && has(&["were", "was", "is", "are", "am", "im", "be", "been", "got", "get", "come", "comes", "of"], &start[at - 1].norm);
     let end = last.iter().find_map(|p| ends(start, p)).filter(|at| !part_of_text(*at)).unwrap_or(start.len());
     (&start[..end], start.len() < q.len() || end < start.len())
 }
@@ -104,6 +106,8 @@ fn site_in_front(ctx: &DesktopContext) -> Option<(&'static str, &'static str)> {
     let mut parts: Vec<String> = title.split(" - ").map(norm).collect();
     // Edge puts the profile before its own name.
     while parts.last().is_some_and(|p| browser(p) || has(&["personal", "work", "inprivate"], p)) { parts.pop(); }
+    let known = |p: &str| t::SITES.iter().any(|s| s.0.split('|').any(|n| norm(n) == p));
+    if w.app == "msedge" && parts.len() > 1 && !parts.last().is_some_and(|p| known(p)) && known(&parts[parts.len() - 2]) { parts.pop(); }
     let last = parts.pop()?;
     // "YouTube and 3 more pages", "(3) YouTube"
     let last = last.split_once(" and ").filter(|(_, r)| r.contains("more page")).map_or(last.as_str(), |(site, _)| site).trim_start_matches(|c: char| c.is_ascii_digit() || c == ' ');
@@ -327,7 +331,8 @@ fn hinglish(toks: &[Tok]) -> Vec<Tok> {
     let build = |front: &[&str], rest: &[Tok]| front.iter().map(|w| Tok::new(w)).chain(rest.iter().cloned()).collect::<Vec<_>>();
     let music = |r: &[Tok]| r.last().is_some_and(|w| has(&["song", "music", "video", "songs"], &w.norm));
     let is_place = |w: &str| has(&["pe", "par", "me", "mein"], w);
-    if let Some(at) = ends(&said, "google karo").filter(|at| *at > 0) { return build(&["google"], &said[..at]); }
+    if let Some(rest) = after(&said, &["google karo"]) { return build(&["google"], rest); }
+    if let Some(at) = ends(&said, "google karo") { return build(&["google"], &said[..ends(&said[..at], "ko").unwrap_or(at)]); }
     if let Some(at) = ends(&v, "band karo") {
         let rest = &v[..at];
         return match rest {
@@ -353,7 +358,7 @@ fn hinglish(toks: &[Tok]) -> Vec<Tok> {
                 return out;
             }
             // "lofi youtube pe dhoondo"
-            if last == "dhoondo" && let [what @ .., site, place] = query && is_place(&place.norm) && !what.is_empty() && !t::HERE_LAST.contains(&site.norm.as_str()) && !has(&["tab", "is", "isi"], &site.norm) {
+            if last == "dhoondo" && let [what @ .., site, place] = query && is_place(&place.norm) && !what.is_empty() && t::SITES.iter().any(|s| !s.2.is_empty() && s.0.split('|').any(|n| norm(n) == site.norm)) {
                 let mut out = build(&["search", "for"], what);
                 out.extend([Tok::new("on"), site.clone()]);
                 return out;
@@ -937,7 +942,7 @@ impl Brain {
 
     /// Returns `Some` for anything that is a search, including ones that must go to Claude.
     fn search(&self, toks: &[Tok], cx: Cx) -> Option<Found> {
-        const VERBS: &[&str] = &["search the web for", "search the internet for", "search online for", "search web for", "do a google search for", "do a search for", "google search for", "google search", "google for", "google",
+        const VERBS: &[&str] = &["google karo", "search the web for", "search the internet for", "search online for", "search web for", "do a google search for", "do a search for", "google search for", "google search", "google for", "google",
             "search for", "search up", "search", "look up", "look for"];
         if let Some(rest) = after(toks, &["show me", "pull up", "bring up"]) {
             let at = rest.iter().rposition(|w| w.norm == "on").filter(|at| *at > 0)?;
@@ -956,6 +961,7 @@ impl Brain {
         let google = toks[0].norm == "google";
         if q.is_empty() { return if play { None } else { found(Resolution::Nothing, false) }; }
         let give_up = || found(escalate(cx.said), false);
+        let verb = &toks[..toks.len() - q.len()];
         let (q, new_tab) = without(q, t::NEW_TAB_FIRST, t::NEW_TAB_LAST);
         let (q, here) = without(q, t::HERE_FIRST, t::HERE_LAST);
         if q.is_empty() { return give_up(); }
@@ -983,24 +989,23 @@ impl Brain {
             else if matches!(place.as_str(), "email" | "emails" | "inbox" | "messages" | "calendar") || self.known_app(&place) { return give_up(); }
         }
         // Without a named place the search belongs to the site the user is on.
-        let named_web = toks.iter().take(4).any(|w| has(&["web", "internet", "online", "google"], &w.norm));
+        let named_web = verb.iter().any(|w| has(&["web", "internet", "online", "google"], &w.norm));
+        if !play && site.is_none() && q.iter().any(|w| matches!(w.norm.as_str(), "file" | "files")) && matches!(q[0].norm.as_str(), "my" | "file" | "the" | "a") {
+            return self.files(q, cx);
+        }
         if site.is_none() && (here || !play && !named_web) {
             site = site_in_front(cx.ctx);
             // Only Claude can find the search field of a page we do not know. A window that is still to open has no title.
             if site.is_none() && here && cx.ctx.foreground().is_some_and(|w| !w.title.is_empty()) { return give_up(); }
         }
-        if play {
-            if site.is_none() { return if toks[0].norm == "find" { self.files(q, cx) } else { None }; }
-        } else if site.is_none() && q.iter().any(|w| matches!(w.norm.as_str(), "file" | "files")) && matches!(q[0].norm.as_str(), "my" | "file" | "the" | "a") {
-            return self.files(q, cx);
-        }
+        if play && site.is_none() { return if toks[0].norm == "find" { self.files(q, cx) } else { None }; }
         // "google this", "my liked songs": points at something only Claude can look up.
         if matches!(query.first().map(|w| w.norm.as_str()), None | Some("pe" | "par" | "this" | "that" | "it" | "my" | "these" | "him" | "her" | "them")) { return give_up(); }
         let (name, prefix) = site.unwrap_or(("the web", t::WEB_SEARCH));
         let query = join_raw(query);
         let mut actions = vec![Action::OpenUrl { url: format!("{prefix}{}", encode(&query)) }];
         // A search stays in the tab of its site, so a new tab has to be there first. Outside a browser every link gets one.
-        if new_tab && cx.ctx.foreground().is_some_and(|w| norm(&w.app).split(' ').any(|w| has(plan::BROWSERS, w))) { actions.insert(0, key_action("ctrl+t")); }
+        if new_tab && cx.ctx.foreground().is_some_and(|w| w.app.is_empty() && w.title.is_empty() || norm(&w.app).split(' ').any(|w| has(plan::BROWSERS, w))) { actions.insert(0, key_action("ctrl+t")); }
         act(actions, 0.96, format!("Search {name} for {query}"), false)
     }
 

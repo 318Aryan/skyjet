@@ -176,15 +176,23 @@ impl WinDesktop {
         let _one = self.input.lock().unwrap_or_else(PoisonError::into_inner);
         let in_front = || win::foreground() == win::hwnd(w.hwnd);
         if !in_front() { return Ok(None); }
-        input::hotkey(&["ctrl".into(), "l".into()], permit)?;
+        let title = w.title.clone();
+        // Nothing has happened yet, so a new tab still can.
+        if input::hotkey(&["ctrl".into(), "l".into()], permit).is_err() { permit.check()?; return Ok(None); }
+        let give_up = || {
+            if in_front() && self.uia.in_address_bar(w.hwnd) { for _ in 0..2 { input::hotkey(&["esc".into()], permit)?; } }
+            Ok(None)
+        };
         // Typing before the address bar has the keys would write into the page.
-        if !poll(Duration::from_millis(700), || self.uia.in_address_bar(w.hwnd)) || !in_front() { return Ok(None); }
+        if !poll(Duration::from_millis(700), || self.uia.in_address_bar(w.hwnd)) || !in_front() { return give_up(); }
         input::type_text(url, permit)?;
         // Takes away what the browser adds from its history.
         input::press(VK_DELETE, permit)?;
-        if !poll(Duration::from_millis(700), || shown().is_some_and(|a| a.trim() == url)) || !self.uia.in_address_bar(w.hwnd) || !in_front() { return Ok(None); }
+        if !poll(Duration::from_millis(700), || shown().is_some_and(|a| a.trim() == url)) || !self.uia.in_address_bar(w.hwnd) || !in_front() { return give_up(); }
         input::hotkey(&["enter".into()], permit)?;
         let gone = poll(Duration::from_secs(3), || permit.cancelled() || !self.uia.in_address_bar(w.hwnd));
+        // The next step may be about the new page. The same search again keeps the title.
+        poll(Duration::from_millis(1500), || permit.cancelled() || win::list().iter().any(|n| n.hwnd == w.hwnd && n.title != title));
         permit.check()?;
         Ok(Some((gone && in_front(), serde_json::json!({"hwnd": w.hwnd, "opened_in": "same_tab"}))))
     }
@@ -293,10 +301,15 @@ const BROWSERS: &[&str] = &["chrome", "msedge", "firefox", "brave", "opera", "vi
 /// Anything else gets its own tab, so that a video, a call or a half-written text is not lost.
 /// shortcut: searches are known by how their addresses look; let the action say it when a site is missed.
 fn stays(now: &str, url: &str) -> bool {
-    let (from, to, l) = (host(now), host(url), url.to_lowercase());
+    let (from, to) = (host(now), host(url));
+    let parts = |a: &str| { let a = a.trim().to_lowercase(); a.split_once("://").map_or(a.clone(), |(_, r)| r.to_owned()).split(['/', '?', '#', '&']).skip(1).map(str::to_owned).collect::<Vec<_>>() };
+    let (here, there) = (parts(now), parts(url));
     if now.trim().is_empty() || ["chrome://newtab", "edge://newtab", "chrome://new-tab-page", "brave://newtab", "about:blank", "about:newtab"].iter().any(|n| now.trim().starts_with(n)) { return true; }
-    let search = ["search", "?q=", "&q=", "?k=", "?query=", "?term=", "_nkw="].iter().any(|s| l.contains(s));
-    search && (from == to || to == "google.com" && from.starts_with("google."))
+    let search = there.iter().any(|p| p == "search" || p.split_once('=').is_some_and(|(k, _)| ["q", "k", "query", "term", "_nkw", "search", "search_query", "keywords"].contains(&k)));
+    // Maps lives on the same host as the web search.
+    let google = |h: &str| h.starts_with("google.");
+    if google(&from) && google(&to) { return search && (here.iter().all(String::is_empty) || here.first() == there.first()); }
+    search && (from == to || from.ends_with("wikipedia.org") && to.ends_with(".wikipedia.org"))
 }
 
 /// Where a link opened, or None while there is no sign of it.
@@ -476,9 +489,10 @@ mod tests {
     fn only_a_search_on_the_same_site_or_an_empty_tab_keeps_the_tab() {
         let find = "https://www.youtube.com/results?search_query=mr%20beast";
         for (now, url) in [("youtube.com/watch?v=1", find), ("https://www.youtube.com/", find), ("google.co.in/search?q=a", "https://www.google.com/search?q=cats"), ("", "https://github.com"), ("chrome://newtab/", find),
-            ("amazon.com/dp/1", "https://www.amazon.com/s?k=lamp")] { assert!(stays(now, url), "{now} {url}"); }
+            ("amazon.com/dp/1", "https://www.amazon.com/s?k=lamp"), ("wikipedia.org", "https://en.wikipedia.org/w/index.php?search=cat"), ("google.com", "https://www.google.com/search?q=a"),
+            ("mail.google.com/mail/u/0/#inbox", "https://mail.google.com/mail/u/0/#search/a")] { assert!(stays(now, url), "{now} {url}"); }
         for (now, url) in [("youtube.com/watch?v=1", "https://www.google.com/search?q=cats"), ("youtube.com", "https://www.youtube.com/watch?v=2"), ("meet.google.com/abc", "https://www.google.com/search?q=a"),
-            ("youtube.com.evil.example", find)] { assert!(!stays(now, url), "{now} {url}"); }
+            ("youtube.com.evil.example", find), ("google.com/maps/dir/a/b", "https://www.google.com/search?q=a"), ("github.com/a/b/issues/new", "https://github.com/elastic/elasticsearch")] { assert!(!stays(now, url), "{now} {url}"); }
     }
 
     #[test]

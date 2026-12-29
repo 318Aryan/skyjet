@@ -736,20 +736,34 @@ impl Runtime {
     fn search_words(&self, what: &str, heard: &str, opened: Option<&str>) -> Option<String> {
         let what = what.trim();
         if what.is_empty() { return None; }
-        if opened == Some("") { return Some(format!("google {what}")); }
+        let named = spoken_words(what);
         let words = spoken_words(heard);
-        let any = |list: &[&str]| list.iter().any(|l| words.iter().any(|w| same_letters(l, w)));
-        let place = |said: &str| match self.resolve(said, &[], 1.0, false) {
-            Resolution::Act { label, .. } => label.strip_prefix("Search ").and_then(|l| l.split_once(" for ")).map(|(place, _)| place.to_owned()).filter(|p| p != "the web"),
-            _ => None,
+        let any = |list: &[&str]| list.iter().any(|l| words.iter().any(|w| same_letters(l, w) && !named.contains(w)));
+        let place = |label: &str| label.strip_prefix("Search ").and_then(|l| l.split_once(" for ")).map(|(p, q)| (p.to_owned(), spoken_words(q)));
+        // The whole sentence, read here, knows most places.
+        let mut read: Vec<_> = self.plan(heard, 1.0, false).commands.into_iter().filter_map(|c| Some((place(&c.label)?, c.actions.len() > 1))).collect();
+        if read.len() > 1 { read.retain(|r| r.0.1 == named); }
+        let (site, mut tab) = match (read.into_iter().next(), opened) {
+            (Some(((p, _), tab)), _) => (Some(p), tab),
+            (None, Some("")) => (Some("the web".into()), false),
+            (None, Some(o)) => {
+                let said = format!("search {o} for {what}");
+                let (ctx, recent) = (DesktopContext::default(), Recent::default());
+                let r = self.brain.read().unwrap_or_else(|e| e.into_inner()).resolve(&Input { text: &said, alternatives: &[], partial: false, asr_confidence: 1.0, ctx: &ctx, recent: &recent });
+                // A site that cannot be searched by its address: the AI uses its search field.
+                let Resolution::Act { label, .. } = r else { return None };
+                (Some(place(&label).filter(|p| p.0 != "the web")?.0), false)
+            }
+            (None, None) => (any(&["google", "web", "internet", "online", "गूगल", "वेब", "इंटरनेट", "ऑनलाइन"]).then(|| "the web".into()), false),
         };
-        let web = any(&["google", "web", "internet", "online", "गूगल", "वेब", "इंटरनेट", "ऑनलाइन"]);
-        // "search YouTube for" only works out for a site that can be searched.
-        let site = opened.and_then(|o| place(&format!("search {o} for {what}")).filter(|p| p.eq_ignore_ascii_case(o.trim()))).or_else(|| if web { None } else { place(heard) })
-            .filter(|s| !what.to_lowercase().contains(&s.to_lowercase()));
-        let tab = any(&["tab", "टैब"]) && any(&["new", "naya", "nayi", "naye", "another", "नया", "नई", "नए", "न्यू"]);
+        tab |= opened.is_none() && any(&["tab", "टैब"]) && any(&["new", "naya", "nayi", "naye", "another", "नया", "नई", "नए", "न्यू"]);
         let here = any(&["yaha", "yahan", "yahi", "yahin", "idhar", "isme", "ismein", "here", "यहाँ", "यहां", "यहा", "यहीं", "यही", "इधर", "इसमें", "इसमे"]);
-        let mut said = match site { Some(s) => format!("search {s} for {what}"), None if web => format!("google {what}"), None if here => format!("search for {what} yaha"), None => format!("search for {what}") };
+        let mut said = match site {
+            Some(s) if s == "the web" || s == "Google" => format!("google for {what}"),
+            Some(s) if !what.to_lowercase().contains(&s.to_lowercase()) => format!("search {s} for {what}"),
+            None if here => format!("search for {what} yaha"),
+            _ => format!("search for {what}"),
+        };
         if tab { said += " in a new tab"; }
         Some(said)
     }

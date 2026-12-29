@@ -218,10 +218,17 @@ fn a_search_stays_on_the_site_in_front() {
         for title in ["YouTube - Google Chrome", "(3) cats - YouTube - Google Chrome", "YouTube and 3 more pages - Personal - Microsoft Edge"] { assert_eq!(on(title, text), youtube, "{text:?} on {title:?}"); }
         assert_eq!(plan("YouTube - Google Chrome", text), [Action::OpenUrl { url: "https://www.youtube.com/results?search_query=mr+beast".into() }], "{text:?}");
     }
-    for text in ["google mr beast", "search the web for mr beast", "search for mr beast on google", "google par mr beast search karo", "mr beast google karo", "mr beast google pe search karo"] { assert_eq!(on("YouTube - Google Chrome", text), google, "{text:?}"); }
+    for text in ["google mr beast", "search the web for mr beast", "search for mr beast on google", "google par mr beast search karo", "mr beast google karo", "mr beast ko google karo", "google karo mr beast", "mr beast google pe search karo"] { assert_eq!(on("YouTube - Google Chrome", text), google, "{text:?}"); }
     assert_eq!(on("YouTube - Google Chrome", "search for mr beast in a new tab"), format!("key:ctrl+t+{youtube}"));
     assert_eq!(on("YouTube - Google Chrome", "naye tab mein mr beast search karo"), format!("key:ctrl+t+{youtube}"));
     assert_eq!(on("YouTube - Google Chrome", "search for wish you were here"), "url:youtube.com/results?search_query=wish+you+were+here");
+    assert_eq!(on("YouTube - Google Chrome", "ek naye tab mein mr beast search karo"), format!("key:ctrl+t+{youtube}"));
+    for (text, query) in [("iphone price india me search karo", "iphone+price+india+me"), ("search for google pixel 9", "google+pixel+9"), ("search for how to open links in a new tab", "how+to+open+links+in+a+new+tab"), ("is site par cats search karo", "cats")] {
+        assert_eq!(on("YouTube - Google Chrome", text), format!("url:youtube.com/results?search_query={query}"), "{text:?}");
+    }
+    assert!(on("YouTube - Google Chrome", "search for the budget file").starts_with("files:"));
+    assert_eq!(on("YouTube - Office - Microsoft Edge", "search for mr beast"), google, "only Edge names the profile");
+    assert!(!plan("YouTube - Google Chrome", "next tab and search for cats").iter().any(|a| matches!(a, Action::OpenUrl { .. })));
     // The title of a page may only mention a site.
     for title in ["YouTube explained - Some Blog - Google Chrome", "New Tab - Google Chrome", "cats - Google Search - Google Chrome"] { assert_eq!(on(title, "search for mr beast"), google, "{title:?}"); }
     // Only the AI can use the search field of a site we do not know.
