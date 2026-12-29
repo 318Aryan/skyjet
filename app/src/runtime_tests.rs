@@ -1116,7 +1116,8 @@ fn careful_pace_points_first_and_colours_are_from_the_list() {
     assert_eq!(r.acts(), 0, "not before it could be seen");
     h.join().unwrap().unwrap();
     assert_eq!(r.acts(), 1);
-    for (given, want) in [("green", Some("green")), ("url(x)", None)] {
+    for (request, given, want) in [("make it Green, please", "green", Some("green")), ("make it green", "url(x)", None), ("where are the ordered items", "green", None)] {
+        lock(&r.rt.inner).turn.as_mut().unwrap().request = request.into();
         r.rt.tool("highlight", json!({"marks": [{"note": "a"}], "color": given})).unwrap();
         let last = lock(&r.events).iter().rev().find_map(|e| match e { UiEvent::Overlay { marks } => marks.first().map(|m| m.color.clone()), _ => None }).unwrap();
         assert_eq!(last.as_deref(), want);
@@ -1138,12 +1139,13 @@ fn a_click_by_position_brings_the_next_picture_along() {
 #[test]
 fn every_wish_of_the_listening_service_is_a_command_skyfall_knows() {
     let r = rig();
-    for (action, target) in [("open_app", "Notepad"), ("open_website", "YouTube"), ("open_website", "gmail.com"), ("open_folder", "Downloads"), ("close_app", ""), ("minimize", ""), ("maximize", ""), ("web_search", "arijit singh songs"),
+    for (action, target) in [("open_app", "Notepad"), ("open_website", "YouTube"), ("open_website", "gmail.com"), ("open_folder", "Downloads"), ("close_app", "Notepad"), ("minimize", ""), ("maximize", ""), ("web_search", "arijit singh songs"),
         ("volume_up", ""), ("volume_down", ""), ("volume_set", "30%"), ("mute", ""), ("unmute", ""), ("play", ""), ("pause", ""), ("next", ""), ("previous", ""), ("scroll_down", ""), ("scroll_up", ""),
         ("new_tab", ""), ("close_tab", ""), ("next_tab", ""), ("previous_tab", ""), ("back", ""), ("refresh", ""), ("screenshot", ""), ("copy", ""), ("paste", ""), ("save", ""), ("undo", "")] {
         let words = in_plain_words(&Wish { action: action.into(), target: target.into() }).unwrap();
         assert!(matches!(r.rt.resolve(&words, &[], 1.0, false), Resolution::Act { .. }), "{action} {target}: \"{words}\" gives {:?}", r.rt.resolve(&words, &[], 1.0, false));
     }
+    assert!(in_plain_words(&Wish { action: "close_app".into(), target: String::new() }).is_none() && in_plain_words(&Wish { action: "volume_set".into(), target: "0".into() }).is_none());
     assert!(in_plain_words(&Wish { action: "format_disk".into(), target: String::new() }).is_none() && in_plain_words(&Wish { action: "volume_set".into(), target: "300".into() }).is_none());
 }
 #[test]
@@ -1330,6 +1332,7 @@ fn a_recording_shows_its_sign_and_names_its_file() {
     assert!(said.contains("x.mp4"), "{said}");
     let signs: Vec<u32> = lock(&r.events).iter().filter_map(|e| if let UiEvent::Recording { seconds } = e { Some(*seconds) } else { None }).collect();
     assert_eq!(signs, [3, 0]);
+    assert!(lock(&r.rt.inner).messages.iter().any(|m| m.role == "notice" && m.text.contains("x.mp4")), "the user is told where the file is");
     // A still, of a part of the last picture.
     lock(&r.rt.inner).shot = Some(Shot { origin: (100, 50), scale: 2.0, size: (400, 300), of: (ShotTarget::Monitor { index: 1 }, Rect::default()), stamp: 0 });
     r.act(json!({"kind": "record", "area": {"x": 10, "y": 20, "w": 100, "h": 50}})).join().unwrap().unwrap();

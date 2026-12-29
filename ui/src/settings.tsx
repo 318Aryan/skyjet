@@ -223,7 +223,7 @@ function CloudListening({ settings, save, run }: Props) {
     <section>
       <h2>Live listening with Google Gemini</h2>
       <p className="hint">Gemini hears you directly, understands Hindi, Hinglish and English, and does quick things at once. Bigger tasks still go to your chosen AI. While this is on, <strong>your voice is sent to Google</strong> whenever Skyfall hears speech, with your own key.</p>
-      <p className="hint">With a free key it costs nothing, but Google may use what it hears to improve its products. With a paid key it does not, and it costs roughly $0.30 per hour of speech or more in long conversations. That is Google’s own information from December 2026.</p>
+      <p className="hint">With a free key it costs nothing, but Google may use what it hears to improve its products. With a paid key it does not, and it costs about 0.4 cents per spoken command, and up to a few dollars for an hour of people talking non-stop nearby. That is Google’s own information from December 2026.</p>
       {!st ? <p className="hint">Checking</p> : !st.key ? (
         <form className="row gap" onSubmit={submit}>
           <input type="password" aria-label="Google Gemini API key" placeholder="Paste a Gemini API key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />

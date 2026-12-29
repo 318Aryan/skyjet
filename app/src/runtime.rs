@@ -1092,7 +1092,10 @@ impl Runtime {
         };
         let _sign = (seconds > 0).then(|| Sign::show(self, seconds));
         if seconds > 0 { std::thread::sleep(SIGN_FIRST); }
-        self.desktop.record(target, area, seconds, &self.private(), permit)
+        let o = self.desktop.record(target, area, seconds, &self.private(), permit)?;
+        // The AI finishes without a word, and the user must know where the file is.
+        self.say("notice", &o.detail);
+        Ok(o)
     }
 
     /// The user may have typed into Skyfall's bar; "copy" or "minimize this" means the app behind it.
@@ -1521,8 +1524,12 @@ impl Runtime {
                 let given = args["marks"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_else(|| args["marks"].clone());
                 let given = given.as_array().context("marks must be a list; nothing is shown")?;
                 if given.len() > MAX_MARKS { bail!("at most {MAX_MARKS} marks at once; nothing is shown"); }
+                // Models like to add one of their own.
+                let wanted = names_a_colour(&i.settings.instructions) || i.turn.as_ref().is_some_and(|t| names_a_colour(&t.request));
                 let marks = given.iter().map(|m| {
-                    let color = [&m["color"], &args["color"]].into_iter().filter_map(Value::as_str).find(|c| skyfall_core::ui::COLORS.contains(c)).map(str::to_owned);
+                    // A drawing may need several to tell its lines apart.
+                    let free = wanted || m["path"].is_array();
+                    let color = [&m["color"], &args["color"]].into_iter().filter_map(Value::as_str).find(|c| free && skyfall_core::ui::COLORS.contains(c)).map(str::to_owned);
                     if let Some(points) = m["path"].as_array() {
                         let within = match (m["element"].as_u64(), m["hwnd"].as_i64()) {
                             (Some(id), _) => Some(els.iter().find(|e| u64::from(e.id) == id).context("unknown element id; inspect first")?.rect),
@@ -1781,11 +1788,14 @@ fn in_plain_words(w: &Wish) -> Option<String> {
     match w.action.as_str() {
         "open_app" | "open_website" => named("open"),
         "open_folder" => named("open").map(|s| if s.to_lowercase().ends_with("folder") { s } else { s + " folder" }),
-        "close_app" => this("close"), "minimize" => this("minimize"), "maximize" => this("maximize"),
+        // A close without a name is often a misheard "stop the music", so the AI looks at the whole sentence.
+        "close_app" => named("close"),
+        "minimize" => this("minimize"), "maximize" => this("maximize"),
         "switch_to" => named("switch to"),
         "web_search" => named("search for"),
         "volume_up" => fixed("volume up"), "volume_down" => fixed("volume down"),
-        "volume_set" => { let n: String = t.chars().filter(char::is_ascii_digit).collect(); n.parse::<u8>().ok().filter(|n| *n <= 100).map(|n| format!("set volume to {n} percent")) }
+        "volume_set" => { let n: String = t.chars().filter(char::is_ascii_digit).collect(); // 0 is what comes for "a little quieter"; silence has a wish of its own.
+            n.parse::<u8>().ok().filter(|n| (1..=100).contains(n)).map(|n| format!("set volume to {n} percent")) }
         "mute" => fixed("mute"), "unmute" => fixed("unmute"), "play" => fixed("play music"), "pause" => fixed("pause the music"), "next" => fixed("next song"), "previous" => fixed("previous song"),
         "scroll_down" => fixed("scroll down"), "scroll_up" => fixed("scroll up"), "new_tab" => fixed("new tab"), "close_tab" => fixed("close tab"),
         "next_tab" => fixed("next tab"), "previous_tab" => fixed("previous tab"), "back" => fixed("previous page"), "refresh" => fixed("refresh the page"),
@@ -1809,6 +1819,12 @@ fn names_us(text: &str) -> bool {
 pub struct Denied(pub String);
 impl std::fmt::Display for Denied { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "Not allowed: {}", self.0) } }
 impl std::error::Error for Denied {}
+
+/// shortcut: English, Hindi and Hinglish, which is what Skyfall hears; add words with each new language.
+fn names_a_colour(text: &str) -> bool {
+    const MORE: [&str; 30] = ["colour", "color", "colours", "colors", "coloured", "colored", "reddish", "greenish", "bluish", "pink", "purple", "grey", "gray", "rang", "laal", "lal", "hara", "hare", "neela", "nila", "peela", "pila", "safed", "kaala", "लाल", "हरा", "नीला", "पीला", "रंग", "सफेद"];
+    spoken_words(text).iter().any(|w| skyfall_core::ui::COLORS.contains(&w.as_str()) || MORE.contains(&w.as_str()))
+}
 
 /// The final reading often differs only in capitals and punctuation.
 fn same_words(a: &str, b: &str) -> bool { spoken_words(a) == spoken_words(b) }
@@ -1973,7 +1989,7 @@ pub fn describe(a: &Action) -> String {
         MoveCursor { .. } => "Move the cursor".into(),
         Scroll { .. } => "Scroll".into(),
         Drag { .. } => "Drag".into(),
-        Record { seconds: 0, .. } => "Save a picture of the screen".into(),
+        Record { seconds: 0, .. } => "Save a picture".into(),
         Record { seconds, monitor, .. } => format!("Record the {} for {seconds} s", if monitor.is_some() { "screen" } else { "window" }),
         CreateFolder { path } => format!("Create folder {path}"),
         MovePath { from, to } => format!("Move {from} to {to}"),

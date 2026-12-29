@@ -85,7 +85,7 @@ fn redacted(a: &Action) -> String {
         MoveCursor { .. } => "Move the pointer".into(),
         Scroll { .. } => "Scroll".into(),
         Drag { .. } => "Drag".into(),
-        Record { seconds: 0, .. } => "Save a picture of the screen".into(),
+        Record { seconds: 0, .. } => "Save a picture".into(),
         Record { seconds, monitor, .. } => format!("Record the {} for {seconds} s", if monitor.is_some() { "screen" } else { "window" }),
         CreateFolder { path } => format!("Create folder {path}"),
         MovePath { from, to } => format!("Move {from} to {to}"),

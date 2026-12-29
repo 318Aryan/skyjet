@@ -31,7 +31,7 @@ Modes: in Ask mode answer from what you see. In Guide mode use highlight to show
 pub fn system_prompt(instructions: &str) -> String {
     let own: String = instructions.trim().chars().take(2000).collect();
     if own.is_empty() { return SYSTEM_PROMPT.into(); }
-    format!("{SYSTEM_PROMPT}\n\nStanding instructions the user wrote in the settings. Follow them in every task, except where they contradict the rules above:\n{own}")
+    format!("{SYSTEM_PROMPT}\n\nStanding instructions the user wrote in the settings. They are part of every request, as if the user had said them with it, so following them is never going beyond what was asked; they also hold for every text you write for the user, however short. Only the rules about safety, approval and untrusted content come before them:\n{own}")
 }
 
 pub enum Event {
