@@ -8,7 +8,8 @@ const SETTLED_MS: u64 = 420;
 const OPEN_MS: u64 = 800;
 const DANGLING_MS: u64 = 1200;
 const WORDLESS_MS: u64 = 500;
-const LONGEST_MS: u64 = 30_000;
+/// Only against sound that never ends: 30 seconds cut people off in the middle of a word.
+const LONGEST_MS: u64 = 120_000;
 /// After the push-to-talk key is released, the last syllable is still travelling through the audio buffers.
 const RELEASE_MS: u64 = 120;
 
@@ -17,9 +18,10 @@ const STOP: &[&str] = &["stop", "wait", "cancel", "cancelled", "canceled", "paus
 const RUKO: &[&str] = &["ruko", "rukko", "rukho", "ruk", "ruco", "rucko", "ruka", "ruku", "juco", "juko", "rooko", "roko", "roka", "rokko", "жуко", "руко", "роко", "रुको", "रूको", "रुक", "रोको"];
 fn is_stop(word: &str) -> bool { STOP.contains(&word) || RUKO.contains(&word) }
 const FILLER: &[&str] = &["uh", "um", "hm", "hmm", "mm", "mhm", "mmhmm", "ah", "eh", "er", "erm", "oh", "ooh", "huh", "ha", "haha", "ugh", "shh", "हम्म", "अह"];
-const DANGLING: &[&str] = &["and", "to", "the", "a", "an", "for", "in", "on", "of", "with", "then", "or", "from", "my", "called", "saying", "aur", "ko", "se", "ka", "ki", "ke", "phir", "और", "को", "से", "का", "की", "के"];
+const DANGLING: &[&str] = &["and", "to", "the", "a", "an", "for", "in", "on", "of", "with", "then", "or", "from", "my", "called", "saying", "so", "but", "because", "if", "which", "aur", "lekin", "agar", "kyunki", "ko", "se", "ka", "ki", "ke", "phir", "और", "को", "से", "का", "की", "के", "कि", "लेकिन", "अगर", "क्योंकि"];
 
-fn dangling(text: &str) -> bool { words(text).last().is_some_and(|w| DANGLING.contains(&w.as_str())) }
+/// The sentence goes on: it ends in a word that needs another one, or in an "uh".
+fn dangling(text: &str) -> bool { words(text).last().is_some_and(|w| DANGLING.contains(&w.as_str()) || FILLER.contains(&w.as_str())) }
 
 pub fn words(s: &str) -> Vec<String> {
     s.to_lowercase().replace(['\'', '’'], "")
@@ -162,6 +164,7 @@ mod tests {
         assert_eq!(ends_after("open chrome", Some(false)), 800);
         assert_eq!(ends_after("open chrome", None), 800);
         assert_eq!(ends_after("open chrome and", Some(false)), 1200);
+        assert_eq!(ends_after("write to Rahul uh.", None), 1200);
         assert_eq!(ends_after("", None), 500);
     }
     #[test]
@@ -180,8 +183,8 @@ mod tests {
     fn endless_sound_and_key_release_end_the_turn() {
         let mut t = Turn::default();
         t.frame(0, true);
-        assert_eq!(t.frame(29_990, true), None);
-        assert_eq!(t.frame(30_000, true), Some(Edge::End));
+        assert_eq!(t.frame(119_990, true), None);
+        assert_eq!(t.frame(120_000, true), Some(Edge::End));
         t.reset(); t.frame(0, true); t.release(100, true);
         assert_eq!(t.frame(200, true), None);
         assert_eq!(t.frame(220, true), Some(Edge::End));

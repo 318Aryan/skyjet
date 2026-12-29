@@ -526,13 +526,18 @@ fn flow(rig: &Rig, all: &[Clip]) -> Result<Value> {
 }
 
 /// Free conversation: how often does a pause in mid-sentence get taken for the end? Nobody was cut off when the last word
-/// closed a sentence or the speaker then stays silent for two seconds.
+/// closed a sentence or the speaker then stays silent for two seconds. WINDOW=120 takes only that many seconds of each recording.
 fn cutoff(rig: &Rig, all: &[Clip]) -> Result<Value> {
     rig.engine.set_busy(false);
     let (mut turns, mut cut, mut cut_punctuated, mut sentence_ends) = (0, 0, 0, 0);
     let mut waited = vec![];
-    for c in all.iter().filter(|c| c.set == "meeting") {
-        let x = load(&c.file)?;
+    let window: f64 = std::env::var("WINDOW").map_or(f64::MAX, |v| v.parse().unwrap());
+    for (i, c) in all.iter().filter(|c| c.set == "meeting").enumerate() {
+        let (mut c, mut x) = (c.clone(), load(&c.file)?);
+        let from = (x.len() as f64 / 16e3 - window).max(0.0) * ((0.37 + 0.31 * i as f64) % 1.0);
+        x = x.into_iter().skip((from * 16e3) as usize).take((window * 16e3) as usize).collect();
+        c.said.retain(|w| w.0 >= from && w.0 < from + window);
+        c.said.iter_mut().for_each(|w| (w.0, w.1) = (w.0 - from, w.1 - from));
         while rig.events.try_recv().is_ok() {}
         rig.engine.feed(&x, None, false);
         rig.engine.feed(&vec![0.0; 32000], None, false);
