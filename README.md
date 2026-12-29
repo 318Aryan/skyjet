@@ -72,7 +72,7 @@ Skyfall never sees your passwords or sign-in tokens. It is an independent projec
 | Type instead | Turn on "Text box" in Settings, General |
 | See your own words | Turn on "Show what I say" there |
 | Have it point before it presses | Set "Speed" there to Careful |
-| Tell it how you like things done | "Your instructions" there. They go with every task |
+| Tell it how you like things done | "Your instructions" there. They go with every task, but the AI ignored them in the last test. A fix is in, not yet confirmed |
 | Teach it a phrase | Say "when I say *good night*, mute the sound" and confirm, or use Settings, Memory |
 | Find a picture or recording it made | Pictures\Skyfall and Videos\Skyfall. OneDrive uploads them if it looks after those folders |
 | Quit | Right-click the tray icon |

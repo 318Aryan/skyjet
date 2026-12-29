@@ -25,7 +25,7 @@ The two were **not** measured side by side. The Skydive column was put together 
 
 ## Feature by feature
 
-What the words in the Skyfall column mean: **tested** passed in the running app on a practice page on 29 December 2026; **tested once** and failures come from one
+What the words in the Skyfall column mean: **tested** passed in the running app on a practice page on 28 or 29 December 2026; **tested once** and failures come from one
 run of an earlier build on 28 December; **parts tested** means the pieces have tests, but no result for the whole situation is recorded.
 
 | Feature | Skydive | Skyfall |
