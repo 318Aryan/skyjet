@@ -1425,7 +1425,7 @@ fn standing_instructions_come_with_every_request() {
     assert!(!r.rt.frame("write to Ada").contains("standing"));
     r.rt.save_settings(Settings { instructions: " Sign with Ria ".into(), ..r.rt.settings() }).unwrap();
     let f = r.rt.frame("write to Ada");
-    assert!(f.starts_with("write to Ada\n(My standing instructions, part of this request: Sign with Ria)\n\n<context"), "{f}");
+    assert!(f.starts_with("write to Ada\n\n<context") && f.ends_with(": Sign with Ria"), "{f}");
 }
 #[test]
 fn the_ai_shows_where_it_acts() {
