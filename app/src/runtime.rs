@@ -368,7 +368,6 @@ impl Runtime {
     }
 
     pub fn set_listening(self: &Arc<Self>, on: bool) {
-        if on && !self.settings().voice_enabled { self.say("notice", "Voice commands are off. Turn them on in Settings, Voice."); return; }
         let Some(v) = self.voice() else {
             if on { self.say("notice", "Voice is not ready. See Settings, Advanced."); }
             return;
@@ -706,7 +705,9 @@ impl Runtime {
             return;
         }
         let (mut commands, mut rest) = (vec![], ask);
-        let named = match wishes { [] => self.on_page(heard, false), [w] if w.action.starts_with("open_") => self.on_page(&w.target, true), _ => None };
+        // The service sometimes makes a web search of "open the Learn tab". Nobody asked for one, so the page in front is meant.
+        let unsaid = |w: &Wish| w.action == "web_search" && !says_search(heard) && self.view().foreground().is_some_and(|w| skyfall_core::policy::is_browser(&w.app));
+        let named = match wishes { [] => self.on_page(heard, false), [w] if w.action.starts_with("open_") || unsaid(w) => self.on_page(&w.target, true), _ => None };
         if ran.is_empty() && let Some((actions, label)) = named {
             self.drop_guess();
             self.queue(actions, label, received, Origin::User, &broken);
@@ -715,7 +716,7 @@ impl Runtime {
         }
         for (n, w) in wishes.iter().enumerate() {
             let opened = n.checked_sub(1).and_then(|n| wishes.get(n)).and_then(|w| match w.action.as_str() { "open_website" => Some(w.target.as_str()), "new_tab" => Some(""), _ => None });
-            let words = if w.action == "web_search" { self.search_words(&w.target, heard, opened) } else { in_plain_words(w) };
+            let words = if wishes.len() == 1 && unsaid(w) { None } else if w.action == "web_search" { self.search_words(&w.target, heard, opened) } else { in_plain_words(w) };
             match words.map(|p| self.resolve(&p, &[], 1.0, false)) {
                 Some(Resolution::Act { actions, label, .. }) => commands.push(Command { actions, label, early: false, settled: true }),
                 // Not something Skyfall knows by itself, so the AI gets the whole sentence.
@@ -734,30 +735,38 @@ impl Runtime {
     }
 
     /// With a web page in front: its window, and the name in "open <name>" or "<name> kholo". `bare`: the text is only the name.
-    fn page_name(&self, text: &str, bare: bool) -> Option<(i64, String)> {
+    fn page_name(&self, text: &str, bare: bool) -> Option<(i64, String, bool)> {
         const FIRST: [&[&str]; 9] = [&["click", "on"], &["go", "to"], &["open", "up"], &["click"], &["press"], &["open"], &["show", "me"], &["show"], &["tap"]];
-        const LAST: [&[&str]; 14] = [&["pe", "click", "karo"], &["par", "click", "karo"], &["click", "karo"], &["open", "karo"], &["khol", "do"], &["pe", "jao"], &["par", "jao"], &["kholo"], &["dikhao"],
+        const LAST: [&[&str]; 17] = [&["mein", "jao"], &["me", "jao"], &["में", "जाओ"], &["pe", "click", "karo"], &["par", "click", "karo"], &["click", "karo"], &["open", "karo"], &["khol", "do"], &["pe", "jao"], &["par", "jao"], &["kholo"], &["dikhao"],
             &["खोलो"], &["खोल", "दो"], &["पर", "जाओ"], &["पर", "क्लिक", "करो"], &["दिखाओ"]];
         if self.settings().mode != Mode::Execute { return None; }
-        let w = self.view().foreground().filter(|w| skyfall_core::policy::is_browser(&w.app) && !self.hidden(&w.app))?.hwnd;
-        let all = spoken_words(text);
+        let w = self.view().foreground().cloned().filter(|w| skyfall_core::policy::is_browser(&w.app) && !self.hidden(&w.app))?;
+        let all = spoken_words(&text.replace('/', " "));
         let mut said: Vec<&str> = all.iter().map(String::as_str).filter(|w| !["the", "please", "zara", "yaha", "yahan", "here", "se"].contains(w)).collect();
         if let Some(f) = FIRST.iter().find(|f| said.starts_with(f)) { said.drain(..f.len()); }
         else if let Some(l) = LAST.iter().find(|l| said.ends_with(l)) { said.truncate(said.len() - l.len()); }
         else if !bare { return None; }
+        let (name, site) = part_of_page(&said, &w.title);
         // Longer names are descriptions, which the AI understands better.
-        (1..=5).contains(&said.len()).then(|| (w, said.join(" ")))
+        (1..=5).contains(&name.len()).then(|| (w.hwnd, name.join(" "), site || name.len() == said.len() || self.unknown(&said.join(" "))))
     }
+    /// No app, site or command goes by this name.
+    fn unknown(&self, name: &str) -> bool { on_most_sites(name) || matches!(self.resolve(&format!("open {name}"), &[], 1.0, false), Resolution::Escalate { .. }) }
     /// What the user asks to open is first looked for on the page in front. An app or site they name is not:
     /// a page could otherwise catch "open WhatsApp" with a link of its own.
     fn on_page(&self, text: &str, bare: bool) -> Option<(Vec<Action>, String)> {
-        let (hwnd, name) = self.page_name(text, bare)?;
-        if !on_most_sites(&name) && !matches!(self.resolve(&format!("open {name}"), &[], 1.0, false), Resolution::Escalate { .. }) { return None; }
+        let (hwnd, name, here) = self.page_name(text, bare)?;
+        if !here || !self.unknown(&name) { return None; }
         let els = self.desktop.inspect(hwnd).ok()?;
         // The buttons of the browser itself are not the page.
         let page = els.iter().position(|e| e.role == "document")?;
         let inside = els[page + 1..].iter().take_while(|e| e.depth > els[page].depth);
-        let found: Vec<&UiElement> = inside.filter(|e| e.enabled && ["link", "button", "tabitem", "menuitem"].contains(&e.role.as_str()) && spoken_words(&e.name).join(" ") == name).collect();
+        let found: Vec<&UiElement> = inside.filter(|e| e.enabled && ["link", "button", "tabitem", "menuitem"].contains(&e.role.as_str()) && {
+            // An icon and its label often carry the same name: "Learn Learn".
+            let w = spoken_words(&e.name);
+            let (a, b) = w.split_at(w.len() / 2);
+            w.join(" ") == name || a == b && a.join(" ") == name
+        }).collect();
         // The same link often stands in a menu and in the page. More than that is a list, and the AI has to choose.
         let first = found.first().filter(|_| found.len() <= 2)?;
         let out = (vec![Action::InvokeElement { hwnd, element: first.id }], format!("Open {} on this page", clip(first.name.trim(), 40)));
@@ -821,7 +830,7 @@ impl Runtime {
         if matches!(r, Resolution::Control { control: Control::Stop }) { self.hold(utterance); }
         if matches!(r, Resolution::Escalate { .. }) { self.prewarm(); }
         // Whether the page has it is looked up once the words are final.
-        if self.page_name(text, false).is_some_and(|(_, name)| on_most_sites(&name)) { return; }
+        if self.page_name(text, false).is_some_and(|(_, name, _)| on_most_sites(&name)) { return; }
         let plan = self.plan(text, 1.0, true);
         if plan.commands.is_empty() { self.guess(utterance, text, paused); }
         let mut i = lock(&self.inner);
@@ -2134,6 +2143,28 @@ fn in_plain_words(w: &Wish) -> Option<String> {
         "screenshot" => fixed("take a screenshot"), "copy" => fixed("copy"), "paste" => fixed("paste"), "save" => fixed("save"), "undo" => fixed("undo"),
         _ => None,
     }
+}
+/// "the learn section of it", "chess.com ka learn wala tab": the name of what is meant, and whether the site in front was named with it.
+fn part_of_page<'a>(said: &[&'a str], title: &str) -> (Vec<&'a str>, bool) {
+    const AROUND: &[&str] = &["section", "sections", "tab", "page", "button", "link", "option", "menu", "of", "it", "its", "in", "on", "from", "this", "that", "site", "website", "now", "then", "and", "https", "http", "www", "ab", "aur", "phir",
+        "wala", "wali", "wale", "vala", "vali", "ka", "ki", "ke", "ko", "me", "mein", "par", "pe", "andar", "isme", "ismein", "usme", "usmein", "iska", "iski", "uska", "uski", "uske",
+        "सेक्शन", "टैब", "पेज", "बटन", "लिंक", "ऑप्शन", "वाला", "वाली", "का", "की", "के", "को", "में", "पर", "इसमें", "उसमें", "इसका", "उसका", "अब", "और"];
+    let letters = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    // "Lessons - Chess.com - Google Chrome": one of these is the site.
+    let parts: Vec<String> = title.split(['-', '|', '–', '—', '·', ':']).map(letters).filter(|p| !p.is_empty()).collect();
+    let is_site = |run: &[&str]| { let r = letters(&run.iter().filter(|w| **w != "dot").copied().collect::<String>()); parts.iter().any(|p| *p == r || p.strip_suffix("com") == Some(&r)) };
+    let short = |words: &[&'a str]| words.iter().copied().filter(|w| !AROUND.contains(w)).collect::<Vec<_>>();
+    for len in (1..said.len()).rev() {
+        for at in 0..=said.len() - len {
+            let rest = short(&[&said[..at], &said[at + len..]].concat());
+            if !rest.is_empty() && is_site(&said[at..at + len]) { return (rest, true); }
+        }
+    }
+    let rest = short(said);
+    (if rest.is_empty() { said.to_vec() } else { rest }, false)
+}
+fn says_search(heard: &str) -> bool {
+    spoken_words(heard).iter().any(|w| ["search", "google", "find", "look", "web", "internet", "online", "dhundo", "dhoondo", "dhundho", "khojo", "सर्च", "गूगल", "ढूंढो", "ढूँढो", "ढूंढ", "खोजो", "इंटरनेट"].iter().any(|l| same_letters(l, w)))
 }
 /// Names of Windows apps and folders that are just as often a part of a website.
 fn on_most_sites(name: &str) -> bool {

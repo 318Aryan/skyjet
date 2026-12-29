@@ -164,7 +164,7 @@ pub fn apply_shortcuts(app: &AppHandle, old: &Settings, new: &Settings) -> Resul
 
 fn bar(app: &AppHandle) -> Option<WebviewWindow> { app.get_webview_window("bar") }
 
-pub fn bar_visible(app: &AppHandle) -> bool { bar(app).is_some_and(|b| b.is_visible().unwrap_or(false)) }
+fn bar_visible(app: &AppHandle) -> bool { bar(app).is_some_and(|b| b.is_visible().unwrap_or(false)) }
 
 fn toggle_bar(app: &AppHandle) {
     // A bar the talk key brought up does not have the keyboard yet: give it that before hiding it.
@@ -183,10 +183,7 @@ pub fn show_bar(app: &AppHandle) {
     // The first time Tauri has to do it, or it never lets the window have the keyboard.
     if app.state::<App>().shown.swap(true, Relaxed) { reveal(&b, SW_SHOW); } else { let _ = b.show(); }
     let _ = b.set_focus();
-    let rt = app.state::<App>().rt.clone();
-    rt.warm();
-    // Opening the microphone takes a while; the bar must not wait for it.
-    std::thread::spawn(move || if rt.settings().listen_when_shown && rt.voice.get().is_some() { rt.set_listening(true) });
+    app.state::<App>().rt.warm();
 }
 /// Shows the bar while the keyboard stays with the app in use.
 fn peek(app: &AppHandle) -> bool {

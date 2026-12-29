@@ -108,10 +108,25 @@ export function Confirm({ label, ask, action, onConfirm, children }: { label: st
   const close = () => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus()) }
   if (!open) return <button ref={trigger} type="button" className={children ? 'quiet' : ''} aria-label={label} title={children ? label : undefined} onClick={() => setOpen(true)}>{children ?? label}</button>
   return (
-    <span className="row confirm" role="group" aria-label={ask} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close() } }}>
+    <span className="row confirm" role="group" aria-label={ask} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }}>
       <span>{ask}</span>
       <button type="button" autoFocus onClick={close}>Cancel</button>
       <button type="button" className="danger" onClick={() => { close(); onConfirm() }}>{action}</button>
     </span>
+  )
+}
+
+/** A popup over the window. Whatever closes it (Esc, a click beside it, the cross), `onClose` comes once it has faded out. */
+export function Dialog({ title, className = '', onClose, children }: { title: string; className?: string; onClose: () => void; children: React.ReactNode }) {
+  const box = useRef<HTMLDialogElement>(null)
+  useEffect(() => { if (!box.current!.open) box.current!.showModal() }, [])
+  const close = () => box.current?.close()
+  return (
+    <dialog ref={box} className={`dialog ${className}`} aria-label={title} onClose={(e) => { if (e.target === box.current) setTimeout(onClose, 180) }} onPointerDown={(e) => { if (e.target === box.current) close() }}>
+      <div className="dialog-in">
+        <header><h2>{title}</h2><button type="button" className="tool" aria-label="Close" onClick={close}><Icon name="close" /></button></header>
+        {children}
+      </div>
+    </dialog>
   )
 }

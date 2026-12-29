@@ -3,30 +3,35 @@ import { call, type LogEntry, type MemoryItem, type Settings } from './ipc'
 import { days } from './logic'
 import { Orb } from './orb'
 import { AiUsage, NAMES, useStatus } from './providers'
-import { Field, SettingsPage, SUBS, useLoad, type Props } from './settings'
+import { Field, SettingsWindow, SUBS, useLoad, type Props } from './settings'
 import { Choice, Confirm, Icon, Keys, STATUS, Text, useSkyfall, type State } from './shared'
 
-export type Place = { page: string; sub?: string }
+/** A page, or a tab of the settings, which open over the page. */
+type Place = { page: string } | { sub: string }
 type PageProps = Props & { live: State; go: (p: Place) => void }
 
-const PAGES = [['Home', Home, 'home'], ['Usage', Usage, 'usage'], ['History', History, 'history'], ['Memory', Memory, 'memory'], ['Settings', SettingsPage, 'settings']] as const
+const PAGES = [['Home', Home, 'home'], ['Usage', Usage, 'usage'], ['History', History, 'history'], ['Memory', Memory, 'memory']] as const
 const wanted = new URLSearchParams(location.search).get('tab') ?? 'Home'
 
 export function HomeWindow() {
   const { s, save, run, error, setError } = useSkyfall()
-  const [at, setAt] = useState<Place>(SUBS.includes(wanted) ? { page: 'Settings', sub: wanted } : { page: wanted })
-  const [name, Page] = PAGES.find(([n]) => n === at.page) ?? PAGES[0]
-  const go = (p: Place) => { setError(''); setAt(p) }
+  const [at, setAt] = useState(wanted)
+  const [sub, setSub] = useState(SUBS.includes(wanted) ? wanted : '')
+  const [name, Page] = PAGES.find(([n]) => n === at) ?? PAGES[0]
+  const go = (p: Place) => { setError(''); 'sub' in p ? setSub(p.sub) : setAt(p.page) }
+  const alert = error && <p className="error" role="alert"><span>{error}</span><button className="quiet" aria-label="Dismiss" onClick={() => setError('')}><Icon name="close" /></button></p>
   return (
     <div className="settings">
-      <nav className="tabs" aria-label="Skyfall">
+      <nav className="tabs nav" aria-label="Skyfall">
         {PAGES.map(([n, , icon]) => <button key={n} aria-current={n === name ? 'page' : undefined} title={n} onClick={() => go({ page: n })}><Icon name={icon} />{n}</button>)}
+        <button title="Settings" aria-haspopup="dialog" onClick={() => go({ sub: 'General' })}><Icon name="settings" />Settings</button>
       </nav>
       <main className="page" key={name}>
         {name !== 'Home' && <h1>{name}</h1>}
-        {error && <p className="error" role="alert"><span>{error}</span><button className="quiet" aria-label="Dismiss" onClick={() => setError('')}><Icon name="close" /></button></p>}
-        {s.settings && <Page settings={s.settings} save={save} run={run} live={s} go={go} sub={at.sub} />}
+        {!sub && alert}
+        {s.settings && <Page settings={s.settings} save={save} run={run} live={s} go={go} />}
       </main>
+      {sub && s.settings && <SettingsWindow sub={sub} settings={s.settings} save={save} run={run} error={alert} onClose={() => go({ sub: '' })} />}
     </div>
   )
 }
@@ -43,18 +48,17 @@ function Home({ settings, run, live, go }: PageProps) {
   const [log] = useLoad<LogEntry[]>(run, () => call('actions_log', { limit: 4 }), live.state === 'completed' ? 'done' : '')
   const [ai] = useStatus(run, settings.provider, null)
   const used = ai?.usage?.windows.find((w) => w.used_percent !== null)
-  const off = !settings.voice_enabled
   return (
     <>
       <section className="hero">
-        <button className="big-orb" disabled={off} aria-label={live.listening ? 'Stop listening' : 'Start listening'} onClick={() => run(call('set_listening', { on: !live.listening }))}><Orb large state={live.state} listening={live.listening} /></button>
-        <h1 aria-live="polite">{live.listening ? live.partial || 'Listening' : off ? 'Voice is off' : 'Say “open YouTube”'}</h1>
-        <p className="quiet-text">{off ? 'Switch it on in Settings, Voice.' : <>Click the orb, or press <Keys keys={settings.listen_shortcut} /> in any app</>}</p>
+        <button className="big-orb" aria-label={live.listening ? 'Stop listening' : 'Start listening'} onClick={() => run(call('set_listening', { on: !live.listening }))}><Orb large state={live.state} listening={live.listening} /></button>
+        <h1 aria-live="polite">{live.listening ? live.partial || 'Listening' : 'Say “open YouTube”'}</h1>
+        <p className="quiet-text">Click the orb, or press <Keys keys={settings.listen_shortcut} /> in any app</p>
       </section>
       <section>
-        <Line label="Voice" text={off ? 'Off' : !setup ? 'Checking' : setup.required_bytes ? 'Needs a download' : !setup.voice.ready ? setup.voice.error ?? 'Starting' : settings.cloud_listening ? 'Ready, with Google Gemini' : 'Ready, on this PC'} bad={!!setup && !off && (!!setup.required_bytes || !!setup.voice.error)} onClick={() => go({ page: 'Settings', sub: 'Voice' })} />
-        <Line label="AI" text={!ai ? 'Checking' : !ai.connected ? 'Not connected' : [NAMES[settings.provider], used && `${Math.round(used.used_percent!)}% used`].filter(Boolean).join(', ')} bad={!!ai && !ai.connected} onClick={() => go(ai?.connected ? { page: 'Usage' } : { page: 'Settings', sub: 'AI' })} />
-        <Line label="Before risky steps" text={RISK(settings)} bad={settings.allow_all} onClick={() => go({ page: 'Settings', sub: 'Privacy' })} />
+        <Line label="Voice" text={!setup ? 'Checking' : setup.required_bytes ? 'Needs a download' : !setup.voice.ready ? setup.voice.error ?? 'Starting' : settings.cloud_listening ? 'Ready, with Google Gemini' : 'Ready, on this PC'} bad={!!setup && (!!setup.required_bytes || !!setup.voice.error)} onClick={() => go({ sub: 'Voice' })} />
+        <Line label="AI" text={!ai ? 'Checking' : !ai.connected ? 'Not connected' : [NAMES[settings.provider], used && `${Math.round(used.used_percent!)}% used`].filter(Boolean).join(', ')} bad={!!ai && !ai.connected} onClick={() => go(ai?.connected ? { page: 'Usage' } : { sub: 'AI' })} />
+        <Line label="Before risky steps" text={RISK(settings)} bad={settings.allow_all} onClick={() => go({ sub: 'Privacy' })} />
       </section>
       <section>
         <div className="row"><h2>Latest</h2><span className="spacer" />{!!log?.length && <button className="quiet" onClick={() => go({ page: 'History' })}>See all</button>}</div>
@@ -78,7 +82,7 @@ function Usage({ settings, run, go }: PageProps) {
   return (
     <>
       <section className="first">
-        <div className="row"><h2>{NAMES[settings.provider]}</h2><span className="spacer" /><button onClick={() => go({ page: 'Settings', sub: 'AI' })}>Change</button></div>
+        <div className="row"><h2>{NAMES[settings.provider]}</h2><span className="spacer" /><button onClick={() => go({ sub: 'AI' })}>Change</button></div>
         {!ai ? <p className="hint">Checking</p> : ai.connected ? <AiUsage st={ai} /> : <p className="hint">Not connected. Everyday commands work without it.</p>}
       </section>
       {ear?.key && (
@@ -137,6 +141,7 @@ const KINDS: [string, string, string, string][] = [
 
 function Memory({ settings, save, run }: PageProps) {
   const [wiped, setWiped] = useState(false)
+  const [fresh, setFresh] = useState(false)
   const [kind, setKind] = useState('alias')
   const [items, reload] = useLoad<MemoryItem[]>(run, () => call('memory_list', { kind }), kind)
   const [key, setKey] = useState('')
@@ -154,6 +159,11 @@ function Memory({ settings, save, run }: PageProps) {
   return (
     <>
       <Instructions value={settings.instructions} onCommit={(instructions) => save({ instructions })} />
+      <section>
+        <Field label="New conversation" hint="Skyfall forgets what you just talked about. What it remembers below stays.">
+          {fresh ? <span role="status">Started</span> : <button onClick={() => run(call('new_conversation')).then(setFresh)}>Start new</button>}
+        </Field>
+      </section>
       <section>
       <h2>What Skyfall remembers</h2>
       <Field label="Show"><Choice label="Kind of memory" value={kind} options={KINDS.map(([k, n]) => [k, n])} onChange={(k) => { setKind(k); setKey(''); setValue('') }} /></Field>

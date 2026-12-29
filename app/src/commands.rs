@@ -36,11 +36,8 @@ pub fn save_settings(app: AppHandle, a: State<App>, settings: Settings) -> R<()>
     shell::apply_shortcuts(&app, &old, &settings).map_err(e)?;
     a.rt.save_settings(settings.clone()).map_err(e)?;
     if old.theme != settings.theme { shell::set_theme(&app, &settings.theme); }
-    if (&old.voice, old.voice_enabled) != (&settings.voice, settings.voice_enabled) && let (Some(v), Some(cfg)) = (a.voice.get(), crate::voice_config(&a)) { v.configure(cfg); }
+    if old.voice != settings.voice && let (Some(v), Some(cfg)) = (a.voice.get(), crate::voice_config(&a)) { v.configure(cfg); }
     if old.cloud_listening != settings.cloud_listening { a.rt.apply_listening(); }
-    if old.voice_enabled && !settings.voice_enabled { a.rt.set_listening(false); }
-    // Does nothing when voice was already started.
-    if !old.voice_enabled && settings.voice_enabled { std::thread::spawn(move || crate::start_voice(app)); }
     Ok(())
 }
 
@@ -166,7 +163,6 @@ pub fn open_page(page: String) -> R<()> {
 /// Lets the user try the microphone; nothing they say is acted on.
 #[tauri::command(async)]
 pub fn rehearse(a: State<App>, on: bool) { a.rt.rehearse(on) }
-#[tauri::command] pub fn open_setup(app: AppHandle) -> R<()> { shell::open_setup(&app).map_err(e) }
 #[tauri::command(async)]
 pub fn finish_setup(app: AppHandle, a: State<App>) -> R<()> {
     a.rt.save_settings(Settings { onboarded: true, ..a.rt.settings() }).map_err(e)?;

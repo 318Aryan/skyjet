@@ -122,7 +122,7 @@ Measured on 28 December 2026 with an earlier build. Memory of the whole app, inc
 
 | State | Memory |
 |---|---|
-| Voice switched off | 0.4 GB |
+| Without voice (its models not downloaded) | 0.4 GB |
 | Voice ready | 1.1 GB |
 | Voice ready, after a request to Claude | 1.4 GB |
 | The same with the second speech model loaded | 2.1 GB |

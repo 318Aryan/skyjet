@@ -35,7 +35,6 @@ export type Settings = {
   listen_shortcut: string
   /** `toggle` or `hold` */
   listen_mode: string
-  voice_enabled: boolean
   screen_capture: boolean
   /** The AI may take a still picture with the camera. */
   camera: boolean
@@ -45,17 +44,14 @@ export type Settings = {
   allow_all: boolean
   /** Harmless steps go ahead after a few seconds without a no. */
   countdown: boolean
-  listen_when_shown: boolean
   /** A text box in the bar. */
   typing: boolean
   /** Shows the words as they are heard. */
-  captions: boolean
   /** What the user always wants of the AI. */
   instructions: string
   /** `fast` or `careful` */
   pace: string
   /** `start` or `direct` */
-  open_apps: string
   /** Speech is understood by Google Gemini, with the user's own key. */
   cloud_listening: boolean
   /** Dollars a day, 0 for no limit. */
@@ -185,7 +181,6 @@ export type Commands = {
   download_models(a: { optional: boolean }): void
   cancel_download(): void
   rehearse(a: { on: boolean }): void
-  open_setup(): void
   finish_setup(): void
 }
 

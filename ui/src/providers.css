@@ -1,0 +1,27 @@
+/* The one in use: the whole row opens its popup. */
+.ai-open { position: relative; flex-wrap: nowrap; }
+.field.ai-open > :first-child { flex: 1 0 auto; }
+.ai-open button { display: grid; place-items: center; min-height: 0; padding: 0; border: 0; background: none; outline: none; }
+.ai-open button::after { content: ''; position: absolute; inset: 4px -12px; border-radius: 10px; transition: background-color 120ms; }
+.ai-open button:hover:not(:disabled) { background: none; }
+/* A scaled button would hold its ::after, and the press would miss it. */
+.ai-open button:active:not(:disabled) { scale: none; }
+.ai-open button:hover::after { background: var(--hover); }
+.ai-open button:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ai-open .icon { font-size: 11px; color: var(--quiet); }
+.ai-open [role='status'] { text-align: right; }
+
+/* Its popup */
+.ai .dialog-in > * + * { margin: 14px 0 0; }
+.ai .dialog-in > header + .hint { margin: -8px 0 0; }
+.ai form + p { color: var(--quiet); font-size: 13px; }
+.ai .allow { padding: 4px 0; }
+.ai .dialog-in > div:empty { display: none; }
+.ai .row { flex-wrap: wrap; }
+.ai .field { min-height: 48px; }
+.ai .field > :first-child { flex: 1 0 auto; }
+.ai .field .row { overflow-wrap: anywhere; }
+.ai .confirm { flex-basis: 100%; }
+.ai .confirm > span { flex: 1 0 100%; }
+.ai .more { padding: 0; }
+.ai form input { flex: 1 1 200px; min-width: 0; }

@@ -67,7 +67,6 @@ pub struct Settings {
     pub listen_shortcut: String,
     /// `toggle` (press to start, press to stop) or `hold` (listen while the keys are down).
     pub listen_mode: String,
-    pub voice_enabled: bool,
     pub screen_capture: bool,
     /// The AI may take a still picture with the camera. Off unless the user switches it on.
     pub camera: bool,
@@ -77,18 +76,12 @@ pub struct Settings {
     pub allow_all: bool,
     /// Sending words and other steps that are not grave go ahead by themselves after a few seconds without a no.
     pub countdown: bool,
-    /// Was `listen_on_open`, on by default at first and saved that way: under a new name such installs stop listening by themselves.
-    pub listen_when_shown: bool,
     /// Shows a text box in the bar.
     pub typing: bool,
-    /// Shows the words as they are heard.
-    pub captions: bool,
     /// What the user always wants of the AI, in their own words.
     pub instructions: String,
     /// `fast`, or `careful`: the AI shows where it is going a moment before it acts.
     pub pace: String,
-    /// `start`: the name of an app is typed into the Start menu for all to see. `direct`: the app just opens, which is faster.
-    pub open_apps: String,
     /// Speech goes to Google Gemini to be understood, with the user's own key. Off unless they switch it on.
     pub cloud_listening: bool,
     /// Dollars a day it may cost at paid prices, 0 for no limit; after that speech stays on this PC.
@@ -107,7 +100,7 @@ impl Default for Settings {
         Self {
             theme: "system".into(), mode: Mode::Execute, model: "claude-haiku-5-5".into(), openai_model: String::new(), provider: "api".into(), paid_extra: false,
             shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),
-            voice_enabled: true, screen_capture: true, camera: false, second_look: true, allow_all: false, countdown: false, listen_when_shown: false, typing: false, captions: false, instructions: String::new(), pace: "fast".into(), open_apps: "start".into(), cloud_listening: false, cloud_limit: 0.5,
+            screen_capture: true, camera: false, second_look: true, allow_all: false, countdown: false, typing: false, instructions: String::new(), pace: "fast".into(), cloud_listening: false, cloud_limit: 0.5,
             voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private, onboarded: false,
         }
     }

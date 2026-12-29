@@ -68,7 +68,6 @@ Skyfall never sees your passwords or sign-in tokens. It is an independent projec
 | Interrupt by voice | Just speak. "Stop", "wait" and "ruko" act on their own |
 | Microphone, pause, settings | Point at the orb. The buttons leave again 2.5 s after the pointer does |
 | Type instead | Turn on "Text box" in Settings, General |
-| See your own words | Turn on "Show what I say" there |
 | Have it point before it presses | Set "Speed" there to Careful |
 | Tell it how you like things done | "Your instructions" there. They go with every task |
 | Teach it a phrase | Say "when I say *good night*, mute the sound" and confirm, or use Memory in the Home window |
@@ -103,8 +102,8 @@ There is no Skyfall account, server or telemetry. You can switch screenshots off
 | "Your plan's allowance is used up" | Wait for the reset time shown there, select another provider, or allow paid credits |
 | Voice is off | Settings, Voice shows what is missing. A stopped download continues where it left off |
 | The download fails | Your network may block `github.com`. Developers can run `scripts\get-models.ps1` elsewhere and copy the folder to `%LOCALAPPDATA%\app.skyfall.desktop\models` |
-| It does not hear me | Test the microphone in setup. Check Windows Settings, Privacy & security, Microphone, "Let desktop apps access your microphone" |
-| It reacts to other people or a video | Choose hold to talk, keep "Listen when Skyfall opens" off, or record a voice profile in Settings, Voice |
+| It does not hear me | Choose the right microphone in Settings, Voice. Check Windows Settings, Privacy & security, Microphone, "Let desktop apps access your microphone" |
+| It reacts to other people or a video | Choose hold to talk, or record a voice profile in Settings, Voice |
 | A shortcut does nothing | Settings, Shortcuts says which one is taken |
 | It cannot click in one window | That app runs as administrator. Windows does not let normal apps control it |
 | It uses a lot of memory | Turn off the second recognition pass in Settings, Voice. This saves about 700 MB for as long as that model is loaded: from the first unclear phrase until five minutes after the last one |

@@ -6,14 +6,14 @@ What works today. Anything planned or known to be weak is listed at the end, and
 ## Getting started
 
 - **Guided setup** has three steps: practise with your microphone (it downloads and verifies the voice models first), connect a Claude or ChatGPT plan or an
-  API key and choose how careful Skyfall is, then say your first real command. It can be skipped and reopened later.
+  API key and choose how careful Skyfall is, then say your first real command. It can be skipped.
 
 ## Talking to it
 
 - **From any app:** press `Ctrl+Alt+S` to start listening and again to stop, or switch to hold-to-talk in Settings. The app you
   are using keeps the keyboard. If the orb was hidden it appears, and leaves again when nothing is happening.
 - **An orb, not a window.** It moves with your voice and says in a few words what it is doing. Point at it for the buttons, or switch on "Text box" to type. Answers appear in a black box below it and leave once you had time to read them.
-- **Commands run at once.** Switch on "Show what I say" to see your words as you speak. A short pause after "open YouTube" is enough. Say "open YouTube and then…" and YouTube opens while you are still talking, because it is
+- **Commands run at once.** A short pause after "open YouTube" is enough. Say "open YouTube and then…" and YouTube opens while you are still talking, because it is
   clear and easily undone. The rest of the sentence goes on from there, to the AI if it needs one.
 - **Actions, not chat:** a finished task shows a tick. Answers, questions and problems appear as text. Skyfall never speaks.
 - **Everyday speech:** filler words, restarts ("open Chrome, no, Edge"), common mishearings, Hinglish and Devanagari.
@@ -23,7 +23,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
 
 ## Doing things
 
-- **On this PC, no model needed:** open apps (through the Start menu, where you can watch, or directly), websites, files and folders; switch, snap, minimise and close windows; volume
+- **On this PC, no model needed:** open apps (through the Start menu, where you can watch), websites, files and folders; switch, snap, minimise and close windows; volume
   and media; typing, key presses, scrolling; file search in your user folder; several of these in one sentence.
 - **With Claude or ChatGPT:** anything longer. The AI reads windows through Windows accessibility, takes a screenshot when it must, and acts
   through the same checked actions.

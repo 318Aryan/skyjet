@@ -3,19 +3,20 @@ import { call, type Diagnostics as Diag, type Settings, type Which } from './ipc
 import { accelerator, ms, plain, target } from './logic'
 import { Providers } from './providers'
 import { Models } from './setup'
-import { Choice, Confirm, Icon, Keys, MODES, type Run } from './shared'
+import { Choice, Confirm, Dialog, Icon, Keys, MODES, type Run } from './shared'
 
 export type Props = { settings: Settings; save: (p: Partial<Settings>) => void; run: Run }
 
-const TABS = [['General', General], ['Voice', Voice], ['AI', Providers], ['Shortcuts', Shortcuts], ['Privacy', Privacy], ['Advanced', Diagnostics]] as const
+const TABS = [['General', General, 'settings'], ['Voice', Voice, 'mic'], ['AI', Providers, 'ai'], ['Shortcuts', Shortcuts, 'keyboard'], ['Privacy', Privacy, 'lock'], ['Advanced', Diagnostics, 'pulse']] as const
 export const SUBS: string[] = TABS.map(([n]) => n)
 
-export function SettingsPage({ sub, ...props }: Props & { sub?: string }) {
-  const [tab, setTab] = useState(Math.max(0, SUBS.indexOf(sub ?? '')))
+/** Settings, over whatever page was open. `error` is shown here because the page is behind it. */
+export function SettingsWindow({ sub, error, onClose, ...props }: Props & { sub: string; error: React.ReactNode; onClose: () => void }) {
+  const [tab, setTab] = useState(Math.max(0, SUBS.indexOf(sub)))
   const [name, Page] = TABS[tab]!
 
   function keys(e: React.KeyboardEvent<HTMLElement>) {
-    const next = { ArrowRight: tab + 1, ArrowLeft: tab - 1, Home: 0, End: TABS.length - 1 }[e.key]
+    const next = { ArrowDown: tab + 1, ArrowUp: tab - 1, Home: 0, End: TABS.length - 1 }[e.key]
     if (next === undefined) return
     e.preventDefault()
     const i = (next + TABS.length) % TABS.length
@@ -23,12 +24,12 @@ export function SettingsPage({ sub, ...props }: Props & { sub?: string }) {
     ;(e.currentTarget.children[i] as HTMLElement).focus()
   }
   return (
-    <>
-      <div className="subs" role="tablist" aria-label="Settings" onKeyDown={keys}>
-        {SUBS.map((n, i) => <button key={n} id={`tab-${i}`} role="tab" aria-selected={i === tab} aria-controls="panel" tabIndex={i === tab ? 0 : -1} onClick={() => setTab(i)}>{n}</button>)}
+    <Dialog title="Settings" className="prefs" onClose={onClose}>
+      <div className="nav" role="tablist" aria-label="Settings" aria-orientation="vertical" onKeyDown={keys}>
+        {TABS.map(([n, , icon], i) => <button key={n} id={`tab-${i}`} role="tab" title={n} aria-selected={i === tab} aria-controls="panel" tabIndex={i === tab ? 0 : -1} onClick={() => setTab(i)}><Icon name={icon} />{n}</button>)}
       </div>
-      <div id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} key={name}><Page {...props} /></div>
-    </>
+      <div id="panel" className="pane" role="tabpanel" aria-labelledby={`tab-${tab}`} key={name}>{error}<Page {...props} /></div>
+    </Dialog>
   )
 }
 
@@ -129,18 +130,14 @@ function Shortcuts({ settings, save, run }: Props) {
   )
 }
 
-function General({ settings, save, run }: Props) {
+function General({ settings, save }: Props) {
   return (
     <>
       <section>
         <Field label="Appearance"><Choice label="Appearance" value={settings.theme} options={[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => save({ theme })} /></Field>
         <Field label="Mode" hint={{ ask: 'Only answers you.', guide: 'Points at the screen, you do the clicking.', execute: 'Does it for you.', workflow: 'Repeats steps you saved.' }[settings.mode]}><Choice label="Mode" value={settings.mode} options={MODES} onChange={(mode) => save({ mode })} /></Field>
         <Field label="Speed" hint={settings.pace === 'careful' ? 'Points at each button for a moment first, so you can stop it.' : undefined}><Choice label="Speed" value={settings.pace} options={[['fast', 'Fast'], ['careful', 'Careful']]} onChange={(pace) => save({ pace })} /></Field>
-        <Field label="Open apps" hint={settings.open_apps === 'start' ? 'Types the name into the Start menu, so you can watch.' : 'Opens them at once.'}><Choice label="Open apps" value={settings.open_apps} options={[['start', 'Through Start'], ['direct', 'Directly']]} onChange={(open_apps) => save({ open_apps })} /></Field>
         <Switch label="Text box" hint="Type to Skyfall as well as talk." checked={settings.typing} onChange={(typing) => save({ typing })} />
-        <Switch label="Show what I say" hint="Your words appear below the orb while you speak." checked={settings.captions} onChange={(captions) => save({ captions })} />
-        <Field label="New conversation" hint="Forgets what you talked about so far."><button onClick={() => run(call('new_conversation'))}>Start new</button></Field>
-        <Field label="Setup" hint="Go through the first steps again."><button onClick={() => run(call('open_setup'))}>Open</button></Field>
       </section>
     </>
   )
@@ -175,9 +172,7 @@ function Voice({ settings, save, run }: Props) {
   return (
     <>
       <section>
-        <Switch label="Voice commands" checked={settings.voice_enabled} onChange={(voice_enabled) => save({ voice_enabled })} />
-        <Switch label="Listen when Skyfall opens" checked={settings.listen_when_shown} disabled={!settings.voice_enabled} onChange={(listen_when_shown) => save({ listen_when_shown })} />
-        <Switch label="Start with two claps or snaps" hint="Keeps the microphone on in the background." more="Windows shows the microphone as in use. Skyfall only checks how loud and sharp each sound is, on this PC, and saves nothing. A video or a noise can set it off." checked={v.snap} disabled={!settings.voice_enabled} onChange={(snap) => voice({ snap })} />
+        <Switch label="Start with two claps or snaps" hint="Keeps the microphone on in the background." more="Windows shows the microphone as in use. Skyfall only checks how loud and sharp each sound is, on this PC, and saves nothing. A video or a noise can set it off." checked={v.snap} onChange={(snap) => voice({ snap })} />
         <Models />
         <Microphone settings={settings} save={save} run={run} />
         <Slider label="Interruption sensitivity" min={0} max={1} low="Harder" high="Easier" value={v.sensitivity} onCommit={(sensitivity) => voice({ sensitivity })} />
@@ -227,7 +222,7 @@ function CloudListening({ settings, save, run }: Props) {
         </form>
       ) : (
         <>
-          <Switch label="Listen with Gemini" hint="This PC listens along, so “stop” never waits." checked={on} disabled={!settings.voice_enabled} onChange={(cloud_listening) => save({ cloud_listening })} />
+          <Switch label="Listen with Gemini" hint="This PC listens along, so “stop” never waits." checked={on} onChange={(cloud_listening) => save({ cloud_listening })} />
           <Field label="Most it may cost per day" hint={`About $${st.used.toFixed(2)} today at paid prices. After the limit, speech stays on this PC.`}>
             <select aria-label="Most it may cost per day" value={settings.cloud_limit} onChange={(e) => save({ cloud_limit: Number(e.target.value) })}>
               {[0.25, 0.5, 1, 2, 0].map((x) => <option key={x} value={x}>{x ? `$${x.toFixed(2)}` : 'No limit'}</option>)}

@@ -132,7 +132,7 @@ function Try({ settings, run, live }: StepProps) {
   const done = !busy && steps.length > 0 && steps.every((x) => x.status === 'done' || x.status === 'unverified')
   const failed = !busy && !!turn && (live.state === 'failed' || steps.some((x) => x.status === 'failed'))
   const said = turn?.items.findLast((x) => 'message' in x)?.message.text
-  const ready = !!st?.voice.ready && settings.voice_enabled
+  const ready = !!st?.voice.ready
   const listen = (go: boolean) => { setOn(go); run(call('set_listening', { on: go })) }
   useEffect(() => { if (on && !live.listening && live.state === 'idle') setOn(false) }, [live.listening, live.state])
   useEffect(() => { if (done && on) listen(false) }, [done])

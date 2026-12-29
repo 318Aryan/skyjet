@@ -66,7 +66,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::snapshot, commands::submit, commands::set_listening, commands::control, commands::approve, commands::set_bar_parts, commands::hide_bar, commands::view, commands::quit,
             commands::open_settings, commands::setup_status, commands::download_models, commands::cancel_download, providers::provider_status, providers::connect, providers::connecting, providers::cancel_connect, providers::disconnect, providers::set_api_key, providers::listening_status, providers::openai_models,
-            commands::open_page, commands::rehearse, commands::open_setup, commands::finish_setup, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
+            commands::open_page, commands::rehearse, commands::finish_setup, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
             commands::enroll_voice, commands::delete_voice, commands::voice_enrolled,
             commands::check_shortcut, commands::shortcut_status, commands::new_conversation,
@@ -99,7 +99,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     let store = Arc::new(skyfall_brain::Store::open(data.join("skyfall.db"))?);
     let desktop = WinDesktop::new()?;
     let (h1, h2, h3, d1, d2) = (app.clone(), app.clone(), app.clone(), desktop.clone(), desktop.clone());
-    let own = |d: &WinDesktop, s: &skyfall_core::ui::Settings| { d.set_own_shortcuts(&[&s.shortcut, &s.listen_shortcut, &s.stop_shortcut]); d.open_through_start(s.open_apps != "direct"); };
+    let own = |d: &WinDesktop, s: &skyfall_core::ui::Settings| d.set_own_shortcuts(&[&s.shortcut, &s.listen_shortcut, &s.stop_shortcut]);
     let hooks = Hooks {
         emit: Box::new(move |e| { if let skyfall_core::ui::UiEvent::Settings { settings } = &e { own(&d1, settings); } shell::on_event(&h1, &e); let _ = h1.emit("skyfall", e); }),
         own_rects: Box::new(move || shell::own_rects(&h2)),
@@ -136,7 +136,8 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     app.manage(state);
     if let Some(n) = rt.store.notice() { rt.say("notice", n); }
     shell::build(app)?;
-    if rt.settings().voice_enabled { let app = app.clone(); std::thread::spawn(move || start_voice(app)); }
+    let app = app.clone();
+    std::thread::spawn(move || start_voice(app));
     Ok(())
 }
 
@@ -151,7 +152,6 @@ pub fn voice_config(st: &App) -> Option<skyfall_core::VoiceConfig> {
     let mut cfg = st.rt.settings().voice;
     let dir = model_dir(&cfg.model_dir, &st.data)?;
     cfg.secondary_enabled &= dir.join("hinglish").is_dir();
-    cfg.snap &= st.rt.settings().voice_enabled;
     cfg.model_dir = dir.to_string_lossy().into_owned();
     Some(cfg)
 }
@@ -178,8 +178,6 @@ fn start_voice(app: tauri::AppHandle) {
             let _ = rt.voice.set(Arc::new(VoiceLink(v)));
             rt.apply_listening();
             rt.refresh_brain();
-            // The bar opened before the models were loaded, so it could not start listening then.
-            if rt.settings().listen_when_shown && shell::bar_visible(&app) { rt.set_listening(true); }
             set(serde_json::json!({"ready": true, "model": skyfall_voice::MODEL_NAME, "error": null}));
             for e in rx { if matches!(e, VoiceEvent::Snap) { shell::snapped(&app) } else { rt.on_voice(e) } }
         }

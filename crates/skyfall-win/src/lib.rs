@@ -19,7 +19,7 @@ use anyhow::{Result, anyhow, bail, ensure};
 use skyfall_core::*;
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, PoisonError, atomic::{AtomicBool, Ordering::SeqCst}, mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel}},
+    sync::{Arc, Mutex, PoisonError, mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel}},
     time::{Duration, Instant},
 };
 use windows::Win32::{
@@ -81,7 +81,6 @@ pub struct WinDesktop {
     /// One input sequence at a time. `release_inputs` does not take it.
     input: Mutex<()>,
     person: watch::UserInput,
-    through_start: AtomicBool,
 }
 
 impl WinDesktop {
@@ -94,7 +93,7 @@ impl WinDesktop {
         let apps = Arc::<apps::Registry>::default();
         apps.refresh();
         let book = uia::Book::default();
-        Ok(Arc::new(Self { apps, scene: scene::Scene::new(book.clone()), uia: uia::Uia::new(book), input: Mutex::new(()), person: watch::UserInput::watch()?, through_start: AtomicBool::new(false) }))
+        Ok(Arc::new(Self { apps, scene: scene::Scene::new(book.clone()), uia: uia::Uia::new(book), input: Mutex::new(()), person: watch::UserInput::watch()? }))
     }
 
     /// Calls `f` when the person steers the mouse, clicks, scrolls or presses a key, within milliseconds and then at most
@@ -106,9 +105,6 @@ impl WinDesktop {
     pub fn set_own_shortcuts(&self, shortcuts: &[&str]) {
         self.person.set_own(shortcuts.iter().filter_map(|s| input::parse_shortcut(s).ok()).map(|(m, k)| (m.0, k)).collect());
     }
-
-    /// Whether apps open through the Start menu, for all to see.
-    pub fn open_through_start(&self, on: bool) { self.through_start.store(on, SeqCst); }
 
     /// Time since the person last touched the mouse or keyboard; None if not since start-up.
     pub fn since_user_input(&self) -> Option<Duration> { self.person.last().map(|t| t.elapsed()) }
@@ -154,11 +150,12 @@ impl WinDesktop {
         found.map_or(Ok(false), |h| Self::to_front(h, permit))
     }
 
+    /// Through the Start menu, for all to see, or directly where that is not possible.
     fn launch(&self, app: &AppEntry, permit: &Permit) -> Result<(bool, String)> {
         let (limit, mine) = (Duration::from_secs(5), |w: &WindowInfo| apps::is_window_of(app, w));
         // Two apps of the same name look alike in the search.
         let only = || self.apps().iter().filter(|a| a.name.eq_ignore_ascii_case(&app.name)).count() == 1;
-        if self.through_start.load(SeqCst) && startmenu::readable() && only() && !win::list().iter().any(mine) {
+        if startmenu::readable() && only() && !win::list().iter().any(mine) {
             let before = windows_now();
             let entered = { let _one = self.input.lock().unwrap_or_else(PoisonError::into_inner); startmenu::enter(&startmenu::Keyboard { uia: &self.uia, person: &self.person }, &app.name, permit)? };
             // Never a second time: an app that is slow to show a window would open twice.
@@ -306,9 +303,9 @@ fn own_shop(now: &str, url: &str) -> String {
     match url.strip_prefix("https://www.amazon.com/s?") { Some(q) if known => format!("https://www.{shop}/s?{q}"), _ => url.to_owned() }
 }
 
-/// Whether an address replaces the page in front: in an empty tab, or as a search on the site that is open there.
-/// Anything else gets its own tab, so that a video, a call or a half-written text is not lost.
-/// shortcut: searches are known by how their addresses look; let the action say it when a site is missed.
+/// Whether an address replaces the page in front: in an empty tab, or on the site that is open there.
+/// Another site gets its own tab, and so does whatever would end a call or lose a half-written text.
+/// shortcut: searches, calls and writing are known by how their addresses look; let the action say it when a site is missed.
 fn stays(now: &str, url: &str) -> bool {
     let (from, to) = (host(now), host(url));
     let parts = |a: &str| { let a = a.trim().to_lowercase(); a.split_once("://").map_or(a.clone(), |(_, r)| r.to_owned()).split(['/', '?', '#', '&']).skip(1).map(str::to_owned).collect::<Vec<_>>() };
@@ -318,7 +315,8 @@ fn stays(now: &str, url: &str) -> bool {
     // Maps lives on the same host as the web search.
     let google = |h: &str| h.starts_with("google.");
     if google(&from) && google(&to) { return search && (here.iter().all(String::is_empty) || here.first() == there.first()); }
-    search && (from == to || from.ends_with("wikipedia.org") && to.ends_with(".wikipedia.org"))
+    let busy = ["meet.", "teams.", "zoom."].iter().any(|h| from.starts_with(h) || from.contains(&format!(".{h}"))) || here.iter().any(|p| ["new", "edit", "compose", "draft", "checkout"].contains(&p.as_str()));
+    from == to && !busy || search && (from == to || from.ends_with("wikipedia.org") && to.ends_with(".wikipedia.org"))
 }
 
 /// Where a link opened, or None while there is no sign of it.
@@ -495,14 +493,15 @@ mod tests {
     }
 
     #[test]
-    fn only_a_search_on_the_same_site_or_an_empty_tab_keeps_the_tab() {
+    fn the_same_site_or_an_empty_tab_keeps_the_tab() {
         let find = "https://www.youtube.com/results?search_query=mr%20beast";
         for (now, url) in [("youtube.com/watch?v=1", find), ("https://www.youtube.com/", find), ("google.co.in/search?q=a", "https://www.google.com/search?q=cats"), ("", "https://github.com"), ("chrome://newtab/", find),
             ("amazon.com/dp/1", "https://www.amazon.com/s?k=lamp"), ("wikipedia.org", "https://en.wikipedia.org/w/index.php?search=cat"), ("google.com", "https://www.google.com/search?q=a"),
-            ("mail.google.com/mail/u/0/#inbox", "https://mail.google.com/mail/u/0/#search/a")] { assert!(stays(now, url), "{now} {url}"); }
+            ("mail.google.com/mail/u/0/#inbox", "https://mail.google.com/mail/u/0/#search/a"),
+            ("https://www.chess.com/home", "https://chess.com/learn"), ("youtube.com", "https://www.youtube.com/watch?v=2")] { assert!(stays(now, url), "{now} {url}"); }
         let shoes = "https://www.amazon.com/s?k=a";
         assert_eq!((own_shop("www.amazon.in/dp/1", shoes), own_shop("amazon.evil.com", shoes)), ("https://www.amazon.in/s?k=a".to_owned(), shoes.to_owned()));
-        for (now, url) in [("youtube.com/watch?v=1", "https://www.google.com/search?q=cats"), ("youtube.com", "https://www.youtube.com/watch?v=2"), ("meet.google.com/abc", "https://www.google.com/search?q=a"),
+        for (now, url) in [("youtube.com/watch?v=1", "https://www.google.com/search?q=cats"), ("meet.google.com/abc", "https://www.google.com/search?q=a"), ("meet.google.com/abc", "https://meet.google.com/landing"), ("chess.com", "https://lichess.org/learn"),
             ("youtube.com.evil.example", find), ("google.com/maps/dir/a/b", "https://www.google.com/search?q=a"), ("github.com/a/b/issues/new", "https://github.com/elastic/elasticsearch")] { assert!(!stays(now, url), "{now} {url}"); }
     }
 

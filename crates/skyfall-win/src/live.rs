@@ -242,31 +242,28 @@ fn calculator_by_elements_and_previous_window() {
 }
 
 #[test]
-#[ignore = "opens Notepad and Calculator, through Start and directly"]
+#[ignore = "opens Notepad and Calculator through Start"]
 fn apps_open_through_start() {
     let r = Rig::new();
     let apps = r.d.apps();
     for name in ["Notepad", "Calculator"] {
         let app = apps.iter().find(|a| a.name == name).expect("installed");
-        for through in [true, false] {
-            r.d.open_through_start(through);
-            let mut seen = 0;
-            for _ in 0..5 {
-                let before = win::list();
-                assert!(!before.iter().any(|w| apps::is_window_of(app, w)), "close {name} first");
-                let o = r.run(Action::LaunchApp { app_id: app.id.clone(), name: app.name.clone() });
-                let new = Mine(wait_new(&before, |w| apps::is_window_of(app, w)).hwnd, None);
-                std::thread::sleep(S / 2);
-                drop(new);
-                assert!(o.verified && (through || !o.detail.ends_with("from Start")), "{o:?}");
-                seen += u32::from(o.detail.ends_with("from Start"));
-                assert!(poll(5 * S, || !win::list().iter().any(|w| apps::is_window_of(app, w))), "{name} did not close");
-                std::thread::sleep(S);
-            }
-            println!("{name}: {seen} of 5 through Start");
-            // A busy PC may miss the time limit once and open directly.
-            assert!(!through || seen >= 4);
+        let mut seen = 0;
+        for _ in 0..5 {
+            let before = win::list();
+            assert!(!before.iter().any(|w| apps::is_window_of(app, w)), "close {name} first");
+            let o = r.run(Action::LaunchApp { app_id: app.id.clone(), name: app.name.clone() });
+            let new = Mine(wait_new(&before, |w| apps::is_window_of(app, w)).hwnd, None);
+            std::thread::sleep(S / 2);
+            drop(new);
+            assert!(o.verified, "{o:?}");
+            seen += u32::from(o.detail.ends_with("from Start"));
+            assert!(poll(5 * S, || !win::list().iter().any(|w| apps::is_window_of(app, w))), "{name} did not close");
+            std::thread::sleep(S);
         }
+        println!("{name}: {seen} of 5 through Start");
+        // A busy PC may miss the time limit once and open directly.
+        assert!(seen >= 4);
     }
 }
 

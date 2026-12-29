@@ -1461,14 +1461,6 @@ fn the_ai_shows_where_it_acts() {
     assert_eq!(pointer(&hotkey("tab"), Some(&field)), None);
 }
 #[test]
-fn voice_that_is_switched_off_does_not_listen() {
-    let r = rig();
-    r.rt.save_settings(Settings { voice_enabled: false, ..r.rt.settings() }).unwrap();
-    r.rt.set_listening(true);
-    assert!(!r.rt.listening());
-    assert!(lock(&r.rt.inner).messages.iter().any(|m| m.text.contains("Voice commands are off")));
-}
-#[test]
 fn titles_of_private_apps_are_left_out_of_results() {
     let r = rig();
     r.turn();
@@ -1662,6 +1654,30 @@ fn what_the_page_in_front_offers_is_opened_there() {
     r.rt.submit("shorts kholo");
     until("pressed", || r.acts() == 1);
     assert_eq!(*lock(&r.fake.log), [Action::InvokeElement { hwnd: 7, element: 3 }]);
+}
+#[test]
+fn a_part_of_the_site_in_front_is_opened_there_however_it_is_named() {
+    let r = rig();
+    let el = |id, depth, role: &str, name: &str| UiElement { id, depth, role: role.into(), name: name.into(), enabled: true, ..Default::default() };
+    *lock(&r.fake.screen) = vec![el(2, 1, "document", "Chess"), el(3, 2, "link", "Learn Learn"), el(4, 2, "link", "Puzzles"), el(5, 2, "link", "New"), el(6, 2, "link", "Notepad")];
+    lock(&r.fake.windows)[0].title = "Play Chess Online - Chess.com - Google Chrome".into();
+    let on = |text: &str, bare| r.rt.on_page(text, bare).map(|(a, _)| match a[..] { [Action::InvokeElement { hwnd: 7, element }] => element, _ => 0 });
+    for text in ["open the learn section of it", "open the learn tab in chess.com", "open the learn tab in chess dot com", "chess.com ka learn section kholo", "learn wala tab kholo", "usme learn section open karo", "ab learn section mein jao", "open chess.com learn"] {
+        assert_eq!(on(text, false), Some(3), "{text}");
+    }
+    for name in ["Learn", "learn section", "chess.com learn", "chess.com/learn", "https://www.chess.com/learn"] { assert_eq!(on(name, true), Some(3), "{name}"); }
+    for text in ["open new tab", "open chess.com", "open the notepad section", "open youtube learn"] { assert_eq!(on(text, false), None, "{text}"); }
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    let hear = |n, action: &str, target: &str, heard: &str| r.rt.on_voice(VoiceEvent::Request { utterance: n, actions: vec![Wish { action: action.into(), target: target.into() }], ask: None, heard: heard.into(), since_speech_end_ms: 1.0 });
+    hear(1, "web_search", "chess.com learn", "chess.com ka learn section kholo");
+    until("pressed", || r.acts() == 1);
+    assert_eq!(*lock(&r.fake.log), [Action::InvokeElement { hwnd: 7, element: 3 }]);
+    // Not there by that name: the AI looks at the page, and nothing is searched on the web.
+    hear(2, "web_search", "lessons", "lessons wala part kholo");
+    until("asked", || !lock(&ai.sent).is_empty());
+    assert!(lock(&ai.sent)[0].contains("lessons wala part kholo") && r.acts() == 1);
+    assert!(says_search("mr beast search karo") && says_search("गूगल पर मिस्टर बीस्ट") && !says_search("learn wala tab kholo"));
 }
 #[test]
 fn words_that_point_at_the_screen_are_never_taken_literally() {

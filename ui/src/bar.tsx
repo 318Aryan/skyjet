@@ -26,7 +26,7 @@ export function Bar() {
   const busy = !RESTING.includes(s.state)
   const ended = useBriefly(s.state)
   const mute = useMute()
-  const typing = !!settings && (settings.typing || !settings.voice_enabled || mute)
+  const typing = !!settings && (settings.typing || mute)
   const open = hovered || !!text
   const writing = typing && open
 
@@ -38,7 +38,6 @@ export function Bar() {
   const goal = s.task && s.task.length <= 32 ? s.task : LABEL.executing
   const label = busy ? (LABEL[s.state] === LABEL.executing ? goal : LABEL[s.state]) : ended ? good?.text ?? LABEL[ended] : s.listening ? LABEL.listening : typing ? 'Click to type' : 'Click to talk'
   const reply = said && shown
-  const talking = settings?.captions && s.partial
   useParts(run)
 
   const answer = (allow: boolean) => { if (approval) run(call('approve', { id: approval.id, allow })) }
@@ -69,15 +68,14 @@ export function Bar() {
   }
   const control = (op: 'pause' | 'resume' | 'stop') => run(call('control', { op }))
   const listen = (on: boolean) => run(call('set_listening', { on }))
-  const micOff = settings?.voice_enabled === false
-  const mic = <button type="button" className="tool" aria-label="Microphone" aria-pressed={s.listening} disabled={micOff} title={micOff ? 'Voice is off in Settings' : s.listening ? 'Stop listening' : 'Start listening'} onClick={() => listen(!s.listening)}><Icon name="mic" /></button>
+  const mic = <button type="button" className="tool" aria-label="Microphone" aria-pressed={s.listening} title={s.listening ? 'Stop listening' : 'Start listening'} onClick={() => listen(!s.listening)}><Icon name="mic" /></button>
   const paused = s.state === 'paused'
   const hint = busy ? label : s.listening ? 'Talk or type' : 'What should I do?'
 
   return (
     <main className="dock" onPointerEnter={stay} onPointerLeave={leave}>
       <form className="head" data-bar={writing} data-part data-tauri-drag-region onSubmit={(e) => { e.preventDefault(); submit(text) }}>
-        <button type="button" className="ball" aria-label={s.listening ? 'Stop listening' : 'Start listening'} disabled={micOff} onClick={() => listen(!s.listening)}><Orb state={busy ? s.state : (ended ?? 'idle')} listening={s.listening} />{settings?.allow_all && <span className="unasked" title="Skyfall does everything without asking (Settings, Privacy)" />}</button>
+        <button type="button" className="ball" aria-label={s.listening ? 'Stop listening' : 'Start listening'} onClick={() => listen(!s.listening)}><Orb state={busy ? s.state : (ended ?? 'idle')} listening={s.listening} />{settings?.allow_all && <span className="unasked" title="Skyfall does everything without asking (Settings, Privacy)" />}</button>
         <button type="button" className="close hide" data-on={open} tabIndex={open ? 0 : -1} aria-label="Hide Skyfall" title="Hide" onClick={() => run(call('hide_bar'))}><Icon name="close" /></button>
         <div className="pill glass" data-open={open} data-uneven={open && !writing && busy} data-tauri-drag-region>
           <Slide on={open && !writing}>{mic}</Slide>
@@ -114,8 +112,7 @@ export function Bar() {
               {clarify.options.map((o, i) => <button key={i} className="option" data-part style={{ '--i': i } as CSSProperties} onClick={() => submit(o)}>{o}</button>)}
             </div>
           </Stack>
-        ) : talking ? <Stack id="talking"><Say text={s.partial} quiet /></Stack>
-        : <Stack id={reply ? `${said.id}` : ''}>{reply && <Say text={said.text} writing={busy && said.role === 'assistant'} close={dismiss} />}</Stack>}
+        ) : <Stack id={reply ? `${said.id}` : ''}>{reply && <Say text={said.text} writing={busy && said.role === 'assistant'} close={dismiss} />}</Stack>}
     </main>
   )
 }
@@ -161,7 +158,7 @@ function Words({ text, hint, busy, icon, letters, children }: { text: string; hi
 }
 
 /** What Skyfall says: white on black, readable over anything. It opens from a dot, and the words are written into it. */
-function Say({ text, role, writing, quiet, close }: { text: string; role?: string; writing?: boolean; quiet?: boolean; close?: () => void }) {
+function Say({ text, role, writing, close }: { text: string; role?: string; writing?: boolean; close?: () => void }) {
   const box = useRef<HTMLDivElement>(null), words = useRef<HTMLParagraphElement>(null), next = useRef<HTMLSpanElement>(null)
   const n = useWritten(text)
   const done = n >= text.length
@@ -173,7 +170,7 @@ function Say({ text, role, writing, quiet, close }: { text: string; role?: strin
     box.current!.style.height = `${done ? p.offsetHeight : Math.min(p.offsetHeight, soon.offsetTop + soon.offsetHeight + 8)}px`
   }, [n, text])
   return (
-    <div ref={box} className="say" data-part role={role} data-quiet={quiet}>
+    <div ref={box} className="say" data-part role={role}>
       {close && <button className="close" aria-label="Close" title="Close" onClick={close}><Icon name="close" /></button>}
       <div className="sheet"><p ref={words} tabIndex={text.length > 600 ? 0 : undefined}>{text.slice(0, n)}<i className="nib" data-on={writing || !done} data-wait={done} /><span ref={next}>{text.slice(n, n + 16)}</span><span>{text.slice(n + 16)}</span></p></div>
     </div>
