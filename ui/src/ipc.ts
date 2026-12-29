@@ -39,6 +39,8 @@ export type Settings = {
   screen_capture: boolean
   /** The AI may take a still picture with the camera. */
   camera: boolean
+  /** A second AI compares doubtful steps with what the user said. */
+  second_look: boolean
   listen_on_open: boolean
   /** A text box in the bar. */
   typing: boolean

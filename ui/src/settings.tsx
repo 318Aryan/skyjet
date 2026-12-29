@@ -272,6 +272,7 @@ function Privacy({ settings, save, run }: Props) {
     <>
       <section><Switch label="Screen capture" hint="Lets the model see the screen when a task needs it. When off, Skyfall works from window and control names only." checked={settings.screen_capture} onChange={(screen_capture) => save({ screen_capture })} /></section>
       <section><Switch label="Let the AI use the camera" hint="When you ask about something you hold up, Skyfall counts down and takes one still picture. It asks you first in every task. The picture goes to the AI provider you selected (Anthropic or OpenAI). Skyfall saves nothing." checked={settings.camera} onChange={(camera) => save({ camera })} /></section>
+      <section><Switch label="Second look at risky steps" hint="Before the AI opens an address you did not name, puts words that are not yours into a web page, copies files or records the screen, a second, small AI compares the step with what you said. If it does not fit, Skyfall asks you. Such steps wait about a second. It uses the same provider and counts towards the same plan or key." checked={settings.second_look} onChange={(second_look) => save({ second_look })} /></section>
       <Apps label="Private apps" hint="Blacked out of every screenshot." apps={settings.private_apps} onChange={(private_apps) => save({ private_apps })} />
       <Apps label="Blocked apps" hint="Skyfall never acts in these." apps={settings.blocked_apps} onChange={(blocked_apps) => save({ blocked_apps })} />
       <section>
