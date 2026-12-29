@@ -3,7 +3,7 @@ import { call, type Diagnostics as Diag, type LogEntry, type MemoryItem, type Se
 import { accelerator, ms, plain, target } from './logic'
 import { Providers } from './providers'
 import { Models } from './setup'
-import { Confirm, Icon, Keys, MODES, Segment, STATUS, Text, useSkyfall, type Run } from './shared'
+import { Choice, Confirm, Icon, Keys, MODES, STATUS, Text, useSkyfall, type Run } from './shared'
 
 export type Props = { settings: Settings; save: (p: Partial<Settings>) => void; run: Run }
 
@@ -52,12 +52,18 @@ export function useLoad<T>(run: Run, load: () => Promise<T>, key?: string) {
   return [data, reload] as const
 }
 
-export const Field = ({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) => (
-  <div className="field"><div><span>{label}</span>{hint && <small>{hint}</small>}</div><div className="row">{children}</div></div>
+/** What not everybody needs to read. */
+export const More = ({ title = 'Learn more', children }: { title?: string; children: React.ReactNode }) => <details className="more"><summary>{title}</summary><p>{children}</p></details>
+
+export const Field = ({ label, hint, more, children }: { label: string; hint?: React.ReactNode; more?: string; children: React.ReactNode }) => (
+  <div className="item"><div className="field"><div><span>{label}</span>{hint && <small>{hint}</small>}</div><div className="row">{children}</div></div>{more && <More>{more}</More>}</div>
 )
 
-export const Switch = ({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) => (
-  <label className="field"><span className="text"><span>{label}</span>{hint && <small>{hint}</small>}</span><input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /></label>
+export const Switch = ({ label, hint, more, checked, disabled, onChange }: { label: string; hint?: string; more?: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) => (
+  <div className="item">
+    <label className="field"><span className="text"><span>{label}</span>{hint && <small>{hint}</small>}</span><input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /></label>
+    {more && <More>{more}</More>}
+  </div>
 )
 
 function Slider({ label, value, min, max, low, high, onCommit }: { label: string; value: number; min: number; max: number; low: string; high: string; onCommit: (v: number) => void }) {
@@ -89,7 +95,7 @@ export function Shortcut({ label, hint, which, value, active, onChange }: { labe
   }
   const problem = why || (active === false ? 'Not active, because another app is using it. Choose different keys.' : '')
   return (
-    <div className="field">
+    <div className="item field">
       <div><span>{label}</span><small>{hint}</small></div>
       <button className="keys" aria-label={`${label}: ${plain(value)}. Change`} aria-pressed={on} aria-describedby={problem ? `why-${which}` : undefined} onClick={() => { setWhy(''); setOn(true) }} onKeyDown={key} onKeyUp={(e) => on && e.preventDefault()} onBlur={() => setOn(false)}>
         {on ? 'Press the new keys' : <Keys keys={value} />}
@@ -105,14 +111,12 @@ function Shortcuts({ settings, save, run }: Props) {
   const hold = listen_mode === 'hold'
   return (
     <>
-      <p className="lead">These work in every app. Select one, then press the keys you want.</p>
+      <p className="lead">These work in every app. Select one to change it.</p>
       <section>
-        <Shortcut which="listen" label="Talk to Skyfall" hint={hold ? 'Hold while you speak, let go when you finish.' : 'Press to start listening, press again to stop.'} value={listen_shortcut} active={active?.listen} onChange={(v) => save({ listen_shortcut: v })} />
-        <Field label="How it works"><Segment label="How it works" value={listen_mode} options={[['toggle', 'Press on, press off'], ['hold', 'Hold to talk']]} onChange={(v) => save({ listen_mode: v })} /></Field>
-        <Shortcut which="open" label="Show or hide the bar" hint="Shows the orb, or hides it." value={shortcut} active={active?.open} onChange={(v) => save({ shortcut: v })} />
-      </section>
-      <section>
-        <Shortcut which="stop" label="Emergency stop" hint="Stops every action at once. It runs on its own, so it works even if the rest of Skyfall is stuck." value={stop_shortcut} active={active?.stop} onChange={(v) => save({ stop_shortcut: v })} />
+        <Shortcut which="listen" label="Talk to Skyfall" hint={hold ? 'Hold while you speak.' : 'Press to start listening, press again to stop.'} value={listen_shortcut} active={active?.listen} onChange={(v) => save({ listen_shortcut: v })} />
+        <Field label="How it works"><Choice label="How it works" value={listen_mode} options={[['toggle', 'Press on, press off'], ['hold', 'Hold to talk']]} onChange={(v) => save({ listen_mode: v })} /></Field>
+        <Shortcut which="open" label="Show or hide Skyfall" hint="Shows the orb, or hides it." value={shortcut} active={active?.open} onChange={(v) => save({ shortcut: v })} />
+        <Shortcut which="stop" label="Emergency stop" hint="Stops everything at once, even if Skyfall is stuck." value={stop_shortcut} active={active?.stop} onChange={(v) => save({ stop_shortcut: v })} />
       </section>
     </>
   )
@@ -122,18 +126,16 @@ function General({ settings, save, run }: Props) {
   return (
     <>
       <section>
-        <Field label="Theme"><Segment label="Theme" value={settings.theme} options={[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => save({ theme })} /></Field>
-        <Field label="Mode" hint="Ask answers. Guide points at the screen. Execute acts. Workflow repeats saved steps."><Segment label="Mode" value={settings.mode} options={MODES} onChange={(mode) => save({ mode })} /></Field>
-        <Switch label="Text box" hint="Lets you type to Skyfall in the bar as well as talk." checked={settings.typing} onChange={(typing) => save({ typing })} />
+        <Field label="Appearance"><Choice label="Appearance" value={settings.theme} options={[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => save({ theme })} /></Field>
+        <Field label="Mode" hint={{ ask: 'Only answers you.', guide: 'Points at the screen, you do the clicking.', execute: 'Does it for you.', workflow: 'Repeats steps you saved.' }[settings.mode]}><Choice label="Mode" value={settings.mode} options={MODES} onChange={(mode) => save({ mode })} /></Field>
+        <Field label="Speed" hint={settings.pace === 'careful' ? 'Points at each button for a moment first, so you can stop it.' : undefined}><Choice label="Speed" value={settings.pace} options={[['fast', 'Fast'], ['careful', 'Careful']]} onChange={(pace) => save({ pace })} /></Field>
+        <Field label="Open apps" hint={settings.open_apps === 'start' ? 'Types the name into the Start menu, so you can watch.' : 'Opens them at once.'}><Choice label="Open apps" value={settings.open_apps} options={[['start', 'Through Start'], ['direct', 'Directly']]} onChange={(open_apps) => save({ open_apps })} /></Field>
+        <Switch label="Text box" hint="Type to Skyfall as well as talk." checked={settings.typing} onChange={(typing) => save({ typing })} />
         <Switch label="Show what I say" hint="Your words appear below the orb while you speak." checked={settings.captions} onChange={(captions) => save({ captions })} />
-        <Field label="Speed" hint="Careful points at each button for a moment before pressing it, so you can stop it."><Segment label="Speed" value={settings.pace} options={[['fast', 'Fast'], ['careful', 'Careful']]} onChange={(pace) => save({ pace })} /></Field>
-        <Field label="Open apps" hint="Through Start types the app's name into the Start menu, so you can watch. Directly is fastest."><Segment label="Open apps" value={settings.open_apps} options={[['start', 'Through Start'], ['direct', 'Directly']]} onChange={(open_apps) => save({ open_apps })} /></Field>
-        <Field label="New conversation" hint="Skyfall forgets what you talked about so far."><button onClick={() => run(call('new_conversation'))}>Start new</button></Field>
+        <Field label="New conversation" hint="Forgets what you talked about so far."><button onClick={() => run(call('new_conversation'))}>Start new</button></Field>
+        <Field label="Setup" hint="Go through voice, AI and shortcuts again."><button onClick={() => run(call('open_setup'))}>Open</button></Field>
       </section>
       <Instructions value={settings.instructions} onCommit={(instructions) => save({ instructions })} />
-      <section>
-        <Field label="First-launch setup" hint="Go through voice, AI and shortcuts again."><button onClick={() => run(call('open_setup'))}>Open setup</button></Field>
-      </section>
     </>
   )
 }
@@ -144,9 +146,9 @@ function Instructions({ value, onCommit }: { value: string; onCommit: (v: string
   useEffect(() => setDraft(value), [value])
   return (
     <section>
-      <h2 id="own">Your instructions</h2>
-      <p className="hint" id="own-hint">What Skyfall should always keep in mind, for example “Write emails in a casual tone” or “Answer in Hinglish”. They go to your AI with every task.</p>
-      <textarea aria-labelledby="own" aria-describedby="own-hint" rows={4} maxLength={2000} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (draft.trim() !== value) onCommit(draft.trim()) }} />
+      <h2 id="own">Custom instructions</h2>
+      <p className="hint" id="own-hint">Your AI gets these with every task.</p>
+      <textarea aria-labelledby="own" aria-describedby="own-hint" rows={4} maxLength={2000} placeholder="Write emails in a casual tone" value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (draft.trim() !== value) onCommit(draft.trim()) }} />
     </section>
   )
 }
@@ -181,16 +183,16 @@ function Voice({ settings, save, run }: Props) {
     <>
       <section>
         <Switch label="Voice commands" checked={settings.voice_enabled} onChange={(voice_enabled) => save({ voice_enabled })} />
-        <Switch label="Listen as soon as the bar opens" checked={settings.listen_when_shown} disabled={!settings.voice_enabled} onChange={(listen_when_shown) => save({ listen_when_shown })} />
-        <Switch label="Start with two claps or snaps" hint="Keeps the microphone on in the background, so Windows shows it as in use. Skyfall only checks how loud and sharp each sound is, on this PC, and saves nothing. A video or a noise can set it off." checked={v.snap} disabled={!settings.voice_enabled} onChange={(snap) => voice({ snap })} />
+        <Switch label="Listen when Skyfall opens" checked={settings.listen_when_shown} disabled={!settings.voice_enabled} onChange={(listen_when_shown) => save({ listen_when_shown })} />
+        <Switch label="Start with two claps or snaps" hint="Keeps the microphone on in the background." more="Windows shows the microphone as in use. Skyfall only checks how loud and sharp each sound is, on this PC, and saves nothing. A video or a noise can set it off." checked={v.snap} disabled={!settings.voice_enabled} onChange={(snap) => voice({ snap })} />
         <Models />
         <Microphone settings={settings} save={save} run={run} />
         <Slider label="Interruption sensitivity" min={0} max={1} low="Harder" high="Easier" value={v.sensitivity} onCommit={(sensitivity) => voice({ sensitivity })} />
-        <Switch label="Second recognition pass" hint="Checks unclear speech with a larger model. Uses about 700 MB more memory until five minutes after it was last needed." checked={v.secondary_enabled} onChange={(secondary_enabled) => voice({ secondary_enabled })} />
+        <Switch label="Second recognition pass" hint="Checks unclear speech with a larger model." more="Uses about 700 MB more memory until five minutes after it was last needed." checked={v.secondary_enabled} onChange={(secondary_enabled) => voice({ secondary_enabled })} />
       </section>
       <CloudListening settings={settings} save={save} run={run} />
       <section>
-        <h2>Your voice profile</h2>
+        <h2>Voice profile</h2>
         {enrolled ? (
           <Field label="Voice profile saved" hint="Stored on this PC."><Confirm label="Delete profile" ask="Delete your voice profile?" action="Delete" onConfirm={async () => {
             if (await run(call('delete_voice'))) { if (v.verify_speaker) voice({ verify_speaker: false }); reload() }
@@ -198,12 +200,12 @@ function Voice({ settings, save, run }: Props) {
         ) : (
           <div className="consent">
             <p>Skyfall can learn to recognise your voice so that other people cannot give it commands. It records you speaking for a few seconds and makes a voice profile, which is biometric data about you. The profile stays on this PC, is used only to check who is speaking, and you can delete it here at any time. Everything else works without it.</p>
-            <label><input type="checkbox" checked={agreed} disabled={recording} onChange={(e) => setAgreed(e.target.checked)} /> I agree to Skyfall making and storing a profile of my voice</label>
-            <button disabled={!agreed || recording || enrolled === null} onClick={enroll}>Record my voice</button>
+            <label className="tick"><input type="checkbox" checked={agreed} disabled={recording} onChange={(e) => setAgreed(e.target.checked)} /> I agree to Skyfall making and storing a profile of my voice</label>
+            <button className="primary" disabled={!agreed || recording || enrolled === null} onClick={enroll}>Record my voice</button>
             <span role="status">{recording && 'Recording. Speak normally until this finishes.'}</span>
           </div>
         )}
-        <Switch label="Only accept my voice" hint="With a profile, voices that are clearly not yours are ignored, except for “stop”. This is stricter: it lets you approve by voice, and may sometimes not know you either." checked={v.verify_speaker && !!enrolled} disabled={!enrolled} onChange={(verify_speaker) => voice({ verify_speaker })} />
+        <Switch label="Only accept my voice" hint="Ignores other voices, except for “stop”." more="With this on you can also approve steps by voice. It is strict, and may sometimes not know you either." checked={v.verify_speaker && !!enrolled} disabled={!enrolled} onChange={(verify_speaker) => voice({ verify_speaker })} />
       </section>
     </>
   )
@@ -223,19 +225,19 @@ function CloudListening({ settings, save, run }: Props) {
   const on = settings.cloud_listening && !!st?.key
   return (
     <section>
-      <h2>Live listening with Google Gemini</h2>
-      <p className="hint">Gemini hears you directly, understands Hindi, Hinglish and English, and does quick things at once. Bigger tasks still go to your chosen AI. While this is on, <strong>your voice is sent to Google</strong> whenever Skyfall hears speech, with your own key.</p>
-      <p className="hint">With a free key it costs nothing, but Google may use what it hears to improve its products. With a paid key it does not, and it costs about 0.4 cents per spoken command, and up to a few dollars for an hour of people talking non-stop nearby. That is Google’s own information from December 2026.</p>
+      <h2>Listening with Google Gemini</h2>
+      <p className="hint">Best for Hindi and Hinglish. While this is on, <strong>your voice is sent to Google</strong> whenever Skyfall hears speech, with your own key.</p>
+      <More title="Cost and privacy">With a free key it costs nothing, but Google may use what it hears to improve its products. With a paid key it does not, and it costs about 0.4 cents per spoken command, and up to a few dollars for an hour of people talking non-stop nearby. That is Google’s own information from December 2026. Gemini does quick things at once; bigger tasks still go to your chosen AI.</More>
       {!st ? <p className="hint">Checking</p> : !st.key ? (
         <form className="row gap" onSubmit={submit}>
           <input type="password" aria-label="Google Gemini API key" placeholder="Paste a Gemini API key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
-          <button disabled={!key.trim() || busy}>{busy ? 'Checking' : 'Save key'}</button>
+          <button className="primary" disabled={!key.trim() || busy}>{busy ? 'Checking' : 'Save key'}</button>
           <button type="button" className="link" onClick={() => run(call('open_page', { page: 'gemini_keys' }))}>Get a key</button>
         </form>
       ) : (
         <>
-          <Switch label="Listen with Gemini" hint="The models on this PC listen along, so “stop” never waits. Without internet they do it all." checked={on} disabled={!settings.voice_enabled} onChange={(cloud_listening) => save({ cloud_listening })} />
-          <Field label="Most it may cost per day" hint={`About $${st.used.toFixed(2)} today at paid prices. After the limit, speech stays on this PC. With a free key you can choose no limit.`}>
+          <Switch label="Listen with Gemini" hint="This PC listens along, so “stop” never waits." checked={on} disabled={!settings.voice_enabled} onChange={(cloud_listening) => save({ cloud_listening })} />
+          <Field label="Most it may cost per day" hint={`About $${st.used.toFixed(2)} today at paid prices. After the limit, speech stays on this PC.`}>
             <select aria-label="Most it may cost per day" value={settings.cloud_limit} onChange={(e) => save({ cloud_limit: Number(e.target.value) })}>
               {[0.25, 0.5, 1, 2, 0].map((x) => <option key={x} value={x}>{x ? `$${x.toFixed(2)}` : 'No limit'}</option>)}
             </select>
@@ -271,14 +273,15 @@ function Privacy({ settings, save, run }: Props) {
   const [wiped, setWiped] = useState(false)
   return (
     <>
-      <section><Switch label="Screen capture" hint="Lets the model see the screen when a task needs it. When off, Skyfall works from window and control names only." checked={settings.screen_capture} onChange={(screen_capture) => save({ screen_capture })} /></section>
-      <section><Switch label="Let the AI use the camera" hint="When you ask about something you hold up, Skyfall counts down and takes one still picture. It asks you first in every task. The picture goes to the AI provider you selected (Anthropic or OpenAI). Skyfall saves nothing." checked={settings.camera} onChange={(camera) => save({ camera })} /></section>
       <section>
-        <Field label="Before risky steps" hint={settings.allow_all ? 'Dangerous. Skyfall sends, buys, deletes for good, installs, runs programs and, if you let it use the camera, takes pictures without asking, and the second look is off. If it mishears you, or a web page tricks the AI, nothing stops the step first. A red dot on the orb reminds you. Blocked apps and password fields stay off limits, and the stop shortcut still works.' : settings.countdown ? 'Messages, closing windows, moving files and the Recycle Bin show what will happen and go ahead after 5 to 15 seconds, unless you say no, press Deny or stop. Buying, deleting for good, installing and anything unclear still wait for your yes.' : 'Skyfall shows what it is about to do and waits for your yes.'}>
-          <Segment label="Before risky steps" value={settings.allow_all ? 'never' : settings.countdown ? 'count' : 'ask'} options={[['ask', 'Ask me'], ['count', 'Count down'], ['never', 'Never ask']]} onChange={(v) => save({ allow_all: v === 'never', countdown: v === 'count' })} />
+        <Field label="Before risky steps" hint={settings.allow_all ? <span className="bad">Dangerous: Skyfall sends, buys, deletes and installs without asking.</span> : settings.countdown ? 'Goes ahead after 5 to 15 seconds unless you say no.' : 'Waits for your yes.'}
+          more={settings.allow_all ? 'If Skyfall mishears you, or a web page tricks the AI, nothing stops the step first. It also deletes for good, runs programs and, if you let it use the camera, takes pictures without asking, and the second look is off. A red dot on the orb reminds you. Blocked apps and password fields stay off limits, and the stop shortcut still works.' : settings.countdown ? 'This is for messages, closing windows, moving files and the Recycle Bin. Buying, deleting for good, installing and anything unclear still wait for your yes. Say no, press Deny or stop to prevent a step.' : undefined}>
+          <Choice label="Before risky steps" value={settings.allow_all ? 'never' : settings.countdown ? 'count' : 'ask'} options={[['ask', 'Ask me'], ['count', 'Count down'], ['never', 'Never ask']]} onChange={(v) => save({ allow_all: v === 'never', countdown: v === 'count' })} />
         </Field>
+        <Switch label="Second look" hint="A small AI checks that a risky step fits what you said." more="Used before the AI opens an address you did not name, puts words that are not yours into a web page, copies files or records the screen. If the step does not fit, Skyfall asks you. Such steps wait about a second. It uses the same provider and counts towards the same plan or key." checked={settings.second_look} onChange={(second_look) => save({ second_look })} />
+        <Switch label="Screen capture" hint="Lets the AI see the screen when a task needs it." more="When off, Skyfall works from window and control names only." checked={settings.screen_capture} onChange={(screen_capture) => save({ screen_capture })} />
+        <Switch label="Camera" hint="Takes one picture when you ask about something you hold up." more="Skyfall counts down first, and asks you in every task. The picture goes to the AI provider you selected (Anthropic or OpenAI). Skyfall saves nothing." checked={settings.camera} onChange={(camera) => save({ camera })} />
       </section>
-      <section><Switch label="Second look at risky steps" hint="Before the AI opens an address you did not name, puts words that are not yours into a web page, copies files or records the screen, a second, small AI compares the step with what you said. If it does not fit, Skyfall asks you. Such steps wait about a second. It uses the same provider and counts towards the same plan or key." checked={settings.second_look} onChange={(second_look) => save({ second_look })} /></section>
       <Apps label="Private apps" hint="Blacked out of every screenshot." apps={settings.private_apps} onChange={(private_apps) => save({ private_apps })} />
       <Apps label="Blocked apps" hint="Skyfall never acts in these." apps={settings.blocked_apps} onChange={(blocked_apps) => save({ blocked_apps })} />
       <section>
@@ -296,8 +299,7 @@ function Privacy({ settings, save, run }: Props) {
         ) : <p className="hint">{log ? 'No actions yet.' : 'Loading'}</p>}
       </section>
       <section>
-        <h2>Memory</h2>
-        <Field label="Wipe memory" hint="Deletes every alias, website, word, correction, preference and workflow, your past requests and the action log.">
+        <Field label="Wipe memory" hint="Deletes everything Skyfall remembers, your past requests and the action log.">
           {wiped ? <span role="status">Memory wiped</span> : <Confirm label="Wipe memory" ask="Delete all of it? This cannot be undone." action="Wipe" onConfirm={() => run(call('memory_wipe')).then(setWiped)} />}
         </Field>
       </section>
@@ -332,7 +334,7 @@ function Memory({ run }: Props) {
   }
   return (
     <>
-      <Segment label="Kind of memory" value={kind} options={KINDS.map(([k, n]) => [k, n])} onChange={(k) => { setKind(k); setKey(''); setValue('') }} />
+      <Field label="Show"><Choice label="Kind of memory" value={kind} options={KINDS.map(([k, n]) => [k, n])} onChange={(k) => { setKind(k); setKey(''); setValue('') }} /></Field>
       <section>
         {items?.length ? (
           <table className="memory" aria-label={title}>
@@ -377,7 +379,7 @@ function Diagnostics({ settings, run }: Props) {
     ['Voice', d.voice.ready, d.voice.ready ? `Ready${d.voice.model ? `, ${d.voice.model}` : ''}` : d.voice.error ?? 'Not running'],
     ['Claude Code', d.claude.found, d.claude.found ? `Found${d.claude.version ? `, ${d.claude.version}` : ''}` : `Not found. Local commands still work. ${d.claude.error ?? ''}`],
     ['Codex', !!d.codex, d.codex ? `Found, ${d.codex}` : 'Not found. Only needed for ChatGPT.'],
-    ...([['Talk shortcut', 'listen', settings.listen_shortcut], ['Bar shortcut', 'open', settings.shortcut], ['Emergency stop', 'stop', settings.stop_shortcut]] as const).filter(() => active).map(([name, id, keys]): [string, boolean, string] =>
+    ...([['Talk shortcut', 'listen', settings.listen_shortcut], ['Show shortcut', 'open', settings.shortcut], ['Emergency stop', 'stop', settings.stop_shortcut]] as const).filter(() => active).map(([name, id, keys]): [string, boolean, string] =>
       [name, active![id], active![id] ? `${plain(keys)} is active` : `${plain(keys)} is not active, because another app is using it. Choose a different one in Shortcuts.`]),
   ]
   return (

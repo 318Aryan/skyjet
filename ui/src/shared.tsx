@@ -1,4 +1,4 @@
-import { useEffect, useId, useReducer, useRef, useState, type InputHTMLAttributes } from 'react'
+import { useEffect, useReducer, useRef, useState, type InputHTMLAttributes } from 'react'
 import { call, onUiEvent, type Mode, type Settings, type StepStatus, type UiEvent } from './ipc'
 import { initial, plain, reduce } from './logic'
 
@@ -65,15 +65,8 @@ export const Keys = ({ keys }: { keys: string }) => <span className="combo">{pla
 
 export const MODES: [Mode, string][] = [['ask', 'Ask'], ['guide', 'Guide'], ['execute', 'Execute'], ['workflow', 'Workflow']]
 
-export function Segment<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
-  const name = useId()
-  return (
-    <div className="segment" role="radiogroup" aria-label={label}>
-      {options.map(([v, text]) => (
-        <label key={v}><input type="radio" name={name} checked={v === value} onChange={() => onChange(v)} /><span>{text}</span></label>
-      ))}
-    </div>
-  )
+export function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)}>{options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}</select>
 }
 
 /** Text input that saves on Enter or when focus leaves, not on every key. */

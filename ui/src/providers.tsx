@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { call, type Connecting, type Page, type Provider, type ProviderStatus } from './ipc'
 import { resets } from './logic'
-import { Switch, type Props } from './settings'
+import { Field, More, Switch, type Props } from './settings'
 import { Confirm, Icon, ModelPicker, type Run } from './shared'
 
 type Group = { name: string; maker: string; program: string; plan: Provider; key: Provider; hint: string; signOut: string; keyHint: string; terms: string; pages: { keys: Page; install: Page; terms: Page } }
@@ -39,17 +39,17 @@ export function Providers({ settings, save, run }: Props) {
   const onPlan = settings.provider === 'claude_code' || settings.provider === 'chatgpt'
   return (
     <>
-      <p className="lead">Used for tasks with several steps. Everyday commands work without any of this. Skyfall uses only the one you select.</p>
+      <p className="lead">For tasks with several steps. Everyday commands work without it.</p>
       {GROUPS.map((g) => (
         <section key={g.plan} aria-labelledby={`p-${g.plan}`}>
-          <h2 id={`p-${g.plan}`}>{g.name} <small>by {g.maker}</small></h2>
+          <h2 id={`p-${g.plan}`}>{g.name}</h2>
           <Plan g={g} settings={settings} save={save} run={run} now={now} connect={async () => { if (await run(call('connect', { provider: g.plan }))) setNow({ provider: g.plan, stage: 'sign_in', error: null }) }} />
           <Key g={g} settings={settings} save={save} run={run} now={now} />
         </section>
       ))}
       <section>
-        <div className="field"><div><span>Model</span><small>Smaller models answer sooner. Larger ones manage harder tasks.</small></div><ModelPicker settings={settings} save={save} /></div>
-        <Switch label="Go on with paid credits when my plan runs out" hint="When off, Skyfall stops and tells you, even if your account has credits. Skyfall never moves from a plan to an API key by itself." checked={settings.paid_extra} disabled={!onPlan} onChange={(paid_extra) => save({ paid_extra })} />
+        <Field label="Model" hint="Smaller models answer sooner. Larger ones manage harder tasks."><ModelPicker settings={settings} save={save} /></Field>
+        <Switch label="Go on with paid credits when my plan runs out" hint="When off, Skyfall stops and tells you." more="This is about credits in your Claude or ChatGPT account. Skyfall never moves from a plan to an API key by itself." checked={settings.paid_extra} disabled={!onPlan} onChange={(paid_extra) => save({ paid_extra })} />
       </section>
     </>
   )
@@ -118,7 +118,7 @@ function Plan({ g, settings, save, run, now, connect }: RowProps & { connect: ()
         </>
       )}
       {(mine?.error || st?.problem) && !waiting && <p className="why" role="alert"><Icon name="warning" />{mine?.error ?? st?.problem}</p>}
-      <p className="hint">{g.terms} <button className="link" onClick={() => run(call('open_page', { page: g.pages.terms }))}>Read the terms</button></p>
+      <More title={`${g.maker}’s rules for this`}>{g.terms} <button className="link" onClick={() => run(call('open_page', { page: g.pages.terms }))}>Read the terms</button></More>
     </Pick>
   )
 }
@@ -143,14 +143,14 @@ function Key({ g, settings, save, run, now }: RowProps) {
           <Confirm label="Remove key" ask="Remove the saved key?" action="Remove" onConfirm={() => run(call('disconnect', { provider: g.key })).then(reload)} />
         </>
       ) : (
-        <>
+        <details className="more"><summary>Use a key</summary>
           <form className="row gap" onSubmit={submit}>
             <input type="password" aria-label={`${g.maker} API key`} placeholder="Paste a key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
-            <button disabled={!key.trim() || saving}>{saving ? 'Checking' : 'Save and use'}</button>
+            <button className="primary" disabled={!key.trim() || saving}>{saving ? 'Checking' : 'Save and use'}</button>
             <button type="button" className="link" onClick={() => run(call('open_page', { page: g.pages.keys }))}>Get a key</button>
           </form>
-          <p className="hint">{g.keyHint}</p>
-        </>
+          <p>{g.keyHint}</p>
+        </details>
       )}
     </Pick>
   )

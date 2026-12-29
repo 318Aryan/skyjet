@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { call, onUiEvent, type SetupStatus } from './ipc'
 import { Providers } from './providers'
 import { Field, Microphone, Shortcut, Switch, useLoad, type Props } from './settings'
-import { Icon, Keys, Segment, useSkyfall } from './shared'
+import { Choice, Icon, Keys, useSkyfall } from './shared'
 
 const STEPS = [['Welcome', Welcome], ['AI', Providers], ['Voice', Voice], ['Shortcuts', Shortcuts], ['Ready', Ready]] as const
 const wanted = new URLSearchParams(location.search).get('step')
@@ -108,7 +108,7 @@ function Voice({ settings, save, run }: Props) {
       <section>
         <Microphone settings={settings} save={save} run={run} />
         {ready && <Try run={run} device={settings.voice.input_device} />}
-        <Switch label="Listen as soon as the bar opens" hint="When off, Skyfall listens only when you press the microphone button or the talk keys. While it listens, talk nearby can be taken as a request." checked={settings.listen_when_shown} onChange={(listen_when_shown) => save({ listen_when_shown })} />
+        <Switch label="Listen when Skyfall opens" hint="When off, Skyfall listens only when you press the microphone button or the talk keys. While it listens, talk nearby can be taken as a request." checked={settings.listen_when_shown} onChange={(listen_when_shown) => save({ listen_when_shown })} />
       </section>
     </>
   )
@@ -147,8 +147,8 @@ function Shortcuts({ settings, save, run }: Props) {
       <p className="lead">Keep these, or select one and press the keys you prefer.</p>
       <section>
         <Shortcut which="listen" label="Talk to Skyfall" hint={listen_mode === 'hold' ? 'Hold while you speak.' : 'Press to start listening, press again to stop.'} value={listen_shortcut} active={active?.listen} onChange={(v) => save({ listen_shortcut: v })} />
-        <Field label="How it works"><Segment label="How it works" value={listen_mode} options={[['toggle', 'Press on, press off'], ['hold', 'Hold to talk']]} onChange={(v) => save({ listen_mode: v })} /></Field>
-        <Shortcut which="open" label="Show or hide the bar" hint="Ready for typing." value={shortcut} active={active?.open} onChange={(v) => save({ shortcut: v })} />
+        <Field label="How it works"><Choice label="How it works" value={listen_mode} options={[['toggle', 'Press on, press off'], ['hold', 'Hold to talk']]} onChange={(v) => save({ listen_mode: v })} /></Field>
+        <Shortcut which="open" label="Show or hide Skyfall" hint="Shows the orb, or hides it." value={shortcut} active={active?.open} onChange={(v) => save({ shortcut: v })} />
         <Shortcut which="stop" label="Emergency stop" hint="Stops everything at once, even if Skyfall is stuck. Remember this one." value={stop_shortcut} active={active?.stop} onChange={(v) => save({ stop_shortcut: v })} />
       </section>
     </>
