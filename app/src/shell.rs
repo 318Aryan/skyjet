@@ -28,7 +28,7 @@ pub fn build(app: &AppHandle) -> Result<()> {
     let menu = Menu::with_items(app, &[
         &MenuItem::with_id(app, "show", "Open Skyfall", true, None::<&str>)?,
         &MenuItem::with_id(app, "stop", "Stop everything", true, None::<&str>)?,
-        &MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?,
+        &MenuItem::with_id(app, "settings", "Home and settings", true, None::<&str>)?,
         &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
     ])?;
     TrayIconBuilder::with_id("skyfall").icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?).tooltip("Skyfall").menu(&menu).show_menu_on_left_click(false)
@@ -270,13 +270,18 @@ pub fn set_bar_parts(app: &AppHandle, width: u32, height: u32, parts: Vec<Rect>)
     Ok(())
 }
 
-pub fn open_settings(app: &AppHandle) -> Result<()> { page(app, "settings", "Skyfall Settings") }
+pub fn open_settings(app: &AppHandle) -> Result<()> { page(app, "settings", "Skyfall Home") }
 pub fn open_setup(app: &AppHandle) -> Result<()> { hide_bar(app); page(app, "setup", "Set up Skyfall") }
 /// Also runs when the user closes the setup window themselves.
 pub fn setup_closed(app: &AppHandle) {
-    let rt = app.state::<App>().rt.clone();
-    std::thread::spawn(move || rt.rehearse(false));
-    show_bar(app);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let rt = &app.state::<App>().rt;
+        rt.rehearse(false);
+        // The last step really listens.
+        if rt.voice.get().is_some() { rt.set_listening(false); }
+        show_bar(&app);
+    });
 }
 pub fn close_setup(app: &AppHandle) { if let Some(w) = app.get_webview_window("setup") { let _ = w.destroy(); } }
 

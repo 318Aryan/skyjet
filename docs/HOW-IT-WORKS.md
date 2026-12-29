@@ -56,7 +56,7 @@ conversation to disk. The only thing Claude can use is Skyfall's own tool server
 
 ChatGPT works the same way through OpenAI's Codex, which Skyfall also keeps running between requests with its own tools switched off.
 
-Signing in is those programs' business; Skyfall asks them who is signed in and how much allowance is left. Settings, AI providers has
+Signing in is those programs' business; Skyfall asks them who is signed in and how much allowance is left. Settings, AI has
 four choices: a Claude plan, a ChatGPT plan, an Anthropic key and an OpenAI key. Bedrock, Google Cloud and other providers are not supported.
 
 ## Camera

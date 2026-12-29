@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { closed, cut, pace, stroke, accelerator, armed, ending, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets, sides, frame, visits, resting, spring, type Body } from './logic'
+import { closed, cut, pace, stroke, accelerator, armed, ending, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets, sides, frame, visits, resting, spring, type Body, days } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null, tier: 1 } as const
@@ -129,6 +129,12 @@ test('the tick is only for confirmed results, and one step is named', () => {
   expect(end(s(1, 'done'), s(2, 'done'))).toEqual({ sure: true, text: 'Done' })
   expect(end(s(1, 'unverified'))).toEqual({ sure: false, text: 'Open Gmail, not confirmed' })
   expect(ending(undefined)).toEqual({ sure: true, text: 'Done' })
+})
+
+test('the history is grouped by day', () => {
+  const at = (d: number, h: number) => ({ at: new Date(2026, 11, d, h).getTime(), label: `${d}`, status: 'done' as const, origin: 'user' })
+  const g = days([at(29, 9), at(29, 0), at(28, 23), at(20, 1)], new Date(2026, 11, 29, 21))
+  expect(g.map(([n, l]) => [n, l.length])).toEqual([['Today', 2], ['Yesterday', 1], [expect.stringContaining('20'), 1]])
 })
 
 test('a long text to approve gets its own scrolling view', () => {

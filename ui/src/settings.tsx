@@ -1,22 +1,21 @@
 import { useEffect, useState } from 'react'
-import { call, type Diagnostics as Diag, type LogEntry, type MemoryItem, type Settings, type Which } from './ipc'
+import { call, type Diagnostics as Diag, type Settings, type Which } from './ipc'
 import { accelerator, ms, plain, target } from './logic'
 import { Providers } from './providers'
 import { Models } from './setup'
-import { Choice, Confirm, Icon, Keys, MODES, STATUS, Text, useSkyfall, type Run } from './shared'
+import { Choice, Confirm, Icon, Keys, MODES, type Run } from './shared'
 
 export type Props = { settings: Settings; save: (p: Partial<Settings>) => void; run: Run }
 
-const TABS = [['General', General, 'settings'], ['AI providers', Providers, 'ai'], ['Shortcuts', Shortcuts, 'keyboard'], ['Voice', Voice, 'mic'], ['Privacy', Privacy, 'lock'], ['Memory', Memory, 'memory'], ['Diagnostics', Diagnostics, 'pulse']] as const
-const wanted = new URLSearchParams(location.search).get('tab')
+const TABS = [['General', General], ['Voice', Voice], ['AI', Providers], ['Shortcuts', Shortcuts], ['Privacy', Privacy], ['Advanced', Diagnostics]] as const
+export const SUBS: string[] = TABS.map(([n]) => n)
 
-export function SettingsWindow() {
-  const { s, save, run, error, setError } = useSkyfall()
-  const [tab, setTab] = useState(Math.max(0, TABS.findIndex(([n]) => n === wanted)))
+export function SettingsPage({ sub, ...props }: Props & { sub?: string }) {
+  const [tab, setTab] = useState(Math.max(0, SUBS.indexOf(sub ?? '')))
   const [name, Page] = TABS[tab]!
 
   function keys(e: React.KeyboardEvent<HTMLElement>) {
-    const next = { ArrowDown: tab + 1, ArrowUp: tab - 1, Home: 0, End: TABS.length - 1 }[e.key]
+    const next = { ArrowRight: tab + 1, ArrowLeft: tab - 1, Home: 0, End: TABS.length - 1 }[e.key]
     if (next === undefined) return
     e.preventDefault()
     const i = (next + TABS.length) % TABS.length
@@ -24,18 +23,26 @@ export function SettingsWindow() {
     ;(e.currentTarget.children[i] as HTMLElement).focus()
   }
   return (
-    <div className="settings">
-      <div className="tabs" role="tablist" aria-orientation="vertical" aria-label="Settings" onKeyDown={keys}>
-        {TABS.map(([n, , icon], i) => (
-          <button key={n} id={`tab-${i}`} role="tab" aria-selected={i === tab} aria-controls="page" tabIndex={i === tab ? 0 : -1} onClick={() => setTab(i)}><Icon name={icon} />{n}</button>
-        ))}
+    <>
+      <div className="subs" role="tablist" aria-label="Settings" onKeyDown={keys}>
+        {SUBS.map((n, i) => <button key={n} id={`tab-${i}`} role="tab" aria-selected={i === tab} aria-controls="panel" tabIndex={i === tab ? 0 : -1} onClick={() => setTab(i)}>{n}</button>)}
       </div>
-      <main id="page" className="page" role="tabpanel" aria-labelledby={`tab-${tab}`} key={name}>
-        <h1>{name}</h1>
-        {error && <p className="error" role="alert"><span>{error}</span><button className="quiet" aria-label="Dismiss" onClick={() => setError('')}><Icon name="close" /></button></p>}
-        {s.settings && <Page settings={s.settings} save={save} run={run} />}
-      </main>
-    </div>
+      <div id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} key={name}><Page {...props} /></div>
+    </>
+  )
+}
+
+/** What few people need, one line until it is opened. */
+export const Fold = ({ label, hint, children }: { label: string; hint: string; children: React.ReactNode }) => (
+  <details className="item fold"><summary className="field"><span className="text"><span>{label}</span><small>{hint}</small></span><Icon name="down" /></summary><div className="inside">{children}</div></details>
+)
+
+export function Risky({ settings, save }: Pick<Props, 'settings' | 'save'>) {
+  return (
+        <Field label="Before risky steps" hint={settings.allow_all ? <span className="bad">Dangerous: Skyfall sends, buys, deletes and installs without asking.</span> : settings.countdown ? 'Goes ahead after 5 to 15 seconds unless you say no.' : 'Waits for your yes.'}
+          more={settings.allow_all ? 'If Skyfall mishears you, or a web page tricks the AI, nothing stops the step first. It also deletes for good, runs programs and, if you let it use the camera, takes pictures without asking, and the second look is off. A red dot on the orb reminds you. Blocked apps and password fields stay off limits, and the stop shortcut still works.' : settings.countdown ? 'This is for messages, closing windows, moving files and the Recycle Bin. Buying, deleting for good, installing and anything unclear still wait for your yes. Say no, press Deny or stop to prevent a step.' : undefined}>
+          <Choice label="Before risky steps" value={settings.allow_all ? 'never' : settings.countdown ? 'count' : 'ask'} options={[['ask', 'Ask me'], ['count', 'Count down'], ['never', 'Never ask']]} onChange={(v) => save({ allow_all: v === 'never', countdown: v === 'count' })} />
+        </Field>
   )
 }
 
@@ -133,23 +140,9 @@ function General({ settings, save, run }: Props) {
         <Switch label="Text box" hint="Type to Skyfall as well as talk." checked={settings.typing} onChange={(typing) => save({ typing })} />
         <Switch label="Show what I say" hint="Your words appear below the orb while you speak." checked={settings.captions} onChange={(captions) => save({ captions })} />
         <Field label="New conversation" hint="Forgets what you talked about so far."><button onClick={() => run(call('new_conversation'))}>Start new</button></Field>
-        <Field label="Setup" hint="Go through voice, AI and shortcuts again."><button onClick={() => run(call('open_setup'))}>Open</button></Field>
+        <Field label="Setup" hint="Go through the first steps again."><button onClick={() => run(call('open_setup'))}>Open</button></Field>
       </section>
-      <Instructions value={settings.instructions} onCommit={(instructions) => save({ instructions })} />
     </>
-  )
-}
-
-/** Saved when the field is left, because every change starts the AI anew. */
-function Instructions({ value, onCommit }: { value: string; onCommit: (v: string) => void }) {
-  const [draft, setDraft] = useState(value)
-  useEffect(() => setDraft(value), [value])
-  return (
-    <section>
-      <h2 id="own">Custom instructions</h2>
-      <p className="hint" id="own-hint">Your AI gets these with every task.</p>
-      <textarea aria-labelledby="own" aria-describedby="own-hint" rows={4} maxLength={2000} placeholder="Write emails in a casual tone" value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (draft.trim() !== value) onCommit(draft.trim()) }} />
-    </section>
   )
 }
 
@@ -189,10 +182,8 @@ function Voice({ settings, save, run }: Props) {
         <Microphone settings={settings} save={save} run={run} />
         <Slider label="Interruption sensitivity" min={0} max={1} low="Harder" high="Easier" value={v.sensitivity} onCommit={(sensitivity) => voice({ sensitivity })} />
         <Switch label="Second recognition pass" hint="Checks unclear speech with a larger model." more="Uses about 700 MB more memory until five minutes after it was last needed." checked={v.secondary_enabled} onChange={(secondary_enabled) => voice({ secondary_enabled })} />
-      </section>
-      <CloudListening settings={settings} save={save} run={run} />
-      <section>
-        <h2>Voice profile</h2>
+        <CloudListening settings={settings} save={save} run={run} />
+        <Fold label="Voice profile" hint={enrolled ? (v.verify_speaker ? 'Only your voice is accepted.' : 'Saved on this PC.') : 'Lets Skyfall ignore other people.'}>
         {enrolled ? (
           <Field label="Voice profile saved" hint="Stored on this PC."><Confirm label="Delete profile" ask="Delete your voice profile?" action="Delete" onConfirm={async () => {
             if (await run(call('delete_voice'))) { if (v.verify_speaker) voice({ verify_speaker: false }); reload() }
@@ -206,6 +197,7 @@ function Voice({ settings, save, run }: Props) {
           </div>
         )}
         <Switch label="Only accept my voice" hint="Ignores other voices, except for “stop”." more="With this on you can also approve steps by voice. It is strict, and may sometimes not know you either." checked={v.verify_speaker && !!enrolled} disabled={!enrolled} onChange={(verify_speaker) => voice({ verify_speaker })} />
+        </Fold>
       </section>
     </>
   )
@@ -224,9 +216,8 @@ function CloudListening({ settings, save, run }: Props) {
   }
   const on = settings.cloud_listening && !!st?.key
   return (
-    <section>
-      <h2>Listening with Google Gemini</h2>
-      <p className="hint">Best for Hindi and Hinglish. While this is on, <strong>your voice is sent to Google</strong> whenever Skyfall hears speech, with your own key.</p>
+    <Fold label="Listen with Google Gemini" hint={on ? 'On. Your voice is sent to Google.' : 'Off. Best for Hindi and Hinglish.'}>
+      <p className="hint">While this is on, <strong>your voice is sent to Google</strong> whenever Skyfall hears speech, with your own key.</p>
       <More title="Cost and privacy">With a free key it costs nothing, but Google may use what it hears to improve its products. With a paid key it does not, and it costs about 0.4 cents per spoken command, and up to a few dollars for an hour of people talking non-stop nearby. That is Google’s own information from December 2026. Gemini does quick things at once; bigger tasks still go to your chosen AI.</More>
       {!st ? <p className="hint">Checking</p> : !st.key ? (
         <form className="row gap" onSubmit={submit}>
@@ -247,7 +238,7 @@ function CloudListening({ settings, save, run }: Props) {
           <Confirm label="Remove key" ask="Remove the saved key?" action="Remove" onConfirm={() => { save({ cloud_listening: false }); run(call('disconnect', { provider: 'listening' })).then(reload) }} />
         </>
       )}
-    </section>
+    </Fold>
   )
 }
 
@@ -256,116 +247,26 @@ function Apps({ label, hint, apps, onChange }: { label: string; hint: string; ap
   // The backend matches lower-case executable names without the extension.
   const clean = name.trim().toLowerCase().replace(/\.exe$/, '')
   return (
-    <section>
-      <h2>{label}</h2>
-      <p className="hint">{hint}</p>
+    <Fold label={label} hint={`${hint} ${apps.length === 1 ? '1 app' : `${apps.length} apps`}`}>
       <ul className="chips">{apps.map((a) => <li key={a}>{a}<button className="quiet" aria-label={`Remove ${a}`} onClick={() => onChange(apps.filter((x) => x !== a))}><Icon name="close" /></button></li>)}</ul>
       <form className="row" onSubmit={(e) => { e.preventDefault(); if (clean && !apps.includes(clean)) onChange([...apps, clean]); setName('') }}>
         <input type="text" aria-label={`Add to ${label.toLowerCase()}`} size={26} placeholder="App name, such as outlook" spellCheck={false} value={name} onChange={(e) => setName(e.target.value)} />
         <button disabled={!clean}>Add</button>
       </form>
-    </section>
+    </Fold>
   )
 }
 
-function Privacy({ settings, save, run }: Props) {
-  const [log, reload] = useLoad<LogEntry[]>(run, () => call('actions_log', { limit: 200 }))
-  const [wiped, setWiped] = useState(false)
+function Privacy({ settings, save }: Props) {
   return (
     <>
       <section>
-        <Field label="Before risky steps" hint={settings.allow_all ? <span className="bad">Dangerous: Skyfall sends, buys, deletes and installs without asking.</span> : settings.countdown ? 'Goes ahead after 5 to 15 seconds unless you say no.' : 'Waits for your yes.'}
-          more={settings.allow_all ? 'If Skyfall mishears you, or a web page tricks the AI, nothing stops the step first. It also deletes for good, runs programs and, if you let it use the camera, takes pictures without asking, and the second look is off. A red dot on the orb reminds you. Blocked apps and password fields stay off limits, and the stop shortcut still works.' : settings.countdown ? 'This is for messages, closing windows, moving files and the Recycle Bin. Buying, deleting for good, installing and anything unclear still wait for your yes. Say no, press Deny or stop to prevent a step.' : undefined}>
-          <Choice label="Before risky steps" value={settings.allow_all ? 'never' : settings.countdown ? 'count' : 'ask'} options={[['ask', 'Ask me'], ['count', 'Count down'], ['never', 'Never ask']]} onChange={(v) => save({ allow_all: v === 'never', countdown: v === 'count' })} />
-        </Field>
+        <Risky settings={settings} save={save} />
         <Switch label="Second look" hint="A small AI checks that a risky step fits what you said." more="Used before the AI opens an address you did not name, puts words that are not yours into a web page, copies files or records the screen. If the step does not fit, Skyfall asks you. Such steps wait about a second. It uses the same provider and counts towards the same plan or key." checked={settings.second_look} onChange={(second_look) => save({ second_look })} />
         <Switch label="Screen capture" hint="Lets the AI see the screen when a task needs it." more="When off, Skyfall works from window and control names only." checked={settings.screen_capture} onChange={(screen_capture) => save({ screen_capture })} />
         <Switch label="Camera" hint="Takes one picture when you ask about something you hold up." more="Skyfall counts down first, and asks you in every task. The picture goes to the AI provider you selected (Anthropic or OpenAI). Skyfall saves nothing." checked={settings.camera} onChange={(camera) => save({ camera })} />
-      </section>
-      <Apps label="Private apps" hint="Blacked out of every screenshot." apps={settings.private_apps} onChange={(private_apps) => save({ private_apps })} />
-      <Apps label="Blocked apps" hint="Skyfall never acts in these." apps={settings.blocked_apps} onChange={(blocked_apps) => save({ blocked_apps })} />
-      <section>
-        <h2>Action log</h2>
-        {log?.length ? (
-          <>
-            <div className="scroll" tabIndex={0} role="region" aria-label="Action log">
-              <table>
-                <thead><tr><th>Time</th><th>Action</th><th>Result</th><th>Asked by</th></tr></thead>
-                <tbody>{log.map((l, i) => <tr key={i}><td>{new Date(l.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'medium' })}</td><td>{l.label}</td><td>{STATUS[l.status] ?? l.status}</td><td>{l.origin === 'claude' ? 'Claude' : l.origin === 'user' || l.origin === 'voice' ? 'You' : l.origin}</td></tr>)}</tbody>
-              </table>
-            </div>
-            <Confirm label="Clear log" ask="Clear the whole action log?" action="Clear" onConfirm={() => run(call('clear_log')).then(reload)} />
-          </>
-        ) : <p className="hint">{log ? 'No actions yet.' : 'Loading'}</p>}
-      </section>
-      <section>
-        <Field label="Wipe memory" hint="Deletes everything Skyfall remembers, your past requests and the action log.">
-          {wiped ? <span role="status">Memory wiped</span> : <Confirm label="Wipe memory" ask="Delete all of it? This cannot be undone." action="Wipe" onConfirm={() => run(call('memory_wipe')).then(setWiped)} />}
-        </Field>
-      </section>
-    </>
-  )
-}
-
-const KINDS: [string, string, string, string][] = [
-  ['alias', 'Aliases', 'When I say', 'I mean'],
-  ['website', 'Websites', 'Name', 'Address'],
-  ['vocabulary', 'Vocabulary', 'Word', 'Sounds like'],
-  ['correction', 'Corrections', 'Heard', 'Should be'],
-  ['preference', 'Preferences', 'Name', 'Value'],
-  ['workflow', 'Workflows', 'Name', ''],
-  ['rule', 'Rules', 'When I say', 'Do this'],
-]
-
-function Memory({ run }: Props) {
-  const [kind, setKind] = useState('alias')
-  const [items, reload] = useLoad<MemoryItem[]>(run, () => call('memory_list', { kind }), kind)
-  const [key, setKey] = useState('')
-  const [value, setValue] = useState('')
-  const [, title, keyName, valueName] = KINDS.find(([k]) => k === kind)!
-  const workflow = kind === 'workflow'
-
-  async function edit(old: MemoryItem, next: Partial<MemoryItem>) {
-    await run((async () => {
-      const id = await call('memory_put', { kind, key: next.key ?? old.key, value: next.value ?? old.value })
-      if (id !== old.id) await call('memory_delete', { id: old.id })
-    })())
-    reload()
-  }
-  return (
-    <>
-      <Field label="Show"><Choice label="Kind of memory" value={kind} options={KINDS.map(([k, n]) => [k, n])} onChange={(k) => { setKind(k); setKey(''); setValue('') }} /></Field>
-      <section>
-        {items?.length ? (
-          <table className="memory" aria-label={title}>
-            <thead><tr><th>{keyName}</th>{!workflow && <th>{valueName}</th>}<th><span className="sr">Actions</span></th></tr></thead>
-            <tbody>{items.map((m) => (
-              <tr key={m.id}>
-                {workflow ? <td>{m.key}</td> : <>
-                  <td><Text aria-label={`${keyName}, ${m.key}`} value={m.key} onCommit={(k) => edit(m, { key: k })} /></td>
-                  <td><Text aria-label={`${valueName}, ${m.key}`} value={m.value} onCommit={(v) => edit(m, { value: v })} /></td>
-                </>}
-                <td><div className="row">
-                  {workflow && <button onClick={() => run(call('run_workflow', { name: m.key }))}>Run</button>}
-                  <Confirm label={`Delete ${m.key}`} ask="Delete?" action="Delete" onConfirm={() => run(call('memory_delete', { id: m.id })).then(reload)}><Icon name="remove" /></Confirm>
-                </div></td>
-              </tr>
-            ))}</tbody>
-          </table>
-        ) : <p className="hint">{!items ? 'Loading' : workflow ? 'No workflows yet.' : 'Nothing saved yet. Add the first one below.'}</p>}
-        {workflow && (
-          <form className="row add" onSubmit={async (e) => { e.preventDefault(); if (await run(call('save_workflow', { name: key.trim() }))) { setKey(''); reload() } }}>
-            <input type="text" aria-label="Name for the last task" placeholder="Name for the last task" value={key} onChange={(e) => setKey(e.target.value)} />
-            <button disabled={!key.trim()}>Save its steps</button>
-          </form>
-        )}
-        {!workflow && (
-          <form className="row add" onSubmit={async (e) => { e.preventDefault(); if (await run(call('memory_put', { kind, key: key.trim(), value: value.trim() }))) { setKey(''); setValue(''); reload() } }}>
-            <input type="text" aria-label={keyName} placeholder={keyName} value={key} onChange={(e) => setKey(e.target.value)} />
-            <input type="text" aria-label={valueName} placeholder={valueName} value={value} onChange={(e) => setValue(e.target.value)} />
-            <button disabled={!key.trim() || !value.trim()}>Add</button>
-          </form>
-        )}
+        <Apps label="Private apps" hint="Blacked out of every screenshot." apps={settings.private_apps} onChange={(private_apps) => save({ private_apps })} />
+        <Apps label="Blocked apps" hint="Skyfall never acts in these." apps={settings.blocked_apps} onChange={(blocked_apps) => save({ blocked_apps })} />
       </section>
     </>
   )
@@ -395,7 +296,7 @@ function Diagnostics({ settings, run }: Props) {
         <button onClick={reload}>Refresh</button>
       </section>
       <section>
-        <h2>Response times</h2>
+        <Fold label="Response times" hint="How fast Skyfall reacted since it started.">
         {d.metrics.length ? (
           <table className="metrics">
             <thead><tr><th>Measure</th><th>P50</th><th>P95</th><th>P99</th><th>Target</th><th>Samples</th></tr></thead>
@@ -407,6 +308,7 @@ function Diagnostics({ settings, run }: Props) {
             })}</tbody>
           </table>
         ) : <p className="hint">Nothing measured yet. Give Skyfall a command, then refresh.</p>}
+        </Fold>
       </section>
     </>
   )

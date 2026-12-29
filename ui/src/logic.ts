@@ -1,4 +1,4 @@
-import type { Approval, Clarify, Mark, Message, Point, Rect, Settings, Snapshot, Step, TaskState, UiEvent } from './ipc'
+import type { Approval, Clarify, LogEntry, Mark, Message, Point, Rect, Settings, Snapshot, Step, TaskState, UiEvent } from './ipc'
 
 export type State = {
   state: TaskState
@@ -198,6 +198,17 @@ export function ending(turn?: Turn) {
   const steps = turn?.items.flatMap((x) => ('steps' in x ? x.steps : [])) ?? []
   const sure = !steps.some((s) => s.status === 'unverified')
   return { sure, text: (steps.length === 1 ? steps[0]!.label : 'Done') + (sure ? '' : ', not confirmed') }
+}
+
+/** The history by day, in the order it comes. */
+export function days(log: LogEntry[], now = new Date()): [string, LogEntry[]][] {
+  const name = (at: number) => {
+    const d = new Date(at), ago = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5)
+    return ago === 0 ? 'Today' : ago === 1 ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })
+  }
+  const out: [string, LogEntry[]][] = []
+  for (const l of log) { const n = name(l.at), last = out.at(-1); last?.[0] === n ? last[1].push(l) : out.push([n, [l]]) }
+  return out
 }
 
 /** Shortcut keys as Windows users know them. */

@@ -46,7 +46,7 @@ struct Rpc { stdin: Mutex<ChildStdin>, child: Mutex<Child>, waiting: Mutex<HashM
 impl Rpc {
     /// `plan` decides the only kind of sign-in Codex may use, so a plan can never fall back to a key or the other way round.
     fn open(data: &Path, plan: bool, mcp: Option<&Launch>, on: impl Fn(&str, &Value) + Send + 'static) -> Result<Arc<Self>> {
-        let exe = find_cli().context("Codex is not installed. Open Settings, AI providers")?;
+        let exe = find_cli().context("Codex is not installed. Open Settings, AI")?;
         let home = data.join(if plan { "codex" } else { "codex-api" });
         let cwd = home.join("empty");
         std::fs::create_dir_all(&cwd)?;
@@ -141,7 +141,7 @@ impl Session {
         })?;
         let ready = (|| {
             if let Some(k) = &l.api_key { rpc.ask("account/login/start", json!({"type": "apiKey", "apiKey": k}))?; }
-            else if rpc.ask("account/read", json!({}))?["account"].is_null() { bail!("ChatGPT is not connected. Open Settings, AI providers"); }
+            else if rpc.ask("account/read", json!({}))?["account"].is_null() { bail!("ChatGPT is not connected. Open Settings, AI"); }
             let mut p = json!({"baseInstructions": l.system, "ephemeral": true, "environments": [], "sandbox": "read-only", "approvalPolicy": "never"});
             if !l.model.is_empty() { p["model"] = json!(l.model); }
             rpc.ask("thread/start", p)?["thread"]["id"].as_str().map(str::to_owned).context("Codex did not start a conversation")

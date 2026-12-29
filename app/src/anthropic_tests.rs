@@ -347,7 +347,7 @@ fn old_screenshots_go_together_with_all_thinking() {
 #[test]
 #[ignore = "uses the Anthropic key saved in Skyfall and costs money"]
 fn real_key_benchmark() {
-    let key = crate::providers::read_key("api").expect("save an Anthropic key in Settings, AI providers");
+    let key = crate::providers::read_key("api").expect("save an Anthropic key in Settings, AI");
     let form = "Fill in Ada, ada@example.com and save\n\n<context mode=\"Execute\">[{\"hwnd\":102,\"app\":\"contacts\",\"title\":\"New contact\",\"front\":true}]</context>\n<controls hwnd=\"102\">\n1 edit \"Name\"\n2 edit \"Email\"\n4 button \"Save\"\n</controls>";
     for model in ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"] {
         let (tx, rx) = std::sync::mpsc::channel();

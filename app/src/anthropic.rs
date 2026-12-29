@@ -319,7 +319,7 @@ async fn refused(res: Response) -> Cut {
 
 fn failure(kind: &str, message: &str, wait: Option<u64>) -> Cut {
     match kind {
-        "authentication_error" => Cut::Failed("the Anthropic key was not accepted. Check it in Settings, AI providers".into()),
+        "authentication_error" => Cut::Failed("the Anthropic key was not accepted. Check it in Settings, AI".into()),
         "permission_error" => Cut::Failed(format!("this Anthropic key may not do that. {message}")),
         // The runtime shows a long wait better than silence does.
         "rate_limit_error" => match wait {

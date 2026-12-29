@@ -93,7 +93,7 @@ export function Bar() {
             <button type="button" className="tool" aria-label={paused ? 'Resume' : 'Pause'} title={paused ? 'Resume' : 'Pause'} onClick={() => control(paused ? 'resume' : 'pause')}><Icon name={paused ? 'play' : 'pause'} /></button>
           </Slide>
           <Slide on={open}>
-            <button type="button" className="tool" aria-label="Settings" title="Settings" onClick={() => run(call('open_settings'))}><Icon name="settings" /></button>
+            <button type="button" className="tool" aria-label="Home and settings" title="Home and settings" onClick={() => run(call('open_settings'))}><Icon name="settings" /></button>
           </Slide>
         </div>
       </form>

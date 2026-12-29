@@ -25,17 +25,15 @@ is untested.
 
 ### What setup does
 
-| Step | What happens | Can I skip it? |
-|---|---|---|
-| AI | Connects your Claude or ChatGPT plan, or an API key. Installs the official program it needs | Yes. Everyday commands still work |
-| Voice | Downloads the speech models once: 515 MB, plus 475 MB for Hindi and Hinglish. Lets you pick and test a microphone | Yes. You can type |
-| Shortcuts | Shows the keys, warns about conflicts and lets you change them | Yes |
+1. **Voice:** downloads the speech models once (515 MB, plus 475 MB for Hindi and Hinglish) and lets you practise. Nothing you say there is carried out.
+2. **AI:** connects your Claude or ChatGPT plan or an API key, if you want one, and asks how careful Skyfall should be before risky steps.
+3. **Try it:** you say "open YouTube" and it opens.
 
-Open it again any time from **Settings, General, Open setup**.
+Open it again any time from **Settings, General, Setup**.
 
 ### Connecting an AI
 
-Open **Settings, AI providers** (setup shows the same page), connect one or more, and select the one to use. Skyfall never switches by itself.
+Open **Settings, AI** (setup offers the same), connect one or more, and select the one to use. Skyfall never switches by itself.
 
 | Choice | How you connect | Who pays for what |
 |---|---|---|
@@ -73,7 +71,7 @@ Skyfall never sees your passwords or sign-in tokens. It is an independent projec
 | See your own words | Turn on "Show what I say" there |
 | Have it point before it presses | Set "Speed" there to Careful |
 | Tell it how you like things done | "Your instructions" there. They go with every task |
-| Teach it a phrase | Say "when I say *good night*, mute the sound" and confirm, or use Settings, Memory |
+| Teach it a phrase | Say "when I say *good night*, mute the sound" and confirm, or use Memory in the Home window |
 | Find a picture or recording it made | Pictures\Skyfall and Videos\Skyfall. OneDrive uploads them if it looks after those folders |
 | Quit | Right-click the tray icon |
 
@@ -81,7 +79,8 @@ If another app already uses the talk keys, Skyfall picks free ones and tells you
 "Chrome kholo", "work out 47 times 89 in Calculator", "what is on my screen?"
 
 ![An answer, a question before a risky step, and a choice when it is not sure what you mean](docs/screens/panel.png)
-![First-launch setup](docs/screens/setup.png)
+![Home, with what is ready and what Skyfall did last](docs/screens/home.png)
+![The first of three setup steps](docs/screens/setup.png)
 
 ## What stays on your PC
 
@@ -99,8 +98,8 @@ There is no Skyfall account, server or telemetry. You can switch screenshots off
 
 | Problem | Try this |
 |---|---|
-| "Claude Code is not signed in" | Settings, AI providers, **Connect Claude**. The page updates by itself after you sign in |
-| Claude Code or Codex was installed but is not found | Open another page in Settings and come back to AI providers. If it stays that way, restart Skyfall |
+| "Claude Code is not signed in" | Settings, AI, **Connect Claude**. The page updates by itself after you sign in |
+| Claude Code or Codex was installed but is not found | Open another page in Settings and come back to AI. If it stays that way, restart Skyfall |
 | "Your plan's allowance is used up" | Wait for the reset time shown there, select another provider, or allow paid credits |
 | Voice is off | Settings, Voice shows what is missing. A stopped download continues where it left off |
 | The download fails | Your network may block `github.com`. Developers can run `scripts\get-models.ps1` elsewhere and copy the folder to `%LOCALAPPDATA%\app.skyfall.desktop\models` |

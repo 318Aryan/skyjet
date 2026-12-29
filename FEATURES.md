@@ -5,8 +5,8 @@ What works today. Anything planned or known to be weak is listed at the end, and
 
 ## Getting started
 
-- **Guided setup** connects a Claude or ChatGPT plan or an API key, downloads and verifies the voice models, tests your
-  microphone and sets your shortcuts. Every step can be skipped and reopened later.
+- **Guided setup** has three steps: practise with your microphone (it downloads and verifies the voice models first), connect a Claude or ChatGPT plan or an
+  API key and choose how careful Skyfall is, then say your first real command. It can be skipped and reopened later.
 
 ## Talking to it
 
@@ -56,7 +56,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
 ## The app
 
 - Light and dark, multiple monitors and scaling, keyboard use throughout, reduced motion, high contrast.
-- Tray icon that shows when the microphone is on. A list of what was done, and diagnostics with live response times.
+- Tray icon that shows when the microphone is on. A Home window that shows what is ready and what Skyfall did last, with pages for usage, history, memory and settings.
 
 ## Not there yet
 

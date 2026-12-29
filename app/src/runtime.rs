@@ -1538,11 +1538,11 @@ impl Runtime {
     /// With Skyfall's tools for the tasks, without any for the second look.
     fn start_ai(self: &Arc<Self>, tools: bool, on: impl Fn(Event) + Send + 'static) -> Result<Arc<dyn Agent>> {
         let s = self.settings();
-        let api_key = if agent::is_plan(&s.provider) { None } else { Some((self.hooks.api_key)(if s.provider == "direct" { "api" } else { &s.provider }).context("No AI provider is connected. Open Settings, AI providers")?) };
+        let api_key = if agent::is_plan(&s.provider) { None } else { Some((self.hooks.api_key)(if s.provider == "direct" { "api" } else { &s.provider }).context("No AI provider is connected. Open Settings, AI")?) };
         // The sign-in may have become a pay-per-use account since it was connected.
         if s.provider == "claude_code" && !s.paid_extra {
             let v = crate::claude::sign_in();
-            if v["loggedIn"] == true && !crate::claude::on_a_plan(&v) { bail!("Claude Code is signed in to an account that is billed by use, not to a plan. Connect your plan again in Settings, AI providers"); }
+            if v["loggedIn"] == true && !crate::claude::on_a_plan(&v) { bail!("Claude Code is signed in to an account that is billed by use, not to a plan. Connect your plan again in Settings, AI"); }
         }
         let openai = agent::is_openai(&s.provider);
         let launch = agent::Launch { system: if tools { agent::system_prompt(&s.instructions) } else { agent::CHECK_PROMPT.into() }, model: if openai { &s.openai_model } else if tools { &s.model } else { agent::CHECK_MODEL }, api_key, tools, pipe: &self.endpoint.pipe, token: &self.endpoint.token, data: &self.hooks.data };
@@ -1699,7 +1699,7 @@ impl Runtime {
                 let _ = self.store.add_task(&turn.request, if r.is_ok() { "completed" } else { "failed" });
                 match r {
                     Ok(()) => { self.set_state(TaskState::Executing); self.set_state(TaskState::Completed) }
-                    Err(m) if m.contains("/login") => self.fail("Claude Code is not signed in. Open Settings, AI providers, and connect it."),
+                    Err(m) if m.contains("/login") => self.fail("Claude Code is not signed in. Open Settings, AI, and connect it."),
                     Err(m) => {
                         // Read before locking: `settings` takes the same lock.
                         let provider = self.settings().provider;
@@ -2335,7 +2335,7 @@ mod tests;
 fn now() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) }
 fn spent_text(who: &str, u: &Usage) -> String {
     let wait = u.until().map(|t| (t - now()).max(0) / 60).map(|m| match m { 0..=1 => " It resets in a minute.".into(), 2..=90 => format!(" It resets in {m} minutes."), 91..=2879 => format!(" It resets in {} hours.", (m + 30) / 60), _ => format!(" It resets in {} days.", (m + 720) / 1440) }).unwrap_or_default();
-    format!("Your {who} plan's allowance is used up.{wait} Everyday commands still work. To go on now, choose another provider or allow paid credits in Settings, AI providers.")
+    format!("Your {who} plan's allowance is used up.{wait} Everyday commands still work. To go on now, choose another provider or allow paid credits in Settings, AI.")
 }
 /// Whether a provider's message is about limits or credit, to show it in Settings.
 fn limited(m: &str) -> bool { let m = m.to_lowercase(); ["limit", "quota", "credit", "429", "billing"].iter().any(|w| m.contains(w)) }

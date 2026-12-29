@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { call, type Connecting, type Page, type Provider, type ProviderStatus } from './ipc'
 import { resets } from './logic'
-import { Field, More, Switch, type Props } from './settings'
+import { Field, Fold, More, Switch, type Props } from './settings'
 import { Confirm, Icon, ModelPicker, type Run } from './shared'
 
 type Group = { name: string; maker: string; program: string; plan: Provider; key: Provider; hint: string; signOut: string; keyHint: string; terms: string; pages: { keys: Page; install: Page; terms: Page } }
@@ -25,7 +25,8 @@ const GROUPS: Group[] = [
 ]
 const busy = (c: Connecting | null) => c?.stage === 'install' || c?.stage === 'sign_in'
 
-export function Providers({ settings, save, run }: Props) {
+/** `simple`: only the choice of who to connect, the plans first. */
+export function Providers({ settings, save, run, simple }: Props & { simple?: boolean }) {
   const [now, setNow] = useState<Connecting | null>(null)
   const waiting = busy(now)
   useEffect(() => {
@@ -39,24 +40,27 @@ export function Providers({ settings, save, run }: Props) {
   const onPlan = settings.provider === 'claude_code' || settings.provider === 'chatgpt'
   return (
     <>
-      <p className="lead">For tasks with several steps. Everyday commands work without it.</p>
+      {!simple && <p className="lead">For tasks with several steps. Everyday commands work without it.</p>}
       {GROUPS.map((g) => (
         <section key={g.plan} aria-labelledby={`p-${g.plan}`}>
-          <h2 id={`p-${g.plan}`}>{g.name}</h2>
+          <h2 id={`p-${g.plan}`} className={simple ? 'sr' : undefined}>{g.name}</h2>
           <Plan g={g} settings={settings} save={save} run={run} now={now} connect={async () => { if (await run(call('connect', { provider: g.plan }))) setNow({ provider: g.plan, stage: 'sign_in', error: null }) }} />
-          <Key g={g} settings={settings} save={save} run={run} now={now} />
+          {!simple && <Key g={g} settings={settings} save={save} run={run} now={now} />}
         </section>
       ))}
-      <section>
+      {simple && <Fold label="Use an API key instead" hint="Billed by use, separately from a plan.">{GROUPS.map((g) => <Key key={g.key} g={g} settings={settings} save={save} run={run} now={now} />)}</Fold>}
+      {!simple && <section>
         <Field label="Model" hint="Smaller models answer sooner. Larger ones manage harder tasks."><ModelPicker settings={settings} save={save} /></Field>
         <Switch label="Go on with paid credits when my plan runs out" hint="When off, Skyfall stops and tells you." more="This is about credits in your Claude or ChatGPT account. Skyfall never moves from a plan to an API key by itself." checked={settings.paid_extra} disabled={!onPlan} onChange={(paid_extra) => save({ paid_extra })} />
-      </section>
+      </section>}
     </>
   )
 }
 
+export const NAMES: Record<Provider, string> = { claude_code: 'Claude plan', api: 'Anthropic API key', chatgpt: 'ChatGPT plan', openai_api: 'OpenAI API key' }
+
 /** Loads again when a sign-in ends or `nudge` changes. */
-function useStatus(run: Run, provider: Provider, now: Connecting | null) {
+export function useStatus(run: Run, provider: Provider, now: Connecting | null) {
   const [st, setSt] = useState<ProviderStatus | null>(null)
   const [checking, setChecking] = useState(true)
   const alive = useRef(true)
@@ -101,7 +105,7 @@ function Plan({ g, settings, save, run, now, connect }: RowProps & { connect: ()
       ) : st.connected ? (
         <>
           <p className="ok" role="status"><Icon name="check" />{['Connected', st.account, plan].filter(Boolean).join(', ')}</p>
-          <Usage st={st} />
+          <AiUsage st={st} />
           <div className="row gap">
             <button disabled={checking} onClick={reload}>{checking ? 'Checking' : 'Check again'}</button>
             <button onClick={connect}>Switch account</button>
@@ -139,7 +143,7 @@ function Key({ g, settings, save, run, now }: RowProps) {
         <>
           <p className="ok"><Icon name="check" />Key saved in Windows Credential Manager</p>
           {!st.installed && <p className="why"><Icon name="warning" />This also needs {g.program}. <button className="link" onClick={() => run(call('open_page', { page: g.pages.install }))}>Install it</button></p>}
-          <Usage st={st} />
+          <AiUsage st={st} />
           <Confirm label="Remove key" ask="Remove the saved key?" action="Remove" onConfirm={() => run(call('disconnect', { provider: g.key })).then(reload)} />
         </>
       ) : (
@@ -156,7 +160,7 @@ function Key({ g, settings, save, run, now }: RowProps) {
   )
 }
 
-function Usage({ st }: { st: ProviderStatus }) {
+export function AiUsage({ st }: { st: ProviderStatus }) {
   const u = st.usage
   return (
     <>

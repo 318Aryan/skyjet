@@ -216,7 +216,7 @@ function painter(canvas: HTMLCanvasElement) {
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); box.removeAttribute('data-live') })
   canvas.addEventListener('webglcontextrestored', start)
   return (u: number[]) => {
-    const size = Math.round(70 * devicePixelRatio)
+    const size = Math.round(canvas.clientWidth * devicePixelRatio)
     if (canvas.width !== size) { canvas.width = canvas.height = size; gl.viewport(0, 0, size, size) }
     gl.uniform1fv(at, [...u, 2.8 / size])
     gl.drawArrays(gl.TRIANGLES, 0, 3)
