@@ -1,4 +1,4 @@
-use crate::{asr::{self, Hypothesis, Offline, Stream, Streaming, Word, read}, audio::{self, InputDevice}, echo::{self, rms}, speaker::{self, Speaker}, turn::{canonical, is_noise, only_stop, words, Edge, Scene, Turn, VAD_HANGOVER_MS}};
+use crate::{asr::{self, Hypothesis, Offline, Stream, Streaming, Word, read}, audio::{self, InputDevice}, cloud::{self, Cloud, CloudStatus, News, Order}, echo::{self, rms}, speaker::{self, Speaker}, turn::{canonical, is_noise, only_stop, real_words, words, Edge, Scene, Turn, VAD_HANGOVER_MS}};
 use anyhow::{Context, Result, bail};
 use sherpa_onnx::{SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 use skyfall_core::{VoiceConfig, VoiceEvent};
@@ -71,6 +71,15 @@ const KEEP: Duration = Duration::from_secs(300);
 /// Past this long after the first Final its words stand: the model may still be loading, and the runtime waits 4 s.
 const LATE: Duration = Duration::from_millis(3_200);
 
+/// After the end of a turn the local words are used if the cloud has not answered by then.
+const CLOUD_WAIT: Duration = Duration::from_millis(1_200);
+/// The service gives none of its own.
+const CLOUD_CONFIDENCE: f32 = 0.95;
+/// Audio goes to the cloud in pieces of this size.
+const CLOUD_PIECE: usize = 16 * 100;
+/// Frames of quiet (a quarter second) after which the cloud is asked what is wanted. Someone who only paused is asked about again.
+const CLOUD_PAUSE: usize = 8;
+
 type Emit = Arc<dyn Fn(VoiceEvent) + Send + Sync>;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -83,6 +92,7 @@ enum Msg {
     Vocabulary(Vec<String>),
     Release,
     Configure(VoiceConfig),
+    Cloud(u64, News),
     Enroll(f32, mpsc::Sender<Result<Vec<f32>>>),
     StopEnroll,
     Quit,
@@ -109,7 +119,7 @@ struct Shared {
     utterance: AtomicU64,
 }
 
-pub struct VoiceEngine { shared: Arc<Shared>, pipeline: mpsc::Sender<Msg>, captures: Vec<JoinHandle<()>>, worker: Option<JoinHandle<()>> }
+pub struct VoiceEngine { shared: Arc<Shared>, cloud: Cloud, pipeline: mpsc::Sender<Msg>, captures: Vec<JoinHandle<()>>, worker: Option<JoinHandle<()>> }
 
 impl VoiceEngine {
     /// Returns at once; `Ready` follows when the models are loaded. The microphone stays closed until `set_listening(true)`.
@@ -122,19 +132,21 @@ impl VoiceEngine {
         let emit: Emit = Arc::new(on_event);
         let shared = Arc::new(Shared { config: RwLock::new(cfg), profile: RwLock::new(speaker::load_profile()), listening: false.into(), quit: false.into(), device: 0.into(), hint: Mutex::default(), utterance: 0.into() });
         let (pipeline, inbox) = mpsc::channel();
+        let (answers, em) = (pipeline.clone(), emit.clone());
+        let cloud = Cloud::start(move |u, news| { let _ = answers.send(Msg::Cloud(u, news)); }, move |message| em(VoiceEvent::Error { message }))?;
         let mut captures = Vec::new();
         for source in [Source::Microphone, Source::Speakers] {
             let (shared, emit, tx) = (shared.clone(), emit.clone(), pipeline.clone());
             captures.push(thread::Builder::new().name("voice-capture".into()).spawn(move || supervise(source, &shared, &emit, &tx))?);
         }
-        let sh = shared.clone();
+        let (sh, cl) = (shared.clone(), cloud.clone());
         let worker = thread::Builder::new().name("voice-pipeline".into()).spawn(move || {
-            match Pipeline::new(sh, emit.clone()) {
+            match Pipeline::new(sh, emit.clone(), cl) {
                 Ok(mut p) => { emit(VoiceEvent::Ready); p.run(&inbox) }
                 Err(e) => emit(VoiceEvent::Error { message: format!("voice could not start: {e:#}") }),
             }
         })?;
-        Ok(Self { shared, pipeline, captures, worker: Some(worker) })
+        Ok(Self { shared, cloud, pipeline, captures, worker: Some(worker) })
     }
 
     fn send(&self, m: Msg) { let _ = self.pipeline.send(m); }
@@ -152,6 +164,14 @@ impl VoiceEngine {
     /// Push-to-talk was released: finish the current utterance now.
     pub fn end_utterance(&self) { self.send(Msg::Release) }
     pub fn configure(&self, cfg: VoiceConfig) { self.send(Msg::Configure(cfg)) }
+    /// With a key Gemini Live hears each utterance too: a `Request` says what it wants, and its words become the Final if they
+    /// come in time. `None`: only this PC.
+    pub fn set_cloud(&self, key: Option<String>) { self.set_cloud_at(key, cloud::URL) }
+    #[doc(hidden)]
+    pub fn set_cloud_at(&self, key: Option<String>, url: &str) { self.cloud.send(Order::Key(key, url.into())) }
+    /// Forbids sending for now, also for an utterance that is already on its way.
+    pub fn allow_cloud(&self, allowed: bool) { self.cloud.allow(allowed) }
+    pub fn cloud_status(&self) -> CloudStatus { self.cloud.status() }
     pub fn input_devices(&self) -> Result<Vec<InputDevice>> { audio::input_devices() }
 
     /// Learns the user's voice from `seconds` of speech and stores only its embedding. Blocks until enough was heard.
@@ -249,8 +269,15 @@ impl Fixed {
 
 struct Enrolling { need: usize, voice: Vec<f32>, reply: mpsc::Sender<Result<Vec<f32>>> }
 
+/// A turn that is over, without its words yet.
+struct Waiting { utterance: u64, until: Instant, voice_end: Instant, first: Option<Hypothesis>, heard: Vec<f32>, slight: bool, guarded: bool, interrupted: bool }
+
 struct Pipeline {
-    shared: Arc<Shared>, emit: Emit, second: mpsc::Sender<Second>,
+    shared: Arc<Shared>, emit: Emit, cloud: Cloud,
+    /// Samples of `heard` that went to the cloud, and whether it may have them (the voice was checked).
+    clouded: usize, ours: bool,
+    /// It was asked about all of them, it owes the answer, and its words so far.
+    asked: bool, owed: bool, words: Option<String>, /** It said that something is wanted. */ wanted: bool, waiting: Option<Waiting>, second: mpsc::Sender<Second>,
     vad: VoiceActivityDetector, model: Offline,
     /// Loaded when a voice has to be checked or learned, which most people never ask for.
     speaker: OnceLock<Speaker>,
@@ -285,14 +312,14 @@ fn load(dir: &Path) -> Result<(VoiceActivityDetector, Offline)> {
 fn second_model(cfg: &VoiceConfig) -> Second { Second::Model(cfg.secondary_enabled.then(|| Path::new(&cfg.model_dir).join("hinglish"))) }
 
 impl Pipeline {
-    fn new(shared: Arc<Shared>, emit: Emit) -> Result<Self> {
+    fn new(shared: Arc<Shared>, emit: Emit, cloud: Cloud) -> Result<Self> {
         let cfg = shared.config.read().unwrap().clone();
         let (vad, model) = load(Path::new(&cfg.model_dir))?;
         let (second, jobs) = mpsc::channel();
         let (sh, em) = (shared.clone(), emit.clone());
         thread::Builder::new().name("voice-second".into()).spawn(move || second_opinion(&sh, &em, &jobs))?;
         let _ = second.send(second_model(&cfg));
-        let me = Self { shared, emit, second, vad, model, speaker: OnceLock::new(), hotwords: String::new(), vocabulary: vec![], busy: false, pending: vec![], clock: 0, floor: 0.002, loud: 0.0,
+        let me = Self { shared, emit, cloud, clouded: 0, ours: false, asked: false, owed: false, words: None, wanted: false, waiting: None, second, vad, model, speaker: OnceLock::new(), hotwords: String::new(), vocabulary: vec![], busy: false, pending: vec![], clock: 0, floor: 0.002, loud: 0.0,
             recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, confirmed: false, next_look: 0, doubt: false, unsure: 0, sent: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, enrolling: None };
         // Needed at once: a broken file should show now, not as commands that nobody accepts.
         if cfg.verify_speaker && me.shared.profile.read().unwrap().is_some() { let _ = me.speaker.set(Speaker::load(&Path::new(&cfg.model_dir).join("speaker.onnx"))?); }
@@ -301,8 +328,16 @@ impl Pipeline {
 
     fn run(&mut self, inbox: &mpsc::Receiver<Msg>) {
         let mut listening = false;
-        while let Ok(m) = inbox.recv() {
+        loop {
+            let m = match &self.waiting {
+                None => inbox.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+                Some(w) => inbox.recv_timeout(w.until.saturating_duration_since(Instant::now())),
+            };
+            // Audio keeps coming, so the time is checked here too.
+            if self.waiting.as_ref().is_some_and(|w| Instant::now() >= w.until) && !matches!(m, Ok(Msg::Cloud(..))) { self.settle() }
+            let m = match m { Ok(m) => m, Err(mpsc::RecvTimeoutError::Timeout) => continue, Err(_) => return };
             match m {
+                Msg::Cloud(u, news) => self.news(u, news),
                 Msg::Audio(Source::Speakers, pcm, at) => self.speakers(&pcm, at),
                 // Leftovers from before the microphone was switched off are not listened to.
                 Msg::Audio(Source::Microphone, ..) if !listening => {}
@@ -388,10 +423,13 @@ impl Pipeline {
         let edge = self.turn.frame(self.clock, voice);
         match edge {
             Some(Edge::Start) => {
+                self.settle();
                 let u = self.shared.utterance.fetch_add(1, SeqCst) + 1;
                 (self.emit)(VoiceEvent::SpeechStart { utterance: u });
                 self.heard = self.recent.iter().copied().collect();
                 self.playback = echo::follows(&self.mic, &self.speakers) > PLAYBACK;
+                (self.clouded, self.ours) = (0, !self.checks_voice());
+                (self.asked, self.owed, self.words, self.wanted) = (false, false, None, false);
                 self.mic.drain(..self.mic.len().saturating_sub(PRE_ROLL / FRAME));
                 (self.fixed, self.reading) = (Fixed::default(), vec![]);
                 (self.seen, self.good) = (None, None);
@@ -422,7 +460,76 @@ impl Pipeline {
             let _ = self.second.send(Second::Hear { utterance: self.shared.utterance.load(SeqCst), pcm: self.heard[self.sent..].to_vec() });
             self.sent = self.heard.len();
         }
+        if self.turn.active() {
+            // Going on after a pause: the silence between is left out.
+            if self.asked && voice && self.hush == 0 { self.asked = false; self.clouded = self.clouded.max(self.heard.len().saturating_sub(PRE_ROLL)) }
+            if !self.asked { self.share(CLOUD_PIECE); if self.hush >= CLOUD_PAUSE { self.ask_cloud() } }
+        }
         self.voice = voice;
+    }
+
+    /// Sends what is new once this is a voice near the microphone, not the speakers and not a stranger.
+    fn share(&mut self, least: usize) {
+        if !self.cloud.usable() { return }
+        let u = self.shared.utterance.load(SeqCst);
+        // Known once, true for the whole utterance: MAX means never. A voice that is not checked yet can still turn out to be ours.
+        if self.playback || !self.ours && self.clouded > 0 { self.cloud.send(Order::Drop(u)); self.clouded = usize::MAX }
+        if !self.ours { return }
+        if self.peak >= WORTH_LOADING && self.heard.len() >= self.clouded.saturating_add(least) {
+            self.cloud.send(Order::Audio(u, self.heard[self.clouded..].to_vec()));
+            self.clouded = self.heard.len();
+        }
+    }
+
+    fn ask_cloud(&mut self) {
+        self.share(1);
+        if self.asked || !(1..usize::MAX).contains(&self.clouded) { return }
+        (self.asked, self.owed) = (true, true);
+        self.cloud.send(Order::Ask(self.shared.utterance.load(SeqCst)));
+    }
+
+    fn news(&mut self, u: u64, news: News) {
+        // Too late, or taken back because the sound was not the user.
+        if u != self.shared.utterance.load(SeqCst) || !self.turn.active() && self.waiting.is_none() || self.clouded == usize::MAX { return }
+        match news {
+            News::Heard(w) => return self.words = Some(w),
+            News::Lost => self.words = None,
+            News::Wants(actions, ask) => {
+                let (nothing, spoken) = (actions.is_empty() && ask.is_none(), Instant::now());
+                let (since, new) = match &mut self.waiting {
+                    Some(w) => (ms(w.voice_end.elapsed()), w.guarded && !nothing && !std::mem::replace(&mut w.interrupted, true)),
+                    None => ((self.clock - self.turn.last_voice() + VAD_HANGOVER_MS) as f32, self.busy && !nothing && self.turn.interrupt()),
+                };
+                if new { self.interrupt(spoken) }
+                (self.emit)(VoiceEvent::Request { utterance: u, actions, ask, heard: self.words.clone().unwrap_or_default(), since_speech_end_ms: since });
+                self.wanted |= !nothing;
+            }
+        }
+        self.owed = false;
+        if self.waiting.is_some() { self.settle() }
+    }
+
+    /// The cloud answered, or it is not waited for any longer.
+    fn settle(&mut self) {
+        let Some(w) = self.waiting.take() else { return };
+        let u = w.utterance;
+        // Where the local model heard nothing it may have been a cough, and "yes" could approve something.
+        let text = self.words.take().map(canonical).filter(|t| !real_words(t).is_empty() && (w.first.is_some() || self.wanted || only_stop(t)));
+        match (text, w.first) {
+            (Some(text), first) => (self.emit)(VoiceEvent::Final { utterance: u, text, confidence: CLOUD_CONFIDENCE, alternatives: first.into_iter().map(|h| h.text).collect(), since_speech_end_ms: ms(w.voice_end.elapsed()), secondary: false }),
+            (None, Some(h)) => self.finished(u, h, &w.heard, w.slight, w.voice_end),
+            (None, None) if !w.slight && !w.guarded && self.shared.config.read().unwrap().secondary_enabled => self.ask(u, None, &w.heard, false, w.voice_end),
+            (None, None) => (self.emit)(VoiceEvent::Rejected { utterance: u, reason: "no words".into() }),
+        }
+    }
+    /// The local words count; when they are doubtful the second model is asked.
+    fn finished(&self, utterance: u64, h: Hypothesis, heard: &[f32], slight: bool, voice_end: Instant) {
+        let uncertain = self.shared.config.read().unwrap().secondary_enabled && h.confidence < UNCERTAIN;
+        (self.emit)(VoiceEvent::Final { utterance, text: h.text.clone(), confidence: h.confidence, alternatives: vec![], since_speech_end_ms: ms(voice_end.elapsed()), secondary: false });
+        if uncertain { self.ask(utterance, Some(h), heard, slight, voice_end) }
+    }
+    fn ask(&self, utterance: u64, first: Option<Hypothesis>, heard: &[f32], slight: bool, voice_end: Instant) {
+        let _ = self.second.send(Second::Decode { utterance, pcm: heard[self.sent.min(heard.len())..].to_vec(), slight, first, voice_end, asked: Instant::now() });
     }
 
     /// Decodes what was said so far and reports new words. `over`: the voice seems to have stopped, so this may become the Final. The next look waits longer than this one took, so
@@ -459,6 +566,7 @@ impl Pipeline {
     fn tell(&mut self, text: String, paused: bool, at: Instant) {
         let (guarded, playback) = self.scene();
         let owner = self.is_owner();
+        self.ours = owner;
         let sensitivity = self.shared.config.read().unwrap().sensitivity;
         if self.turn.partial(&text, &Scene { guarded, playback, owner, sensitivity }) { self.interrupt(at) }
         // While guarded, only a proven interruption is the user talking; anything else could be a video or someone else. The runtime
@@ -503,6 +611,7 @@ impl Pipeline {
         self.speaker.get()?.embed(pcm)
     }
 
+    fn checks_voice(&self) -> bool { self.shared.config.read().unwrap().verify_speaker && self.shared.profile.read().unwrap().is_some() }
     fn is_owner(&self) -> bool {
         if !self.shared.config.read().unwrap().verify_speaker { return true }
         let profile = self.shared.profile.read().unwrap().clone();
@@ -525,26 +634,30 @@ impl Pipeline {
         let sensitivity = self.shared.config.read().unwrap().sensitivity;
         let sure = !is_noise(&h.text, h.confidence);
         let latency_ms = (self.clock - self.turn.started() + VAD_ONSET_MS) as f32 + ms(at.elapsed());
+        let interrupted = self.turn.interrupted();
         let verdict = self.turn.end(if sure { &h.text } else { "" }, &Scene { guarded, playback, owner, sensitivity });
+        self.ours = owner;
+        self.playback |= playback;
+        if !self.asked { self.ask_cloud() }
+        if matches!(verdict, Err("playback" | "other speaker")) && self.clouded > 0 { self.cloud.send(Order::Drop(utterance)); self.clouded = usize::MAX }
+        // Stopping never waits.
+        let clouded = self.asked && self.clouded < usize::MAX && self.cloud.usable() && !only_stop(&h.text);
         let heard = std::mem::take(&mut self.heard);
         let voice_end = at - Duration::from_millis(since as u64);
+        let slight = self.voiced < HINDI || self.peak < WORTH_LOADING;
+        if let Ok(true) = verdict { (self.emit)(VoiceEvent::Interruption { utterance, latency_ms }) }
+        if clouded {
+            self.waiting = Some(Waiting { utterance, until: Instant::now() + CLOUD_WAIT, voice_end, first: verdict.is_ok().then_some(h), heard, slight, guarded, interrupted: interrupted || verdict == Ok(true) });
+            if !self.owed { self.settle() }
+            return;
+        }
         let second = self.shared.config.read().unwrap().secondary_enabled;
-        let ask = |first| { let _ = self.second.send(Second::Decode { utterance, pcm: heard[self.sent..].to_vec(), slight: self.voiced < HINDI || self.peak < WORTH_LOADING, first, voice_end, asked: Instant::now() }); };
         let reason = match verdict {
             // Parakeet often stays silent on Hindi, so real talking without words goes to the model that knows it.
-            Err(_) if (!sure || h.text.is_empty()) && second && owner && !guarded && !playback && self.voiced >= HINDI => {
-                ask(None);
-                return;
-            }
+            Err(_) if (!sure || h.text.is_empty()) && second && owner && !guarded && !playback && self.voiced >= HINDI => return self.ask(utterance, None, &heard, slight, voice_end),
             Err(_) if !sure && !h.text.is_empty() => "unclear sound",
             Err(r) => r,
-            Ok(late) => {
-                if late { (self.emit)(VoiceEvent::Interruption { utterance, latency_ms }) }
-                let uncertain = second && h.confidence < UNCERTAIN;
-                (self.emit)(VoiceEvent::Final { utterance, text: h.text.clone(), confidence: h.confidence, alternatives: vec![], since_speech_end_ms: since + ms(at.elapsed()), secondary: false });
-                if uncertain { ask(Some(h)) }
-                return;
-            }
+            Ok(_) => return self.finished(utterance, h, &heard, slight, voice_end),
         };
         (self.emit)(VoiceEvent::Rejected { utterance, reason: reason.into() });
     }
@@ -560,6 +673,7 @@ impl Pipeline {
 
     fn drop_turn(&mut self, reason: &str) {
         if self.turn.active() { (self.emit)(VoiceEvent::Rejected { utterance: self.shared.utterance.load(SeqCst), reason: reason.into() }) }
+        if self.turn.active() && self.clouded > 0 { self.cloud.send(Order::Drop(self.shared.utterance.load(SeqCst))) }
         self.turn.reset();
         self.heard.clear();
     }

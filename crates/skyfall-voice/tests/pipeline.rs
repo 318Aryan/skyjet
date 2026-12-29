@@ -1,7 +1,7 @@
 //! The whole engine on WAV audio. Needs the models from scripts/get-models.ps1; the microphone stays closed.
 use skyfall_core::{VoiceConfig, VoiceEvent as E};
 use skyfall_voice::{VoiceEngine, asr::read_wav};
-use std::{path::Path, sync::mpsc::{Receiver, channel}, time::Duration};
+use std::{path::Path, sync::{Arc, atomic::{AtomicUsize, Ordering::SeqCst}, mpsc::{Receiver, channel}}, time::Duration};
 
 fn root() -> &'static Path { Path::new(env!("CARGO_MANIFEST_DIR")) }
 
@@ -93,6 +93,68 @@ fn a_released_key_keeps_the_last_word_and_reports_once() {
     }
 }
 fn split(s: &str) -> Vec<String> { s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect() }
+
+/// Stands in for Gemini: every turn comes back as `words` and a call to open Chrome after `delay`. Returns its address and how
+/// many turns it was asked for.
+fn pretend_cloud(words: &'static str, delay: Duration) -> (String, Arc<AtomicUsize>) {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let (url, turns) = (format!("ws://{}/", l.local_addr().unwrap()), Arc::new(AtomicUsize::new(0)));
+    let n = turns.clone();
+    std::thread::spawn(move || for s in l.incoming() {
+        let mut ws = tungstenite::accept(s.unwrap()).unwrap();
+        while let Ok(m) = ws.read() {
+            let Ok(m) = m.into_text() else { continue };
+            if m.contains(r#""setup""#) { let _ = ws.send(r#"{"setupComplete":{}}"#.into()); }
+            if !m.contains("activityEnd") { continue }
+            n.fetch_add(1, SeqCst);
+            std::thread::sleep(delay);
+            let _ = ws.send(format!(r#"{{"serverContent":{{"inputTranscription":{{"text":"{words}"}}}}}}"#).into());
+            let _ = ws.send(r#"{"toolCall":{"functionCalls":[{"id":"a","name":"act","args":{"actions":[{"action":"open_app","target":"Chrome"}]}}]}}"#.into());
+        }
+    });
+    (url, turns)
+}
+
+#[test]
+fn the_cloud_replaces_the_words_but_nobody_waits_long_for_it() {
+    let Some((v, rx)) = engine() else { return };
+    let x = read_wav(&root().join("tests/data/arctic_aup_a0035.wav")).unwrap();
+    let quiet = vec![0.0; 24_000];
+    let hear = |speakers| { v.feed(&x, speakers, true); v.feed(&quiet, None, true); let e = outcome(&rx); let after = match e.last() { Some(E::Final { since_speech_end_ms, .. }) => *since_speech_end_ms, _ => 0.0 }; (e, after) };
+    let text = |e: &[E]| match e.last() { Some(E::Final { text, .. }) => text.clone(), other => panic!("{other:?}") };
+    let (e, _) = hear(None);
+    let local = text(&e);
+
+    let (url, turns) = pretend_cloud("क्रोम खोलो", Duration::from_millis(100));
+    v.set_cloud_at(Some("sk-test".into()), &url);
+    let (e, _) = hear(None);
+    assert!(text(&e).starts_with("क्रोम खोलो"), "{e:?}");
+    assert!(matches!(e.last(), Some(E::Final { alternatives, .. }) if alternatives[0] == local), "{e:?}");
+    assert!(e.iter().any(|e| matches!(e, E::Partial { .. })), "the local model goes on");
+    let wanted: Vec<_> = e.iter().filter_map(|e| match e { E::Request { actions, ask, heard, .. } => Some((actions[0].action.as_str(), actions[0].target.as_str(), ask, heard.as_str())), _ => None }).collect();
+    assert!(!wanted.is_empty() && wanted.iter().all(|w| (w.0, w.1, w.2) == ("open_app", "Chrome", &None)), "{e:?}");
+    let asked = turns.load(SeqCst);
+    let sent = v.cloud_status().seconds_sent;
+    assert!(sent > 1.0 && sent < x.len() as f64 / 16e3 + 1.5, "{sent}");
+
+    v.allow_cloud(false);
+    assert_eq!(text(&hear(None).0), local);
+    v.allow_cloud(true);
+    assert_eq!((turns.load(SeqCst), v.cloud_status().seconds_sent), (asked, sent), "nothing goes out while it is forbidden");
+
+    // The loudspeakers are not the user.
+    let e = { let echo: Vec<f32> = (0..x.len()).map(|i| i.checked_sub(1280).map_or(0.0, |j| x[j] * 0.3)).collect(); v.feed(&echo, Some(&x), true); v.feed(&quiet, None, true); outcome(&rx) };
+    assert!(matches!(e.last(), Some(E::Rejected { reason, .. }) if reason == "playback"), "{e:?}");
+    assert_eq!(turns.load(SeqCst), asked);
+
+    let (slow, _) = pretend_cloud("too late", Duration::from_secs(4));
+    v.set_cloud_at(Some("sk-test".into()), &slow);
+    let (e, after) = hear(None);
+    assert_eq!(text(&e), local);
+    assert!(after < 3_500.0, "{after} ms: it waited for the answer");
+    std::thread::sleep(Duration::from_secs(4));
+    assert!(!rx.try_iter().any(|e| matches!(e, E::Final { .. } | E::Request { .. })), "the late answer is dropped");
+}
 
 #[test]
 fn missing_models_are_an_error_at_start() {

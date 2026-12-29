@@ -26,7 +26,7 @@ pub fn words(s: &str) -> Vec<String> {
         .split(|c: char| !(c.is_alphanumeric() || ('\u{900}'..='\u{97f}').contains(&c)))
         .filter(|w| !w.is_empty()).map(String::from).collect()
 }
-fn real_words(s: &str) -> Vec<String> { words(s).into_iter().filter(|w| !FILLER.contains(&w.as_str())).collect() }
+pub fn real_words(s: &str) -> Vec<String> { words(s).into_iter().filter(|w| !FILLER.contains(&w.as_str())).collect() }
 
 /// Only a call to stop, in any spelling.
 pub fn only_stop(text: &str) -> bool { let r = real_words(text); !r.is_empty() && r.iter().all(|w| is_stop(w)) }
@@ -68,6 +68,8 @@ pub struct Turn { active: Option<Active>, release_at: Option<u64>, /** The rest 
 impl Turn {
     pub fn active(&self) -> bool { self.active.is_some() }
     pub fn interrupted(&self) -> bool { self.active.as_ref().is_some_and(|a| a.interrupted) }
+    /// Something else proved it. True the first time.
+    pub fn interrupt(&mut self) -> bool { self.active.as_mut().is_some_and(|a| !std::mem::replace(&mut a.interrupted, true)) }
     pub fn text(&self) -> &str { self.active.as_ref().map_or("", |a| &a.text) }
     pub fn releasing(&self) -> bool { self.active() && self.release_at.is_some() }
     pub fn started(&self) -> u64 { self.active.as_ref().map_or(0, |a| a.start) }
