@@ -179,7 +179,7 @@ fn start_voice(app: tauri::AppHandle) {
             rt.apply_listening();
             rt.refresh_brain();
             // The bar opened before the models were loaded, so it could not start listening then.
-            if rt.settings().listen_on_open && shell::bar_visible(&app) { rt.set_listening(true); }
+            if rt.settings().listen_when_shown && shell::bar_visible(&app) { rt.set_listening(true); }
             set(serde_json::json!({"ready": true, "model": skyfall_voice::MODEL_NAME, "error": null}));
             for e in rx { if matches!(e, VoiceEvent::Snap) { shell::snapped(&app) } else { rt.on_voice(e) } }
         }

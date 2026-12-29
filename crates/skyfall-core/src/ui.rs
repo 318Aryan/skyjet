@@ -73,7 +73,8 @@ pub struct Settings {
     pub camera: bool,
     /// A second, small AI compares doubtful steps of the AI with what the user said.
     pub second_look: bool,
-    pub listen_on_open: bool,
+    /// Was `listen_on_open`, on by default at first and saved that way: under a new name such installs stop listening by themselves.
+    pub listen_when_shown: bool,
     /// Shows a text box in the bar.
     pub typing: bool,
     /// Shows the words as they are heard.
@@ -102,7 +103,7 @@ impl Default for Settings {
         Self {
             theme: "system".into(), mode: Mode::Execute, model: "claude-haiku-5-5".into(), openai_model: String::new(), provider: "api".into(), paid_extra: false,
             shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),
-            voice_enabled: true, screen_capture: true, camera: false, second_look: true, listen_on_open: false, typing: false, captions: false, instructions: String::new(), pace: "fast".into(), open_apps: "start".into(), cloud_listening: false, cloud_limit: 0.5,
+            voice_enabled: true, screen_capture: true, camera: false, second_look: true, listen_when_shown: false, typing: false, captions: false, instructions: String::new(), pace: "fast".into(), open_apps: "start".into(), cloud_listening: false, cloud_limit: 0.5,
             voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private, onboarded: false,
         }
     }

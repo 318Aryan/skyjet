@@ -41,7 +41,7 @@ export type Settings = {
   camera: boolean
   /** A second AI compares doubtful steps with what the user said. */
   second_look: boolean
-  listen_on_open: boolean
+  listen_when_shown: boolean
   /** A text box in the bar. */
   typing: boolean
   /** Shows the words as they are heard. */

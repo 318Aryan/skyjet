@@ -181,7 +181,7 @@ function Voice({ settings, save, run }: Props) {
     <>
       <section>
         <Switch label="Voice commands" checked={settings.voice_enabled} onChange={(voice_enabled) => save({ voice_enabled })} />
-        <Switch label="Listen when Skyfall opens" checked={settings.listen_on_open} disabled={!settings.voice_enabled} onChange={(listen_on_open) => save({ listen_on_open })} />
+        <Switch label="Listen as soon as the bar opens" checked={settings.listen_when_shown} disabled={!settings.voice_enabled} onChange={(listen_when_shown) => save({ listen_when_shown })} />
         <Switch label="Start with two claps or snaps" hint="Keeps the microphone on in the background, so Windows shows it as in use. Skyfall only checks how loud and sharp each sound is, on this PC, and saves nothing. A video or a noise can set it off." checked={v.snap} disabled={!settings.voice_enabled} onChange={(snap) => voice({ snap })} />
         <Models />
         <Microphone settings={settings} save={save} run={run} />

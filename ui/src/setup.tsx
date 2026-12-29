@@ -108,7 +108,7 @@ function Voice({ settings, save, run }: Props) {
       <section>
         <Microphone settings={settings} save={save} run={run} />
         {ready && <Try run={run} device={settings.voice.input_device} />}
-        <Switch label="Listen as soon as the bar opens" hint="When off, Skyfall listens only when you press the microphone button or the talk keys. While it listens, talk nearby can be taken as a request." checked={settings.listen_on_open} onChange={(listen_on_open) => save({ listen_on_open })} />
+        <Switch label="Listen as soon as the bar opens" hint="When off, Skyfall listens only when you press the microphone button or the talk keys. While it listens, talk nearby can be taken as a request." checked={settings.listen_when_shown} onChange={(listen_when_shown) => save({ listen_when_shown })} />
       </section>
     </>
   )

@@ -74,6 +74,19 @@ fn settings_tolerate_missing_and_bad_fields() {
 }
 
 #[test]
+fn listening_by_itself_ends_for_old_installs_and_stays_for_who_chooses_it() {
+    let p = dir("listen").join("s.db");
+    let s = Store::open(&p).unwrap();
+    s.save_settings(&Settings::default()).unwrap();
+    rusqlite::Connection::open(&p).unwrap()
+        .execute("UPDATE settings SET json = '{\"theme\":\"dark\",\"listen_on_open\":true}'", []).unwrap();
+    let old = s.load_settings().unwrap();
+    assert_eq!(old, Settings { theme: "dark".into(), listen_when_shown: false, ..Default::default() });
+    s.save_settings(&Settings { listen_when_shown: true, ..old }).unwrap();
+    assert!(s.load_settings().unwrap().listen_when_shown);
+}
+
+#[test]
 fn corrupt_file_is_kept() {
     let d = dir("bad");
     fs::write(d.join("s.db"), vec![7u8; 9000]).unwrap();

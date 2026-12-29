@@ -186,7 +186,7 @@ pub fn show_bar(app: &AppHandle) {
     let rt = app.state::<App>().rt.clone();
     rt.warm();
     // Opening the microphone takes a while; the bar must not wait for it.
-    std::thread::spawn(move || if rt.settings().listen_on_open && rt.voice.get().is_some() { rt.set_listening(true) });
+    std::thread::spawn(move || if rt.settings().listen_when_shown && rt.voice.get().is_some() { rt.set_listening(true) });
 }
 /// Shows the bar while the keyboard stays with the app in use.
 fn peek(app: &AppHandle) -> bool {
