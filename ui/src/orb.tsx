@@ -21,7 +21,7 @@ const LOOK: Partial<Record<TaskState, Look>> = {
 /** A push on the spring the orb's size hangs on: a hop when work begins, a jump for joy, a small sag. */
 const PUSH: Partial<Record<Look, number>> = { think: 0.6, done: 2.4, fail: -0.9 }
 
-/** Skyfall's signature: a pink flower with a green foot that never stands still while it listens or works, and which swells with the voice. */
+/** Skyfall's signature: a green flower that never stands still while it listens or works, and which swells with the voice. */
 export function Orb({ state, listening }: { state: TaskState; listening: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const orb = useRef<ReturnType<typeof animate>>(null)
@@ -130,7 +130,7 @@ uniform float u[13];
 #define SIZE u[10]
 #define LIGHT u[11]
 #define PIXEL u[12]
-#define PINK vec3(.953, .659, .686)
+#define GREEN vec3(.30, .72, .43)
 // Twelve round petals: how far out the edge is at an angle, for petals centred at .8 of the size.
 float petals(float a) {
   float t = mod(a + .2618, .5236) - .2618, o = .8 * sin(t);
@@ -154,10 +154,8 @@ void main() {
   vec2 s = q * (1.15 - .3 * sqrt(max(0., 1. - d * d)));
   s += (.09 + .13 * SWAY) * vec2(sin(s.y * 3.2 + FLOW * 1.1), sin(s.x * 2.7 - FLOW * 1.4));
   float h = s.y;
-  vec3 c = mix(vec3(.25, .62, .40), vec3(.55, .80, .56), smoothstep(-1., -.5, h));
-  c = mix(c, vec3(.98, .87, .82), smoothstep(-.62, -.26, h));
-  c = mix(c, PINK, smoothstep(-.32, .12, h));
-  c = mix(c, vec3(.98, .79, .81), smoothstep(.45, 1., h));
+  vec3 c = mix(vec3(.10, .45, .27), GREEN, smoothstep(-1., -.1, h));
+  c = mix(c, vec3(.62, .88, .62), smoothstep(.1, 1., h));
   vec3 lamp = mix(vec3(.47, .29, .05), vec3(.92, .68, .30), smoothstep(-.95, -.1, h));
   c = mix(c, mix(lamp, vec3(.99, .92, .77), smoothstep(-.1, .8, h)), AMBER);
   c = mix(c, vec3(.30, .11, .15) + c * .35, DUSK);
@@ -167,7 +165,7 @@ void main() {
   vec2 sun = mix(vec2(.24 * sin(FLOW * .7), -.14 + .14 * sin(FLOW * .9)), .4 * vec2(cos(TURN * 4.), sin(TURN * 4.)), THINK);
   float wide = mix(5.5, 9., THINK) / (1. + 1.8 * VOICE);
   float glow = exp(-wide * dot(q - sun, q - sun)) + THINK * exp(-wide * dot(q + sun, q + sun));
-  c = 1. - (1. - c) * (1. - min(vec3(1., .80, .74) * glow * LIGHT, 1.));
+  c = 1. - (1. - c) * (1. - min(vec3(.80, 1., .66) * glow * LIGHT, 1.));
 
   // The voice deepens the colours.
   c = max(mix(vec3(dot(c, vec3(.3, .55, .15))), c, 1. + .35 * VOICE), 0.);
@@ -177,12 +175,13 @@ void main() {
   c += pow(d, 7.) * (.05 + .2 * smoothstep(-.3, 1., q.y));
   c += .16 * exp(-26. * dot(q - vec2(-.34, .55), q - vec2(-.34, .55)));
   float gleam = pow(.5 + .5 * sin(FLOW * 1.4), 3.) * pow(.5 + .5 * cos(a + FLOW * .8), 2.) * (1. - MUTE * 2.);
-  c = mix(c, vec3(1., .96, .94), (.62 + .2 * WORK) * smoothstep(.5, 1., d) * smoothstep(-.75, .1, q.y) * max(0., gleam));
+  c = mix(c, vec3(.95, 1., .94), (.62 + .2 * WORK) * smoothstep(.5, 1., d) * smoothstep(-.75, .1, q.y) * max(0., gleam));
 
   float inside = smoothstep(.8 * seam, -.8 * seam, r - edge), out_ = smoothstep(1.4, 1.1, r);
-  float halo = out_ * exp(-8. * max(0., r - edge)) * min(.7, .5 * VOICE + .18 * LIGHT);
-  float shade = out_ * .34 * exp(-8. * max(0., length(p + vec2(0., .06)) - edge));
-  vec3 back = mix(PINK, vec3(.96, .74, .40), AMBER) * halo;
+  float halo = out_ * exp(-8. * max(0., r - body * .93)) * min(.7, .5 * VOICE + .18 * LIGHT);
+  // Round, not petalled: following the petals it would show rays between them.
+  float shade = .42 * smoothstep(1.4, .78, length(p + vec2(0., .07)) / SIZE);
+  vec3 back = mix(GREEN, vec3(.96, .74, .40), AMBER) * halo;
   gl_FragColor = vec4(mix(back, min(c, 1.), inside), mix(halo + shade * (1. - halo), 1., inside));
 }`
 
