@@ -162,6 +162,7 @@ impl WinDesktop {
             let before = windows_now();
             let entered = { let _one = self.input.lock().unwrap_or_else(PoisonError::into_inner); startmenu::enter(&startmenu::Keyboard { uia: &self.uia, person: &self.person }, &app.name, permit)? };
             // Never a second time: an app that is slow to show a window would open twice.
+            tracing::debug!(entered, "opening through Start");
             if entered { return Ok((self.watch(&before, start(|| Ok(())), limit, permit, mine)?, format!("Opened {} from Start", app.name))); }
         }
         Ok((self.open_and_watch(&format!("shell:AppsFolder\\{}", app.id), limit, permit, mine)?, format!("Opened {}", app.name)))

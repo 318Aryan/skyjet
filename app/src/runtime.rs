@@ -1506,13 +1506,22 @@ impl Runtime {
                 }
             }
             Event::Text(t) => {
-                let (live, shown) = { let mut i = lock(&self.inner); i.turn.as_mut().map_or((false, false), |x| { x.held.clear(); (!x.permit.cancelled(), x.message.take().is_some()) }) };
+                let (live, shown) = { let mut i = lock(&self.inner); i.turn.as_mut().map_or((false, false), |x| { x.spoke = true; x.held.clear(); (!x.permit.cancelled(), x.message.take().is_some()) }) };
                 if live && silent(&t) && let Some(x) = &mut lock(&self.inner).turn { x.idle = true; }
                 if !live || silent(&t) { return; }
                 if !shown { self.say("assistant", &t); }
             }
             Event::TurnDone(r) => {
-                let Some(turn) = lock(&self.inner).turn.take() else { return };
+                let Some(mut turn) = lock(&self.inner).turn.take() else { return };
+                // It looked something up and then only said `ok`. Asked once more, it tells.
+                if r.is_ok() && (turn.idle || !turn.spoke) && !turn.retried && turn.actions > 0 && !turn.permit.cancelled() && wants_an_answer(&turn.request) && lock(&self.inner).pointing.is_none()
+                    && let Some(s) = lock(&self.session).clone() {
+                    (turn.retried, turn.idle, turn.last_event) = (true, false, Instant::now());
+                    lock(&self.inner).turn = Some(turn);
+                    if s.send("I asked a question and got no answer. Answer it now in one or two short sentences. Do nothing else.").is_ok() { return; }
+                    let Some(t) = lock(&self.inner).turn.take() else { return };
+                    turn = t;
+                }
                 // Marks meant for the user stay until they act on them.
                 if lock(&self.inner).pointing.is_none() { self.emit(UiEvent::Overlay { marks: vec![] }); }
                 if turn.permit.cancelled() { return; }
@@ -1897,6 +1906,13 @@ const ENDINGS: &[&str] = &["kholo", "khol", "kholiye", "kholna", "karo", "kar", 
     "likho", "likhna", "bhejo", "bhejna", "chalao", "bajao", "batao", "batana", "bataiye", "dhundo", "dhoondo", "hatao", "banao", "band", "bandh", "lagao", "lagana", "badhao", "ghatao", "roko", "ruko", "jao", "jaiye", "chalo", "padho", "samjhao",
     "खोलो", "खोल", "खोलिए", "खोलना", "करो", "कर", "करना", "कीजिए", "दो", "दे", "देना", "दीजिए", "लो", "लेना", "लीजिए", "दिखाओ", "दिखाना", "दिखाइए", "लिखो", "लिखना", "भेजो", "भेजना", "चलाओ", "बजाओ", "बताओ", "बताना", "बताइए",
     "ढूंढो", "ढूँढो", "हटाओ", "बनाओ", "बंद", "लगाओ", "लगाना", "बढ़ाओ", "घटाओ", "रोको", "रुको", "जाओ", "जाइए", "चलो", "पढ़ो", "समझाओ"];
+/// A question that only words can answer. "Can you open it?" is none.
+fn wants_an_answer(text: &str) -> bool {
+    let w = spoken_words(text);
+    let any = |list: &[&str]| w.iter().any(|w| list.contains(&w.as_str()));
+    w.first().is_some_and(|f| ["what", "what's", "when", "where", "who", "whose", "which", "why", "how", "is", "are", "was", "were", "does", "do", "did", "has", "have"].contains(&f.as_str()))
+        || any(&["kya", "kab", "kahan", "kaun", "kitna", "kitne", "kitni", "kyun", "क्या", "कब", "कहाँ", "कहां", "कौन", "कितना", "कितने", "कितनी", "क्यों"]) && !any(&["sakte", "sakta", "sakti", "सकते", "सकता", "सकती"])
+}
 /// "Don't", in any of the languages Skyfall hears. Whatever comes with it is not to be done.
 fn forbids(heard: &str) -> bool {
     let w = spoken_words(heard);

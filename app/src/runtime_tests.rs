@@ -828,6 +828,25 @@ fn a_finished_task_says_nothing_and_an_answer_is_shown() {
     assert_eq!(shown(), ["Okta is a login service."]);
 }
 #[test]
+fn a_question_without_an_answer_is_asked_once_more() {
+    let r = rig();
+    let p = on_plan(&r, "claude_code");
+    let end = |words: &str| {
+        r.turn();
+        { let mut i = lock(&r.rt.inner); let t = i.turn.as_mut().unwrap(); (t.request, t.actions) = (words.into(), 2); }
+        let before = lock(&p.sent).len();
+        r.rt.on_agent(Event::Text("ok".into()), 0);
+        r.rt.on_agent(Event::TurnDone(Ok(())), 0);
+        (lock(&p.sent).len() - before, lock(&r.rt.inner).turn.is_some())
+    };
+    assert_eq!(end("Turn on dark mode"), (0, false));
+    assert_eq!(end("Can you open the settings?"), (0, false));
+    assert_eq!(end("What are the opening hours?"), (1, true));
+    r.rt.on_agent(Event::Text("ok".into()), 0);
+    r.rt.on_agent(Event::TurnDone(Ok(())), 0);
+    assert!(lock(&r.rt.inner).turn.is_none(), "only once");
+}
+#[test]
 fn marks_for_the_user_outlive_the_answer_until_the_window_changes() {
     let r = rig();
     r.turn();
