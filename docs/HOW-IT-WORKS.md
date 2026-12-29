@@ -27,6 +27,10 @@ Windows 11. Yours will differ.
 
 All of them run on the processor through ONNX Runtime and sherpa-onnx. Nothing is sent anywhere and audio is not saved.
 
+**Listen with OpenAI** (Settings, Voice, off by default) lets OpenAI write down what you say instead, which is meant for Hindi and Hinglish. Your voice then leaves the PC
+while you speak, at about $0.017 a minute, paid with a key of its own. Quick commands and "stop" still use the models on this PC, and so does everything when the answer is late, the
+internet is gone or the daily limit is reached.
+
 **When you stop talking**, Skyfall waits a short time that depends on the sentence: about a quarter of a second after a complete command,
 longer when it sounds unfinished ("open the…"). Releasing the hold-to-talk key ends the sentence at once.
 

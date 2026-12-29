@@ -41,5 +41,5 @@ The two were **not** measured side by side. What is said about Skydive comes fro
 ## Where Skyfall differs on purpose
 
 - It never speaks. Answers are typed.
-- Speech is recognised on your PC and audio is never sent anywhere.
+- Speech is recognised on your PC. Audio is sent only if you switch on "Listen with OpenAI".
 - Fixed rules, not the AI, decide what needs your approval.
