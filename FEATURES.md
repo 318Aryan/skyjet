@@ -44,6 +44,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
   the full text shown before it is typed anywhere it could be sent. A plain send can also be approved with `Tab`; without your yes nothing is sent.
 - **A second look at risky steps:** before the AI opens an address you did not name, puts words that are not yours into a web page, copies files or records the screen, a second, small AI compares the step
   with what you said. If it does not fit, Skyfall asks you. It takes about a second and can be wrong; the switch is in Settings, Privacy.
+- **Allow everything without asking** (Settings, Privacy; off until you switch it on): no step waits for your yes, also not sending, buying or deleting for good, and there is no second look.
 - Asked where something is, Skyfall moves the view in on it for about two seconds and comes back; its pointer and a label stay there. Any
   mouse or key press of yours ends the movement. With "Animation effects" off in Windows, or a private app in sight, it only dims the rest.
 - Marks that show you where to click stay until the window changes, at most two minutes.

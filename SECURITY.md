@@ -23,6 +23,8 @@ Skyfall can click and type on a real computer. The design assumes the model can 
 | A page makes the AI use the camera | Off until you switch it on. Works only while a task runs, and the first picture of each task needs your yes. Every picture has a two-second countdown on the screen that "stop" or Esc twice ends. The camera is on only for the picture and closes after errors and stops too | `runtime.rs`, `camera`; `skyfall-win/src/camera.rs` |
 | Data leaves the PC | Only http(s) links open; long or disguised links from Claude need approval, also in the browser's address bar, and so does copying to another computer | `policy.rs` |
 
+**"Allow everything without asking"** (Settings, Privacy, off by default) gives up every approval above and the second look. A page that fools the AI can then send, buy or delete with nothing in between. Blocked apps, password fields, private apps, the switches for camera and screen capture, and the stop shortcut keep working.
+
 ## What leaves your computer
 
 Speech recognition and local commands stay on this machine, with one exception that is off until you switch it on: "Listen with Gemini" in Settings, Voice sends the audio of what you say to Google under your own key (with a free key Google may use it to improve its products). It sends only while Skyfall hears a voice, not what your speakers play, and stops at the daily limit you set or when the microphone hears only talk that is not for Skyfall. When a request needs the AI, your words, the titles of

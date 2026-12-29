@@ -245,6 +245,27 @@ fn a_purchase_waits_for_the_user_and_only_the_right_answer_counts() {
 }
 
 #[test]
+fn allow_everything_asks_nothing_but_still_refuses_and_stops() {
+    let r = rig();
+    assert!(!r.rt.settings().allow_all, "off until the user switches it on");
+    // The second look has no AI here, so it would end in a question too.
+    r.rt.save_settings(Settings { allow_all: true, second_look: true, ..r.rt.settings() }).unwrap();
+    r.turn();
+    for name in ["Buy now", "Send", "Delete account"] { *lock(&r.fake.element) = button(name); assert!(text(&r.act(json!({"kind": "click", "x": 5, "y": 5})).join().unwrap().unwrap()).contains("\"ok\":true"), "{name}"); }
+    r.act(json!({"kind": "delete_path", "path": "C:\\x.txt", "permanent": true})).join().unwrap().unwrap();
+    r.act(json!({"kind": "open_url", "url": "https://unknown.example/a"})).join().unwrap().unwrap();
+    assert_eq!((r.acts(), r.approval()), (5, None));
+    assert!(!lock(&r.events).iter().any(|e| matches!(e, UiEvent::Approval { .. })));
+    *lock(&r.fake.element) = Some(UiElement { role: "edit".into(), name: "Password".into(), is_password: true, ..Default::default() });
+    r.act(json!({"kind": "click", "x": 5, "y": 5})).join().unwrap().unwrap();
+    r.act(json!({"kind": "click", "x": 950, "y": 950})).join().unwrap().unwrap();
+    assert_eq!(r.acts(), 5, "password fields and Skyfall's own window stay off limits");
+    *lock(&r.fake.element) = button("Send");
+    r.rt.stop();
+    assert!(r.act(json!({"kind": "click", "x": 5, "y": 5})).join().unwrap().is_err() && r.acts() == 5);
+}
+
+#[test]
 fn refusing_stops_the_step() {
     let r = rig();
     r.turn();
