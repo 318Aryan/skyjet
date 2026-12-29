@@ -42,7 +42,7 @@ run of an earlier build on 28 December; **parts tested** means the pieces have t
 | "Turn it on for me" | Unknown | Tested: 1.4 s |
 | Draw on the screen | Arrows, circles, labels, checklists, sketches (reported) | Lines, arrows, routes, notes and checklists in seven colours. Parts tested |
 | Save a screenshot or recording and attach it | In the film (reported) | Saving: parts tested. Attaching: did not finish the one time it was tried |
-| Your own instructions for every task | Yes (OpenAI) | Yes, but **ignored in 3 of 3 tests**. A fix is in and not yet confirmed |
+| Your own instructions for every task | Yes (OpenAI) | Tested: followed 3 of 3 times. An earlier build of the same day ignored them 3 of 3 times |
 | "When I say X, do Y" | A finger-snap rule in the film (reported) | Yes, for words you say. Parts tested |
 | Speed setting | Two model speeds, three mouse speeds (OpenAI) | Fast, or Careful, which points before it presses |
 | Memory | Yes, and it can be reset (OpenAI) | Yes. You can read, edit and wipe it |

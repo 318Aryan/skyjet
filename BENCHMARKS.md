@@ -7,7 +7,7 @@ Voice was measured with **recorded clips**, never with a person at a microphone.
 
 ## Everyday tasks in the real app
 
-Release build of 29 December 2026. The AI was the default, Claude Haiku 5.5 on a Claude plan through Claude Code. Requests were typed, and
+A release build of 29 December 2026, before the last changes of that day. The AI was the default, Claude Haiku 5.5 on a Claude plan through Claude Code. Requests were typed, and
 the AI worked on a practice page in Edge. Times count from sending the request.
 
 | Task | Time |
@@ -22,7 +22,9 @@ the AI worked on a practice page in Edge. Times count from sending the request.
 | Moving the view in on a control | 60 pictures a second: 16.6 ms each at P50, 18.5 ms the longest |
 
 - **16 of 17 tasks passed** in the first run. The other one, reading text far down a page, passed 3 of 3 times afterwards.
-- **Standing instructions were not followed**, 3 times out of 3. They are now sent with every request, but that change has not been confirmed in the real app yet.
+- **Standing instructions** were followed 0 of 3 times in that build. Since then they are sent with every request, and the next build followed them 3 of 3 times.
+- That next build also passed all 17 checks of the new features, run once. The 17 everyday tasks above have not been repeated on it.
+- **Long scrolls in a browser:** all 40 arrived. On an idle page it took 0.70 s at P50 and 0.73 s at most until the new place was confirmed, on a busy page up to 3.2 s.
 
 **Recording the screen** at 1920 x 1080 reached 30 pictures a second and used 33–39% of one processor thread (29 December 2026).
 

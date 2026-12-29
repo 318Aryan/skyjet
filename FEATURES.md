@@ -33,7 +33,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
 - **Four modes:** Ask answers, Guide points at the screen, Execute acts, Workflow repeats steps you saved.
 - **Memory you can edit:** aliases, websites, vocabulary, corrections, preferences, workflows and rules.
 - **Your own rules:** "when I say *good night*, mute the sound". Skyfall asks before it keeps one. It listens for the exact words, and "stop" always means stop.
-- **Your own instructions:** a text in Settings, General that goes with every task, such as "write in British English". In the last test they were ignored; a fix is in and not yet confirmed.
+- **Your own instructions:** a text in Settings, General that goes with every task, such as "write in British English".
 
 ## Staying in control
 
