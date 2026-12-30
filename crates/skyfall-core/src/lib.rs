@@ -2,6 +2,7 @@
 pub mod action;
 pub mod desktop;
 pub mod gate;
+pub mod guard;
 pub mod intent;
 pub mod metrics;
 pub mod policy;
