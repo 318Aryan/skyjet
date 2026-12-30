@@ -9,11 +9,18 @@ pub enum TaskState {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Mode { Ask, Guide, #[default] Execute, Workflow }
+pub enum Mode {
+    Ask,
+    Guide,
+    /// Settings saved by an older version may still say "workflow".
+    #[default]
+    #[serde(alias = "workflow")]
+    Execute,
+}
 
 impl Mode {
-    /// Whether Skyfall does things itself. Someone who repeats saved steps wants everything else done as well.
-    pub fn acts(self) -> bool { matches!(self, Mode::Execute | Mode::Workflow) }
+    /// Whether Skyfall does things itself.
+    pub fn acts(self) -> bool { self == Mode::Execute }
 }
 
 impl TaskState {

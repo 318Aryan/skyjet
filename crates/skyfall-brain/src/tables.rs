@@ -30,7 +30,6 @@ pub const PHRASES: &[(&str, Do)] = &[
     ("ask mode|switch to ask mode|go to ask mode|go into ask mode|enter ask mode", Ctl(Control::Mode(Mode::Ask))),
     ("guide mode|switch to guide mode|go to guide mode|go into guide mode|enter guide mode", Ctl(Control::Mode(Mode::Guide))),
     ("execute mode|switch to execute mode|go to execute mode|go into execute mode|enter execute mode", Ctl(Control::Mode(Mode::Execute))),
-    ("workflow mode|switch to workflow mode|go to workflow mode|go into workflow mode|enter workflow mode", Ctl(Control::Mode(Mode::Workflow))),
     ("thanks|thank you|thank you so much|thanks lot|bye|ok|okay|hello|hi|hey|you|so|and|theek hai|accha|shukriya|hey skyfall|skyfall", Noise),
 
     ("again|do that again|do it again|repeat|repeat that|once more|one more time|same again|phir se|phir se karo", Again),

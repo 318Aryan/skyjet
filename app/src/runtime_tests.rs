@@ -1889,7 +1889,7 @@ fn what_the_hundred_live_tests_found_stays_fixed() {
     let ai = Arc::new(Notes::default());
     *lock(&r.rt.session) = Some(ai.clone());
     let said = |what: &str| lock(&r.rt.inner).messages.iter().filter(|m| m.role != "user" && m.text.contains(what)).count();
-    for mode in [Mode::Execute, Mode::Workflow] {
+    for mode in [Mode::Execute, serde_json::from_str("\"workflow\"").unwrap()] {
         r.rt.set_mode(mode);
         lock(&r.fake.log).clear();
         r.rt.submit("pause");

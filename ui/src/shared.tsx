@@ -64,7 +64,7 @@ export const STATUS: Record<StepStatus, string> = {
 }
 export const Keys = ({ keys }: { keys: string }) => <span className="combo">{plain(keys).split('+').map((k) => <kbd key={k}>{k}</kbd>)}</span>
 
-export const MODES: [Mode, string][] = [['ask', 'Ask'], ['guide', 'Guide'], ['execute', 'Execute'], ['workflow', 'Workflow']]
+export const MODES: [Mode, string][] = [['ask', 'Ask'], ['guide', 'Guide'], ['execute', 'Execute']]
 
 export function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)}>{options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}</select>
