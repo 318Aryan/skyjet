@@ -193,6 +193,18 @@ impl Uia {
 
     pub fn inspect(&self, hwnd: i64) -> Result<Vec<Row>> { self.call(Duration::from_secs(5), move |s| s.inspect(hwnd)) }
 
+    /// What a window shows now, without waiting for a page that is still being built. Never misses a field, however long the page is.
+    pub fn glance(&self, hwnd: i64) -> Result<Vec<UiElement>> {
+        self.call(Duration::from_secs(2), move |s| {
+            let end = Instant::now() + INSPECT_BUDGET;
+            let mut all: Vec<UiElement> = s.walk(hwnd, end)?.into_iter().map(|r| r.0).collect();
+            if all.len() >= MAX_ELEMENTS || Instant::now() > end { all.extend(s.fields(hwnd)?); }
+            Ok(all)
+        })
+    }
+    /// Only the fields in which something can be entered.
+    pub fn fields(&self, hwnd: i64) -> Result<Vec<UiElement>> { self.call(Duration::from_millis(500), move |s| s.fields(hwnd)) }
+
     /// Reports changes in this window, and focus changes anywhere, until another window or none is followed.
     pub fn follow(&self, target: Option<(i64, Signal)>) -> Result<()> { self.call(Duration::from_secs(5), move |s| s.follow(target)) }
 
@@ -512,6 +524,16 @@ impl State {
         // An empty field has no value. Only after a look at all of them is that the address of an empty tab.
         if empty { found.address.get_or_insert_default(); }
         Ok((found, tabs))
+    }
+
+    fn fields(&self, hwnd: i64) -> Result<Vec<UiElement>> {
+        unsafe {
+            let is = |p, v: VARIANT| self.auto.CreatePropertyCondition(p, &v);
+            let mut any = is(UIA_IsPasswordPropertyId, VARIANT::from(true))?;
+            for t in [UIA_EditControlTypeId, UIA_ComboBoxControlTypeId, UIA_SpinnerControlTypeId] { any = self.auto.CreateOrCondition(&any, &is(UIA_ControlTypePropertyId, VARIANT::from(t.0))?)?; }
+            let found = self.auto.ElementFromHandle(win::hwnd(hwnd))?.FindAllBuildCache(TreeScope_Subtree, &self.auto.CreateAndCondition(&any, &self.visible)?, &self.cache)?;
+            (0..found.Length()?).map(|i| Ok(describe(&found.GetElement(i)?, 0, 0))).collect()
+        }
     }
 
     /// Depth-first, so that the order matches how the window reads.

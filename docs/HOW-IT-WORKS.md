@@ -89,6 +89,10 @@ Videos\Skyfall, named after the date and time. Recordings have no sound and no m
 where it can. A red dot counts down on every monitor and is not in the recording. "Stop", Esc twice or the emergency stop ends it at once and deletes the unfinished file. If OneDrive looks after your Pictures or Videos folder, it uploads what is saved there. You can go on using
 the mouse meanwhile; the AI waits until it is over. Menus and lists that open outside a window are missing from a recording of only that window.
 
+**What stays out of pictures.** Private apps are black. In a picture for the AI, and in one saved for you, so are fields for passwords, one-time codes, PINs and card numbers; the rest of
+the page stays, because a task may need it. A recording turns black while a sign-in, payment or banking page or an unlisted password manager can be seen, also beside or behind the front window, and goes on a second after it is gone. Skyfall tells such pages by their fields,
+address, title and buttons, in English and for common Indian banks and payment services. An unusual page without a password field can be missed, and a harmless one can be taken for one.
+
 | Skyfall… | Examples |
 |---|---|
 | **does it** | Open and switch apps, type, scroll, click ordinary buttons, change the volume and the brightness, create folders and new text files |

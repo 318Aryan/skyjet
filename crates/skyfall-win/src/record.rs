@@ -1,7 +1,7 @@
 //! Stills and recordings kept as files. The pictures come from `shot`, so what is black there is black here.
-use crate::{shot::{self, Canvas}, win};
+use crate::{guard::Guard, shot::{self, Canvas}, win};
 use anyhow::{Context, Result, bail, ensure};
-use skyfall_core::{Halt, Outcome, Permit, Rect, ShotTarget};
+use skyfall_core::{Halt, Outcome, Permit, Rect, ShotTarget, guard::Sight};
 use std::{
     fs::File,
     path::{Path, PathBuf},
@@ -21,22 +21,31 @@ const FPS: u32 = 30;
 /// In the unit of Media Foundation, 100 ns.
 const SECOND: i64 = 10_000_000;
 
-pub fn keep(target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], permit: &Permit) -> Result<Outcome> {
+/// `fields` are places on the desktop that are black in a still picture. A recording looks for them itself.
+pub fn keep(target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], fields: Vec<Rect>, permit: &Permit) -> Result<Outcome> {
     let folder = crate::files::known(if seconds == 0 { &FOLDERID_Pictures } else { &FOLDERID_Videos })?.join("Skyfall");
-    let (path, length) = keep_in(&folder, target, area, seconds, excluded, permit)?;
+    let (path, length, hidden) = keep_in(&folder, target, area, seconds, excluded, fields, permit)?;
     let path = path.display();
-    Ok(Outcome { verified: true, detail: if seconds == 0 { format!("Saved the picture as {path}") } else { format!("Saved a recording of {length:.1} s as {path}") }, data: serde_json::json!({"path": path.to_string()}) })
+    let hidden = hidden.map_or(String::new(), |why| format!(". It is black while {why} was in sight"));
+    Ok(Outcome { verified: true, detail: if seconds == 0 { format!("Saved the picture as {path}") } else { format!("Saved a recording of {length:.1} s as {path}{hidden}") }, data: serde_json::json!({"path": path.to_string()}) })
 }
 
-/// The new file and how many seconds it lasts.
-fn keep_in(folder: &Path, target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], permit: &Permit) -> Result<(PathBuf, f32)> {
+/// The new file, how many seconds it lasts, and why some of it is black.
+fn keep_in(folder: &Path, target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], fields: Vec<Rect>, permit: &Permit) -> Result<(PathBuf, f32, Option<&'static str>)> {
     std::fs::create_dir_all(folder).with_context(|| format!("could not create {}", folder.display()))?;
     let left = Arc::new(AtomicBool::new(false));
     let (folder, excluded, stopped, alone) = (folder.to_owned(), excluded.to_vec(), permit.clone(), left.clone());
     let result = crate::start(move || {
-        let mut from = Source::new(target, area, excluded)?;
+        let mut from = Source::new(target, area, excluded, fields)?;
         let (w, h) = (from.part.w, from.part.h);
-        make(&folder, w, h, seconds, &mut |to| from.copy(to), &|| stopped.cancelled() || alone.load(SeqCst))
+        let stopped = || stopped.cancelled() || alone.load(SeqCst);
+        if seconds > 0 {
+            let guard = Guard::new(target, from.excluded.clone(), None);
+            // Reading what is on the screen takes a moment.
+            crate::poll(Duration::from_secs(3), || stopped() || guard.check(&mut guard.look()) != Sight::Wait);
+            from.guard = Some((guard, Canvas::new(w, h)?));
+        }
+        make(&folder, w, h, seconds, &mut |to| from.copy(to), &stopped).map(|(path, length)| (path, length, from.hidden))
     });
     let late = Instant::now() + Duration::from_secs(u64::from(seconds) + 15);
     loop {
@@ -52,25 +61,44 @@ fn keep_in(folder: &Path, target: ShotTarget, area: Option<Rect>, seconds: u32, 
 }
 
 /// `part` is on the desktop for a monitor, and relative to the visible window for a window, which may move.
-struct Source { target: ShotTarget, part: Rect, excluded: Vec<String>, private: Vec<(Instant, Rect)> }
+struct Source { target: ShotTarget, part: Rect, excluded: Vec<String>, fields: Vec<Rect>, private: Vec<(Instant, Rect)>, /** With room for a picture that is not sure to be shown. */ guard: Option<(Guard, Canvas)>, hidden: Option<&'static str> }
 
 impl Source {
-    fn new(target: ShotTarget, area: Option<Rect>, excluded: Vec<String>) -> Result<Self> {
+    fn new(target: ShotTarget, area: Option<Rect>, excluded: Vec<String>, fields: Vec<Rect>) -> Result<Self> {
         let whole = match target {
             ShotTarget::Monitor { index } => shot::monitor_rect(index)?,
             ShotTarget::Window { hwnd } => shot::copy_window(win::hwnd(hwnd), &excluded)?.3,
         };
         let mut part = area.map_or(Some(whole), |a| overlap(a, whole)).context("that area is not in the window or screen")?;
         if let ShotTarget::Window { .. } = target { (part.x, part.y) = (part.x - whole.x, part.y - whole.y); }
-        Ok(Self { target, part, excluded, private: vec![] })
+        Ok(Self { target, part, excluded, fields, private: vec![], guard: None, hidden: None })
     }
-    /// False once the window is closed.
+    /// False once the window is closed. Black while something secret is in sight, and the last picture stays while a window has not been read yet.
+    /// shortcut: a page that turns into a sign-in page is in the file until it has been read, some 0.1 to 0.3 s; hold frames back if that matters.
     fn copy(&mut self, to: &Canvas) -> Result<bool> {
+        let Some((guard, spare)) = self.guard.take() else { return self.grab(to) };
+        let mut look = guard.look();
+        let there = self.grab(&spare);
+        let sight = guard.check(&mut look);
+        match (&there, sight) {
+            (Ok(true), Sight::Pause(why)) => { self.hidden = Some(why); to.black(Rect { x: 0, y: 0, w: to.w, h: to.h }); }
+            // What is private is black in it already.
+            (Ok(true), Sight::Show | Sight::Black(_)) => { let _ = unsafe { BitBlt(to.dc, 0, 0, to.w, to.h, Some(spare.dc), 0, 0, SRCCOPY) }; }
+            _ => {}
+        }
+        self.guard = Some((guard, spare));
+        there
+    }
+    fn grab(&mut self, to: &Canvas) -> Result<bool> {
         match self.target {
-            ShotTarget::Monitor { .. } => shot::copy_screen(to, Rect { w: to.w, h: to.h, ..self.part }, &self.excluded, &mut self.private)?,
+            ShotTarget::Monitor { .. } => {
+                shot::copy_screen(to, Rect { w: to.w, h: to.h, ..self.part }, &self.excluded, &mut self.private)?;
+                to.black_out(&self.fields, self.part.x, self.part.y);
+            }
             ShotTarget::Window { hwnd } => {
                 if !unsafe { IsWindow(Some(win::hwnd(hwnd))) }.as_bool() { return Ok(false); }
-                let (full, x, y, _) = shot::copy_window(win::hwnd(hwnd), &self.excluded)?;
+                let (full, x, y, area) = shot::copy_window(win::hwnd(hwnd), &self.excluded)?;
+                full.black_out(&self.fields, area.x - x, area.y - y);
                 // The window may be smaller than it was.
                 to.black(Rect { x: 0, y: 0, w: to.w, h: to.h });
                 unsafe { BitBlt(to.dc, 0, 0, to.w, to.h, Some(full.dc), x + self.part.x, y + self.part.y, SRCCOPY) }?;
@@ -420,7 +448,7 @@ mod tests {
         let record = |what: &str, target, area, seconds, excluded: Vec<String>, each: &mut dyn FnMut(Duration)| {
             let (dir, permit) = (d.0.clone(), gate.permit());
             let (t, before) = (Instant::now(), processor());
-            let job = std::thread::spawn(move || keep_in(&dir, target, area, seconds, &excluded, &permit));
+            let job = std::thread::spawn(move || keep_in(&dir, target, area, seconds, &excluded, vec![], &permit).map(|r| (r.0, r.1)));
             while !job.is_finished() {
                 // Nothing may be recorded any more once the cover goes.
                 if last_input() != away { gate.cancel_all(); let _ = job.join(); panic!("the person is back at the computer"); }

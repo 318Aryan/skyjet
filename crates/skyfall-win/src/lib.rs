@@ -4,6 +4,7 @@ mod audio;
 mod camera;
 mod files;
 pub use files::folders;
+pub mod guard;
 pub mod hotkeys;
 mod input;
 mod light;
@@ -591,9 +592,12 @@ impl Desktop for WinDesktop {
     fn focused_element(&self) -> Result<Option<UiElement>> { self.uia.focused() }
     fn selected_text(&self) -> Result<Option<String>> { self.uia.selected_text() }
     fn monitors(&self) -> Vec<Monitor> { shot::monitors() }
-    fn screenshot(&self, target: ShotTarget, max_edge: u32, excluded: &[String]) -> Result<Screenshot> { shot::take(target, max_edge, excluded, 0)?.1.ok_or_else(|| anyhow!("no picture")) }
-    fn screenshot_since(&self, target: ShotTarget, max_edge: u32, excluded: &[String], last: u64) -> Result<(u64, Option<Screenshot>)> { shot::take(target, max_edge, excluded, last) }
-    fn record(&self, target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], permit: &Permit) -> Result<Outcome> { record::keep(target, area, seconds, excluded, permit) }
+    fn screenshot(&self, target: ShotTarget, max_edge: u32, excluded: &[String]) -> Result<Screenshot> { self.screenshot_since(target, max_edge, excluded, 0)?.1.ok_or_else(|| anyhow!("no picture")) }
+    fn screenshot_since(&self, target: ShotTarget, max_edge: u32, excluded: &[String], last: u64) -> Result<(u64, Option<Screenshot>)> { shot::take(target, max_edge, excluded, guard::secret_places(&self.uia, target, excluded), last) }
+    fn record(&self, target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], permit: &Permit) -> Result<Outcome> {
+        let fields = if seconds == 0 { guard::secret_places(&self.uia, target, excluded) } else { vec![] };
+        record::keep(target, area, seconds, excluded, fields, permit)
+    }
     fn photo(&self, max_edge: u32, permit: &Permit) -> Result<Screenshot> { camera::take(max_edge, permit) }
     fn changes(&self, since: u64, private: &[String], wait: Duration) -> Result<Changes> { self.scene.person_touched(self.person.last()); Ok(self.scene.changes(since, private, wait)) }
     fn release_inputs(&self) { input::release_all(); }

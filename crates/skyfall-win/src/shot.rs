@@ -57,6 +57,8 @@ impl Canvas {
         Ok(c)
     }
     pub fn black(&self, r: Rect) { let _ = unsafe { PatBlt(self.dc, r.x, r.y, r.w, r.h, BLACKNESS) }; }
+    /// These places on the desktop, in a picture whose top left is at (x, y) there.
+    pub fn black_out(&self, places: &[Rect], x: i32, y: i32) { for r in places { self.black(Rect { x: r.x - x, y: r.y - y, ..*r }); } }
     pub fn pixels(&self) -> &[u8] {
         unsafe { let _ = GdiFlush(); std::slice::from_raw_parts(self.bits, (self.w * self.h * 4) as usize) }
     }
@@ -174,7 +176,7 @@ pub(crate) fn copy_screen(to: &Canvas, area: Rect, excluded: &[String], private:
     }
     // Looked up on both sides of the copy, in case a private window moved meanwhile.
     look();
-    for (_, r) in private.iter() { to.black(Rect { x: r.x - area.x, y: r.y - area.y, ..*r }); }
+    for (_, r) in private.iter() { to.black_out(&[*r], area.x, area.y); }
     Ok(())
 }
 
@@ -192,23 +194,26 @@ pub(crate) fn copy_window(h: HWND, excluded: &[String]) -> Result<(Canvas, i32, 
     Ok((full, area.x - outer.x, area.y - outer.y, area))
 }
 
-fn monitor(index: u32, max_edge: u32, excluded: &[String], last: u64) -> Result<Shot> {
+fn monitor(index: u32, max_edge: u32, excluded: &[String], fields: &[Rect], last: u64) -> Result<Shot> {
     let area = monitor_rect(index)?;
     let full = Canvas::new(area.w, area.h)?;
     copy_screen(&full, area, excluded, &mut vec![])?;
+    full.black_out(fields, area.x, area.y);
     finish(&full, 0, 0, area, max_edge, last)
 }
 
-fn window(h: HWND, max_edge: u32, excluded: &[String], last: u64) -> Result<Shot> {
+fn window(h: HWND, max_edge: u32, excluded: &[String], fields: &[Rect], last: u64) -> Result<Shot> {
     let (full, x, y, area) = copy_window(h, excluded)?;
+    full.black_out(fields, area.x - x, area.y - y);
     finish(&full, x, y, area, max_edge, last)
 }
 
-pub fn take(target: ShotTarget, max_edge: u32, excluded: &[String], last: u64) -> Result<Shot> {
+/// `fields` are places on the desktop that are blacked out as well.
+pub fn take(target: ShotTarget, max_edge: u32, excluded: &[String], fields: Vec<Rect>, last: u64) -> Result<Shot> {
     let excluded = excluded.to_vec();
     crate::timed(Duration::from_secs(4), "the screenshot took too long", move || match target {
-        ShotTarget::Monitor { index } => monitor(index, max_edge, &excluded, last),
-        ShotTarget::Window { hwnd } => window(win::hwnd(hwnd), max_edge, &excluded, last),
+        ShotTarget::Monitor { index } => monitor(index, max_edge, &excluded, &fields, last),
+        ShotTarget::Window { hwnd } => window(win::hwnd(hwnd), max_edge, &excluded, &fields, last),
     })
 }
 
