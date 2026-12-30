@@ -1,7 +1,7 @@
 //! What worked once is done again without the AI: the steps of a task up to the first one that needed its judgement.
 use crate::runtime::{site, spoken_words};
 use serde::{Deserialize, Serialize};
-use skyfall_core::{Action, Target, UiElement, VolumeOp, WindowInfo, policy::is_browser};
+use skyfall_core::{Action, MouseButton, Target, UiElement, VolumeOp, WindowInfo, policy::is_browser};
 
 /// One step, and what tells its place apart. Window handles, element ids and positions are other ones the next time.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -58,8 +58,8 @@ pub fn keep(a: &Action, t: &Target, els: &[UiElement], address: Option<&str>, re
         Action::FocusWindow { .. } | Action::Window { hwnd: Some(_), .. } => { s.title = t.window.as_ref()?.title.clone(); said(place(&s.title), request) }
         Action::Window { hwnd: None, .. } | Action::Hotkey { .. } => begun,
         Action::TypeText { text } => begun && t.element.as_ref().is_some_and(|e| !e.is_password) && said(text, request),
-        // shortcut: a press by position ends the route, because it says nothing about what was pressed; take the control under it if such tasks turn out to be common.
-        Action::InvokeElement { .. } | Action::SetElementText { .. } => {
+        // A press by position is kept as a press on what was there. Where nothing with a name was, the route ends.
+        Action::InvokeElement { .. } | Action::SetElementText { .. } | Action::Click { button: MouseButton::Left, count: 1, .. } => {
             let e = t.element.as_ref()?;
             if e.role == "checkbox" { s.state = e.value.clone(); }
             s.site = address.map(site).unwrap_or_default();
@@ -76,15 +76,15 @@ pub fn keep(a: &Action, t: &Target, els: &[UiElement], address: Option<&str>, re
 impl Step {
     pub fn begins(&self) -> bool { matches!(self.action, Action::LaunchApp { .. } | Action::OpenUrl { .. } | Action::OpenPath { .. } | Action::FocusWindow { .. }) }
     /// Whether it has to be looked for in the window in front.
-    pub fn on_control(&self) -> bool { matches!(self.action, Action::InvokeElement { .. } | Action::SetElementText { .. }) }
+    pub fn on_control(&self) -> bool { matches!(self.action, Action::InvokeElement { .. } | Action::SetElementText { .. } | Action::Click { .. }) }
     fn is(&self, e: &UiElement) -> bool { e.enabled && e.role == self.role && e.name == self.name && (e.role != "checkbox" || e.value == self.state) }
     /// The same window as then.
     pub fn window<'a>(&self, windows: &'a [WindowInfo]) -> Option<&'a WindowInfo> { windows.iter().find(|w| w.app == self.app && w.title == self.title) }
     /// The same control as then. Two alike are none, and so is one on another site.
-    pub fn control(&self, w: &WindowInfo, els: &[UiElement], address: Option<&str>) -> Option<u32> {
+    pub fn control<'a>(&self, w: &WindowInfo, els: &'a [UiElement], address: Option<&str>) -> Option<&'a UiElement> {
         if w.app != self.app || is_browser(&w.app) && address.map(site).unwrap_or_default() != self.site { return None; }
         let mut found = els.iter().filter(|e| self.is(e));
-        found.next().filter(|_| found.next().is_none()).map(|e| e.id)
+        found.next().filter(|_| found.next().is_none())
     }
     /// The keyboard is where it was then.
     pub fn ready(&self, t: &Target) -> bool {
@@ -132,9 +132,9 @@ mod tests {
         let s = press(&els[2], &els, false).expect("asked for by name");
         // The ids are other ones now, and the site must be the same.
         let now = [el(1, "button", "Drafts"), el(9, "link", "Drafts")];
-        assert_eq!(s.control(&w, &now, Some("https://mail.example/")), Some(9));
-        assert_eq!(s.control(&w, &now, Some("https://evil.example/")), None);
-        assert_eq!(s.control(&w, &now[..1], Some("https://mail.example/")), None);
+        assert_eq!(s.control(&w, &now, Some("https://mail.example/")).map(|e| e.id), Some(9));
+        assert!(s.control(&w, &now, Some("https://evil.example/")).is_none());
+        assert!(s.control(&w, &now[..1], Some("https://mail.example/")).is_none());
     }
 
     #[test]
@@ -142,7 +142,7 @@ mod tests {
         let w = WindowInfo { hwnd: 7, app: "app".into(), foreground: true, ..Default::default() };
         let switch = |state: &str| UiElement { id: 1, role: "checkbox".into(), name: "Dark mode".into(), value: Some(state.into()), enabled: true, ..Default::default() };
         let s = keep(&Action::InvokeElement { hwnd: 7, element: 1 }, &Target { window: Some(w.clone()), element: Some(switch("off")), drop: None }, &[switch("off")], None, "turn on dark mode", false).unwrap();
-        assert_eq!(s.control(&w, &[switch("off")], None), Some(1));
-        assert_eq!(s.control(&w, &[switch("on")], None), None);
+        assert!(s.control(&w, &[switch("off")], None).is_some());
+        assert!(s.control(&w, &[switch("on")], None).is_none());
     }
 }

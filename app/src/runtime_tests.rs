@@ -2078,3 +2078,24 @@ fn what_needs_a_yes_is_never_done_from_memory() {
     let kept: Route = serde_json::from_str(&r.rt.store.list(ROUTE).unwrap()[0].value).unwrap();
     assert!(!kept.whole && kept.steps.len() == 1);
 }
+#[test]
+fn a_click_is_learned_as_a_press_on_what_was_there() {
+    let r = rig();
+    let p = on_plan(&r, "claude_code");
+    let at = |x| UiElement { id: 3, role: "button".into(), name: "Contents".into(), enabled: true, rect: Rect { x, y: 100, w: 40, h: 20 }, ..Default::default() };
+    *lock(&r.fake.screen) = vec![at(100)];
+    *lock(&r.fake.element) = Some(at(100));
+    r.rt.look(0, Duration::ZERO);
+    let ask = "open the wikipedia lion page and its contents";
+    r.rt.ask_ai(ask);
+    lock(&r.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
+    for v in [wiki("Lion"), json!({"kind": "click", "x": 110, "y": 110})] { r.act(v).join().unwrap().unwrap(); }
+    r.rt.on_agent(Event::TurnDone(Ok(())), 0);
+    // It is somewhere else now.
+    *lock(&r.fake.screen) = vec![at(500)];
+    *lock(&r.fake.element) = Some(at(500));
+    again(&r, ask);
+    until("done", || done(&r));
+    assert!(matches!(lock(&r.fake.log)[3], Action::Click { x: 520, y: 110, .. }), "{:?}", lock(&r.fake.log));
+    assert_eq!(lock(&p.sent).len(), 1);
+}

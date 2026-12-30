@@ -147,8 +147,9 @@ pub fn create_file(path: &str, text: &str, permit: &Permit) -> Result<(bool, Str
     ensure!(p.parent().is_some_and(Path::is_dir), "the folder for {} does not exist", p.display());
     ensure!(!exists(&p), "{} already exists", p.display());
     permit.check()?;
-    std::io::Write::write_all(&mut std::fs::File::create_new(&p)?, text.as_bytes())?;
-    Ok((std::fs::read(&p)? == text.as_bytes(), format!("Saved {}", p.display())))
+    let bytes = crate::office::build(path, text).unwrap_or_else(|| text.as_bytes().to_vec());
+    std::io::Write::write_all(&mut std::fs::File::create_new(&p)?, &bytes)?;
+    Ok((std::fs::read(&p)? == bytes, format!("Saved {}", p.display())))
 }
 
 pub fn transfer(from: &str, to: &str, copy: bool, permit: &Permit) -> Result<(bool, String)> {

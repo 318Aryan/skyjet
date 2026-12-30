@@ -99,9 +99,13 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     // The override keeps a test or portable copy away from the installed one.
     let data = std::env::var_os("SKYFALL_DATA_DIR").map_or_else(|| app.path().app_local_data_dir(), |d| Ok(d.into()))?;
     std::fs::create_dir_all(&data)?;
+    // After a crash it is started again at once, and the log says what went before.
+    let _ = std::fs::rename(data.join("skyfall.log"), data.join("skyfall.old.log"));
     let log = std::fs::File::create(data.join("skyfall.log"))?;
     tracing_subscriber::fmt().with_ansi(false).with_writer(Mutex::new(log))
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("SKYFALL_LOG").unwrap_or_else(|_| "info".into())).init();
+    // Only the place: the message may hold the user's words. A crash inside Windows itself is in its own event log.
+    std::panic::set_hook(Box::new(|p| tracing::error!("panic at {}", p.location().map_or_else(|| "an unknown place".into(), ToString::to_string))));
 
     let store = Arc::new(skyfall_brain::Store::open(data.join("skyfall.db"))?);
     let desktop = WinDesktop::new()?;

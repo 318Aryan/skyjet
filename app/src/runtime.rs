@@ -1834,9 +1834,14 @@ impl Runtime {
             let mut a = step.action.clone();
             let there = match &mut a {
                 Action::FocusWindow { hwnd, .. } | Action::Window { hwnd: Some(hwnd), .. } => step.window(&self.desktop.context().windows).map(|w| *hwnd = w.hwnd).is_some(),
-                Action::InvokeElement { hwnd, element } | Action::SetElementText { hwnd, element, .. } => self.look(0, Duration::ZERO).and_then(|c| {
+                a if step.on_control() => self.look(0, Duration::ZERO).and_then(|c| {
                     let w = self.desktop.context().windows.into_iter().find(|w| Some(w.hwnd) == c.front)?;
-                    (*hwnd, *element) = (w.hwnd, step.control(&w, &c.elements, address_bar(&w, &c.elements).and_then(|e| e.value.as_deref()))?);
+                    let e = step.control(&w, &c.elements, address_bar(&w, &c.elements).and_then(|e| e.value.as_deref()))?;
+                    match a {
+                        Action::InvokeElement { hwnd, element } | Action::SetElementText { hwnd, element, .. } => (*hwnd, *element) = (w.hwnd, e.id),
+                        Action::Click { x, y, .. } if e.rect.w > 0 && e.rect.h > 0 => (*x, *y) = e.rect.center(),
+                        _ => return None,
+                    }
                     Some(())
                 }).is_some(),
                 Action::Hotkey { .. } | Action::TypeText { .. } => step.ready(&self.target(&a)?),

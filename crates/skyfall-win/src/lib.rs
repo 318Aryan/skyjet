@@ -7,6 +7,7 @@ pub use files::folders;
 pub mod hotkeys;
 mod input;
 mod light;
+mod office;
 #[cfg(test)]
 mod live;
 mod record;
