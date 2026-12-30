@@ -118,6 +118,8 @@ pub trait Desktop: Send + Sync {
         let _ = last;
         Ok((0, Some(self.screenshot(target, max_edge, excluded)?)))
     }
+    /// The whole text of the page or document in this window, also what is not in view.
+    fn page_text(&self, _hwnd: i64) -> Result<String> { anyhow::bail!("its text cannot be read") }
     /// Name and address of every link of the page in this browser window, also of those that are not in view.
     fn links(&self, _hwnd: i64) -> Result<Vec<(String, String)>> { Ok(vec![]) }
     /// Saves `target`, or the part of it inside `area`, as a file and names its path. 0 seconds is a still picture.

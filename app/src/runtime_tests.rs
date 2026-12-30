@@ -18,6 +18,7 @@ impl Desktop for Fake {
     fn element_at(&self, _: i32, _: i32) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
     fn focused_element(&self) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
     fn selected_text(&self) -> Result<Option<String>> { Ok(None) }
+    fn page_text(&self, _: i64) -> Result<String> { Ok("Opening hours\n9 to 5".into()) }
     fn links(&self, _: i64) -> Result<Vec<(String, String)>> { Ok(lock(&self.links).clone()) }
     fn monitors(&self) -> Vec<Monitor> { screens() }
     fn screenshot(&self, _: ShotTarget, _: u32, _: &[String]) -> Result<Screenshot> {
@@ -93,7 +94,7 @@ impl Rig {
     /// A Claude turn without Claude.
     pub(super) fn turn(&self) {
         lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
-            last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay: false });
+            circles: Default::default(), unmet: None, last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay: false });
         self.rt.begin("t");
         lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
     }
@@ -2138,4 +2139,21 @@ fn a_shop_is_read_as_one_list_and_not_searched_for_ever() {
     let n = r.acts();
     assert!(search("small+hair+dryer").contains("Do not search again") && r.acts() == n);
     assert!(open("https://www.amazon.in/dp/B000000002").contains("\"ok\":true"), "a product may still be opened");
+}
+
+#[test]
+fn done_means_what_can_be_seen() {
+    let r = rig();
+    r.turn();
+    let act = |goal: Value| text(&r.rt.tool("act", json!({"actions": [{"kind": "open_url", "url": "https://example.com/a"}], "done_when": goal})).unwrap());
+    let unmet = || lock(&r.rt.inner).turn.as_ref().unwrap().unmet.clone();
+    assert!(act(json!({"title": "Basket"})).contains("NOT FINISHED: title should have \"Basket\", but the title is \"Shop\"") && unmet().is_some());
+    let said = act(json!({"title": "shop", "text": "9 to 5"}));
+    assert!(!said.contains("FINISHED") && unmet().is_none(), "it was so before, which proves nothing: {said}");
+    let file = r._dir.0.join("made.txt");
+    let (path, later) = (file.display().to_string(), file.clone());
+    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(400)); std::fs::write(later, "x").unwrap(); });
+    assert!(act(json!({"file": path})).contains("\nFINISHED"));
+    assert!(act(json!({"file": "\\\\elsewhere\\share\\x"})).contains("NOT FINISHED"));
+    assert!(text(&r.rt.tool("read", json!({"find": "hours"})).unwrap()).contains("9 to 5"));
 }

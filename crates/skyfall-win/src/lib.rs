@@ -661,6 +661,7 @@ impl Desktop for WinDesktop {
         let fields = if seconds == 0 { guard::secret_places(&self.uia, target, excluded) } else { vec![] };
         record::keep(target, area, seconds, excluded, fields, permit)
     }
+    fn page_text(&self, hwnd: i64) -> Result<String> { win::ensure_user_window(win::hwnd(hwnd))?; self.uia.page_text(hwnd) }
     fn links(&self, hwnd: i64) -> Result<Vec<(String, String)>> { win::ensure_user_window(win::hwnd(hwnd))?; self.uia.links(hwnd) }
     fn photo(&self, max_edge: u32, permit: &Permit) -> Result<Screenshot> { camera::take(max_edge, permit) }
     fn changes(&self, since: u64, private: &[String], wait: Duration) -> Result<Changes> { self.scene.person_touched(self.person.last()); Ok(self.scene.changes(since, private, wait)) }

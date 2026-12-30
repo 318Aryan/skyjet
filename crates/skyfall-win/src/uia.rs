@@ -209,6 +209,14 @@ impl Uia {
             Ok(all)
         })
     }
+    pub fn page_text(&self, hwnd: i64) -> Result<String> {
+        self.call(Duration::from_secs(4), move |s| unsafe {
+            let is = |t: UIA_CONTROLTYPE_ID| s.auto.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(t.0));
+            let page = s.auto.ElementFromHandle(win::hwnd(hwnd))?.FindFirst(TreeScope_Subtree, &is(UIA_DocumentControlTypeId)?)?;
+            if page.CurrentIsPassword()?.as_bool() { bail!("a password is not read"); }
+            Ok(page.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)?.DocumentRange()?.GetText(MAX_TEXT)?.to_string())
+        })
+    }
     /// Name and address of all links of the page, in its order, wherever it is scrolled to.
     pub fn links(&self, hwnd: i64) -> Result<Vec<(String, String)>> {
         self.call(Duration::from_secs(4), move |s| unsafe {
