@@ -955,7 +955,9 @@ impl Runtime {
         self.emit(UiEvent::Partial { text: String::new() });
         self.say("user", text);
         let (first, more) = label.split_at(label.chars().next().map_or(0, char::len_utf8));
-        self.say("assistant", &format!("Okay, I won't {}{more}.", first.to_lowercase()));
+        // "Volume up" is no verb.
+        let what = if ["open ", "close ", "type ", "search "].iter().any(|v| label.to_lowercase().starts_with(v)) { format!("{}{more}", first.to_lowercase()) } else { "do that".into() };
+        self.say("assistant", &format!("Okay, I won't {what}."));
         true
     }
     /// True if the AI is already at work on exactly these words; it may go ahead now.
@@ -1051,7 +1053,9 @@ impl Runtime {
         { let mut i = lock(&self.inner); i.spoken = utterance.is_some(); i.fresh = false; }
         match shown { Some(id) => self.restate(id, "user", text), None if !matches!(r, Resolution::Nothing) => { self.say("user", text); } None => {} }
         if matches!(r, Resolution::Nothing) {
-            if matches!(spoken_words(text).as_slice(), [w] if ["open", "launch", "start", "kholo", "खोलो"].iter().any(|o| same_letters(o, w))) { self.say("user", text); self.say("assistant", "What should I open?"); }
+            if let [w] = spoken_words(text).as_slice() && let Some((_, question)) = [
+                ("open|launch|start|kholo|खोलो", "What should I open?"), ("search|find|dhoondo|ढूंढो", "What should I search for?"),
+            ].iter().find(|(words, _)| words.split('|').any(|o| same_letters(o, w))) { self.say("user", text); self.say("assistant", question); }
             return;
         }
         // "Pause" with nothing under way means the video. "Wait" means nothing then.
@@ -1811,7 +1815,11 @@ impl Runtime {
                 let (live, shown) = { let mut i = lock(&self.inner); i.turn.as_mut().map_or((false, false), |x| { x.spoke = true; x.held.clear(); (!x.permit.cancelled(), x.message.take().is_some()) }) };
                 if live && silent(&t) && let Some(x) = &mut lock(&self.inner).turn { x.idle = true; }
                 // What was typed was meant for it, so silence would look broken.
-                if live && t.trim().to_lowercase().starts_with("skip") && silent(&t) && !lock(&self.inner).spoken { self.say("notice", "I did not find anything to do in that. Please say it another way."); }
+                if live && silent(&t) && !lock(&self.inner).spoken {
+                    let refused = lock(&self.inner).turn.as_ref().is_some_and(|x| x.actions == 0 && forbids(&x.request));
+                    if refused { self.say("assistant", "Okay, I won't."); }
+                    else if t.trim().to_lowercase().starts_with("skip") { self.say("notice", "I did not find anything to do in that. Please say it another way."); }
+                }
                 if !live || silent(&t) { return; }
                 if !shown { self.say("assistant", &t); }
             }
@@ -2244,7 +2252,14 @@ fn wants_an_answer(text: &str) -> bool {
 /// "Don't", in any of the languages Skyfall hears. Whatever comes with it is not to be done.
 fn forbids(heard: &str) -> bool {
     let w = spoken_words(heard);
-    w.iter().any(|w| ["mat", "मत", "don't", "dont", "never"].contains(&w.as_str())) || w.windows(2).any(|p| p[0] == "do" && p[1] == "not")
+    // "youtube mat kholna" refuses; a yoga mat is something to buy.
+    let mat = w.iter().enumerate().any(|(i, x)| x == "mat" && {
+        let verb = |w: Option<&String>| w.is_some_and(|w| w.ends_with('o') || w.ends_with("na") || w.ends_with("iye") || w.ends_with("iyega"));
+        let before = i.checked_sub(1).and_then(|i| w.get(i));
+        let thing = before.is_some_and(|b| ["yoga", "door", "floor", "bath", "gym", "exercise", "mouse", "play", "car", "prayer", "sleeping", "cutting", "desk", "the", "a"].contains(&b.as_str()));
+        !thing && (verb(w.get(i + 1)) || verb(before) || i + 1 < w.len())
+    });
+    mat || w.iter().any(|w| ["मत", "don't", "dont", "never"].contains(&w.as_str())) || w.windows(2).any(|p| p[0] == "do" && p[1] == "not")
 }
 /// Whether a new tab is asked for, outside the name of what is to be opened.
 fn says_new_tab(heard: &str, what: &str) -> bool {

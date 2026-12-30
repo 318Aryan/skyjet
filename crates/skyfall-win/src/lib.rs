@@ -153,6 +153,7 @@ impl WinDesktop {
     /// Through the Start menu, for all to see, or directly where that is not possible.
     fn launch(&self, app: &AppEntry, permit: &Permit) -> Result<(bool, String)> {
         let (limit, mine) = (Duration::from_secs(5), |w: &WindowInfo| apps::is_window_of(app, w));
+        if apps::is_page(app) { return Ok((self.open_and_watch(&app.id, limit, permit, mine)?, format!("Opened {}", app.name))); }
         // Two apps of the same name look alike in the search.
         let only = || self.apps().iter().filter(|a| a.name.eq_ignore_ascii_case(&app.name)).count() == 1;
         let new = !win::list().iter().any(|w| w.app == "notepad");

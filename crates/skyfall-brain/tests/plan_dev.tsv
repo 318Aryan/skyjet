@@ -226,8 +226,8 @@ focus:slack	bring slack to the front
 key:win+d	show my desktop
 path:downloads	go to my downloads
 path:downloads	show me the downloads folder
-key:f11	make it full screen
-key:f11	go fullscreen please
+key:f	make it full screen
+key:f	go fullscreen please
 app:spotify	open spotfy
 app:discord	open dis cord
 app:discord	open this cord

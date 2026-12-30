@@ -296,7 +296,10 @@ impl Uia {
     pub fn is_focused(&self, hwnd: i64, id: u32) -> bool {
         self.call(Duration::from_secs(1), move |s| unsafe {
             let (e, _) = s.recheck(hwnd, id)?;
-            Ok(s.auto.CompareElements(&e, &s.auto.GetFocusedElement()?)?.as_bool())
+            let focused = s.auto.GetFocusedElement()?;
+            // A combo box hands the focus to the field inside it.
+            Ok(s.auto.CompareElements(&e, &focused)?.as_bool()
+                || s.auto.ControlViewWalker()?.GetParentElement(&focused).is_ok_and(|p| s.auto.CompareElements(&e, &p).is_ok_and(|same| same.as_bool())))
         }).unwrap_or(false)
     }
 
@@ -590,6 +593,8 @@ impl State {
         };
         unsafe {
             let kind = role(e.CurrentControlType()?);
+            // The dialog for saving a file takes a typed name only when its field loses the focus, which a real click does.
+            if kind == "button" && win::class(win::hwnd(hwnd)) == "#32770" { live.check()?; return Self::by_hand(&e, name); }
             let order: &[u8] = match kind {
                 "listitem" | "tabitem" | "radiobutton" | "treeitem" | "dataitem" => b"site",
                 "combobox" => b"ei",
@@ -629,7 +634,9 @@ impl State {
     fn set_text(&mut self, hwnd: i64, id: u32, text: &str, live: &Live) -> Result<Acted> {
         let (e, name) = self.recheck(hwnd, id)?;
         unsafe {
-            if let Ok(v) = e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
+            // The dialog for saving a file shows a name that was set, but saves under the one it had before; only typing counts there.
+            let dialog = win::class(win::hwnd(hwnd)) == "#32770";
+            if !dialog && let Ok(v) = e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
                 ensure!(!v.CurrentIsReadOnly()?.as_bool(), "\"{name}\" is read-only");
                 live.check()?;
                 if v.SetValue(&BSTR::from(text)).is_ok() {

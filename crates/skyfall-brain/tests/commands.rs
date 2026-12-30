@@ -248,3 +248,56 @@ fn a_site_that_chrome_put_into_the_start_menu_is_still_the_site() {
     assert_eq!(say(&b, "open youtube"), say(&brain(), "open youtube"));
     assert!(matches!(say(&b, "open my own tool"), Resolution::Act { actions, .. } if matches!(actions[..], [Action::LaunchApp { .. }])));
 }
+
+/// Found by the thousand live tests.
+#[test]
+fn settings_pages_and_paint_are_found() {
+    let mut b = skyfall_brain::Brain::new(&skyfall_brain::MemorySnapshot::default());
+    let app = |id: &str, names: &[&str]| skyfall_core::AppEntry { id: id.into(), name: names[0].into(), aliases: names[1..].iter().map(|n| n.to_string()).collect() };
+    b.set_apps(&[app("set", &["Settings"]), app("wsl", &["WSL Settings"]), app("calc", &["Calculator"]), app("ms-settings:bluetooth", &["Bluetooth settings"]), app("ms-settings:network-wifi", &["WiFi settings", "wi fi settings"]),
+        app("ms-settings:mousetouchpad", &["Mouse settings", "settings for the mouse"]), app("ms-settings:sound", &["Sound settings"]), app("bin", &["Recycle Bin", "trash"])]);
+    for (said, id) in [("open wifi settings", "ms-settings:network-wifi"), ("bluetooth settings kholo", "ms-settings:bluetooth"), ("open the settings for the mouse", "ms-settings:mousetouchpad"), ("sound settings", "ms-settings:sound"),
+        ("open recycle bin", "bin"), ("open settings", "set"), ("ek baar calculator khol do na", "calc")] {
+        assert!(matches!(say(&b, said), Resolution::Act { actions, .. } if matches!(&actions[..], [Action::LaunchApp { app_id, .. }] if app_id == id)), "{said}: {:?}", say(&b, said));
+    }
+}
+
+#[test]
+fn the_player_of_youtube_is_operated_at_once() {
+    let b = brain();
+    let on = |title: &str, said: &str| {
+        let ctx = DesktopContext { windows: vec![window(1, "chrome", title)] };
+        match b.resolve(&Input { text: said, alternatives: &[], partial: false, asr_confidence: 1.0, ctx: &ctx, recent: &Recent::default() }) { Resolution::Act { actions, .. } => match &actions[..] { [Action::Hotkey { keys }] => keys.join("+"), other => format!("{other:?}") }, other => format!("{other:?}") }
+    };
+    let (video, page) = ("How Pencils Are Made - YouTube - Google Chrome", "India - Wikipedia - Google Chrome");
+    for (said, key) in [("full screen karo", "f"), ("video bada karo", "f"), ("exit full screen", "escape"), ("thoda aage karo", "l"), ("skip 10 seconds", "l"), ("go back 10 seconds", "j")] { assert_eq!(on(video, said), key, "{said}"); }
+    assert_eq!(on(page, "full screen"), "f11");
+    assert!(on(page, "skip 10 seconds").starts_with("Escalate"));
+    assert_eq!(on(page, "make the text bigger"), "ctrl+plus");
+}
+
+#[test]
+fn where_to_type_is_not_typed() {
+    for said in ["type Name in the first cell and Marks in the second", "type My Holiday as the title", "type 500 in cell B2"] { assert!(matches!(say(&brain(), said), Resolution::Escalate { .. }), "{said}"); }
+    for (said, text) in [("type 500 here", "500"), ("type I am here", "I am here")] { assert!(matches!(say(&brain(), said), Resolution::Act { actions, .. } if actions == [Action::TypeText { text: text.into() }]), "{said}"); }
+    for said in ["type see you in the morning", "type as soon as possible"] { assert!(matches!(say(&brain(), said), Resolution::Act { .. }), "{said}"); }
+}
+
+#[test]
+fn an_editor_has_its_own_terminal() {
+    let b = brain();
+    let on = |app: &str, said: &str| b.resolve(&Input { text: said, alternatives: &[], partial: false, asr_confidence: 1.0, recent: &Recent::default(), ctx: &DesktopContext { windows: vec![window(1, app, "x")] } });
+    for said in ["open the terminal here", "open terminal", "close the terminal", "go to line 3"] { assert!(matches!(on("code", said), Resolution::Escalate { .. }), "{said}"); }
+    assert!(matches!(on("chrome", "open terminal"), Resolution::Act { .. }));
+}
+
+#[test]
+fn the_topic_of_an_article_is_searched() {
+    let b = brain();
+    let plan = |text: &str| b.plan(&Input { text, alternatives: &[], partial: false, asr_confidence: 1.0, recent: &Recent::default(), ctx: &DesktopContext::default() }).commands.into_iter().map(|c| c.actions).collect::<Vec<_>>().concat();
+    let wanted = plan("open wikipedia and search for the taj mahal");
+    assert!(!wanted.is_empty());
+    assert_eq!(plan("open wikipedia and find the article about the taj mahal"), wanted);
+    let long = plan("open wikipedia, look up the speed of light and use the calculator to find how far it goes in one minute");
+    assert!(!format!("{long:?}").contains("calculator"), "{long:?}");
+}

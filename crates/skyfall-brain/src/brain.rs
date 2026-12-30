@@ -256,6 +256,8 @@ fn strip_wrapping(mut toks: &[Tok]) -> &[Tok] {
 
 fn is_verb(toks: &[Tok]) -> bool {
     toks.first().is_some_and(|w| has(t::VERBS, &w.norm) || has(t::DANGER, &w.norm) || has(t::DANGER_VERBS, &w.norm))
+        // "… and use the calculator to …": with only a word behind it, it may belong to the search ("read and write hindi").
+        || toks.len() > 2 && after(toks, &["use", "tell me", "write", "calculate", "work out", "compare"]).is_some()
         || toks.last().is_some_and(|w| has(&["kholo", "chalao", "karo", "dhoondo", "ruko", "dikhao", "badhao"], &w.norm))
 }
 
@@ -588,6 +590,12 @@ fn perform(what: Do, confidence: f32, closed: bool, ctx: &DesktopContext, recent
         Do::Key(k) => {
             let label = t::PHRASES.iter().find(|p| p.1 == what).map(|p| title_case(p.0.split('|').next().unwrap_or(k))).unwrap_or_default();
             act(vec![key_action(k)], confidence, label, closed)
+        }
+        Do::Letters(_) if ctx.foreground().is_some_and(|w| has(&["winword", "powerpnt", "excel"], &w.app)) => None,
+        Do::Letters(key) => act(vec![key_action(key)], confidence, if key == "ctrl+plus" { "Zoom in" } else { "Zoom out" }, closed),
+        Do::Video(key, elsewhere) => {
+            let key = if site_in_front(ctx).is_some_and(|s| s.0 == "YouTube") { Some(key) } else { elsewhere }?;
+            act(vec![key_action(key)], confidence, match what { Do::Video("l", _) => "Skip ahead", Do::Video("j", _) => "Skip back", Do::Video("escape", _) => "Exit full screen", _ => "Full screen" }, closed)
         }
         Do::Media(op) => act(vec![Action::Media { op }], confidence, match op {
             MediaOp::Play => "Play", MediaOp::Pause => "Pause the music", MediaOp::PlayPause => "Play or pause",
@@ -1017,6 +1025,8 @@ impl Brain {
         if play && site.is_none() { return if toks[0].norm == "find" { self.files(q, cx) } else { None }; }
         // "google this", "my liked songs": points at something only Claude can look up.
         if matches!(query.first().map(|w| w.norm.as_str()), None | Some("pe" | "par" | "this" | "that" | "it" | "my" | "these" | "him" | "her" | "them")) { return give_up(); }
+        // "find the article about the taj mahal": a search finds the topic, not the wish.
+        if let Some(topic) = after(query, &["the article about", "an article about", "article about", "the article on", "an article on", "the page about", "a page about", "the page on"]).filter(|t| !t.is_empty()) { query = topic; }
         let (name, prefix) = site.unwrap_or(("the web", t::WEB_SEARCH));
         let query = join_raw(query);
         let mut actions = vec![Action::OpenUrl { url: format!("{prefix}{}", encode(&query)) }];
@@ -1049,9 +1059,15 @@ impl Brain {
         let compose = body.iter().take(4).any(|w| has(&["email", "mail", "message", "reply", "letter", "summary", "paragraph", "essay", "password", "poem", "note", "response", "report", "list", "answer",
             "address", "story", "comment", "otp", "pin", "number", "name", "signature"], &w.norm)) && has(&["a", "an", "my", "the", "up", "his", "her", "their", "some"], &first.norm);
         let second = (1..body.len()).any(|i| matches!(body[i - 1].norm.as_str(), "and" | "then") && is_verb(&body[i..]));
-        if compose || second || matches!(first.norm.as_str(), "this" | "what") && body.len() < 3 { return give_up(); }
+        // "type Name in the first cell", "type My Holiday as the title": the end says where, and is not to be typed.
+        let placed = (1..body.len()).any(|i| has(&["in", "into", "as", "on", "at", "under"], &body[i].norm)
+            && body[i + 1..].iter().take(4).any(|w| has(&["cell", "cells", "column", "row", "title", "heading", "header", "subtitle", "field", "box", "subject", "slide", "note", "bar"], &w.norm)));
+        if compose || second || placed || matches!(first.norm.as_str(), "this" | "what") && body.len() < 3 { return give_up(); }
         let at = body[0].src;
-        let typed = text.split_whitespace().skip(at).filter(|w| !has(t::FILLERS, &norm(w))).collect::<Vec<_>>().join(" ");
+        let mut words: Vec<&str> = text.split_whitespace().skip(at).filter(|w| !has(t::FILLERS, &norm(w))).collect();
+        // "type 500 here", but "type I am here".
+        if let [.., before, last] = words[..] && has(&["here", "yahan", "yaha"], &norm(last)) && !has(&["am", "is", "are", "was", "were", "be", "come", "right", "not", "from", "in", "over", "out", "up", "stay", "live", "wait"], &norm(before)) { words.pop(); }
+        let typed = words.join(" ");
         if typed.is_empty() || typed.chars().any(char::is_control) { return give_up(); }
         act(vec![Action::TypeText { text: typed }], 0.95, "Type text", false)
     }
@@ -1090,6 +1106,13 @@ impl Brain {
         if let Some(f) = steer(&toks, cx.recent) { return Some(f); }
         let toks = strip_wrapping(&toks).to_vec();
         if toks.is_empty() { return found(Resolution::Nothing, false); }
+        // An editor has a terminal and lines of its own, and a folder opens a terminal in its place.
+        let front = cx.ctx.foreground().map_or("", |w| w.app.as_str());
+        let editor = has(&["code", "cursor", "windsurf", "devenv", "idea64", "pycharm64"], front);
+        let said: Vec<&str> = toks.iter().map(|w| w.norm.as_str()).filter(|w| !has(&["the", "a"], w)).collect();
+        if editor && (matches!(said.as_slice(), [.., "terminal"] | [.., "terminal", "here"]) || matches!(said.as_slice(), ["go", "to", "line", ..])) || front == "explorer" && said.ends_with(&["terminal", "here"]) {
+            return found(escalate(cx.said), false);
+        }
         if let Some(f) = self.workflow(&toks) { return Some(f); }
         if let Some(Goal::Say(v)) = self.names.iter().find(|n| matches!(n.goal, Goal::Say(_)) && n.key.text == join(&toks)).map(|n| &n.goal) && cx.depth == 0 {
             let v = tokenize(v);

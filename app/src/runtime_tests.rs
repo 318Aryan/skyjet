@@ -1905,6 +1905,9 @@ fn what_the_hundred_live_tests_found_stays_fixed() {
     r.rt.submit("Spotify mat kholna");
     r.rt.submit("open");
     assert_eq!((said("I won't open Spotify"), said("What should I open?"), lock(&ai.sent).len()), (1, 1, 0));
+    r.rt.submit("search");
+    r.rt.submit("volume mat badhao");
+    assert_eq!((said("What should I search for?"), said("Okay, I won't do that."), lock(&ai.sent).len()), (1, 1, 0));
     r.rt.submit("asdf qwer zxcv");
     let g = lock(&r.rt.inner).session_gen;
     r.rt.on_agent(Event::Text("skip".into()), g);
@@ -1915,4 +1918,10 @@ fn what_the_hundred_live_tests_found_stays_fixed() {
     r.rt.set_state(TaskState::Executing);
     r.rt.submit("pause");
     assert!(r.rt.agent_gate.is_paused());
+}
+
+#[test]
+fn a_yoga_mat_is_no_refusal() {
+    for no in ["youtube mat kholna", "calculator mat kholo", "volume mat badhao", "kholna mat", "search mat karo", "don't open it", "spotify मत खोलो"] { assert!(forbids(no), "{no}"); }
+    for yes in ["open amazon and search for a yoga mat", "yoga mat search karo", "buy a door mat"] { assert!(!forbids(yes), "{yes}"); }
 }

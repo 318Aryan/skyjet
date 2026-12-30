@@ -9,6 +9,10 @@ pub enum Do {
     Again, More, Less, Other, UndoVolume, Undo, Noise,
     /// The page or window before this one.
     Back,
+    /// A key of the YouTube player. Elsewhere the second one, if there is any.
+    Video(&'static str, Option<&'static str>),
+    /// Zooms, but where text is written its letters are meant.
+    Letters(&'static str),
     /// "I don't like that": undoes what was just done, and is only talk when nothing was.
     Regret,
     KeepScrolling,
@@ -48,7 +52,7 @@ pub const PHRASES: &[(&str, Do)] = &[
     ("next song|next track|play next song|play next track|next video|play next video|skip|skip this|skip song|skip this song|skip track|skip this track|skip to next song|i dont like this song|change song|agla song|song badlo|go to next song|go to next track|skip to next one|next one|play next one|move on to next song|move on to next track", Media(MediaOp::Next)),
     ("previous song|go back one song|back one song|previous track|last song|play previous song|play previous track|go back to previous song|go back song|play last song|previous video|go to previous song|go back to previous track|go back to last song|go back to last track", Media(MediaOp::Previous)),
     ("pause music|pause that song|pause that music|pause that video|hit pause|pause song|pause video|pause this song|pause this video|pause playback|pause audio|pause media|hold music|pause movie", Media(MediaOp::Pause)),
-    ("play|hit play|keep playing|keep playing music|play music|play song|play video|resume music|resume song|resume video|resume playback|unpause|unpause music|unpause video|continue music|continue video|continue playing|start music|song chalao|start music again|start song again|play music again", Media(MediaOp::Play)),
+    ("play|chalao|video chalao|play karo|hit play|keep playing|keep playing music|play music|play song|play video|resume music|resume song|resume video|resume playback|unpause|unpause music|unpause video|continue music|continue video|continue playing|start music|song chalao|start music again|start song again|play music again", Media(MediaOp::Play)),
     ("play pause|toggle playback", Media(MediaOp::PlayPause)),
     ("stop music|stop song|stop video|stop playback|stop playing|stop playing music|turn off music|turn music off", Media(MediaOp::Stop)),
 
@@ -56,6 +60,8 @@ pub const PHRASES: &[(&str, Do)] = &[
     ("paste|paste it|paste that|paste this|paste here|paste it here|paste karo", Key("ctrl+v")),
     ("cut|cut this|cut that|cut it|cut selection|cut selected text", Key("ctrl+x")),
     ("redo|redo that|redo it", Key("ctrl+y")),
+    // Enter alone would send a message in a chat.
+    ("new line|next line|start new line|nayi line", Key("shift+enter")),
     ("save|save this|save it|save that|save file|save this file|save document|save this document|save my work|save karo", Key("ctrl+s")),
     ("select all|select everything|select all text|highlight everything", Key("ctrl+a")),
     ("find on page|find in page|find on this page|search this page|open find bar", Key("ctrl+f")),
@@ -73,16 +79,21 @@ pub const PHRASES: &[(&str, Do)] = &[
     ("go back page|go back one page|previous page|page back|back page|go back to previous page|go back to last page|take me back to previous page|take me back to last page", Key("alt+left")),
     ("go forward|forward|go forward page|forward page|go forward one page", Key("alt+right")),
     ("refresh|refresh page|give this page refresh|give page refresh|refresh this page|refresh this|refresh it|reload|reload page|reload this page|refresh karo", Key("f5")),
-    ("zoom in|make text larger|make everything larger|zoom in on this page|zoom in on page|make text bigger|make everything bigger|zoom in bit|zoom in little", Key("ctrl+plus")),
-    ("zoom out|zoom out on this page|make text smaller|make everything smaller|zoom out bit|zoom out little", Key("ctrl+minus")),
+    ("make text bigger|make text larger", Letters("ctrl+plus")),
+    ("make text smaller", Letters("ctrl+minus")),
+    ("zoom in|make everything larger|zoom in on this page|zoom in on page|make everything bigger|zoom in bit|zoom in little", Key("ctrl+plus")),
+    ("zoom out|zoom out on this page|make everything smaller|zoom out bit|zoom out little", Key("ctrl+minus")),
     ("reset zoom|reset zoom level|zoom back to hundred percent|zoom to hundred percent|zoom back to 100 percent|zoom to 100 percent|set zoom to 100 percent|normal zoom|zoom back to normal", Key("ctrl+0")),
-    ("full screen|make it full screen|make this full screen|go full screen|fullscreen|enter full screen|exit full screen|leave full screen", Key("f11")),
-    ("scroll to top|go back to top|take me to top|scroll back to top|scroll to very top|go to top|go to top of page|scroll all way up|scroll all way to top|scroll all way back up|go all way to top|go all way to top of page|scroll all way to top of page|go all way up|top of page|back to top", Key("ctrl+home")),
-    ("scroll to bottom|take me to bottom|scroll to end of page|go to end of page|scroll to very bottom|go to bottom|go to bottom of page|scroll all way down|scroll all way to bottom|scroll all way down to bottom|go all way to bottom|go all way to bottom of page|scroll all way to bottom of page|go all way down|bottom of page|scroll to end", Key("ctrl+end")),
+    ("full screen|make it full screen|make this full screen|go full screen|fullscreen|enter full screen|full screen karo|video bada karo|video full screen karo|make video full screen|make video bigger", Video("f", Some("f11"))),
+    ("exit full screen|leave full screen|full screen hatao|full screen band karo|video chhota karo|make video smaller", Video("escape", Some("f11"))),
+    ("skip 10 seconds|skip ten seconds|skip ahead|skip forward|skip ahead 10 seconds|skip forward 10 seconds|go forward 10 seconds|go ahead 10 seconds|forward 10 seconds|jump ahead|thoda aage karo|aage karo|aage badhao|video aage karo|thoda aage", Video("l", None)),
+    ("go back 10 seconds|skip back|skip back 10 seconds|rewind|rewind 10 seconds|rewind little|thoda peeche karo|peeche karo|video peeche karo", Video("j", None)),
+    ("sabse upar jao|sabse upar|scroll to top|go back to top|take me to top|scroll back to top|scroll to very top|go to top|go to top of page|scroll all way up|scroll all way to top|scroll all way back up|go all way to top|go all way to top of page|scroll all way to top of page|go all way up|top of page|back to top", Key("ctrl+home")),
+    ("sabse neeche jao|sabse neeche|scroll to bottom|take me to bottom|scroll to end of page|go to end of page|scroll to very bottom|go to bottom|go to bottom of page|scroll all way down|scroll all way to bottom|scroll all way down to bottom|go all way to bottom|go all way to bottom of page|scroll all way to bottom of page|go all way down|bottom of page|scroll to end", Key("ctrl+end")),
 
     ("keep scrolling|continue scrolling|scroll more|scroll some more|scroll again|scroll further|keep on scrolling", KeepScrolling),
-    ("go down|page down|go down little|move down|down karo|show me more of page|see whats below", Scroll(5)),
-    ("go up|page up|go up little|move up page|up karo|see whats above", Scroll(-5)),
+    ("go down|thoda neeche|thoda neeche jao|page down|go down little|move down|down karo|show me more of page|see whats below", Scroll(5)),
+    ("go up|thoda upar|upar jao|thoda upar jao|page up|go up little|move up page|up karo|see whats above", Scroll(-5)),
 
     ("previous window|switch to previous window|go back to previous window|go back to last window|last window|switch back|switch windows|switch window|alt tab|go to previous window|go back to previous thing|go back to last thing|go back to what i was doing|take me back to what i was doing|back to where i was|back to previous app|take me back to previous window|take me back to last window|switch to last app", Previous),
     ("minimize|minimize this one|minimize it|minimize this|minimize that|minimize window|minimize this window|minimize current window|hide this|hide this window|hide window|hide it|get this out of way|get this out of my way|get this window out of way|move this out of way|put this away|chhota karo|chhoti karo|window chhota karo|window chhoti karo", Win(WindowOp::Minimize)),
@@ -219,7 +230,7 @@ pub const EXES: &[(&str, &str)] = &[
     ("code", "visual studio code|vs code|v s code|code editor"), ("winword", "microsoft word|word"), ("excel", "microsoft excel"), ("powerpnt", "microsoft powerpoint|powerpoint"),
     ("explorer", "file explorer|files"), ("windowsterminal", "windows terminal|terminal"), ("ms-teams", "microsoft teams|teams"), ("olk", "outlook"),
     ("photoshop", "adobe photoshop"), ("adobe premiere pro", "premiere pro"), ("obs64", "obs studio|obs"), ("vlc", "vlc media player"), ("systemsettings", "settings"),
-    ("calculatorapp", "calculator|calc"),
+    ("calculatorapp", "calculator|calc"), ("mspaint", "paint"),
 ];
 pub const VENDORS: &[&str] = &["microsoft", "google", "adobe", "mozilla"];
 
@@ -279,7 +290,7 @@ pub const FILLERS: &[&str] = &["um", "umm", "uh", "uhh", "uhm", "er", "erm", "hm
 /// Removed from the front, repeatedly.
 pub const LEAD: &[&str] = &["hey skyfall", "ok skyfall", "okay skyfall", "skyfall", "can you maybe", "could you maybe", "would you mind", "do you mind", "can you", "can we", "could you", "could we", "would you", "will you", "i want you to", "i would like you to",
     "i want to", "i wanna", "i need you to", "i need to", "id like to", "id like you to", "go ahead and", "lets", "let us", "please", "kindly", "just", "now", "ok", "okay", "hey", "so",
-    "well", "alright", "right", "and", "then", "also", "quickly", "actually", "yes", "yeah", "zara", "bhai", "yaar", "arre", "accha", "mujhe", "i was wondering if you could", "help me", "you know what", "i think", "i guess", "you know", "basically"];
+    "well", "alright", "right", "and", "then", "also", "quickly", "actually", "yes", "yeah", "zara", "bhai", "yaar", "arre", "accha", "mujhe", "ek baar", "ek bar", "i was wondering if you could", "help me", "you know what", "i think", "i guess", "you know", "basically"];
 pub const TAIL: &[&str] = &["for me", "jaldi", "jaldi se", "please", "right now", "now", "thanks", "thank you", "yaar", "bhai", "na", "plz", "quickly", "will you", "would you", "if you can", "ji", "real quick", "quick", "once", "instead", "for a second", "for a sec", "for a minute", "for a moment", "for a bit"];
 
 /// "X <marker> Y" means Y. The last one wins.

@@ -109,7 +109,33 @@ fn enumerate() -> Result<Vec<AppEntry>> {
         }
     }
     ensure!(!found.is_empty(), "the Applications folder is empty");
-    Ok(with_aliases(found))
+    let mut all = with_aliases(found);
+    all.extend(pages());
+    Ok(all)
+}
+
+/// Places of Windows that are opened by name just like an app: address and names, the first of which is shown.
+const PAGES: &[(&str, &str)] = &[
+    ("shell:RecycleBinFolder", "Recycle Bin|trash|trash can|bin"),
+    ("ms-settings:bluetooth", "Bluetooth settings|bluetooth setting"), ("ms-settings:network-wifi", "WiFi settings|wi fi settings|wifi setting"), ("ms-settings:network-status", "Network settings|internet settings"),
+    ("ms-settings:display", "Display settings|screen settings|brightness settings|resolution settings"), ("ms-settings:sound", "Sound settings|audio settings|volume settings|speaker settings|microphone settings"),
+    ("ms-settings:powersleep", "Power settings|battery settings|sleep settings"), ("ms-settings:windowsupdate", "Windows Update|windows update settings|update settings|windows updates"),
+    ("ms-settings:mousetouchpad", "Mouse settings|settings for the mouse|touchpad settings"), ("ms-settings:typing", "Keyboard settings|typing settings"), ("ms-settings:printers", "Printer settings|printers"),
+    ("ms-settings:notifications", "Notification settings|notifications settings"), ("ms-settings:storagesense", "Storage settings|disk space settings"),
+    ("ms-settings:dateandtime", "Date and time settings|date settings|time settings|clock settings"), ("ms-settings:regionlanguage", "Language settings|region settings"),
+    ("ms-settings:personalization-background", "Wallpaper settings|background settings|desktop background"), ("ms-settings:personalization", "Personalization settings|theme settings"), ("ms-settings:taskbar", "Taskbar settings"),
+    ("ms-settings:appsfeatures", "Installed apps|installed apps list|apps settings|app settings"), ("ms-settings:defaultapps", "Default apps|default apps settings"), ("ms-settings:startupapps", "Startup apps|startup settings"),
+    ("ms-settings:yourinfo", "Account settings"), ("ms-settings:privacy", "Privacy settings"), ("ms-settings:easeofaccess", "Accessibility settings"), ("ms-settings:about", "About this PC|pc info|system info"),
+];
+
+fn pages() -> impl Iterator<Item = AppEntry> {
+    PAGES.iter().map(|(id, names)| { let mut names = names.split('|').map(str::to_owned); AppEntry { id: (*id).into(), name: names.next().unwrap_or_default(), aliases: names.collect() } })
+}
+
+/// Its window: Settings has the same one for all pages, and the Recycle Bin is a folder.
+pub fn is_page(app: &AppEntry) -> bool { PAGES.iter().any(|p| p.0 == app.id) }
+fn is_page_window(app: &AppEntry, w: &WindowInfo) -> bool {
+    if app.id.starts_with("shell:") { w.app == "explorer" && w.title.contains(&app.name) } else { matches!(w.app.as_str(), "applicationframehost" | "systemsettings") }
 }
 
 /// "Google Chrome" also answers to "chrome". Executables shared by several entries (cmd, java) say nothing.
@@ -147,6 +173,7 @@ pub fn shell_open(target: &str, permit: &Permit) -> Receiver<Result<()>> {
 }
 
 pub fn is_window_of(app: &AppEntry, w: &WindowInfo) -> bool {
+    if is_page(app) { return is_page_window(app, w); }
     let name = app.name.to_lowercase();
     w.app == name || app.aliases.contains(&w.app) || w.title.to_lowercase().contains(&name)
         || crate::win::aumid_of(w.pid).is_some_and(|a| a.eq_ignore_ascii_case(&app.id))
