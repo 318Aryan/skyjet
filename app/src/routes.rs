@@ -97,15 +97,20 @@ impl Route {
     /// Only for words that went into a search, an address or a field. `None` where they also chose an app, a site or something to press.
     pub fn like(&self, old: &str, new: &str) -> Option<Route> {
         // Words that begin another job, or turn the request around.
-        const MORE: &[&str] = &["and", "then", "or", "but", "not", "dont", "without", "except", "aur", "phir", "nahi", "save", "send", "compare", "cheapest", "best", "sabse"];
+        const MORE: &[&str] = &["and", "then", "or", "but", "not", "dont", "without", "except", "aur", "phir", "nahi", "save", "send", "compare", "cheapest", "best", "sabse", "sasta", "saste", "pehla", "pehle", "first", "don't", "never", "nahin", "और", "फिर", "मत", "नहीं", "सबसे", "सस्ता", "पहला"];
+        // Part of an address, so replacing it would break the address.
+        const ADDRESS: &[&str] = &["search", "results", "query", "wiki"];
         let (a, b): (Vec<&str>, Vec<&str>) = (old.split(' ').collect(), new.split(' ').collect());
         let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
         let end = a[start..].iter().rev().zip(b[start..].iter().rev()).take_while(|(x, y)| x == y).count();
         let (was, now) = (&a[start..a.len() - end], &b[start..b.len() - end]);
-        if start + end < 2 || was.is_empty() || now.is_empty() || now.len() > 6 || now.iter().any(|w| MORE.contains(w)) { return None; }
+        if start + end < 2 || was.is_empty() || now.is_empty() || now.len() > 6 || now.iter().any(|w| MORE.contains(w)) || was.iter().any(|w| ADDRESS.contains(w)) { return None; }
         let mut found = false;
         let mut whole = self.whole;
-        let steps = self.steps.iter().map(|s| {
+        let mut steps = vec![];
+        for s in &self.steps {
+            // What is pressed after the search was right for the old thing: another chat, another product. From here the AI looks.
+            if found && matches!(s.action, Action::InvokeElement { .. } | Action::Click { .. }) { whole = false; break; }
             let mut s = s.clone();
             // An element, a window or an app that goes by these words is another one now.
             if was.iter().any(|w| parts(&s.name).iter().chain(&parts(&s.title)).any(|p| p == w)) { return None; }
@@ -114,7 +119,7 @@ impl Route {
                     let at = url.find("://").and_then(|n| url[n + 3..].find('/').map(|m| n + 3 + m)).unwrap_or(url.len());
                     let (host, rest) = url.split_at(at);
                     if was.iter().any(|w| parts(host).iter().any(|p| p == w)) { return None; }
-                    if let Some(to) = ["+", "%20", "_", "-"].iter().find_map(|j| swap(rest, was, now, j, true)) {
+                    if let Some(to) = joints(rest, was).iter().find_map(|j| swap(rest, was, now, j, true)) {
                         // A search always has an answer. A page of that name may not exist, so the AI has a look at it.
                         whole &= rest.find('?').is_some_and(|q| rest[..q] == to[..q.min(to.len())]);
                         (*url, found) = (format!("{host}{to}"), true);
@@ -126,10 +131,15 @@ impl Route {
                 }
                 a => if was.iter().any(|w| parts(&format!("{a:?}")).iter().any(|p| p == w)) { return None; },
             }
-            Some(s)
-        }).collect::<Option<Vec<_>>>()?;
+            steps.push(s);
+        }
         found.then_some(Route { whole, steps })
     }
+}
+/// What stands between words there. One word alone does not show it, and a path is written differently from a query.
+fn joints(rest: &str, was: &[&str]) -> &'static [&'static str] {
+    let path = rest.split('?').next().unwrap_or(rest);
+    if was.len() > 1 || !parts(path).iter().any(|p| p == was[0]) { &["+", "%20", "_", "-"] } else if path.contains("/wiki/") { &["_"] } else { &["-"] }
 }
 /// `was`, joined by `j`, replaced by `now` in the same writing. Only whole words.
 fn swap(text: &str, was: &[&str], now: &[&str], j: &str, web: bool) -> Option<String> {
@@ -189,7 +199,10 @@ mod tests {
         assert!(volume.like("put the volume to 20", "put the volume to 30").is_none());
         let mut pressed = open(shop);
         pressed.steps.push(Step { name: "Yoga mat, blue".into(), role: "link".into(), ..step(Action::InvokeElement { hwnd: 1, element: 1 }) });
-        assert!(pressed.like("search amazon for yoga mat", "search amazon for lamps").is_none(), "that one is not there");
+        assert!(pressed.like("search amazon for yoga mat", "search amazon for lamps").is_some_and(|r| !r.whole && r.steps.len() == 1), "that one is not there, so the AI looks");
+        assert_eq!(like("https://en.wikipedia.org/wiki/Everest", "open the wikipedia page of everest", "open the wikipedia page of taj mahal").unwrap().0, "https://en.wikipedia.org/wiki/Taj_Mahal");
+        assert_eq!(like("https://www.youtube.com/results?search_query=lofi", "youtube pe lofi search karna hai", "youtube pe lofi play karna hai"), None);
+        assert_eq!(like(shop, "amazon pe yoga mat dhundo", "amazon pe lamp nahin dhundo"), None);
     }
 
     #[test]

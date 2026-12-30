@@ -2134,6 +2134,7 @@ fn a_shop_is_read_as_one_list_and_not_searched_for_ever() {
     assert!(!search("wireless+hair+dryer").contains("Decide now"));
     assert!(search("hair%20dryer").contains("Decide now"));
     for q in ["yoga+mat", "desk+lamp", "water+bottle", "phone+case", "usb+cable", "notebook"] { assert!(!search(q).contains("Decide now"), "a shopping list is not going in circles"); }
+    for q in ["iphone+13", "iphone+14", "iphone+15", "iphone+16"] { assert!(!search(q).contains("Decide now"), "each is another thing"); }
     search("mini+hair+dryer");
     search("hair+dryer+usb");
     let n = r.acts();
@@ -2154,6 +2155,15 @@ fn done_means_what_can_be_seen() {
     let (path, later) = (file.display().to_string(), file.clone());
     std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(400)); std::fs::write(later, "x").unwrap(); });
     assert!(act(json!({"file": path})).contains("\nFINISHED"));
+    assert!(act(json!({"file": r._dir.0.display().to_string()})).contains("\"ok\":true") && unmet().is_none(), "a folder is there too");
+    *lock(&r.fake.screen) = vec![];
+    let late = |els: Vec<UiElement>| { let fake = r.fake.clone(); std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(400)); *lock(&fake.screen) = els; }); };
+    late(vec![UiElement { id: 1, role: "edit".into(), name: "Message".into(), value: Some("see you at six".into()), enabled: true, ..Default::default() }]);
+    assert!(act(json!({"text": "see you at six"})).contains("only stands in a field"));
+    act(json!({"title": "Basket"}));
+    lock(&r.fake.windows)[0].title = "Basket".into();
+    r.act(json!({"kind": "open_url", "url": "https://example.com/b"})).join().unwrap().unwrap();
+    assert!(unmet().is_none(), "the next step put it right");
     assert!(act(json!({"file": "\\\\elsewhere\\share\\x"})).contains("NOT FINISHED"));
     assert!(text(&r.rt.tool("read", json!({"find": "hours"})).unwrap()).contains("9 to 5"));
 }
@@ -2162,11 +2172,23 @@ fn done_means_what_can_be_seen() {
 fn one_decision_does_the_same_for_many() {
     let r = rig();
     r.turn();
-    let said = text(&r.rt.tool("act", json!({"each": [["a", "{1}"], ["b", "2"]], "actions": [{"kind": "open_url", "url": "https://x.com/{1}/{2}/{3}"}]})).unwrap());
+    let said = text(&r.rt.tool("act", json!({"each": [["a", "{1}", ""], ["b", 2, 3]], "actions": [{"kind": "open_url", "url": "https://x.com/{1}/{2}/{3}"}]})).unwrap());
     let urls: Vec<String> = lock(&r.fake.log).iter().map(|a| if let Action::OpenUrl { url } = a { url.clone() } else { String::new() }).collect();
-    assert_eq!(urls, ["https://x.com/a/{1}/{3}", "https://x.com/b/2/{3}"], "{said}");
+    assert_eq!(urls, ["https://x.com/a/{1}/", "https://x.com/b/2/3"], "{said}");
+    let short = r.rt.tool("act", json!({"each": [["a", "b"], ["c"]], "actions": [{"kind": "open_url", "url": "https://x.com/{1}/{2}"}]}));
+    assert!(short.unwrap_err().to_string().contains("nothing was done") && r.acts() == 2);
     let many: Vec<Value> = (0..61).map(|n| json!([n.to_string()])).collect();
     assert!(r.rt.tool("act", json!({"each": many, "actions": [{"kind": "open_url", "url": "https://x.com/{1}"}]})).unwrap_err().to_string().contains("at most 60"));
+}
+#[test]
+fn what_was_not_for_us_leaves_nothing_waiting() {
+    let r = rig();
+    r.turn();
+    lock(&r.rt.inner).guess = Some(Guess { utterance: 4, text: "tell him about the car".into() });
+    r.rt.agent_gate.set_paused(true);
+    lock(&r.rt.inner).served = Some((4, false));
+    r.rt.on_voice(VoiceEvent::Final { utterance: 4, text: "tell him about the car".into(), confidence: 1.0, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
+    assert!(lock(&r.rt.inner).guess.is_none());
 }
 #[test]
 fn it_may_look_but_not_act_while_the_user_still_speaks() {

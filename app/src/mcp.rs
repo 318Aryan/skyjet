@@ -93,6 +93,8 @@ async fn handle(req: &Value, rt: Arc<Runtime>) -> Result<Value> {
 
 /// Runs one tool call from any provider, behind the runtime's gate.
 pub fn call(rt: &Arc<Runtime>, name: &str, mut args: Value) -> Result<Vec<Value>> {
+    // First once for every entry, because the name of the app may be what differs.
+    if name == "act" && args["actions"].is_array() { args["actions"] = crate::runtime::for_each(&args)?.into(); args["each"] = Value::Null; }
     if name == "act" { name_apps(&mut args, &rt.desktop.apps())?; }
     rt.tool(name, args)
 }

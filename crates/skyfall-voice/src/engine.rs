@@ -3,6 +3,7 @@ use anyhow::{Context, Result, bail};
 use sherpa_onnx::{SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 use skyfall_core::{VoiceConfig, VoiceEvent};
 use std::{collections::VecDeque, path::{Path, PathBuf}, sync::{Arc, Mutex, OnceLock, RwLock, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc}, thread::{self, JoinHandle}, time::{Duration, Instant}};
+use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
 
 /// Silero's window: 32 ms.
@@ -705,6 +706,14 @@ fn plausible(h: &Hypothesis) -> bool {
     !is_noise(&h.text, h.confidence) && h.text.chars().filter(|c| c.is_alphabetic()).all(|c| c.is_ascii() || ('\u{900}'..='\u{97f}').contains(&c))
 }
 
+/// The second model takes about 0.8 GB. Where that is not to be had, its library ends the whole program instead of reporting it.
+fn room() -> bool {
+    let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    let ok = unsafe { GlobalMemoryStatusEx(&mut m) }.is_ok() && m.ullAvailPhys.min(m.ullAvailPageFile) > 1_300 << 20;
+    if !ok { tracing::warn!("too little free memory for the second speech model"); }
+    ok
+}
+
 /// The multilingual model and what it has to hear.
 #[derive(Default)]
 struct Helper { dir: Option<PathBuf>, model: Option<Streaming>, loading: Option<mpsc::Receiver<Result<Streaming>>>, stream: Option<Stream>, utterance: u64, waiting: Vec<f32> }
@@ -715,7 +724,7 @@ impl Helper {
         if slight && self.model.is_none() && self.loading.is_none() { return }
         if self.utterance != utterance { (self.utterance, self.stream) = (utterance, None); self.waiting.clear() }
         self.waiting.extend_from_slice(pcm);
-        if self.model.is_none() && self.loading.is_none() && let Some(dir) = self.dir.clone() {
+        if self.model.is_none() && self.loading.is_none() && let Some(dir) = self.dir.clone() && room() {
             let (tx, rx) = mpsc::channel();
             self.loading = Some(rx);
             // One thread keeps up with speech twice over, and this way it never slows down the first model.
