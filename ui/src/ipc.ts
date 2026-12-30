@@ -56,6 +56,8 @@ export type Settings = {
   cloud_listening: boolean
   /** Dollars a day, 0 for no limit. */
   cloud_limit: number
+  /** Gemini also sees the window in front while the user speaks. */
+  cloud_video: boolean
   voice: VoiceConfig
   blocked_apps: string[]
   private_apps: string[]

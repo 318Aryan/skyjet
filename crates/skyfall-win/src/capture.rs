@@ -676,6 +676,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_live_picture_shows_the_window_but_never_a_private_app() {
+        let w = Hidden::new(640, 400);
+        w.send(WM_APP, RED);
+        if live(&w, || Some(vec![])).is_none() { return; }
+        let ShotTarget::Window { hwnd } = w.target() else { unreachable!() };
+        let mut video = None;
+        let start = Instant::now();
+        let jpeg = loop {
+            if let Some(j) = crate::Video::picture(&mut video, hwnd, &[]).unwrap() { break j; }
+            assert!(start.elapsed() < 8 * S, "no picture");
+        };
+        let p = image::load_from_memory(&jpeg).unwrap().to_rgb8().get_pixel(320, 200).0;
+        assert!(p[0] > 200 && p[1] < 60 && p[2] < 60, "{p:?}");
+        // Asking again brings one although nothing changed.
+        assert!(crate::Video::picture(&mut video, hwnd, &[]).unwrap().is_some());
+        let me = win::owner(win::hwnd(hwnd)).1.unwrap();
+        for _ in 0..3 { assert!(crate::Video::picture(&mut video, hwnd, std::slice::from_ref(&me)).unwrap().is_none()); }
+        crate::Video::picture(&mut video, 0, &[]).unwrap();
+        assert!(video.is_none());
+    }
+
+    #[test]
     fn black_places_are_cut_out_on_the_chip() {
         let Ok(gpu) = Gpu::new() else { return eprintln!("not tested: no graphics chip") };
         let (from, to) = (gpu.sheet(64, 48).unwrap(), gpu.sheet(64, 48).unwrap());

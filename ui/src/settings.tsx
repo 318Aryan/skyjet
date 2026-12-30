@@ -226,6 +226,7 @@ function CloudListening({ settings, save, run }: Props) {
       ) : (
         <>
           <Switch label="Listen with Gemini" hint="This PC listens along, so “stop” never waits." checked={on} onChange={(cloud_listening) => save({ cloud_listening })} />
+          <Switch label="Let Gemini see the window in front" hint="Only while you speak, about one picture a second, for “click that one”. Chats, sign-in and payment pages and your private apps are left out." checked={settings.cloud_video} onChange={(cloud_video) => save({ cloud_video })} />
           <Field label="Most it may cost per day" hint={`About $${st.used.toFixed(2)} today at paid prices. After the limit, speech stays on this PC.`}>
             <select aria-label="Most it may cost per day" value={settings.cloud_limit} onChange={(e) => save({ cloud_limit: Number(e.target.value) })}>
               {[0.25, 0.5, 1, 2, 0].map((x) => <option key={x} value={x}>{x ? `$${x.toFixed(2)}` : 'No limit'}</option>)}

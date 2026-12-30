@@ -186,6 +186,10 @@ impl VoiceEngine {
     pub fn set_cloud_at(&self, key: Option<String>, url: &str) { self.cloud.send(Order::Key(key, url.into())) }
     /// Forbids sending for now, also for an utterance that is already on its way.
     pub fn allow_cloud(&self, allowed: bool) { self.cloud.allow(allowed) }
+    /// Whether Gemini also sees the screen while the user speaks. `picture` then answers each `wants_picture`; `None`: it may not be shown.
+    pub fn show_screen(&self, on: bool) { self.cloud.send(Order::See(on)) }
+    pub fn wants_picture(&self) -> bool { self.cloud.watching() }
+    pub fn picture(&self, jpeg: Option<Vec<u8>>) { self.cloud.send(Order::Picture(jpeg)) }
     pub fn cloud_status(&self) -> CloudStatus { self.cloud.status() }
     pub fn input_devices(&self) -> Result<Vec<InputDevice>> { audio::input_devices() }
 

@@ -118,6 +118,8 @@ pub trait Desktop: Send + Sync {
         let _ = last;
         Ok((0, Some(self.screenshot(target, max_edge, excluded)?)))
     }
+    /// A JPEG of this window for live video that goes to an AI, or `None` if what it shows may not be seen. 0 ends the video.
+    fn live_picture(&self, _hwnd: i64, _private: &[String]) -> Result<Option<Vec<u8>>> { Ok(None) }
     /// Saves `target`, or the part of it inside `area`, as a file and names its path. 0 seconds is a still picture.
     /// Ends as soon as the permit is cancelled, and then leaves no file. A pause or a takeover does not end it.
     fn record(&self, target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], permit: &Permit) -> Result<Outcome> {

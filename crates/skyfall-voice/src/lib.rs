@@ -1,7 +1,8 @@
 //! Microphone, speech recognition and barge-in. Everything runs locally; no audio is written to disk.
 pub mod asr;
 mod audio;
-mod cloud;
+#[doc(hidden)]
+pub mod cloud;
 mod echo;
 mod engine;
 mod snap;

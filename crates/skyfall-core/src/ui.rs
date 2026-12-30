@@ -86,6 +86,8 @@ pub struct Settings {
     pub cloud_listening: bool,
     /// Dollars a day it may cost at paid prices, 0 for no limit; after that speech stays on this PC.
     pub cloud_limit: f64,
+    /// Gemini also sees the window in front while the user speaks. Off unless they switch it on.
+    pub cloud_video: bool,
     pub voice: VoiceConfig,
     pub blocked_apps: Vec<String>,
     /// Blacked out of every screenshot.
@@ -100,7 +102,7 @@ impl Default for Settings {
         Self {
             theme: "system".into(), mode: Mode::Execute, model: "auto".into(), openai_model: String::new(), provider: "api".into(), paid_extra: false,
             shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),
-            screen_capture: true, camera: false, second_look: true, allow_all: false, countdown: false, typing: false, instructions: String::new(), pace: "fast".into(), cloud_listening: false, cloud_limit: 0.5,
+            screen_capture: true, camera: false, second_look: true, allow_all: false, countdown: false, typing: false, instructions: String::new(), pace: "fast".into(), cloud_listening: false, cloud_limit: 0.5, cloud_video: false,
             voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private, onboarded: false,
         }
     }

@@ -39,7 +39,7 @@ pub fn save_settings(app: AppHandle, a: State<App>, settings: Settings) -> R<()>
     a.rt.save_settings(settings.clone()).map_err(e)?;
     if old.theme != settings.theme { shell::set_theme(&app, &settings.theme); }
     if old.voice != settings.voice && let (Some(v), Some(cfg)) = (a.voice.get(), crate::voice_config(&a)) { v.configure(cfg); }
-    if old.cloud_listening != settings.cloud_listening { a.rt.apply_listening(); }
+    if (old.cloud_listening, old.cloud_video) != (settings.cloud_listening, settings.cloud_video) { a.rt.apply_listening(); }
     Ok(())
 }
 

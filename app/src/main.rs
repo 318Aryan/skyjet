@@ -56,6 +56,9 @@ impl Voice for VoiceLink {
     fn verifies_speaker(&self) -> bool { self.0.verifies_speaker() }
     fn set_cloud(&self, key: Option<String>) { self.0.set_cloud(key) }
     fn allow_cloud(&self, allowed: bool) { self.0.allow_cloud(allowed) }
+    fn show_screen(&self, on: bool) { self.0.show_screen(on) }
+    fn wants_picture(&self) -> bool { self.0.wants_picture() }
+    fn picture(&self, jpeg: Option<Vec<u8>>) { self.0.picture(jpeg) }
     fn cloud_use(&self) -> (f64, Option<String>) { let s = self.0.cloud_status(); (s.dollars, s.problem) }
 }
 

@@ -87,6 +87,27 @@ pub struct WinDesktop {
     /// One input sequence at a time. `release_inputs` does not take it.
     input: Mutex<()>,
     person: watch::UserInput,
+    video: Mutex<Option<Video>>,
+}
+/// Live video of one window for an AI: what must stay out of it, the pictures, and who looks at them first.
+struct Video { hwnd: i64, private: Vec<String>, live: capture::Live, guard: guard::Guard }
+impl Video {
+    fn picture(video: &mut Option<Self>, hwnd: i64, private: &[String]) -> Result<Option<Vec<u8>>> {
+        if hwnd == 0 { *video = None; return Ok(None); }
+        let target = ShotTarget::Window { hwnd };
+        if video.as_ref().is_none_or(|v| v.hwnd != hwnd || v.private != private) {
+            *video = None;
+            *video = Some(Self { hwnd, private: private.to_vec(), live: capture::Live::start(target, || Some(vec![]))?, guard: guard::Guard::new(target, private.to_vec(), Some(String::new())) });
+        }
+        let Some(v) = video.as_ref() else { return Ok(None) };
+        let (frame, sight) = v.guard.frame(Duration::from_millis(900), || { v.live.resume(); v.live.next(Duration::from_millis(300)) });
+        match frame {
+            // Of a single window a black part is all of it.
+            Ok(Some(f)) if matches!(sight, skyfall_core::guard::Sight::Show) => Ok(Some(f.shot(1280)?.jpeg)),
+            Ok(_) => Ok(None),
+            Err(e) => { *video = None; Err(e) }
+        }
+    }
 }
 
 impl WinDesktop {
@@ -100,7 +121,7 @@ impl WinDesktop {
         let apps = Arc::<apps::Registry>::default();
         apps.refresh();
         let book = uia::Book::default();
-        Ok(Arc::new(Self { apps, scene: scene::Scene::new(book.clone()), uia: uia::Uia::new(book), input: Mutex::new(()), person: watch::UserInput::watch()? }))
+        Ok(Arc::new(Self { apps, scene: scene::Scene::new(book.clone()), uia: uia::Uia::new(book), input: Mutex::new(()), person: watch::UserInput::watch()?, video: Mutex::default() }))
     }
 
     /// Calls `f` when the person steers the mouse, clicks, scrolls or presses a key, within milliseconds and then at most
@@ -646,6 +667,9 @@ impl Desktop for WinDesktop {
     fn record(&self, target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], permit: &Permit) -> Result<Outcome> {
         let fields = if seconds == 0 { guard::secret_places(&self.uia, target, excluded) } else { vec![] };
         record::keep(target, area, seconds, excluded, fields, permit)
+    }
+    fn live_picture(&self, hwnd: i64, private: &[String]) -> Result<Option<Vec<u8>>> {
+        Video::picture(&mut self.video.lock().unwrap_or_else(std::sync::PoisonError::into_inner), hwnd, private)
     }
     fn photo(&self, max_edge: u32, permit: &Permit) -> Result<Screenshot> { camera::take(max_edge, permit) }
     fn changes(&self, since: u64, private: &[String], wait: Duration) -> Result<Changes> { self.scene.person_touched(self.person.last()); Ok(self.scene.changes(since, private, wait)) }

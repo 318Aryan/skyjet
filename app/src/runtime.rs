@@ -76,6 +76,9 @@ const FLINCH: Duration = Duration::from_millis(1500);
 /// After this many needless freezes close together (a television, a crowded room) Skyfall waits for words first.
 const JUMPY: u8 = 3;
 const CALM: Duration = Duration::from_secs(20);
+/// Gemini takes at most one picture a second. The capture is kept this long after the last, for the next sentence.
+const FRAME: Duration = Duration::from_secs(1);
+const SHOWN: Duration = Duration::from_secs(10);
 /// The longest a step waits for the second look before the user is asked instead.
 const SECOND_LOOK: Duration = Duration::from_millis(2500);
 
@@ -93,6 +96,10 @@ pub trait Voice: Send + Sync {
     fn set_cloud(&self, _key: Option<String>) {}
     /// Whether speech may be sent at the moment.
     fn allow_cloud(&self, _allowed: bool) {}
+    /// Whether the listening service also sees the screen, whether it waits for a picture, and that picture (`None`: it may not be shown).
+    fn show_screen(&self, _on: bool) {}
+    fn wants_picture(&self) -> bool { false }
+    fn picture(&self, _jpeg: Option<Vec<u8>>) {}
     /// Dollars since the engine started, at paid prices, and what is wrong.
     fn cloud_use(&self) -> (f64, Option<String>) { (0.0, None) }
 }
@@ -276,6 +283,11 @@ impl Runtime {
         let weak = Arc::downgrade(&rt);
         std::thread::Builder::new().name("watchdog".into()).spawn(move || {
             while let Some(rt) = weak.upgrade() { rt.watchdog(); drop(rt); std::thread::sleep(Duration::from_millis(500)); }
+        })?;
+        let weak = Arc::downgrade(&rt);
+        std::thread::Builder::new().name("live-picture".into()).spawn(move || {
+            let mut last = None;
+            while let Some(rt) = weak.upgrade() { rt.show(&mut last); drop(rt); std::thread::sleep(Duration::from_millis(30)); }
         })?;
         rt.refresh_brain();
         Ok(rt)
@@ -513,6 +525,7 @@ impl Runtime {
     /// Follows the settings; also after the voice engine or the key changed.
     pub fn apply_listening(&self) {
         let Some(v) = self.voice() else { return };
+        v.show_screen(self.settings().cloud_video);
         v.set_cloud(self.settings().cloud_listening.then(|| (self.hooks.api_key)(crate::providers::LISTENING)).flatten());
         self.mind_listening();
     }
@@ -541,6 +554,19 @@ impl Runtime {
     }
     pub fn listening_status(&self) -> Value {
         json!({"key": (self.hooks.api_key)(crate::providers::LISTENING).is_some(), "used": self.store.spent_today(0.0).unwrap_or(0.0), "problem": self.voice().and_then(|v| v.cloud_use().1)})
+    }
+
+    /// Shows the listening service the window in front, about once a second while the user speaks.
+    fn show(&self, last: &mut Option<Instant>) {
+        let Some(v) = self.voice().filter(|v| v.wants_picture()) else {
+            if last.take_if(|t| t.elapsed() > SHOWN).is_some() { let _ = self.desktop.live_picture(0, &[]); }
+            return;
+        };
+        if last.is_some_and(|t| t.elapsed() < FRAME) { return; }
+        *last = Some(Instant::now());
+        let s = self.settings();
+        let front = self.desktop.context().foreground().filter(|w| s.cloud_video && s.screen_capture && !self.hidden(&w.app)).map(|w| w.hwnd);
+        v.picture(front.and_then(|w| self.desktop.live_picture(w, &self.private()).inspect_err(|e| tracing::warn!("live picture: {e:#}")).ok().flatten()));
     }
 
     fn watchdog(self: &Arc<Self>) {
@@ -703,6 +729,8 @@ impl Runtime {
             // "Write to Rahul, but don't send it": only the AI can tell what is to be left out.
             if !wishes.is_empty() || ask.is_some() { (wishes, ask) = (&[], Some(heard.to_owned())); }
         }
+        // What the words point at. It is only a name: pressed if the page has it, and otherwise a hint for the AI.
+        let point = match wishes { [w] if w.action == "point" => { wishes = &[]; Some(w.target.trim()) } _ => None };
         if wishes.is_empty() && ask.is_none() {
             // Words with our name in them count anyway, and go the usual way.
             let named = self.answers_us(heard);
@@ -730,6 +758,7 @@ impl Runtime {
         };
         // Two recognisers rarely make the same mistake. On Hindi the one on this PC is too weak to help.
         let doubt = if local.is_empty() || same_words(&local, heard) || heard.contains(|c| matches!(c, '\u{900}'..='\u{97f}')) { String::new() } else { format!("\n(Another speech recogniser, which errs more often, heard: \"{}\")", clip(&local, 300)) };
+        let doubt = match point { Some(p) => format!("{doubt}\n(Another model that saw the screen guesses they point at what is written there as: \"{}\")", clip(p, 120)), None => doubt };
         self.emit(UiEvent::Partial { text: String::new() });
         match shown { Some(id) => self.restate(id, "user", heard), None => { self.say("user", heard); } }
         self.stop_pointing();
@@ -746,7 +775,7 @@ impl Runtime {
         let (mut commands, mut rest) = (vec![], ask);
         // The service sometimes makes a web search of "open the Learn tab". Nobody asked for one, so the page in front is meant.
         let unsaid = |w: &Wish| w.action == "web_search" && !says_search(heard) && self.view().foreground().is_some_and(|w| skyfall_core::policy::is_browser(&w.app));
-        let named = match wishes { [] => self.on_page(heard, false), [w] if w.action.starts_with("open_") || unsaid(w) => self.on_page(&w.target, true), _ => None };
+        let named = match wishes { [] => self.on_page(heard, false).or_else(|| self.on_page(point.filter(|_| self.page_name(heard, false).is_some())?, true)), [w] if w.action.starts_with("open_") || unsaid(w) => self.on_page(&w.target, true), _ => None };
         if ran.is_empty() && let Some((actions, label)) = named {
             self.drop_guess();
             self.queue(actions, label, received, Origin::User, &broken);
@@ -777,7 +806,9 @@ impl Runtime {
         if any || rest.as_ref().is_some_and(|r| !lock(&self.inner).guess.as_ref().is_some_and(|g| same_words(&g.text, r))) { self.drop_guess(); }
         for c in pending(commands, &ran) { self.queue(c.actions, c.label, received, Origin::User, &broken); }
         if let Some(r) = rest {
-            if !any && self.confirm_guess(Some(utterance), &r, &[], 1.0) { return; }
+            // The guess was made without knowing what they point at.
+            if point.is_some() { self.drop_guess(); }
+            else if !any && self.confirm_guess(Some(utterance), &r, &[], 1.0) { return; }
             self.ask_ai(&if any { format!("{r}\n(Heard: {heard}){doubt}\n<done>{done}</done>") } else { r + &doubt });
         }
         self.release_hold(utterance);
