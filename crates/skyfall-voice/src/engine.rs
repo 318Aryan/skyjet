@@ -580,8 +580,8 @@ impl Pipeline {
         self.playback = echo::follows(&self.mic, &self.speakers) > PLAYBACK;
         // Half a sentence is often hesitant in English too, so it takes two bad looks in a row. A video is nobody's command.
         self.unsure = if whole.confidence < DOUBT { self.unsure + 1 } else { 0 };
-        // While the cloud listens its words count, and the second model would only take memory. If the cloud fails it still gets everything.
-        self.doubt |= !self.cloud.usable() && self.unsure > 1 && self.voiced >= HINDI && !only_stop(&whole.text) && !self.playback && self.peak >= WORTH_LOADING
+        // Also while the cloud listens: when that answers late, a model that is only loaded then takes 3.7 s.
+        self.doubt |= self.unsure > 1 && self.voiced >= HINDI && !only_stop(&whole.text) && !self.playback && self.peak >= WORTH_LOADING
             && self.shared.config.read().unwrap().secondary_enabled;
         // The first words are urgent. Later a look that is still running when the voice stops only delays the Final.
         let rest = if self.voiced < 30 { 1.2 } else { 2.0 };
