@@ -127,6 +127,7 @@ fn canon(ws: &[&str]) -> String {
 
 struct Phrases {
     all: Vec<(String, Do)>,
+    n: f32,
     exact: HashMap<String, Do>,
     idf: HashMap<String, f32>,
     index: HashMap<String, Vec<(usize, f32)>>,
@@ -149,20 +150,22 @@ fn features(phrase: &str) -> Vec<(String, f32)> {
 static PHRASES: LazyLock<Phrases> = LazyLock::new(|| {
     let all: Vec<(String, Do)> = t::PHRASES.iter()
         .flat_map(|(ps, d)| ps.split('|').map(|p| (canon(&norm(p).split(' ').collect::<Vec<_>>()), *d))).collect();
+    // What counts in one program only must be said just so, and does not weigh on the guesses about the rest.
+    let guessed = |d: &Do| !matches!(d, Do::In(..) | Do::Slides(..));
     let mut df: HashMap<String, f32> = HashMap::new();
-    for (p, _) in &all { for f in features(p).into_iter().map(|f| f.0).collect::<HashSet<_>>() { *df.entry(f).or_default() += 1.0; } }
-    let n = all.len() as f32;
+    for (p, _) in all.iter().filter(|p| guessed(&p.1)) { for f in features(p).into_iter().map(|f| f.0).collect::<HashSet<_>>() { *df.entry(f).or_default() += 1.0; } }
+    let n = all.iter().filter(|p| guessed(&p.1)).count() as f32;
     let idf: HashMap<String, f32> = df.into_iter().map(|(f, d)| (f, (n / d).ln() + 1.0)).collect();
     let mut index: HashMap<String, Vec<(usize, f32)>> = HashMap::new();
-    for (i, (p, _)) in all.iter().enumerate() {
+    for (i, (p, _)) in all.iter().enumerate().filter(|(_, p)| guessed(&p.1)) {
         for (f, w) in vector(p, &idf, n) { index.entry(f).or_default().push((i, w)); }
     }
-    let words: HashSet<String> = all.iter().flat_map(|(p, _)| p.split(' ').map(String::from)).collect();
+    let words: HashSet<String> = all.iter().filter(|p| guessed(&p.1)).flat_map(|(p, _)| p.split(' ').map(String::from)).collect();
     Phrases {
         long_words: words.iter().filter(|w| w.len() > 3).map(|w| Key::new(w)).collect(),
         exact: all.iter().cloned().collect(),
         words,
-        all, idf, index,
+        all, idf, index, n,
     }
 });
 
@@ -183,7 +186,7 @@ impl Phrases {
         // One word, or a piece of a sentence ("skip to", "in a new tab"), is not enough to guess from.
         if !phrase.contains(' ') || has(&["to", "in", "of"], phrase.split(' ').next()?) || has(&["to", "in", "of", "for", "with", "by"], phrase.rsplit(' ').next()?) { return None; }
         let mut score = vec![0f32; self.all.len()];
-        for (f, w) in vector(phrase, &self.idf, self.all.len() as f32) {
+        for (f, w) in vector(phrase, &self.idf, self.n) {
             for (i, x) in self.index.get(&f).into_iter().flatten() { score[*i] += w * x; }
         }
         let best = (0..score.len()).max_by(|a, b| score[*a].total_cmp(&score[*b]))?;
@@ -534,7 +537,10 @@ fn scroll_grammar(ws: &[&str], ctx: &DesktopContext) -> Option<Found> {
 /// "press control shift t". Keys that submit, delete or reach the system are left to Claude and the policy.
 fn press(ws: &[&str]) -> Option<Found> {
     let mut keys: Vec<String> = Vec::new();
-    for w in &ws[1..] {
+    let mut said = &ws[(ws[0] == "press") as usize..];
+    // "ctrl z dabao"
+    while let [rest @ .., "dabao" | "karo" | "press"] = said { said = rest; }
+    for w in said {
         let k = match *w {
             "control" | "ctrl" => "ctrl", "alt" => "alt", "shift" => "shift", "escape" | "esc" => "escape", "tab" => "tab", "home" => "home", "end" => "end",
             "the" | "key" | "plus" | "and" => continue,
@@ -549,6 +555,59 @@ fn press(ws: &[&str]) -> Option<Found> {
     let letters = keys.iter().filter(|k| !is_mod(k)).count();
     if letters != 1 || is_mod(keys.last()?) || matches!(combo.as_str(), "alt+f4" | "ctrl+d" | "ctrl+f4") { return None; }
     act(vec![Action::Hotkey { keys }], 0.95, format!("Press {combo}"), false)
+}
+
+/// `D:\\Some folder`, as it is typed. Only a folder that is there; a file may be a program.
+fn folder_at(text: &str) -> Option<Found> {
+    let mut rest = text.trim();
+    for p in ["please ", "open ", "go to ", "show me ", "show ", "the ", "folder "] { if rest.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p)) { rest = rest[p.len()..].trim_start(); } }
+    for p in [" kholo", " khol do", " folder", " please"] { if let Some(at) = rest.len().checked_sub(p.len()) && rest.get(at..).is_some_and(|s| s.eq_ignore_ascii_case(p)) { rest = rest[..at].trim_end(); } }
+    let path = rest.trim_matches('"');
+    let on_a_drive = matches!(path.as_bytes(), [d, b':', b'\\' | b'/', ..] if d.is_ascii_alphabetic());
+    if !on_a_drive || !std::path::Path::new(path).is_dir() { return None; }
+    act(vec![Action::OpenPath { path: path.to_owned() }], 1.0, format!("Open {path}"), false)
+}
+
+/// Something that a well-known site shows at an address of its own: a way on Google Maps, an article of Wikipedia.
+fn page_of_a_site(toks: &[Tok]) -> Option<Found> {
+    let asked = after(toks, &["open", "launch", "go to", "show me", "show", "start", "give me", "get me", "get"]);
+    let rest = asked.unwrap_or(toks);
+    let rest = after(rest, &["the", "a"]).unwrap_or(rest);
+    let clear = |q: &[Tok]| (1..=5).contains(&q.len()) && !q.iter().any(|w| has(t::POINTING, &w.norm) || has(t::NEGATION, &w.norm)
+        || has(&["by", "via", "avoid", "avoiding", "here", "home", "work", "office", "ghar", "yaha", "yahan", "me", "mera", "page", "article", "to", "from", "se"], &w.norm));
+    let find = |w: &str| rest.iter().position(|t| t.norm == w);
+
+    let way = match after(rest, &["way from", "directions from", "direction from", "route from"]) {
+        Some(r) => r.iter().position(|w| w.norm == "to").map(|at| (&r[..at], &r[at + 1..])),
+        // "delhi se agra ka rasta"
+        None => find("se").zip(ends(rest, "ka rasta").or_else(|| ends(rest, "ka raasta")).or_else(|| ends(rest, "ka route"))).filter(|(se, end)| se < end)
+            .map(|(se, end)| (&rest[..se], &rest[se + 1..ends(&rest[..end], "tak").unwrap_or(end)])),
+    };
+    if let Some((from, to)) = way.filter(|(from, to)| clear(from) && clear(to)) {
+        let (from, to) = (join_raw(from), join_raw(to));
+        return act(vec![Action::OpenUrl { url: format!("https://www.google.com/maps/dir/{}/{}", encode(&from), encode(&to)) }], 0.95, format!("Show the way from {from} to {to}"), false);
+    }
+
+    let topic = after(rest, &["wikipedia article about", "wikipedia article on", "wikipedia article for", "wikipedia page about", "wikipedia page on", "wikipedia page for", "wikipedia page of"]).or_else(|| {
+        let end = ["ka article", "ka page", "wala article", "wala page"].iter().find_map(|p| ends(rest, p))?;
+        after(&rest[..end], &["wikipedia pe", "wikipedia par", "wikipedia me", "wikipedia mein"])
+    }).or_else(|| {
+        let end = ["on wikipedia", "ka wikipedia article", "ka wikipedia page"].iter().find_map(|p| ends(rest, p)).filter(|_| asked.is_some())?;
+        Some(after(&rest[..end], &["article about", "article on", "page about"]).unwrap_or(&rest[..end]))
+    })?;
+    let topic = after(topic, &["the"]).unwrap_or(topic);
+    if !clear(topic) { return None; }
+    let site = t::SITES.iter().find(|s| s.0 == "Wikipedia")?;
+    let topic = join_raw(topic);
+    act(vec![Action::OpenUrl { url: format!("{}{}", site.2, encode(&topic)) }], 0.95, format!("Search Wikipedia for {topic}"), false)
+}
+
+/// The browser's own search field, for a word that must stand there just so.
+fn find_on_page(q: &[Tok], cx: Cx) -> Option<Found> {
+    let front = cx.ctx.foreground().is_some_and(|w| !w.app.is_empty()) && browser_in_front(cx.ctx);
+    if !front || q.is_empty() || q.len() > 3 || q.iter().any(|w| has(t::NOT_A_WORD, &w.norm) || has(t::DANGER, &w.norm)) { return None; }
+    let text = join_raw(q);
+    act(vec![key_action("ctrl+f"), Action::TypeText { text: text.clone() }], 0.93, format!("Find {text} on this page"), false)
 }
 
 /// "left", "up", "jump": in the middle of steering something with the arrow keys, one word is one press.
@@ -604,7 +663,9 @@ fn reverse(a: &Action, ctx: &DesktopContext) -> Option<Action> {
         Action::TypeText { .. } => key_action("ctrl+z"),
         Action::Hotkey { keys } => {
             let combo = keys.join("+");
-            let pairs = [("ctrl+tab", "ctrl+shift+tab"), ("alt+left", "alt+right"), ("ctrl+plus", "ctrl+minus"), ("ctrl+w", "ctrl+shift+t"), ("f11", "f11"), ("win+d", "win+d"), ("ctrl+z", "ctrl+y"), ("ctrl+v", "ctrl+z"), ("ctrl+x", "ctrl+z")];
+            let pairs = [("ctrl+tab", "ctrl+shift+tab"), ("alt+left", "alt+right"), ("ctrl+plus", "ctrl+minus"), ("ctrl+w", "ctrl+shift+t"), ("f11", "f11"), ("win+d", "win+d"), ("ctrl+z", "ctrl+y"), ("ctrl+v", "ctrl+z"), ("ctrl+x", "ctrl+z"), ("alt+up", "alt+left"),
+                // In a folder ctrl+z would take back a moved file. Large icons and details.
+                ("ctrl+shift+2", "ctrl+shift+6")];
             key_action(pairs.iter().find_map(|(a, b)| if combo == *a { Some(*b) } else if combo == *b && !matches!(*a, "ctrl+w" | "ctrl+v" | "ctrl+x") { Some(*a) } else { None })?)
         }
         _ => return None,
@@ -614,7 +675,9 @@ fn reverse(a: &Action, ctx: &DesktopContext) -> Option<Action> {
 fn perform(what: Do, confidence: f32, closed: bool, ctx: &DesktopContext, recent: &Recent) -> Option<Found> {
     let last = recent.0.last();
     match what {
-        Do::Key(k) => {
+        Do::In(_, apps) if !ctx.foreground().is_some_and(|w| has(apps, &w.app)) => None,
+        Do::Slides(_, running) if !ctx.foreground().is_some_and(|w| w.app == "powerpnt" && w.title.to_lowercase().contains("slide show") == running) => None,
+        Do::Key(k) | Do::In(k, _) | Do::Slides(k, _) => {
             let label = t::PHRASES.iter().find(|p| p.1 == what).map(|p| title_case(p.0.split('|').next().unwrap_or(k))).unwrap_or_default();
             act(vec![key_action(k)], confidence, label, closed)
         }
@@ -795,7 +858,9 @@ impl Brain {
             let v = tokenize(v);
             return self.open(&v, least, cx.deeper()).or_else(|| self.whole(v, cx.deeper()));
         }
-        if let Some((url, literal)) = domain(target) {
+        // "open archive.org website"
+        let address = ["website", "web site", "site"].iter().find_map(|p| ends(target, p)).map_or(target, |at| &target[..at]);
+        if let Some((url, literal)) = domain(address) {
             // "read it dot com": a spoken host that sounds like a known site is that site.
             if !literal && !url.trim_start_matches("https://").contains('/') {
                 let host = Key::new(url.trim_start_matches("https://").rsplit_once('.').map_or("", |h| h.0));
@@ -808,6 +873,10 @@ impl Brain {
             return act(vec![Action::OpenUrl { url }], 0.97, label, false);
         }
         while let Some(rest) = after(target, &["up", "the", "my", "a", "an", "me", "like", "you know"]) { target = rest; }
+        // "open D drive", but not "a drive"
+        if let [one, two] = target && let Some(d) = [(one, two), (two, one)].into_iter().find(|(d, w)| w.norm == "drive" && matches!(d.norm.as_bytes(), [b'c'..=b'z'])).map(|p| p.0.norm.to_uppercase()) {
+            return act(vec![Action::OpenPath { path: format!("{d}:\\") }], 0.97, format!("Open drive {d}"), false);
+        }
         let (mut web, mut app) = (false, false);
         while let Some(at) = ["website", "web site", "webpage", "web page", "site"].iter().find_map(|p| ends(target, p)) { target = &target[..at]; web = true; }
         while let Some(at) = ["app", "application", "program", "software"].iter().find_map(|p| ends(target, p)) { target = &target[..at]; app = true; }
@@ -1012,6 +1081,7 @@ impl Brain {
         }
         let play = toks[0].norm == "play" || toks[0].norm == "find" || toks[0].norm == "watch";
         let q = if play { &toks[1..] } else { after(toks, VERBS)? };
+        let play_only = play && toks[0].norm != "find";
         let google = toks[0].norm == "google";
         if q.is_empty() { return if play { None } else { found(Resolution::Nothing, false) }; }
         let give_up = || found(escalate(cx.said), false);
@@ -1034,11 +1104,13 @@ impl Brain {
             let p = join(after(place, &["my", "the", "this"]).unwrap_or(place));
             if let Some(s) = site_of(place) { site = Some(s); query = &q[..at]; }
             else if matches!(p.as_str(), "files" | "computer" | "pc" | "laptop" | "documents" | "folders" | "downloads") { return self.files(&q[..at], cx); }
+            else if p == "page" && !play_only { return find_on_page(&q[..at], cx).or_else(give_up); }
             else if matches!(p.as_str(), "page" | "document" | "file" | "code" | "email" | "inbox" | "tab" | "window") || self.known_app(&p) { return give_up(); }
         }
         if site.is_none() && !play && !google && let Some(at) = q.iter().position(|w| w.norm == "for") && at > 0 && at + 1 < q.len() {
             let place = join(after(&q[..at], &["my", "the"]).unwrap_or(&q[..at]));
             if let Some(s) = site_of(&q[..at]) { site = Some(s); query = &q[at + 1..]; }
+            else if matches!(place.as_str(), "this page" | "page") { return find_on_page(&q[at + 1..], cx).or_else(give_up); }
             else if matches!(place.as_str(), "files" | "computer" | "documents" | "pc" | "laptop" | "folders") { return self.files(&q[at + 1..], cx); }
             else if matches!(place.as_str(), "email" | "emails" | "inbox" | "messages" | "calendar") || self.known_app(&place) { return give_up(); }
         }
@@ -1080,7 +1152,12 @@ impl Brain {
     /// `text` is the original sentence, so that dictation keeps its case and punctuation.
     fn dictate(toks: &[Tok], text: &str, cx: Cx) -> Option<Found> {
         let verb = toks.iter().take_while(|w| has(&["type", "dictate"], &w.norm)).count();
-        if verb == 0 { return None; }
+        if verb == 0 {
+            // "write good morning" and "good morning likho", but "write a poem" is for the AI.
+            let body = after(toks, &["write"]).or_else(|| ["likho", "likh do", "likh dijiye"].iter().find_map(|p| ends(toks, p)).map(|at| &toks[..at]))?;
+            let body = ["please", "here", "yahan", "yaha"].iter().find_map(|p| ends(body, p)).map_or(body, |at| &body[..at]);
+            return if has(t::SET_TEXT, &join(body)) { act(vec![Action::TypeText { text: join_raw(body) }], 0.95, "Type text", false) } else { None };
+        }
         let mut body = &toks[verb..];
         if toks[0].norm == "type" && let Some(rest) = after(body, &["out", "in"]) && !rest.is_empty() { body = rest; }
         let Some(first) = body.first() else { return found(Resolution::Nothing, false) };
@@ -1190,6 +1267,8 @@ impl Brain {
         let opened = after(toks, &["open", "launch"]).map(|rest| self.open(rest, ACT, cx));
         if let Some(Some(f)) = &opened && (matches!(f.res, Resolution::Act { confidence, .. } if confidence >= 0.85) || f.res == Resolution::Nothing) { return opened?; }
         if first == "press" { return press(&ws); }
+        if has(&["ctrl", "control"], first) && let Some(f) = press(&ws) { return Some(f); }
+        if let Some(f) = page_of_a_site(toks) { return Some(f); }
         if ws.iter().any(|w| has(t::DANGER, w) || has(t::NEGATION, w) || has(t::ANYWHERE_QUESTION, w)) || has(t::DANGER_VERBS, first) && !matches!(first, "move") || has(t::QUESTION, first) { return None; }
 
         if let Some(f) = brightness_grammar(&ws).or_else(|| volume_grammar(&ws)).or_else(|| scroll_grammar(&ws, cx.ctx)) { return Some(f); }
@@ -1314,7 +1393,7 @@ impl Brain {
         let mut toks = self.prepare(text);
         if toks.is_empty() { return nothing(); }
         let base = Cx { ctx, recent, said: &[], depth: 0, guessed: false };
-        if let Some(f) = self.exact_offer(text, base) { return f; }
+        if let Some(f) = self.exact_offer(text, base).or_else(|| folder_at(text)) { return f; }
         let body = strip_wrapping(&toks);
         // Before any repair: dictated words are the user's, stutters included. TAIL words are part of the text.
         let head = body.first().map_or(0, |b| toks.iter().position(|w| w.src == b.src).unwrap_or(0));

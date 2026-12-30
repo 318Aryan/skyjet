@@ -301,3 +301,49 @@ fn the_topic_of_an_article_is_searched() {
     let long = plan("open wikipedia, look up the speed of light and use the calculator to find how far it goes in one minute");
     assert!(!format!("{long:?}").contains("calculator"), "{long:?}");
 }
+
+/// What went to the AI most often although it needs no judgement, each with what sounds like it and still does.
+#[test]
+fn frequent_requests_need_no_ai() {
+    let mut b = brain();
+    let mut apps = entries(APPS);
+    apps.push(AppEntry { id: "ms-settings:sound".into(), name: "Sound settings".into(), aliases: vec![] });
+    b.set_apps(&apps);
+    let on = |app: &str, title: &str, said: &str| signature(&b.resolve(&Input { text: said, alternatives: &[], partial: false, asr_confidence: 1.0, recent: &Recent::default(), ctx: &DesktopContext { windows: vec![window(1, app, title)] } }));
+    let (page, notes, folder, code) = (("chrome", "India - Wikipedia - Google Chrome"), ("notepad", "x.txt - Notepad"), ("explorer", "Docs - File Explorer"), ("code", "a.py - Visual Studio Code"));
+    let (slides, show) = (("powerpnt", "Presentation1 - PowerPoint"), ("powerpnt", "PowerPoint Slide Show - Presentation1"));
+    let wiki = |q: &str| format!("url:en.wikipedia.org/w/index.php?search={q}");
+    for (front, want, said) in [
+        // sites, and addresses called a website
+        (page, "url:khanacademy.org", &["open khan academy", "khan academy khol do"][..]), (page, "url:espncricinfo.com", &["espncricinfo kholo", "take me to espncricinfo"]), (page, "url:ndtv.com", &["go to ndtv", "open ndtv website"]),
+        (page, "url:w3schools.com", &["open w3schools", "w3schools khol do"]), (page, "url:archive.org", &["open archive.org website"]), (page, "url:open.spotify.com", &["open open.spotify.com website"]),
+        (notes, "key:ctrl+a", &["sab select karo", "sab kuch select kar do", "select all karo", "सब सेलेक्ट करो"]),
+        (notes, "key:ctrl+z", &["ctrl z", "control z", "control z dabao", "press control z"]), (notes, "key:ctrl+shift+t", &["control shift t"]),
+        (notes, "type:good morning", &["write good morning", "good morning likho", "please write good morning here"]), (notes, "type:thank you", &["write thank you here", "thank you likh do"]), (notes, "type:नमस्ते", &["नमस्ते लिखो"]),
+        (folder, "right:fg", &["right side pe laga do", "isko right side pe laga do", "ise right side me karo", "राइट साइड पे लगा दो"]), (folder, "left:fg", &["left side pe laga do", "window ko left me laga do"]),
+        (folder, "path:", &["open C drive", "c drive kholo", "go to the C drive", "open drive c"]),
+        (page, "key:ctrl+f+type:india", &["find india on this page", "search for india on this page", "search this page for india"]),
+        (folder, "key:ctrl+shift+2", &["show the files as large icons", "large icons me dikhao"]), (folder, "key:ctrl+shift+6", &["back to details view", "details view"]), (folder, "key:alt+up", &["go up one folder", "ek folder upar jao"]),
+        (slides, "key:f5", &["start the slideshow", "slideshow shuru karo", "slideshow chalu karo"]), (show, "key:escape", &["end the slideshow", "slideshow band karo"]), (slides, "key:ctrl+m", &["add a new slide", "ek nayi slide banao"]),
+        (code, "key:ctrl+n", &["make a new file", "nayi file banao"]), (code, "key:ctrl+/", &["comment out this line", "is line ko comment karo"]),
+        (notes, "vol:unmute", &["awaaz chalu karo", "sound on karo", "आवाज़ चालू करो"]),
+        (page, "nothing", &["nothing", "haan theek hai"]), (page, "control:stop", &["kuch mat karo"]),
+        (page, "url:google.com/maps/dir/delhi/agra", &["show me the way from delhi to agra", "directions from delhi to agra", "delhi se agra ka rasta dikhao"]),
+    ] { for said in said { assert_eq!(on(front.0, front.1, said), want, "{said}"); } }
+    for said in ["wikipedia pe chandrayaan 3 ka article kholo", "open the wikipedia article about chandrayaan 3", "open chandrayaan 3 on wikipedia"] { assert_eq!(on(page.0, page.1, said), wiki("chandrayaan+3"), "{said}"); }
+    // The phrases of one program do not change what is guessed elsewhere.
+    assert_eq!(on(page.0, page.1, "you can start the music again"), "media:play");
+    let here = std::env::current_dir().unwrap().display().to_string();
+    for said in [format!("open the folder {here}"), format!("open {here}"), format!("{here} kholo")] { assert!(on(folder.0, folder.1, &said).starts_with("path:"), "{said}"); }
+
+    for (front, said) in [
+        (page, "is khan academy free"), (notes, "sab files select karo"), (notes, "control the music volume of spotify"), (notes, "press control enter"), (notes, "ctrl alt delete"),
+        (notes, "write a good morning message"), (notes, "write good morning in hindi"), (notes, "buy milk likho"), (notes, "ek kavita likho"), (notes, "write thank you to rahul and send it"), (notes, "write"),
+        (folder, "right side wala kholo"), (folder, "format the D drive"), (folder, "open a drive"), (folder, "delete the files on D drive"), (folder, "how much space is left on C drive"), (folder, "open the folder D:\\no such folder here"), (folder, "delete D:\\no such folder here"),
+        (page, "find the cheapest phone on this page"), (page, "find errors on this page"), (page, "find me a contact address on this page"), (page, "delete india on this page"), (notes, "find india on this page"), (page, "play india on this page"),
+        (page, "show the files as large icons"), (page, "go up one folder"), (notes, "start the slideshow"), (slides, "end the slideshow"), (show, "add a new slide"), (slides, "add a new slide about mars"), (slides, "delete this slide"),
+        (notes, "comment out this line"), (page, "comment on this post"), (folder, "make a new file"), (code, "make a new file called a.py"),
+        (page, "how do i get from india gate to red fort"), (page, "show me the way from here to agra"), (page, "show me the way from delhi to agra by train"), (page, "book a train from delhi to agra"), (page, "delhi se agra kitna door hai"),
+        (page, "open the first article on wikipedia"), (page, "summarise the wikipedia article about mars"), (page, "open this on wikipedia"), (page, "what is 12 plus 7"),
+    ] { assert!(!acts(&on(front.0, front.1, said)), "{said}: {}", on(front.0, front.1, said)); }
+}

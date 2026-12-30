@@ -13,6 +13,10 @@ pub enum Do {
     Video(&'static str, Option<&'static str>),
     /// Zooms, but where text is written its letters are meant.
     Letters(&'static str),
+    /// A key that means this only in these programs. Elsewhere the AI looks.
+    In(&'static str, &'static [&'static str]),
+    /// A key of PowerPoint, and whether the show has to be running for it.
+    Slides(&'static str, bool),
     /// "I don't like that": undoes what was just done, and is only talk when nothing was.
     Regret,
     KeepScrolling,
@@ -24,7 +28,7 @@ use Do::*;
 /// Exact phrases, and the examples the Tier 2 classifier generalises from. `|` separates phrasings.
 /// "the", "a", "an", "my" and "please" are ignored on both sides.
 pub const PHRASES: &[(&str, Do)] = &[
-    ("stop|stop it|stop that|stop now|stop everything|cancel|cancel that|cancel it|cancel this|abort|halt|never mind|nevermind|forget it|leave it|enough|no stop|wait stop|cancelled that|canceled that|band karo|roko|roko ruko|ruko roko|juco|bas|bas karo|ruko|rehne do|rehne dijiye|jaane do|chhodo|chodo", Ctl(Control::Stop)),
+    ("stop|stop it|stop that|stop now|stop everything|cancel|cancel that|cancel it|cancel this|abort|halt|never mind|nevermind|forget it|leave it|kuch mat karo|kuch mat karna|enough|no stop|wait stop|cancelled that|canceled that|band karo|roko|roko ruko|ruko roko|juco|bas|bas karo|ruko|rehne do|rehne dijiye|jaane do|chhodo|chodo", Ctl(Control::Stop)),
     ("pause|wait|hold on|hang on|wait a second|wait a minute|wait a moment|one second|one moment|just a second|ek minute|ek second", Ctl(Control::Pause)),
     ("continue|resume|keep going|carry on|go on|proceed|jaari rakho|chalu rakho|aage badho", Ctl(Control::Resume)),
     ("yes|yeah|yep|yup|yes please|yes do it|do it|go ahead|yes go ahead|yeah go ahead|sure|sure go ahead|confirm|approve|approved|allow it|haan|han|haan karo|haan kar do|theek hai karo", Ctl(Control::Approve)),
@@ -34,7 +38,7 @@ pub const PHRASES: &[(&str, Do)] = &[
     ("ask mode|switch to ask mode|go to ask mode|go into ask mode|enter ask mode", Ctl(Control::Mode(Mode::Ask))),
     ("guide mode|switch to guide mode|go to guide mode|go into guide mode|enter guide mode", Ctl(Control::Mode(Mode::Guide))),
     ("execute mode|switch to execute mode|go to execute mode|go into execute mode|enter execute mode", Ctl(Control::Mode(Mode::Execute))),
-    ("thanks|thank you|thank you so much|thanks lot|bye|ok|okay|hello|hi|hey|you|so|and|theek hai|accha|shukriya|hey skyfall|skyfall", Noise),
+    ("thanks|thank you|thank you so much|thanks lot|bye|ok|okay|hello|hi|hey|you|so|and|nothing|nothing else|its nothing|kuch nahi|theek hai|haan theek hai|accha|shukriya|hey skyfall|skyfall", Noise),
 
     ("again|do that again|do it again|repeat|repeat that|once more|one more time|same again|phir se|phir se karo", Again),
     ("little more|bit more|more|some more|even more|aur|aur thoda|thoda aur|aur karo", More),
@@ -47,7 +51,7 @@ pub const PHRASES: &[(&str, Do)] = &[
     ("turn it up|turn music up|turn up music|turn music up bit|turn up music bit|turn up music little|louder|make it louder|sound louder|speak up|i cant hear anything|i cant hear it|i can barely hear it|i can barely hear this|its too quiet|this is too quiet|its too low|its so quiet|bump it up|sunai nahi de raha", Vol(VolumeOp::Up(10))),
     ("turn it down|turn music down|turn down music|turn music down bit|turn down music bit|turn down music little|turn that down|quieter|softer|make it quieter|make it softer|its too loud|this is too loud|this is way too loud|its way too loud|thats too loud|its so loud|too loud|too noisy|its bit too loud|its little too loud|its hurting my ears|bahut tez hai", Vol(VolumeOp::Down(10))),
     ("mute|mute laptop|mute pc|mute it|mute this|mute that|mute sound|mute audio|mute volume|mute everything|mute computer|silence|shut sound off|kill sound|turn off sound|turn sound off|turn off audio|cut sound|mute karo", Vol(VolumeOp::Mute)),
-    ("unmute|unmute computer|unmute laptop|unmute pc|unmute it|unmute sound|unmute audio|turn sound back on|turn sound on|turn on sound|turn audio back on|sound on|bring sound back|unmute karo", Vol(VolumeOp::Unmute)),
+    ("unmute|unmute computer|unmute laptop|unmute pc|unmute it|unmute sound|unmute audio|turn sound back on|turn sound on|turn on sound|turn audio back on|sound on|bring sound back|unmute karo|awaaz kholo|sound kholo|awaaz wapas lao", Vol(VolumeOp::Unmute)),
 
     ("next song|next track|play next song|play next track|next video|play next video|skip|skip this|skip song|skip this song|skip track|skip this track|skip to next song|i dont like this song|change song|agla song|song badlo|go to next song|go to next track|skip to next one|next one|play next one|move on to next song|move on to next track", Media(MediaOp::Next)),
     ("previous song|go back one song|back one song|previous track|last song|play previous song|play previous track|go back to previous song|go back song|play last song|previous video|go to previous song|go back to previous track|go back to last song|go back to last track", Media(MediaOp::Previous)),
@@ -63,7 +67,7 @@ pub const PHRASES: &[(&str, Do)] = &[
     // Enter alone would send a message in a chat.
     ("new line|next line|start new line|nayi line", Key("shift+enter")),
     ("save|save this|save it|save that|save file|save this file|save document|save this document|save my work|save karo", Key("ctrl+s")),
-    ("select all|select everything|select all text|highlight everything", Key("ctrl+a")),
+    ("select all|select everything|select all text|highlight everything|select all karo|sab select karo|sab kuch select karo|saara text select karo|poora text select karo|सब सेलेक्ट करो|सब कुछ सेलेक्ट करो", Key("ctrl+a")),
     ("find on page|find in page|find on this page|search this page|open find bar", Key("ctrl+f")),
     ("take screenshot|screenshot|capture screenshot|capture screen|take screen shot|take picture of screen|screenshot lo|grab screenshot|take screenshot of screen", Key("win+printscreen")),
     ("show desktop|take me to desktop|show me desktop|go to desktop|minimize everything|minimize all windows|minimize all|hide all windows|hide everything|clear screen|get everything out of way", Key("win+d")),
@@ -98,12 +102,32 @@ pub const PHRASES: &[(&str, Do)] = &[
     ("previous window|switch to previous window|go back to previous window|go back to last window|last window|switch back|switch windows|switch window|alt tab|go to previous window|go back to previous thing|go back to last thing|go back to what i was doing|take me back to what i was doing|back to where i was|back to previous app|take me back to previous window|take me back to last window|switch to last app", Previous),
     ("minimize|minimize this one|minimize it|minimize this|minimize that|minimize window|minimize this window|minimize current window|hide this|hide this window|hide window|hide it|get this out of way|get this out of my way|get this window out of way|move this out of way|put this away|chhota karo|chhoti karo|window chhota karo|window chhoti karo", Win(WindowOp::Minimize)),
     ("maximize|maximize this one|maximize it|maximize this|maximize window|maximize this window|make this full size|make this bigger|make window bigger|make it full size|make this window full size|make this window full screen|fill screen with this|bada karo", Win(WindowOp::Maximize)),
+    // "laga do" and "chala do" are one word by now.
+    ("left side pe chalao|left side par chalao|left side me chalao|left side mein chalao|left me chalao|left mein chalao|isko left side pe chalao|ise left side pe chalao|ise left side me chalao|window ko left side pe chalao|window ko left me chalao|left side pe karo|left side me karo|isko left side me karo|left taraf chalao|left side le jao|baayi taraf chalao|बाईं तरफ chalao|लेफ्ट साइड पे chalao|लेफ्ट साइड में chalao", Win(WindowOp::SnapLeft)),
+    ("right side pe chalao|right side par chalao|right side me chalao|right side mein chalao|right me chalao|right mein chalao|isko right side pe chalao|ise right side pe chalao|ise right side me chalao|window ko right side pe chalao|window ko right me chalao|right side pe karo|right side me karo|isko right side me karo|right taraf chalao|right side le jao|daayi taraf chalao|दाईं तरफ chalao|राइट साइड पे chalao|राइट साइड में chalao", Win(WindowOp::SnapRight)),
     ("restore window|restore this window|unmaximize|unmaximize this|make window normal size", Win(WindowOp::Restore)),
     ("close window|close this|close this window|close it|close that|close current window|close this app|close this program|close app|quit this app|exit this app|im done with this window|isko band karo|ise band karo|yeh band karo|ye window band karo|window band karo", Win(WindowOp::Close)),
+
+    ("new slide|add new slide|add slide|insert new slide|insert slide|make new slide|create new slide|nayi slide banao|ek nayi slide banao|nayi slide add karo|ek slide add karo|नई स्लाइड बनाओ", Slides("ctrl+m", false)),
+    ("start slideshow|start slide show|play slideshow|begin slideshow|run slideshow|start presentation|present this|slideshow kholo|slide show kholo|slideshow chalao|slideshow shuru karo|स्लाइड शो शुरू करो", Slides("f5", false)),
+    ("end slideshow|end slide show|stop slideshow|exit slideshow|close slideshow|leave slideshow|end presentation|slideshow band karo|slide show band karo|slideshow khatam karo|स्लाइड शो बंद करो", Slides("escape", true)),
+    ("go up one folder|go one folder up|up one folder|one folder up|go up one level|go to parent folder|open parent folder|parent folder|ek folder upar jao|ek folder upar|upar wale folder me jao|upar wale folder mein jao|एक फोल्डर ऊपर जाओ", In("alt+up", &["explorer"])),
+    ("large icons|show files as large icons|show as large icons|show large icons|large icons view|switch to large icons|change view to large icons|files ko large icons me dikhao|large icons me dikhao|large icons dikhao|बड़े आइकन दिखाओ", In("ctrl+shift+2", &["explorer"])),
+    ("details view|back to details view|go back to details view|switch to details view|change view to details|show details view|show files as list with details|show file details|details me dikhao|details view me dikhao|details view karo", In("ctrl+shift+6", &["explorer"])),
+    ("new file|make new file|create new file|open new file|start new file|nayi file banao|ek nayi file banao|nayi file kholo|नई फाइल बनाओ", In("ctrl+n", EDITORS)),
+    ("comment out this line|comment this line out|comment this line|comment out line|uncomment this line|is line ko comment karo|ye line comment karo|yeh line comment karo|इस लाइन को कमेंट करो", In("ctrl+/", EDITORS)),
 
     ("mute tab|mute this tab|unmute tab|unmute this tab|mute microphone|mute mic|close all tabs|close other tabs|close all windows|close everything|turn it off|turn it on|turn this off|save as|save all|save this as|\
       copy everything on page|play something|play something else|move this|open this|open it|open that|show me|go home|make it work|undo everything|take me home|select this|cut video|pause download", Claude),
 ];
+
+pub const EDITORS: &[&str] = &["code", "cursor", "windsurf"];
+/// Said to be written, these are the text itself. Anything else after "write" may be a topic.
+pub const SET_TEXT: &[&str] = &["good morning", "good afternoon", "good evening", "good night", "hello", "hello world", "hi", "hi there", "hello there", "thank you", "thank you so much", "thank you very much", "thanks", "thanks a lot",
+    "sorry", "welcome", "you are welcome", "youre welcome", "happy birthday", "happy new year", "congratulations", "best regards", "kind regards", "regards", "see you soon", "see you tomorrow", "namaste", "dhanyavaad", "dhanyavad", "shukriya", "shubh ratri", "suprabhat", "yes", "no", "ok", "okay"];
+/// What stands on a page only in other words, so looking for the word itself finds nothing.
+pub const NOT_A_WORD: &[&str] = &["the", "a", "an", "all", "any", "every", "some", "something", "anything", "everything", "error", "errors", "mistake", "mistakes", "typo", "typos", "bug", "bugs", "answer", "answers", "price", "prices", "cheapest", "cheaper", "best", "biggest",
+    "my", "his", "her", "their", "our", "me", "out", "how", "what", "where", "which", "who", "when", "why", "if", "whether", "similar", "more", "other", "another", "matching", "it", "this", "that", "these", "those", "first", "second", "third", "last", "next", "login", "signup"];
 
 /// "On the page I am on", before and after what to search for.
 pub const HERE_FIRST: &[&str] = &["is site me", "is site mein", "is site par", "is site pe", "is site for", "isi site me", "isi site mein", "isi site par", "isi site pe", "isi site for", "is tab me", "is tab mein", "is tab par", "is tab pe", "is tab for", "is page me", "is page mein", "is page par", "is page pe", "is page for", "isi tab me", "isi tab mein", "isi tab par", "isi tab pe", "isi tab for", "same tab me", "same tab mein", "same tab for", "this site for", "this website for", "on here for", "here for",
@@ -214,6 +238,24 @@ pub const SITES: &[(&str, &str, &str)] = &[
     ("BBC|BBC News", "https://www.bbc.com", ""),
     ("Cricbuzz", "https://www.cricbuzz.com", ""),
     ("Typefully", "https://typefully.com", ""),
+    ("Khan Academy", "https://www.khanacademy.org", ""),
+    ("ESPNcricinfo|ESPN Cricinfo|Cricinfo", "https://www.espncricinfo.com", ""),
+    ("NDTV|N D T V", "https://www.ndtv.com", ""),
+    ("W3Schools|W3 Schools|W 3 Schools|W three schools", "https://www.w3schools.com", ""),
+    ("GeeksforGeeks", "https://www.geeksforgeeks.org", ""),
+    ("Times of India", "https://timesofindia.indiatimes.com", ""),
+    ("Hindustan Times", "https://www.hindustantimes.com", ""),
+    ("Moneycontrol", "https://www.moneycontrol.com", ""),
+    ("BookMyShow", "https://in.bookmyshow.com", ""),
+    ("Internet Archive", "https://archive.org", ""),
+    ("Goodreads", "https://www.goodreads.com", ""),
+    ("Kaggle", "https://www.kaggle.com", ""),
+    ("Nykaa", "https://www.nykaa.com", ""),
+    ("Meesho", "https://www.meesho.com", ""),
+    ("BigBasket", "https://www.bigbasket.com", ""),
+    ("JioSaavn", "https://www.jiosaavn.com", ""),
+    ("SonyLIV", "https://www.sonyliv.com", ""),
+    ("TripAdvisor", "https://www.tripadvisor.com", ""),
 ];
 
 /// Spoken nickname, full app name.
@@ -250,7 +292,7 @@ pub const REWRITES: &[(&str, &str)] = &[
 pub const SPELLINGS: &[&str] = &["awaaz", "thoda", "thodi", "badhao", "neeche", "peeche", "pichla", "pichli", "pichle", "agla", "agli", "agle", "gaana", "gaane", "zyada", "dhire", "upar", "wapas",
     "kholo", "chalao", "karo", "roko", "ruko", "dhoondo", "dijiye", "lijiye", "jaiye", "tez", "dikhao", "chahiye"];
 /// Loanwords as Devanagari spells them, where the consonants alone do not find the English word.
-pub const LOANS: &[(&str, &str)] = &[("fir", "phir"), ("yutyub", "youtube"), ("jimel", "gmail"), ("jimeil", "gmail"), ("yu tyub", "youtube"), ("vard", "word"), ("ej", "edge"), ("zum", "zoom"), ("jum", "zoom"), ("yah", "yeh"), ("baind", "band"), ("bend", "band"), ("men", "mein"), ("fail", "file"),
+pub const LOANS: &[(&str, &str)] = &[("fir", "phir"), ("yutyub", "youtube"), ("jimel", "gmail"), ("jimeil", "gmail"), ("yu tyub", "youtube"), ("vard", "word"), ("ej", "edge"), ("zum", "zoom"), ("jum", "zoom"), ("yah", "yeh"), ("kantrol", "control"), ("baind", "band"), ("bend", "band"), ("men", "mein"), ("fail", "file"),
     ("sang", "song"), ("saung", "song"), ("myujik", "music"), ("minimaij", "minimize"), ("maiksimaij", "maximize"), ("kloz", "close"), ("kloj", "close"), ("taib", "tab"), ("teb", "tab"), ("tab", "tab"), ("bek", "back"), ("baik", "back"),
     ("send", "send"), ("dilit", "delete"), ("pej", "page"), ("pose", "pause"), ("paz", "pause"), ("plaja", "play"), ("ap", "app"), ("aip", "app"), ("ai", "ai")];
 /// English command words that turn up inside Devanagari, matched by sound. The risky ones are here so that they are recognised and refused.
