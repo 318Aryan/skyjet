@@ -53,8 +53,9 @@ fn event(vk: u16, down: bool) -> INPUT {
     }
 }
 
+/// The caller has called `check`. A pause here would leave the keys before this one held.
 fn down(vk: u16, permit: &Permit) -> Result<()> {
-    permit.check()?;
+    permit.alive()?;
     HELD[vk as usize].store(true, SeqCst);
     let r = send(&[event(vk, true)]);
     // Stored again because an emergency release may have cleared it just before the event went out.
@@ -62,7 +63,8 @@ fn down(vk: u16, permit: &Permit) -> Result<()> {
     r
 }
 
-fn up(vk: u16) { if HELD[vk as usize].swap(false, SeqCst) { let _ = send(&[event(vk, false)]); } }
+/// Fails while Windows asks for permission or is locked. Then it stays noted as held, and the next release tries again.
+fn up(vk: u16) { if HELD[vk as usize].swap(false, SeqCst) && send(&[event(vk, false)]).is_err() { HELD[vk as usize].store(true, SeqCst); } }
 
 /// Lock-free: runs on the emergency-stop thread.
 pub fn release_all() { (1..256).for_each(up); }
@@ -144,6 +146,7 @@ pub fn hotkey(names: &[String], permit: &Permit) -> Result<()> {
     wait_for_free_modifiers(permit)?;
     let _guard = Release;
     ensure!(win::foreground() == target, "another window came to the front, so no key was pressed; look again");
+    permit.check()?;
     for vk in &vks { down(*vk, permit)?; }
     vks.iter().rev().for_each(|vk| up(*vk));
     handled(target);
@@ -153,7 +156,14 @@ pub fn hotkey(names: &[String], permit: &Permit) -> Result<()> {
 /// One key without a target check: for media keys, which go to the system, or after `hotkey` checked.
 pub fn press(vk: VIRTUAL_KEY, permit: &Permit) -> Result<()> {
     let _guard = Release;
+    permit.check()?;
     down(vk.0, permit)
+}
+/// One key for this window only.
+pub fn press_in(target: HWND, vk: VIRTUAL_KEY, permit: &Permit) -> Result<()> {
+    permit.check()?;
+    ensure!(win::foreground() == target, "another window came to the front, so no key was pressed; look again");
+    press(vk, permit)
 }
 
 /// One key for the system, down and up in one go: nothing stays held, so it may come beside another input sequence.
@@ -226,10 +236,12 @@ pub fn put(c: char, permit: &Permit) -> Result<()> {
     send(&typed(c.encode_utf8(&mut [0; 4])))
 }
 
-pub fn type_text(text: &str, permit: &Permit) -> Result<()> {
-    let target = key_target()?;
+/// Types only into `target`, which the caller has looked at.
+pub fn type_text(target: HWND, text: &str, permit: &Permit) -> Result<()> {
+    ensure!(key_target()? == target, "another window came to the front, so nothing was typed; look again");
     let hands = permit.takeovers();
     wait_for_free_modifiers(permit)?;
+    ensure!(win::foreground() == target, "another window came to the front, so nothing was typed; look again");
     if insert(target, text, permit)? { return Ok(()); }
     // Browsers queue every key in order. Other apps get one at a time: some drop or repeat characters that come faster.
     let class = win::class(target);
@@ -255,11 +267,15 @@ fn cursor() -> (i32, i32) {
 }
 
 pub fn move_to(x: i32, y: i32, permit: &Permit) -> Result<bool> {
-    ensure!(!unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL) }.is_invalid(), "({x}, {y}) is outside every screen");
+    permit.check()?;
+    glide(x, y)
+}
+fn on_screen(x: i32, y: i32) -> bool { !unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL) }.is_invalid() }
+fn glide(x: i32, y: i32) -> Result<bool> {
+    ensure!(on_screen(x, y), "({x}, {y}) is outside every screen");
     let m = |i| unsafe { GetSystemMetrics(i) };
     let nx = normalize(x, m(SM_XVIRTUALSCREEN), m(SM_CXVIRTUALSCREEN));
     let ny = normalize(y, m(SM_YVIRTUALSCREEN), m(SM_CYVIRTUALSCREEN));
-    permit.check()?;
     send(&[mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, nx, ny, 0)])?;
     Ok(crate::poll(Duration::from_millis(100), || cursor() == (x, y)))
 }
@@ -280,12 +296,14 @@ fn physical(b: MouseButton) -> u16 { button_vk(b, unsafe { GetSystemMetrics(SM_S
 
 pub fn click(x: i32, y: i32, button: MouseButton, count: u8, permit: &Permit) -> Result<()> {
     ensure_point(x, y)?;
+    let target = window_at(x, y);
     wait_for_free_modifiers(permit)?;
     ensure!(move_to(x, y, permit)?, "the pointer did not reach ({x}, {y}), so nothing was clicked");
     let _guard = Release;
     let vk = physical(button);
     for _ in 0..count.clamp(1, 3) {
-        ensure_point(x, y)?;
+        permit.check()?;
+        ensure!(window_at(x, y) == target, "another window came to that place, so it was not clicked; look again");
         down(vk, permit)?;
         up(vk);
     }
@@ -335,20 +353,31 @@ pub fn drag(from: (i32, i32), to: (i32, i32), permit: &Permit) -> Result<()> {
     ensure!(move_to(from.0, from.1, permit)?, "the pointer did not reach the start of the drag");
     let _guard = Release;
     let vk = physical(MouseButton::Left);
+    permit.check()?;
     ensure_point(from.0, from.1)?;
     down(vk, permit)?;
+    let r = carry(from, to, permit);
+    // Letting go here would drop it wherever the pointer is. Esc takes a drag back.
+    if r.is_err() { let _ = send(&[event(VK_ESCAPE.0, true), event(VK_ESCAPE.0, false)]); std::thread::sleep(Duration::from_millis(15)); }
+    r?;
+    up(vk);
+    Ok(())
+}
+/// Moves what the button holds, without letting go.
+fn carry(from: (i32, i32), to: (i32, i32), permit: &Permit) -> Result<()> {
     const STEPS: i32 = 10;
     for i in 1..=STEPS {
         std::thread::sleep(Duration::from_millis(2));
-        move_to(from.0 + (to.0 - from.0) * i / STEPS, from.1 + (to.1 - from.1) * i / STEPS, permit)?;
+        permit.alive()?;
+        let (x, y) = (from.0 + (to.0 - from.0) * i / STEPS, from.1 + (to.1 - from.1) * i / STEPS);
+        // Between two screens of different height the straight way leads outside for a moment.
+        if i == STEPS { ensure!(glide(x, y)?, "the pointer did not reach the end of the drag, so it was taken back"); } else if on_screen(x, y) { glide(x, y)?; }
     }
     // The app must have seen the pointer arrive; browsers pass that on to the page a moment later.
     for p in [from, to] { let _ = settle(window_at(p.0, p.1)); }
     std::thread::sleep(Duration::from_millis(15));
     ensure_point(to.0, to.1)?;
-    permit.check()?;
-    up(vk);
-    Ok(())
+    Ok(permit.alive()?)
 }
 
 #[cfg(test)]

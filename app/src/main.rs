@@ -111,7 +111,8 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     let _ = std::fs::rename(data.join("skyfall.log"), data.join("skyfall.old.log"));
     let log = std::fs::File::create(data.join("skyfall.log"))?;
     tracing_subscriber::fmt().with_ansi(false).with_writer(Mutex::new(log))
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("SKYFALL_LOG").unwrap_or_else(|_| "info".into())).init();
+        // The websocket library would write the Gemini key into a detailed log.
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("SKYFALL_LOG").unwrap_or_else(|_| "info".into()).add_directive("tungstenite=info".parse()?)).init();
     // Only the place: the message may hold the user's words. A crash inside Windows itself is in its own event log.
     std::panic::set_hook(Box::new(|p| tracing::error!("panic at {}", p.location().map_or_else(|| "an unknown place".into(), ToString::to_string))));
 
@@ -198,8 +199,16 @@ fn start_voice(app: tauri::AppHandle) {
             let _ = rt.voice.set(Arc::new(VoiceLink(v)));
             rt.apply_listening();
             rt.refresh_brain();
-            set(serde_json::json!({"ready": true, "model": skyfall_voice::MODEL_NAME, "error": null}));
-            for e in rx { if matches!(e, VoiceEvent::Snap) { shell::snapped(&app) } else { rt.on_voice(e) } }
+            let mut ready = false;
+            for e in rx {
+                match &e {
+                    VoiceEvent::Ready => { ready = true; set(serde_json::json!({"ready": true, "model": skyfall_voice::MODEL_NAME, "error": null})); }
+                    VoiceEvent::Error { message } if !ready && message.contains("could not start") => set(serde_json::json!({"ready": false, "model": null, "error": format!("{message}. Download the voice models again, then restart Skyfall.")})),
+                    _ => {}
+                }
+                // One bad event must not end listening until the next start.
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| if matches!(e, VoiceEvent::Snap) { shell::snapped(&app) } else { rt.on_voice(e) }));
+            }
         }
         Err(e) => {
             st.voice_started.store(false, Relaxed);

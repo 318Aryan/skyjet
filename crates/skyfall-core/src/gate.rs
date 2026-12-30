@@ -37,11 +37,16 @@ impl Permit {
     pub fn takeovers(&self) -> u64 { self.gate.takeovers.load(SeqCst) }
     /// For one step judged when `takeovers` was `seen`: what it was judged on may be gone after a takeover.
     pub fn until_takeover(&self, seen: u64) -> Self { Self { hands: Some(seen), ..self.clone() } }
+    /// Like `check`, but a pause does not hold it: for the moment between pressing a key or button and letting go of it.
+    pub fn alive(&self) -> Result<(), Halt> {
+        if self.cancelled() { return Err(Halt::Cancelled); }
+        if self.hands.is_some_and(|h| h != self.takeovers()) { return Err(Halt::TakenOver); }
+        Ok(())
+    }
     /// Blocks while paused; errors once cancelled.
     pub fn check(&self) -> Result<(), Halt> {
         loop {
-            if self.cancelled() { return Err(Halt::Cancelled); }
-            if self.hands.is_some_and(|h| h != self.takeovers()) { return Err(Halt::TakenOver); }
+            self.alive()?;
             if !self.gate.is_paused() { return Ok(()); }
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -82,6 +87,7 @@ mod tests {
         let t = std::thread::spawn(move || p.check());
         std::thread::sleep(Duration::from_millis(30));
         assert!(!t.is_finished());
+        assert!(g.permit().alive().is_ok(), "a key that is down may still come up");
         g.cancel_all();
         assert_eq!(t.join().unwrap(), Err(Halt::Cancelled));
     }

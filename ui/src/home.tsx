@@ -52,7 +52,7 @@ function Home({ settings, run, live, go }: PageProps) {
     <>
       <section className="hero">
         <button className="big-orb" aria-label={live.listening ? 'Stop listening' : 'Start listening'} onClick={() => run(call('set_listening', { on: !live.listening }))}><Orb large state={live.state} listening={live.listening} /></button>
-        <h1 aria-live="polite">{live.listening ? live.partial || 'Listening' : 'Say “open YouTube”'}</h1>
+        <h1 aria-live="polite">{live.listening ? 'Listening' : 'Say “open YouTube”'}</h1>
         <p className="quiet-text">Click the orb, or press <Keys keys={settings.listen_shortcut} /> in any app</p>
       </section>
       <section>

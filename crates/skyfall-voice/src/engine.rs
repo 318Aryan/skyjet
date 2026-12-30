@@ -238,17 +238,25 @@ impl Drop for VoiceEngine {
 
 /// Keeps one capture stream open while listening, and reopens it after the device changes or fails.
 fn supervise(source: Source, shared: &Shared, emit: &Emit, tx: &mpsc::Sender<Msg>) {
-    let mut failing = false;
+    // `lost`: the chosen microphone is not there, so the usual one is used until listening begins anew.
+    let (mut failing, mut lost) = (false, None);
     while !shared.quit.load(SeqCst) {
         let speakers = source == Source::Speakers;
         let wanted = || shared.listening.load(SeqCst) || (!speakers && shared.snap.load(SeqCst));
-        if !wanted() { failing = false; thread::park(); continue }
+        if !wanted() { (failing, lost) = (false, None); thread::park(); continue }
         let epoch = shared.device.load(SeqCst);
-        let device = if speakers { None } else { shared.config.read().unwrap().input_device.clone() };
+        let device = if speakers || lost == Some(epoch) { None } else { shared.config.read().unwrap().input_device.clone() };
         let keep = || wanted() && !shared.quit.load(SeqCst) && shared.device.load(SeqCst) == epoch;
-        let result = audio::capture(device.as_deref(), speakers, keep, |pcm| { failing = false; let _ = tx.send(Msg::Audio(source, pcm, Instant::now())); });
+        // The audio library panics on some lost devices, which would end this thread for good.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| audio::capture(device.as_deref(), speakers, keep, |pcm| { failing = false; let _ = tx.send(Msg::Audio(source, pcm, Instant::now())); })))
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("the audio device went away")));
         if let Err(e) = result {
-            tracing::warn!(speakers, "capture stopped: {e:#}");
+            if !failing { tracing::warn!(speakers, "capture stopped: {e:#}") }
+            if device.is_some() {
+                lost = Some(epoch);
+                emit(VoiceEvent::Error { message: "the chosen microphone is not connected, so the usual one of Windows is used".into() });
+                continue;
+            }
             // Without loopback only the playback comparison is lost, so that failure stays in the log.
             if !failing && !speakers { emit(VoiceEvent::Error { message: format!("microphone: {e:#}") }) }
             failing = true;
@@ -534,7 +542,9 @@ impl Pipeline {
         let Some(w) = self.waiting.take() else { return };
         let u = w.utterance;
         // Where the local model heard nothing it may have been a cough, and "yes" could approve something.
-        let text = self.words.take().map(canonical).filter(|t| !real_words(t).is_empty() && (w.first.is_some() || self.wanted || only_stop(t)));
+        // No answer yet, so its words may be only the first few. Then the whole sentence as heard here is better.
+        let short = |t: &String| self.owed && w.first.as_ref().is_some_and(|h| real_words(t).len() < real_words(&h.text).len());
+        let text = self.words.take().filter(|t| !short(t)).map(canonical).filter(|t| !real_words(t).is_empty() && (w.first.is_some() || self.wanted || only_stop(t)));
         match (text, w.first) {
             (Some(text), first) => (self.emit)(VoiceEvent::Final { utterance: u, text, confidence: CLOUD_CONFIDENCE, alternatives: first.into_iter().map(|h| h.text).collect(), since_speech_end_ms: ms(w.voice_end.elapsed()), secondary: false }),
             (None, Some(h)) => self.finished(u, h, &w.heard, w.slight, w.voice_end),
@@ -570,7 +580,8 @@ impl Pipeline {
         self.playback = echo::follows(&self.mic, &self.speakers) > PLAYBACK;
         // Half a sentence is often hesitant in English too, so it takes two bad looks in a row. A video is nobody's command.
         self.unsure = if whole.confidence < DOUBT { self.unsure + 1 } else { 0 };
-        self.doubt |= self.unsure > 1 && self.voiced >= HINDI && !only_stop(&whole.text) && !self.playback && self.peak >= WORTH_LOADING
+        // While the cloud listens its words count, and the second model would only take memory. If the cloud fails it still gets everything.
+        self.doubt |= !self.cloud.usable() && self.unsure > 1 && self.voiced >= HINDI && !only_stop(&whole.text) && !self.playback && self.peak >= WORTH_LOADING
             && self.shared.config.read().unwrap().secondary_enabled;
         // The first words are urgent. Later a look that is still running when the voice stops only delays the Final.
         let rest = if self.voiced < 30 { 1.2 } else { 2.0 };

@@ -28,7 +28,7 @@ const COMMIT_WORDS: &[&str] = &[
     "send", "submit", "post", "publish", "tweet", "retweet", "repost", "reply", "comment", "share", "invite", "upload", "vote", "call", "dial",
     "pay", "payment", "buy", "purchase", "order", "checkout", "subscribe", "renew", "upgrade", "redeem", "rent", "reserve", "book", "bid", "bet", "trade", "sell",
     "transfer", "withdraw", "donate", "confirm", "accept", "agree", "yes", "ok", "okay", "proceed", "register", "enroll", "apply",
-    "delete", "remove", "erase", "discard", "format", "uninstall", "reset", "empty", "replace", "overwrite", "wipe", "shred", "destroy", "purge",
+    "delete", "remove", "erase", "discard", "format", "uninstall", "reset", "empty", "replace", "overwrite", "wipe", "shred", "destroy", "purge", "revoke",
     "authorize", "approve", "allow", "grant", "install", "unsubscribe", "deactivate", "merge", "deploy", "run", "execute",
     "bhejo", "bhejen", "kharido", "khareedo", "hatao", "haan",
     "senden", "absenden", "kaufen", "bestellen", "bezahlen", "löschen", "entfernen", "bestätigen", "veröffentlichen", "teilen", "antworten", "überweisen", "buchen",
@@ -44,6 +44,7 @@ const COMMIT_WORDS: &[&str] = &[
 ];
 /// Found anywhere in a name: phrases, and languages that write without spaces or change word endings.
 const COMMIT_PARTS: &[&str] = &[
+    "cancel subscription", "cancel booking", "cancel reservation", "cancel membership", "cancel plan", "cancel appointment", "cancel ticket", "cancel account", "close account", "close my account", "leave group", "leave server", "leave channel", "block contact", "block user", "block account",
     "check out", "sign up", "clear all", "clear data", "clear browsing", "clear history", "clear cache", "enable content", "enable editing", "enable macros",
     "发送", "發送", "购买", "購買", "支付", "付款", "删除", "刪除", "发布", "發佈", "确认", "確認", "确定", "確定", "提交", "订购", "下单", "转账", "同意", "安装", "替换", "清空", "分享", "回复", "运行",
     "送信", "購入", "注文", "支払", "削除", "投稿", "共有", "返信", "はい", "予約", "置き換え", "空にする", "実行",
@@ -60,7 +61,7 @@ fn words(s: &str) -> impl Iterator<Item = String> + '_ {
 }
 
 /// Buttons of only this name: "Open" in a file dialog hands the file over, or starts it.
-const COMMIT_NAMES: &[&str] = &["open", "keep", "keep anyway", "schedule", "öffnen", "ouvrir", "abrir", "apri", "openen", "otwórz", "aç", "открыть", "打开", "打開", "開く", "खोलें"];
+const COMMIT_NAMES: &[&str] = &["block", "disconnect", "open", "keep", "keep anyway", "schedule", "öffnen", "ouvrir", "abrir", "apri", "openen", "otwórz", "aç", "открыть", "打开", "打開", "開く", "खोलें"];
 const HARMLESS_NAMES: &[&str] = &["apply filter", "apply filters", "remove filter", "remove filters", "reset filters", "reset zoom", "sort order", "order by", "order history", "call history",
     "format", "format painter", "number format", "accept cookies", "accept all cookies"];
 
@@ -70,8 +71,13 @@ fn commits_as(e: &UiElement) -> bool {
     if HARMLESS_NAMES.contains(&whole.as_str()) { return false; }
     // A shop's filter: "Apply the filter Wireless to narrow results".
     if let Some(filter) = whole.strip_prefix("apply the filter ").and_then(|w| w.strip_suffix(" to narrow results")) { return commits(filter); }
+    // Shops write only the price on the button that buys. Links with a price lead to the product.
+    if e.role == "button" && e.name.contains(['₹', '$', '€', '£']) && !e.name.contains(char::is_alphabetic) && e.name.contains(|c: char| c.is_ascii_digit()) { return true; }
     let mut said = e.name.split_whitespace();
-    if e.role == "hyperlink" && said.clone().count() > 5 { return commits(&said.by_ref().take(2).collect::<Vec<_>>().join(" ")); }
+    if e.role == "hyperlink" && said.clone().count() > 5 {
+        if words(&e.name).any(|w| w == "pay") && e.name.contains(['₹', '$', '€', '£']) { return true; }
+        return commits(&said.by_ref().take(2).collect::<Vec<_>>().join(" "));
+    }
     // "Open..." only shows a dialog.
     commits(&e.name) || whole.starts_with("open file") || COMMIT_NAMES.contains(&whole.as_str()) && !e.name.trim_end().ends_with(['…', '.'])
 }
@@ -590,6 +596,8 @@ mod tests {
             assert_eq!(agent(click(), &at("chrome", "Videos", role, name)), Verdict::Allow, "{name}");
         }
         assert!(asks(agent(click(), &at("chrome", "Shop", "hyperlink", "Buy now and save 20% this week only"))));
+        for (role, name) in [("button", "Cancel subscription"), ("button", "Leave group"), ("button", "₹499.00"), ("button", "Block"), ("hyperlink", "Continue and pay ₹499 with saved card")] { assert!(asks(agent(click(), &at("chrome", "Page", role, name))), "{name}"); }
+        for (role, name) in [("button", "Cancel"), ("hyperlink", "₹499"), ("button", "Add block")] { assert_eq!(agent(click(), &at("chrome", "Page", role, name)), Verdict::Allow, "{name}"); }
         assert_eq!(agent(key("enter"), &at("excel", "Book1", "dataitem", "B4")), Verdict::Allow);
         assert_eq!(agent(key("enter"), &at("excel", "Go To", "edit", "Reference:")), Verdict::Allow, "only moves to a cell");
     }

@@ -10,7 +10,7 @@ pub fn e(x: impl std::fmt::Display) -> String { format!("{x:#}") }
 
 #[tauri::command] pub fn snapshot(a: State<App>) -> Value { a.rt.snapshot() }
 #[tauri::command(async)] pub fn submit(a: State<App>, text: String) { a.rt.submit(&text) }
-#[tauri::command(async)] pub fn set_listening(a: State<App>, on: bool) { a.rt.set_listening(on) }
+#[tauri::command(async)] pub fn set_listening(a: State<App>, on: bool) { a.rt.talk(on) }
 #[tauri::command(async)]
 pub fn control(a: State<App>, op: String) {
     match op.as_str() { "pause" => a.rt.pause(), "resume" => a.rt.resume(), _ => a.rt.stop() }

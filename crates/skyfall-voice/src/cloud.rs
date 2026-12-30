@@ -99,8 +99,8 @@ struct Line {
     /// The history has made it expensive.
     full: bool,
 }
-/// The utterance that is being sent. `talking`: the service was told that somebody speaks. `asked`: an answer is due.
-struct Turn { utterance: u64, talking: bool, asked: bool, heard: String }
+/// The utterance that is being sent. `talking`: the service was told that somebody speaks. `asked`: an answer is due. `paused`: it was asked at least once.
+struct Turn { utterance: u64, talking: bool, asked: bool, paused: bool, heard: String, sent: u64 }
 
 enum Failure { /** Only a new key helps. */ Refused, Quota, Other(String) }
 const BAD_KEY: &str = "Google does not accept this Gemini key, so Skyfall listens on this PC only.";
@@ -159,26 +159,26 @@ impl Worker {
             Order::Audio(u, pcm) => if let Err(f) = self.audio(u, &pcm) { self.fail(f); self.skip = Some(u) },
             Order::Ask(u) => {
                 let Some(t) = self.turn.as_mut().filter(|t| t.utterance == u && t.talking && self.shared.usable()) else { return self.lost(u) };
-                (t.talking, t.asked) = (false, true);
+                (t.talking, t.asked, t.paused) = (false, true, true);
                 if let Err(f) = self.put(&json!({ "realtimeInput": { "activityEnd": {} } })) { self.fail(f) }
             }
             // What was sent cannot be taken back, only cut off.
-            Order::Drop(u) => if self.turn.as_ref().is_some_and(|t| t.utterance == u) { self.turn = None; self.skip = Some(u); self.hang_up() },
+            Order::Drop(u) => if self.turn.as_ref().is_some_and(|t| t.utterance == u) { self.cut(); self.skip = Some(u); self.hang_up() },
         }
     }
 
     fn audio(&mut self, u: u64, pcm: &[f32]) -> Result<(), Failure> {
         if self.skip == Some(u) { return Ok(()) }
-        if !self.shared.usable() || self.refused { self.skip = Some(u); if self.busy() { self.turn = None; self.hang_up() } return Ok(()) }
+        if !self.shared.usable() || self.refused { self.skip = Some(u); if self.busy() { self.cut(); self.hang_up() } return Ok(()) }
         if self.turn.as_ref().is_none_or(|t| t.utterance != u) {
             // The last one was broken off in the middle, or the history is long.
-            if self.turn.take().is_some_and(|t| t.talking) || self.line.as_ref().is_some_and(|l| l.full) { self.hang_up() }
+            if self.cut().is_some_and(|t| t.talking) || self.line.as_ref().is_some_and(|l| l.full) { self.hang_up() }
             if self.line.is_none() {
                 if self.rest.is_some_and(|t| Instant::now() < t) { self.skip = Some(u); return Ok(()) }
                 self.line = Some(self.connect()?);
                 self.shared.status.lock().unwrap().connected = true;
             }
-            self.turn = Some(Turn { utterance: u, talking: false, asked: false, heard: String::new() });
+            self.turn = Some(Turn { utterance: u, talking: false, asked: false, paused: false, heard: String::new(), sent: 0 });
         }
         let t = self.turn.as_mut().unwrap();
         // Going on after a pause also calls back an answer that is still being made.
@@ -186,6 +186,7 @@ impl Worker {
         let bytes: Vec<u8> = pcm.iter().flat_map(|v| ((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()).collect();
         self.put(&json!({ "realtimeInput": { "audio": { "data": BASE64_STANDARD.encode(bytes), "mimeType": "audio/pcm;rate=16000" } } }))?;
         self.shared.samples.fetch_add(pcm.len() as u64, SeqCst);
+        if let Some(t) = &mut self.turn { t.sent += pcm.len() as u64 }
         Ok(())
     }
     fn put(&mut self, v: &Value) -> Result<(), Failure> {
@@ -232,8 +233,9 @@ impl Worker {
             if let Some(l) = &mut self.line { l.full |= price > FULL }
         }
         if !v["goAway"].is_null() && let Some(l) = &mut self.line { l.ending = true }
-        // Words come after the end of the speech they belong to; earlier ones are left over from the turn before.
-        if let Some(w) = v["serverContent"]["inputTranscription"]["text"].as_str() && let Some(t) = self.turn.as_mut().filter(|t| !t.talking) {
+        // Words come after the end of the speech they belong to; earlier ones are left over from the turn before,
+        // unless this one had a pause: then they are its first half.
+        if let Some(w) = v["serverContent"]["inputTranscription"]["text"].as_str() && let Some(t) = self.turn.as_mut().filter(|t| !t.talking || t.paused) {
             t.heard += w;
             (self.tell)(t.utterance, News::Heard(t.heard.trim().to_owned()));
         }
@@ -256,10 +258,16 @@ impl Worker {
     }
 
     fn lost(&self, u: u64) { self.shared.status.lock().unwrap().fallbacks += 1; (self.tell)(u, News::Lost) }
+    /// Ends the turn. The bill for one that is broken off never arrives, so it is estimated: 32 tokens a second.
+    fn cut(&mut self) -> Option<Turn> {
+        let t = self.turn.take()?;
+        if t.talking || t.asked { self.shared.status.lock().unwrap().dollars += t.sent as f64 / f64::from(RATE) * 32.0 * 3.0 / 1e6 }
+        Some(t)
+    }
     fn hang_up(&mut self) {
         self.shared.status.lock().unwrap().connected = false;
         if let Some(mut l) = self.line.take() { let _ = l.ws.close(None).and_then(|()| l.ws.flush()); }
-        if let Some(t) = self.turn.take() {
+        if let Some(t) = self.cut() {
             if t.talking { self.skip = Some(t.utterance) }
             if t.asked { self.lost(t.utterance) }
         }
@@ -423,6 +431,21 @@ mod tests {
         assert_eq!([next(&news).1, next(&news).1], [News::Heard("open Chrome".into()), done("open_app", "Chrome")]);
         speak(&c, 1);
         assert_eq!([next(&news).1, next(&news).1], [News::Heard("open Chrome and mail Rahul".into()), News::Wants(vec![], Some("mail Rahul".into()))]);
+    }
+    #[test]
+    fn words_that_come_after_the_user_went_on_are_kept_and_a_broken_turn_is_counted() {
+        let s = server(|ws, n| { if n == 1 { thread::sleep(Duration::from_millis(300)); words(ws, "write a mail to Rahul") } else { words(ws, " that I am late"); call(ws, "ask", json!({ "request": "x" })) } true });
+        let (c, news, _) = client(&s.url);
+        speak(&c, 1);
+        speak(&c, 1);
+        let heard: Vec<News> = (0..2).map(|_| next(&news).1).collect();
+        assert_eq!(heard[1], News::Heard("write a mail to Rahul that I am late".into()));
+        next(&news);
+        let before = c.status().dollars;
+        c.send(Order::Audio(2, vec![0.1; 16_000]));
+        c.send(Order::Drop(2));
+        thread::sleep(Duration::from_millis(400));
+        assert!((c.status().dollars - before - 0.000_096).abs() < 1e-7);
     }
     #[test]
     fn a_turn_that_ends_without_a_call_wants_nothing() {

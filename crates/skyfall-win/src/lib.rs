@@ -245,9 +245,9 @@ impl WinDesktop {
             Ok(None)
         };
         if !poll(Duration::from_millis(if tabs.is_some() { 1500 } else { 700 }), || permit.cancelled() || ready()) || !mine() { return give_up(); }
-        input::type_text(url, permit)?;
+        input::type_text(win::hwnd(h), url, permit)?;
         // Takes away what the browser adds from its history.
-        input::press(VK_DELETE, permit)?;
+        input::press_in(win::hwnd(h), VK_DELETE, permit)?;
         if !poll(Duration::from_millis(700), || self.uia.browser(h).and_then(|b| b.address).is_some_and(|a| a.trim() == url)) || !self.uia.in_address_bar(h) || !mine() { return give_up(); }
         let title = win::title(win::hwnd(h));
         input::hotkey(&["enter".into()], permit)?;
@@ -350,7 +350,7 @@ impl WinDesktop {
         ensure!(win::focus(win::hwnd(hwnd), permit)?, "could not bring the window of \"{name}\" to the front");
         ensure!(!self.uia.in_address_bar(hwnd), "that field did not accept the keyboard focus");
         input::hotkey(&["ctrl".into(), "a".into()], permit)?;
-        if text.is_empty() { input::press(VK_DELETE, permit)?; } else { input::type_text(text, permit)?; }
+        if text.is_empty() { input::press_in(win::hwnd(hwnd), VK_DELETE, permit)?; } else { input::type_text(win::hwnd(hwnd), text, permit)?; }
         done(poll(Duration::from_millis(500), || e.ask("holds", name, text).is_ok_and(|r| r["done"] == true)))
     }
 
@@ -396,9 +396,11 @@ impl WinDesktop {
     }
 
     fn type_text(&self, text: &str, permit: &Permit) -> Result<bool> {
+        // The window that was judged. Reading its text may take long enough for another one to come up.
+        let target = win::foreground();
         let count = |t: Option<String>| t.map(|t| uia::plain(&t).matches(&uia::plain(text)).count());
         let before = count(self.uia.focused_text());
-        input::type_text(text, permit)?;
+        input::type_text(target, text, permit)?;
         let Some(before) = before.filter(|_| !text.is_empty()) else { return Ok(false) };
         Ok(poll(Duration::from_millis(800), || count(self.uia.focused_text()).is_some_and(|n| n > before)))
     }
@@ -611,7 +613,7 @@ impl Desktop for WinDesktop {
                     self.element(*hwnd, acted, permit, |_| {
                         ensure!(self.uia.is_focused(*hwnd, *element), "that field did not accept the keyboard focus");
                         input::hotkey(&["ctrl".into(), "a".into()], permit)?;
-                        if text.is_empty() { input::press(VK_DELETE, permit)?; } else { input::type_text(text, permit)?; }
+                        if text.is_empty() { input::press_in(win::hwnd(*hwnd), VK_DELETE, permit)?; } else { input::type_text(win::hwnd(*hwnd), text, permit)?; }
                         let uia = &self.uia;
                         Ok(poll(Duration::from_millis(500), || uia.holds(*hwnd, *element, text) || uia.focused_text().is_some_and(|t| uia::same_text(&t, text))))
                     })?

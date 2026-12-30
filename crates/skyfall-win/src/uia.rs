@@ -1,7 +1,7 @@
 //! UI Automation on a worker thread that is abandoned and replaced when an app hangs it.
 use crate::{web, win};
 use anyhow::{Result, anyhow, bail, ensure};
-use skyfall_core::{Permit, Rect, UiElement};
+use skyfall_core::{Permit, Rect, UiElement, guard::secret_field};
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::{AtomicBool, Ordering::SeqCst}, mpsc::{RecvTimeoutError, Sender, channel}},
@@ -162,7 +162,12 @@ fn spawn(generation: u64, book: Book) -> Worker {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         match State::new(book) {
             // Ends when the sender is replaced, or when the process does.
-            Ok(mut s) => while let Ok(job) = rx.recv() { job(&mut s); },
+            Ok(mut s) => {
+                while let Ok(job) = rx.recv() { job(&mut s); }
+                // Windows may still call a listener for a moment after it was taken away.
+                let _ = s.follow(None);
+                std::thread::sleep(RETIRED);
+            }
             Err(e) => tracing::error!("UI Automation is unavailable: {e:#}"),
         }
     });
@@ -214,7 +219,16 @@ impl Uia {
             let is = |t: UIA_CONTROLTYPE_ID| s.auto.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(t.0));
             let page = s.auto.ElementFromHandle(win::hwnd(hwnd))?.FindFirst(TreeScope_Subtree, &is(UIA_DocumentControlTypeId)?)?;
             if page.CurrentIsPassword()?.as_bool() { bail!("a password is not read"); }
-            Ok(page.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)?.DocumentRange()?.GetText(MAX_TEXT)?.to_string())
+            let mut text = page.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)?.DocumentRange()?.GetText(MAX_TEXT)?.to_string();
+            // What was typed into a field for a card or a code is part of that text.
+            let fields = page.FindAllBuildCache(TreeScope_Descendants, &is(UIA_EditControlTypeId)?, &s.cache)?;
+            for i in 0..fields.Length()? {
+                let e = fields.GetElement(i)?;
+                if !secret_field(&describe(&e, 0, 0)) { continue; }
+                let typed = e.GetCachedPropertyValue(UIA_ValueValuePropertyId).ok().and_then(|v| BSTR::try_from(&v).ok()).map(|b| b.to_string()).unwrap_or_default();
+                if !typed.trim().is_empty() { text = text.replace(typed.trim(), "(hidden)"); }
+            }
+            Ok(text)
         })
     }
     /// Name and address of all links of the page, in its order, wherever it is scrolled to.
@@ -423,13 +437,16 @@ fn describe(e: &IUIAutomationElement, id: u32, depth: u8) -> UiElement {
         // Only what is on screen gets listed, so say when there is more to read. shortcut: whole pages only, not scrolling areas inside one; those are often unnamed and left out.
         let scrolled = e.GetCachedPropertyValue(UIA_ScrollVerticalScrollPercentPropertyId).ok().and_then(|v| f64::try_from(&v).ok());
         let value = if role == "document" && !is_password && scrolled.is_some_and(more_below) { Some(format!("{}{}", value.unwrap_or_default(), skyfall_core::MORE_BELOW)) } else { value };
-        UiElement {
+        let mut e = UiElement {
             id, depth, role: role.into(), value, is_password,
             name: clip(e.CachedName().unwrap_or_default().to_string(), MAX_VALUE),
             rect: e.CachedBoundingRectangle().map(win::rect).unwrap_or_default(),
             enabled: e.CachedIsEnabled().is_ok_and(|b| b.as_bool()),
             focused: e.CachedHasKeyboardFocus().is_ok_and(|b| b.as_bool()),
-        }
+        };
+        // Card numbers and codes, as in pictures.
+        if secret_field(&e) { e.value = None; }
+        e
     }
 }
 

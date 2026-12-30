@@ -248,7 +248,7 @@ pub struct Runtime {
     jobs: mpsc::Sender<Job>,
     ids: AtomicU64,
     /// Counts presses of the talk key, so a late release cannot end a newer press.
-    talks: AtomicU64, warming: AtomicBool,
+    talks: AtomicU64, /** One switch of the microphone at a time, so that what is shown is what is so. */ switching: Mutex<()>, warming: AtomicBool,
     /// An AI action is being carried out right now.
     acting: AtomicU32,
     /// The overlay may still be moving in on a mark.
@@ -271,7 +271,7 @@ impl Runtime {
             user_gate: Gate::new(), agent_gate: Gate::new(), hooks,
             inner: Mutex::new(Inner { settings, ..Default::default() }),
             agent_lane: Mutex::new(()), approvals: Mutex::default(), answered: Condvar::new(),
-            session: Mutex::new(None), checker: Mutex::default(), look: Mutex::default(), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1), talks: AtomicU64::new(0), warming: AtomicBool::new(false), rehearsal: AtomicBool::new(false), acting: AtomicU32::new(0), looking: AtomicBool::new(false), screen: Mutex::default(),
+            session: Mutex::new(None), checker: Mutex::default(), look: Mutex::default(), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1), talks: AtomicU64::new(0), switching: Mutex::default(), warming: AtomicBool::new(false), rehearsal: AtomicBool::new(false), acting: AtomicU32::new(0), looking: AtomicBool::new(false), screen: Mutex::default(),
         });
         let weak = Arc::downgrade(&rt);
         std::thread::Builder::new().name("commands".into()).spawn(move || {
@@ -399,6 +399,7 @@ impl Runtime {
             if on { self.say("notice", "Voice is not ready. See Settings, Advanced."); }
             return;
         };
+        let _one = lock(&self.switching);
         v.set_listening(on);
         if on { self.attend(); }
         lock(&self.inner).fresh = on;
@@ -998,7 +999,7 @@ impl Runtime {
         lock(&self.inner).spoken = true;
         self.say("user", text);
         self.stop_pointing();
-        self.begin(text);
+        self.begin(""); // What was said is not shown; the AI names the task.
         self.set_state(TaskState::Preparing);
         let started = { let mut i = lock(&self.inner); i.guess = None; i.turn.as_ref().map(|t| t.started) };
         self.agent_gate.set_paused(false);
@@ -1742,7 +1743,7 @@ impl Runtime {
             if Instant::now() > deadline { self.drop_session(); lock(&self.inner).turn = None; break; }
             std::thread::sleep(Duration::from_millis(10));
         }
-        self.begin(text);
+        self.begin(""); // What was said is not shown; the AI names the task.
         let permit = self.agent_gate.permit();
         if let Some((id, route)) = self.route(text) {
             self.new_turn(text, false, permit.clone(), true);
@@ -2069,6 +2070,8 @@ impl Runtime {
     // ---- tools called by Claude over MCP ------------------------------------------------------------------
 
     fn hidden(&self, app: &str) -> bool {
+        // Whose window it is could not be found out, so it may be one of those.
+        if app.is_empty() { return true; }
         let i = lock(&self.inner);
         listed(app, &i.settings.private_apps) || listed(app, &i.settings.blocked_apps)
     }

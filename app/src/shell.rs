@@ -50,7 +50,6 @@ pub fn build(app: &AppHandle) -> Result<()> {
     let s = st.rt.settings();
     set_theme(app, &s.theme);
     let warn = |what: &str, keys: &str, e: anyhow::Error| { st.rt.say("notice", &format!("The {what} shortcut {keys} is not active: {e:#}. Choose another in Settings, Shortcuts.")); };
-    if let Err(e) = register_open(app, &s.shortcut) { warn("open", &s.shortcut, e); }
     if let Err(e) = register_listen(app, &s.listen_shortcut) {
         // The keys Skyfall chose are taken on this PC, so choose others. Keys the user chose are never changed.
         let other = (s.listen_shortcut == Settings::default().listen_shortcut).then(|| SPARE.into_iter().find(|k| register_listen(app, k).is_ok())).flatten();
@@ -60,6 +59,16 @@ pub fn build(app: &AppHandle) -> Result<()> {
                 st.rt.say("notice", &format!("Another app uses {}, so press {k} to talk. You can change it in Settings, Shortcuts.", s.listen_shortcut));
             }
             None => warn("listening", &s.listen_shortcut, e),
+        }
+    }
+    // After the talk keys, which come first when spare ones are handed out.
+    if let Err(e) = register_open(app, &s.shortcut) {
+        match (s.shortcut == Settings::default().shortcut).then(|| SPARE.into_iter().find(|k| register_open(app, k).is_ok())).flatten() {
+            Some(k) => {
+                st.rt.save_settings(Settings { shortcut: k.into(), ..st.rt.settings() })?;
+                st.rt.say("notice", &format!("Another app uses {}, so press {k} to open Skyfall. You can change it in Settings, Shortcuts.", s.shortcut));
+            }
+            None => warn("open", &s.shortcut, e),
         }
     }
     match stop_thread(app, &s.stop_shortcut) {
@@ -107,7 +116,8 @@ fn register_listen(app: &AppHandle, keys: &str) -> Result<()> {
         let rt = app.state::<App>().rt.clone();
         let (down, hold) = (e.state == ShortcutState::Pressed, rt.settings().listen_mode == "hold");
         if !down && !hold { return; }
-        if hold { rt.talk(down) } else { rt.set_listening(!rt.listening()) }
+        // Switching off finishes what was just said.
+        rt.talk(if hold { down } else { !rt.listening() });
         if down { summon(app); rt.metrics.record("shortcut.listen", t.elapsed()); }
     }).map_err(taken)
 }
@@ -210,12 +220,14 @@ pub fn hide_bar(app: &AppHandle) {
 /// A bar that a shortcut brought up leaves once nothing is happening and its details are closed.
 fn dismiss_later(app: &AppHandle) {
     let (app, n) = (app.clone(), app.state::<App>().changes.load(Relaxed));
-    std::thread::spawn(move || {
+    std::thread::spawn(move || loop {
         std::thread::sleep(LINGER);
         let st = app.state::<App>();
+        if !st.summoned.load(Relaxed) || st.changes.load(Relaxed) != n { return; }
         // The orb, its cross and the pill; a card is the fourth part.
         let folded = st.hits.lock().unwrap_or_else(|p| p.into_inner()).len() < 4;
-        if st.summoned.load(Relaxed) && st.changes.load(Relaxed) == n && folded { hide_bar(&app); }
+        // An answer is still being read: look again later.
+        if folded { return hide_bar(&app); }
     });
 }
 

@@ -138,7 +138,9 @@ impl Layout<'_> {
                 self.lay(f, child, Spot { x: spot.x + x * spot.scale, y: spot.y + y * spot.scale, scale: spot.scale * w / child.w }, rect, depth.saturating_add(*d));
             } else if ROLES.contains(&role.as_str()) {
                 let is_password = flags & 4 != 0;
-                let e = UiElement { id: 0, depth: depth.saturating_add(*d).min(255) as u8, role: role.clone(), name: name.clone(), value: Some(value.clone()).filter(|v| !v.is_empty() && !is_password), rect, enabled: flags & 1 != 0, focused: flags & 2 != 0, is_password };
+                let mut e = UiElement { id: 0, depth: depth.saturating_add(*d).min(255) as u8, role: role.clone(), name: name.clone(), value: Some(value.clone()).filter(|v| !v.is_empty() && !is_password), rect, enabled: flags & 1 != 0, focused: flags & 2 != 0, is_password };
+                // Card numbers and codes, as in pictures.
+                if skyfall_core::guard::secret_field(&e) { e.value = None; }
                 self.rows.push((e, Arc::new((self.make)(frame, page.doc, *el, name))));
             }
         }
@@ -299,8 +301,11 @@ async fn serve(web: &'static Web) -> Result<()> {
     let mut server = listen(&name, true)?;
     tokio::task::LocalSet::new().run_until(async move {
         loop {
-            server.connect().await?;
-            let conn = std::mem::replace(&mut server, listen(&name, false)?);
+            // A program that is gone before it was connected must not end this for all browsers.
+            let ok = server.connect().await.is_ok();
+            let next = loop { match listen(&name, false) { Ok(s) => break s, Err(e) => { tracing::warn!("browser: {e:#}"); tokio::time::sleep(Duration::from_secs(1)).await } } };
+            let conn = std::mem::replace(&mut server, next);
+            if !ok { continue; }
             tokio::task::spawn_local(async move { if let Err(e) = client(conn, web).await { tracing::debug!("browser: {e:#}"); } });
         }
     }).await
@@ -316,7 +321,7 @@ async fn client(pipe: NamedPipeServer, web: &'static Web) -> Result<()> {
     lock(&web.conns).push(conn.clone());
     let (mut r, mut w) = tokio::io::split(pipe);
     let send = async {
-        while let Some(m) = queue.recv().await { let b = m.to_string().into_bytes(); w.write_all(&[&(b.len() as u32).to_ne_bytes()[..], &b].concat()).await?; }
+        while let Some(m) = queue.recv().await.filter(|m| !m.is_null()) { let b = m.to_string().into_bytes(); w.write_all(&[&(b.len() as u32).to_ne_bytes()[..], &b].concat()).await?; }
         anyhow::Ok(())
     };
     let receive = async {
@@ -384,7 +389,7 @@ pub fn forbid(data: &Path) -> Result<()> {
     let r = unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, &HSTRING::from(KEY)) };
     ensure!(r.is_ok() || r == windows::Win32::Foundation::ERROR_FILE_NOT_FOUND, "Windows did not remove the entry: {}", r.0);
     // Ends the connections there are.
-    for c in lock(&web().conns).iter() { let _ = c.out.send(json!({"op": "rest"})); }
+    for c in lock(&web().conns).iter() { let _ = c.out.send(json!({"op": "rest"})); let _ = c.out.send(Value::Null); }
     let _ = std::fs::remove_dir_all(folder(data));
     Ok(std::fs::remove_file(host_file(data))?)
 }
