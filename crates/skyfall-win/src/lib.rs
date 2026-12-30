@@ -155,51 +155,126 @@ impl WinDesktop {
         let (limit, mine) = (Duration::from_secs(5), |w: &WindowInfo| apps::is_window_of(app, w));
         // Two apps of the same name look alike in the search.
         let only = || self.apps().iter().filter(|a| a.name.eq_ignore_ascii_case(&app.name)).count() == 1;
+        let new = !win::list().iter().any(|w| w.app == "notepad");
         if startmenu::readable() && only() && !win::list().iter().any(mine) {
             let before = windows_now();
             let entered = { let _one = self.input.lock().unwrap_or_else(PoisonError::into_inner); startmenu::enter(&startmenu::Keyboard { uia: &self.uia, person: &self.person }, &app.name, permit)? };
             // Never a second time: an app that is slow to show a window would open twice.
             tracing::debug!(entered, "opening through Start");
-            if entered { return Ok((self.watch(&before, start(|| Ok(())), limit, permit, mine)?, format!("Opened {} from Start", app.name))); }
+            if entered { return Ok((self.watch(&before, start(|| Ok(())), limit, permit, mine)? && (!new || self.empty_note(permit)?), format!("Opened {} from Start", app.name))); }
         }
-        Ok((self.open_and_watch(&format!("shell:AppsFolder\\{}", app.id), limit, permit, mine)?, format!("Opened {}", app.name)))
+        Ok((self.open_and_watch(&format!("shell:AppsFolder\\{}", app.id), limit, permit, mine)? && (!new || self.empty_note(permit)?), format!("Opened {}", app.name)))
+    }
+
+    /// Notepad starts with the tabs of the last time. If one of them is in front, an empty one is put before it, so that
+    /// nothing gets typed into an old file. False if that did not work.
+    /// shortcut: "Untitled" is English, as `startmenu::readable`; elsewhere Notepad stays as it opened, until its titles are known.
+    fn empty_note(&self, permit: &Permit) -> Result<bool> {
+        let Some(w) = win::list().into_iter().find(|w| w.foreground && w.app == "notepad").filter(|_| startmenu::readable()) else { return Ok(true) };
+        let (h, step) = (win::hwnd(w.hwnd), permit.until_takeover(permit.takeovers()));
+        // The old tabs may come a moment after the window.
+        let (begun, mut title, mut since) = (Instant::now(), w.title, Instant::now());
+        while since.elapsed() < Duration::from_millis(300) && begun.elapsed() < Duration::from_millis(1500) {
+            permit.check()?;
+            std::thread::sleep(Duration::from_millis(10));
+            let now = win::title(h);
+            if now != title { (title, since) = (now, Instant::now()); }
+        }
+        if !old_note(&title) { return Ok(true); }
+        let _one = self.input.lock().unwrap_or_else(PoisonError::into_inner);
+        if win::foreground() != h || input::hotkey(&["ctrl".into(), "n".into()], &step).is_err() { permit.check()?; return Ok(false); }
+        Ok(poll(Duration::from_millis(1500), || permit.cancelled() || !old_note(&win::title(h))) && win::foreground() == h)
     }
 
     /// Goes on in the tab in front, by typing into its address bar, when that is where the user is. None if a new tab is right.
     fn same_tab(&self, url: &str, permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
         let Some(w) = win::list().into_iter().find(|w| w.foreground && BROWSERS.contains(&w.app.as_str())) else { return Ok(None) };
-        let shown = || self.uia.browser(w.hwnd).and_then(|b| b.address);
-        let Some(now) = shown() else { return Ok(None) };
+        let Some(now) = self.uia.browser(w.hwnd).and_then(|b| b.address) else { return Ok(None) };
         let url = &own_shop(&now, url);
         if !stays(&now, url) { return Ok(None); }
+        self.type_address(w.hwnd, url, None, permit)
+    }
+
+    /// In a new tab of the browser window in front, or else of the topmost one of the default browser: a link given to
+    /// Windows goes to the window used last, which may be another one. None if it has to go that way.
+    fn new_tab(&self, url: &str, browser: Option<&str>, permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
+        let usable = |w: &WindowInfo| !w.minimized && BROWSERS.contains(&w.app.as_str()) && (w.foreground || Some(w.app.as_str()) == browser);
+        // A window of a web app has no tabs, nor has one in full screen.
+        let tabbed = |w: WindowInfo| self.uia.browser(w.hwnd).filter(|b| b.tabs > 0 && b.address.is_some()).map(|b| (w.hwnd, b.tabs));
+        let Some((h, tabs)) = win::list().into_iter().filter(usable).find_map(tabbed) else { return Ok(None) };
+        if !win::focus(win::hwnd(h), permit).unwrap_or(false) { permit.check()?; return Ok(None); }
+        self.type_address(h, url, Some(tabs), permit)
+    }
+
+    /// Types into the address bar of the window in front, in a new tab if told how many there are. None if that is not
+    /// possible; a new tab that came all the same stays, because closing one could hit the user's.
+    fn type_address(&self, h: i64, url: &str, tabs: Option<usize>, permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
         let _one = self.input.lock().unwrap_or_else(PoisonError::into_inner);
-        let in_front = || win::foreground() == win::hwnd(w.hwnd);
-        if !in_front() { return Ok(None); }
-        let title = w.title.clone();
-        // Nothing has happened yet, so a new tab still can.
-        if input::hotkey(&["ctrl".into(), "l".into()], permit).is_err() { permit.check()?; return Ok(None); }
+        let hands = permit.takeovers();
+        let in_front = || win::foreground() == win::hwnd(h);
+        let mine = || in_front() && permit.takeovers() == hands;
+        if !mine() { return Ok(None); }
+        // Nothing has happened yet, so another way is still open.
+        if input::hotkey(&["ctrl".into(), if tabs.is_some() { "t" } else { "l" }.into()], permit).is_err() { permit.check()?; return Ok(None); }
+        // Typing before the address bar has the keys would write into the page, and before the new tab is there, into the old one.
+        let ready = || tabs.is_none_or(|n| self.uia.browser(h).is_some_and(|b| b.tabs > n)) && self.uia.in_address_bar(h);
         let give_up = || {
-            if in_front() && self.uia.in_address_bar(w.hwnd) { for _ in 0..2 { input::hotkey(&["esc".into()], permit)?; } }
+            if mine() && ready() { for _ in 0..2 { input::hotkey(&["esc".into()], permit)?; } }
             Ok(None)
         };
-        // Typing before the address bar has the keys would write into the page.
-        if !poll(Duration::from_millis(700), || self.uia.in_address_bar(w.hwnd)) || !in_front() { return give_up(); }
+        if !poll(Duration::from_millis(if tabs.is_some() { 1500 } else { 700 }), || permit.cancelled() || ready()) || !mine() { return give_up(); }
         input::type_text(url, permit)?;
         // Takes away what the browser adds from its history.
         input::press(VK_DELETE, permit)?;
-        if !poll(Duration::from_millis(700), || shown().is_some_and(|a| a.trim() == url)) || !self.uia.in_address_bar(w.hwnd) || !in_front() { return give_up(); }
+        if !poll(Duration::from_millis(700), || self.uia.browser(h).and_then(|b| b.address).is_some_and(|a| a.trim() == url)) || !self.uia.in_address_bar(h) || !mine() { return give_up(); }
+        let title = win::title(win::hwnd(h));
         input::hotkey(&["enter".into()], permit)?;
-        let gone = poll(Duration::from_secs(3), || permit.cancelled() || !self.uia.in_address_bar(w.hwnd));
+        let gone = poll(Duration::from_secs(3), || permit.cancelled() || !self.uia.in_address_bar(h));
         // The next step may be about the new page. The same search again keeps the title.
-        poll(Duration::from_millis(1500), || permit.cancelled() || win::list().iter().any(|n| n.hwnd == w.hwnd && n.title != title));
+        poll(Duration::from_millis(1500), || permit.cancelled() || win::title(win::hwnd(h)) != title);
         permit.check()?;
-        Ok(Some((gone && in_front(), serde_json::json!({"hwnd": w.hwnd, "opened_in": "same_tab"}))))
+        Ok(Some((gone && in_front(), serde_json::json!({"hwnd": h, "opened_in": if tabs.is_some() { "new_tab" } else { "same_tab" }}))))
+    }
+
+    /// Goes to a tab that shows the site already, if only the site was asked for. None if there is none, or if the site is in front.
+    /// shortcut: a window that is minimized may not tell its tabs, and then the link opens as usual; restore it first when that is missed.
+    fn existing_tab(&self, url: &str, browser: &str, permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
+        if !front_page(url) { return Ok(None); }
+        for w in win::list().into_iter().filter(|w| w.app == browser) {
+            // The number of the tab it leaves in the window in front: the key that goes back to it.
+            // shortcut: browsers have such keys for eight tabs; from the ninth on, going back is up to the caller.
+            let mut was = None;
+            let Some((now, tabs)) = self.uia.tabs(w.hwnd) else { continue };
+            let there = |b: uia::Browser| b.address.is_some_and(|a| on_site(&a, url));
+            if there(now) { if w.foreground { return Ok(None); } } else {
+                let named: Vec<usize> = (0..tabs.len()).filter(|i| titled(&tabs[*i].name, url)).collect();
+                if named.is_empty() { continue; }
+                let Some(old) = self.uia.selected(&tabs) else { continue };
+                let Some(new) = named.into_iter().find(|i| *i != old) else { continue };
+                let _one = self.input.lock().unwrap_or_else(PoisonError::into_inner);
+                let hands = permit.takeovers();
+                // A title is only a hint; the address decides.
+                let right = self.uia.select(&tabs[new], permit).is_ok() && poll(Duration::from_millis(700), || permit.cancelled() || self.uia.browser(w.hwnd).is_some_and(there)) && !permit.cancelled();
+                if !right {
+                    // Also after a stop, whose permit allows nothing any more. After a takeover the tabs are the person's.
+                    if permit.takeovers() == hands { let _ = self.uia.select(&tabs[old], &Gate::new().permit()); }
+                    permit.check()?;
+                    return Ok(None);
+                }
+                if w.foreground { was = Some(old + 1); }
+            }
+            return Ok(Some((win::focus(win::hwnd(w.hwnd), permit)?, serde_json::json!({"hwnd": w.hwnd, "opened_in": "existing_tab", "was": was}))));
+        }
+        Ok(None)
     }
 
     /// Verified only once a browser shows the address in a tab or window that was not showing it before.
     fn open_url(&self, url: &str, permit: &Permit) -> Result<(bool, serde_json::Value)> {
         if let Some(done) = self.same_tab(url, permit)? { return Ok(done); }
-        let Some(browser) = browser() else {
+        let browser = browser();
+        if let Some(b) = &browser && let Some(done) = self.existing_tab(url, b, permit)? { return Ok(done); }
+        if let Some(done) = self.new_tab(url, browser.as_deref(), permit)? { return Ok(done); }
+        let Some(browser) = browser else {
             self.open(apps::shell_open(url, permit), Duration::ZERO, permit, |opened| opened)?;
             return Ok((false, serde_json::Value::Null));
         };
@@ -293,6 +368,45 @@ fn host(address: &str) -> String {
     let a = a.split(['/', '?', '#']).next().unwrap_or_default();
     a.strip_prefix("www.").unwrap_or(a).to_owned()
 }
+
+/// A site without a path, query or fragment.
+fn front_page(address: &str) -> bool {
+    let a = address.trim();
+    let a = a.split_once("://").map_or(a, |(_, rest)| rest);
+    a.find(['/', '?', '#']).is_none_or(|i| &a[i..] == "/")
+}
+
+/// Whether what an address bar shows is the site of a link to a front page. Google's host has other things on it, such as Maps.
+fn on_site(now: &str, url: &str) -> bool { host(now) == host(url) && (!host(url).starts_with("google.") || front_page(now)) }
+
+/// Whether a tab's title looks like a page of the site: its name stands last ("lofi - YouTube"), or first before a slogan.
+/// shortcut: sites whose titles do not have the name of their address are missed; add theirs to `names`.
+fn titled(title: &str, url: &str) -> bool {
+    let squash = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let host = host(url);
+    let labels: Vec<&str> = host.split('.').collect();
+    let n = labels.len();
+    // "amazon.co.uk" is Amazon, not "co".
+    let end = n - if n > 2 && ["co", "com", "org", "net", "ac", "gov"].contains(&labels[n - 2]) { 2 } else { 1 };
+    if end == 0 { return false; }
+    let mut names = vec![squash(&host), match &labels[..end - 1] { [] | ["web" | "app" | "open" | "m"] => labels[end - 1].into(), sub => format!("{}{}", labels[end - 1], sub.concat()) }];
+    match host.as_str() { "mail.google.com" => names.push("gmail".into()), "outlook.live.com" | "outlook.office.com" => names.push("outlook".into()), _ => {} }
+
+    let words: Vec<&str> = title.split_whitespace().collect();
+    let mut parts: Vec<&[&str]> = words.split(|w| matches!(*w, "-" | "–" | "—" | "|" | "·" | "•" | "/" | ":")).collect();
+    // Without the count of what is new: "(3) YouTube".
+    let key = |p: &[&str]| squash(&p[usize::from(p.first().is_some_and(|w| w.starts_with('(') && w.ends_with(')')))..].concat());
+    // Browsers add what a tab is doing.
+    let state = |k: &str| ["audioplaying", "audiomuted", "pinned", "sleeping"].contains(&k) || k.contains("memoryusage") || k.starts_with(|c: char| c.is_ascii_digit()) && (k.ends_with("mb") || k.ends_with("gb"));
+    while parts.len() > 1 && parts.last().is_some_and(|p| state(&key(p))) { parts.pop(); }
+    let (Some(first), Some(last)) = (parts.first(), parts.last()) else { return false };
+    let is = |p: &[&str]| names.contains(&key(p));
+    // "YouTube - Wikipedia" and "youtube - Google Search" are about the site.
+    is(last) || last.last().is_some_and(|w| squash(w) == names[0]) || is(first) && last.len() > 2 && !key(last).contains("search")
+}
+
+/// Whether Notepad shows something other than a new note.
+fn old_note(title: &str) -> bool { !title.starts_with("Untitled") }
 
 const BROWSERS: &[&str] = &["chrome", "msedge", "firefox", "brave", "opera", "vivaldi"];
 
@@ -390,7 +504,10 @@ impl Desktop for WinDesktop {
             }
             Action::FocusWindow { hwnd, title } => (win::focus(win::hwnd(*hwnd), permit)?, format!("Switched to {title}")),
             Action::PreviousWindow => self.previous_window(permit)?,
-            Action::Window { op, hwnd } => win::operate(*op, *hwnd, permit)?,
+            Action::Window { op, hwnd } => {
+                let _one = matches!(op, WindowOp::SnapLeft | WindowOp::SnapRight).then(one_at_a_time);
+                win::operate(*op, *hwnd, permit)?
+            }
             Action::Volume { op } => audio::volume(*op, permit)?,
             Action::Media { op } => {
                 let (op, permit) = (*op, permit.clone());
@@ -503,6 +620,26 @@ mod tests {
         assert_eq!((own_shop("www.amazon.in/dp/1", shoes), own_shop("amazon.evil.com", shoes)), ("https://www.amazon.in/s?k=a".to_owned(), shoes.to_owned()));
         for (now, url) in [("youtube.com/watch?v=1", "https://www.google.com/search?q=cats"), ("meet.google.com/abc", "https://www.google.com/search?q=a"), ("meet.google.com/abc", "https://meet.google.com/landing"), ("chess.com", "https://lichess.org/learn"),
             ("youtube.com.evil.example", find), ("google.com/maps/dir/a/b", "https://www.google.com/search?q=a"), ("github.com/a/b/issues/new", "https://github.com/elastic/elasticsearch")] { assert!(!stays(now, url), "{now} {url}"); }
+    }
+
+    #[test]
+    fn a_tab_of_the_site_is_known_by_its_title_and_its_address() {
+        let (yt, chess) = ("https://www.youtube.com", "https://www.chess.com/");
+        for (title, url) in [("(3) lofi - YouTube", yt), ("YouTube", yt), ("(12) YouTube - Audio playing", yt), ("lofi - YouTube - Memory usage - 312 MB", yt), ("Play Chess Online - Chess.com", chess),
+            ("Home / X", "https://x.com"), ("Inbox (3) - me@a.com - Gmail", "https://mail.google.com"), ("My Drive - Google Drive", "https://drive.google.com"), ("(2) WhatsApp", "https://web.whatsapp.com"),
+            ("Reddit - The heart of the internet", "https://www.reddit.com"), ("Newest Questions - Stack Overflow", "https://stackoverflow.com"), ("Shop online at Amazon.co.uk", "https://www.amazon.co.uk"), ("Google", "https://www.google.com")] { assert!(titled(title, url), "{title}"); }
+        for (title, url) in [("youtube - Google Search", yt), ("YouTube - Wikipedia", yt), ("YouTube Music", yt), ("How YouTube works", yt), ("Chess - Lichess", chess), ("cats - Google Search", "https://www.google.com"),
+            ("Google", "https://docs.google.com"), ("", yt), ("- -", yt), ("New Tab", "https://localhost")] { assert!(!titled(title, url), "{title}"); }
+        assert!(["https://a.com", "https://a.com/", "a.com"].iter().all(|u| front_page(u)));
+        assert!(!["https://a.com/b", "https://a.com?q=1", "https://a.com/#x"].iter().any(|u| front_page(u)));
+        assert!(on_site("youtube.com/watch?v=1", yt) && !on_site("youtube.com.evil.example", yt) && !on_site("google.com/search?q=youtube", yt));
+        assert!(on_site("google.com", "https://www.google.com") && !on_site("google.com/maps", "https://www.google.com"));
+    }
+
+    #[test]
+    fn only_a_new_note_counts_as_empty() {
+        assert!(!old_note("Untitled - Notepad"));
+        for t in ["*Untitled - Notepad", "todo.txt - Notepad", "*milk, eggs - Notepad", ""] { assert!(old_note(t), "{t}"); }
     }
 
     #[test]

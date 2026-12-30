@@ -162,7 +162,7 @@ fn windows_and_screenshots() {
     let n = notepad(&file);
     let op = |op| r.sure(Action::Window { op, hwnd: Some(n.0) });
     r.focus(n.0);
-    for o in [WindowOp::Maximize, WindowOp::SnapLeft, WindowOp::SnapRight, WindowOp::Minimize, WindowOp::Restore] { op(o); }
+    for o in [WindowOp::Maximize, WindowOp::SnapLeft, WindowOp::SnapLeft, WindowOp::SnapRight, WindowOp::Minimize, WindowOp::SnapLeft, WindowOp::Minimize, WindowOp::Restore] { op(o); }
     println!("{:?}", r.d.context().windows);
 
     let out = std::env::var("SKYFALL_SHOTS").map(PathBuf::from).ok();
@@ -254,6 +254,7 @@ fn apps_open_through_start() {
             assert!(!before.iter().any(|w| apps::is_window_of(app, w)), "close {name} first");
             let o = r.run(Action::LaunchApp { app_id: app.id.clone(), name: app.name.clone() });
             let new = Mine(wait_new(&before, |w| apps::is_window_of(app, w)).hwnd, None);
+            assert!(name != "Notepad" || !old_note(&win::title(win::hwnd(new.0))), "an old file is in front");
             std::thread::sleep(S / 2);
             drop(new);
             assert!(o.verified, "{o:?}");
@@ -399,9 +400,10 @@ fn a_new_tab_is_recognised() {
     let d = WinDesktop::new().unwrap();
     let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let site = format!("http://{}", server.local_addr().unwrap());
+    let page = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<title>skyfall tab - {}</title><input value=trap.example.com>", host(&site));
     std::thread::spawn(move || for mut c in server.incoming().flatten() {
         let _ = c.read(&mut [0; 4096]);
-        let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<title>skyfall tab</title><input value=trap.example.com>");
+        let _ = c.write_all(page.as_bytes());
     });
     let dir = scratch("tab");
     let open = |url: &str| Command::new(edge_exe()).args(["--no-first-run", "--no-default-browser-check", "--disable-sync", "--mute-audio"])
@@ -420,6 +422,23 @@ fn a_new_tab_is_recognised() {
     assert!(poll(8 * S, || arrived(Some(&first), &d.uia.browser(e.0).unwrap_or_default(), false, &site, Duration::ZERO) == Some("new_tab")), "{:?}", d.uia.browser(e.0));
     println!("new tab recognised after {:?}", t.elapsed());
     let _ = second.wait();
+
+    let (p, tabs) = (Gate::new().permit(), || d.uia.browser(e.0).unwrap_or_default().tabs);
+    assert!(win::focus(win::hwnd(e.0), &p).unwrap());
+    assert!(d.existing_tab(&site, "msedge", &p).unwrap().is_none(), "the site is in front already");
+    // Another site in front.
+    let mut third = open("about:blank");
+    assert!(poll(8 * S, || tabs() == 3 && d.uia.browser(e.0).unwrap().address.is_some_and(|a| host(&a) != host(&site))));
+    let _ = third.wait();
+    let t = Instant::now();
+    let (ok, data) = d.existing_tab(&site, "msedge", &p).unwrap().expect("the tab was not found");
+    println!("went to the open tab in {:?}", t.elapsed());
+    assert!(ok && data["opened_in"] == "existing_tab" && data["hwnd"] == e.0 && tabs() == 3);
+    let t = Instant::now();
+    let (ok, data) = d.new_tab(&format!("{site}/three"), None, &p).unwrap().expect("no new tab");
+    println!("typed into a new tab in {:?}", t.elapsed());
+    assert!(ok && data["opened_in"] == "new_tab" && data["hwnd"] == e.0 && tabs() == 4);
+    assert!(d.uia.browser(e.0).unwrap().address.is_some_and(|a| a.ends_with("/three")));
     drop(e);
     poll(5 * S, || std::fs::remove_dir_all(&dir).is_ok());
 }

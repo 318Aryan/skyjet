@@ -98,6 +98,11 @@ fn without<'a>(q: &'a [Tok], first: &[&str], last: &[&str]) -> (&'a [Tok], bool)
     (&start[..end], start.len() < q.len() || end < start.len())
 }
 
+/// Also where nothing is known about the window.
+fn browser_in_front(ctx: &DesktopContext) -> bool {
+    ctx.foreground().is_some_and(|w| w.app.is_empty() && w.title.is_empty() || norm(&w.app).split(' ').any(|w| has(plan::BROWSERS, w)))
+}
+
 /// The searchable site that the browser in front shows, judged by the name at the end of its title: "cats - YouTube - Google Chrome".
 fn site_in_front(ctx: &DesktopContext) -> Option<(&'static str, &'static str)> {
     let browser = |s: &str| s.split(' ').any(|w| has(plan::BROWSERS, w));
@@ -733,8 +738,17 @@ impl Brain {
 
     /// `least` is the score needed to act.
     fn open(&self, target: &[Tok], least: f32, cx: Cx) -> Option<Found> {
+        let (target, new_tab) = without(target, t::NEW_TAB_FIRST, t::NEW_TAB_LAST);
+        let mut found = self.open_named(target, least, cx)?;
+        if new_tab && let Resolution::Act { actions, .. } = &mut found.res && let [Action::OpenUrl { url }] = actions.as_mut_slice() {
+            // With the empty fragment it is no longer just the site, so an open tab of it does not do.
+            if browser_in_front(cx.ctx) { actions.insert(0, key_action("ctrl+t")); } else if !url.contains('#') { url.push('#'); }
+        }
+        Some(found)
+    }
+    fn open_named(&self, target: &[Tok], least: f32, cx: Cx) -> Option<Found> {
         let mut target = target;
-        while let Some(at) = ["in a new tab", "in new tab", "in the browser", "in my browser", "in browser", "on my computer", "again"].iter().find_map(|p| ends(target, p)) { target = &target[..at]; }
+        while let Some(at) = ["in the browser", "in my browser", "in browser", "on my computer", "again"].iter().find_map(|p| ends(target, p)) { target = &target[..at]; }
         let alias = self.names.iter().find(|n| matches!(n.goal, Goal::Say(_)) && n.key.text == join(target));
         if let Some(Goal::Say(v)) = alias.map(|n| &n.goal) {
             if cx.depth > 0 { return None; }
@@ -1005,7 +1019,7 @@ impl Brain {
         let query = join_raw(query);
         let mut actions = vec![Action::OpenUrl { url: format!("{prefix}{}", encode(&query)) }];
         // A search stays in the tab of its site, so a new tab has to be there first. Outside a browser every link gets one.
-        if new_tab && cx.ctx.foreground().is_some_and(|w| w.app.is_empty() && w.title.is_empty() || norm(&w.app).split(' ').any(|w| has(plan::BROWSERS, w))) { actions.insert(0, key_action("ctrl+t")); }
+        if new_tab && browser_in_front(cx.ctx) { actions.insert(0, key_action("ctrl+t")); }
         act(actions, 0.96, format!("Search {name} for {query}"), false)
     }
 

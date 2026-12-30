@@ -141,6 +141,9 @@ pub enum Acted {
 /// What the frame of a browser window says about itself.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Browser { pub address: Option<String>, pub tabs: usize }
+pub struct Tab { element: IUIAutomationElement, pub name: String }
+// As for `Seen`.
+unsafe impl Send for Tab {}
 
 fn spawn(generation: u64, book: Book) -> Worker {
     let (jobs, rx) = channel::<Job>();
@@ -232,7 +235,27 @@ impl Uia {
         }).ok().flatten()
     }
 
-    pub fn browser(&self, hwnd: i64) -> Option<Browser> { self.call(Duration::from_secs(2), move |s| s.browser(hwnd)).ok() }
+    pub fn browser(&self, hwnd: i64) -> Option<Browser> { self.tabs(hwnd).map(|b| b.0) }
+    pub fn tabs(&self, hwnd: i64) -> Option<(Browser, Vec<Tab>)> { self.call(Duration::from_secs(2), move |s| s.browser(hwnd)).ok() }
+
+    /// Which of these tabs is the one shown.
+    pub fn selected(&self, tabs: &[Tab]) -> Option<usize> {
+        let all: Vec<Tab> = tabs.iter().map(|t| Tab { element: t.element.clone(), name: String::new() }).collect();
+        self.call(Duration::from_secs(1), move |_| Ok(all.iter().position(|t| unsafe { t.element.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId).and_then(|p| p.CurrentIsSelected()) }.is_ok_and(|b| b.as_bool())))).ok().flatten()
+    }
+
+    pub fn select(&self, tab: &Tab, permit: &Permit) -> Result<()> {
+        let tab = Tab { element: tab.element.clone(), name: String::new() };
+        self.act(permit, move |_, live| unsafe {
+            // All of it, since the closure would otherwise take only the element, which is not Send.
+            let tab = tab;
+            live.check()?;
+            if let Ok(p) = tab.element.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)
+                && p.Select().is_ok() && crate::poll(Duration::from_millis(250), || p.CurrentIsSelected().is_ok_and(|b| b.as_bool())) { return Ok(()); }
+            live.check()?;
+            Ok(tab.element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)?.Invoke()?)
+        })
+    }
 
     /// Whether the keys go to a field of the browser itself, not to one inside the page.
     pub fn in_address_bar(&self, hwnd: i64) -> bool {
@@ -458,24 +481,24 @@ impl State {
         (0..n).rev().filter_map(move |i| unsafe { kids.as_ref()?.GetElement(i) }.ok()).filter(|k| !unsafe { k.CachedIsOffscreen() }.is_ok_and(|b| b.as_bool()))
     }
 
-    fn browser(&self, hwnd: i64) -> Result<Browser> {
+    fn browser(&self, hwnd: i64) -> Result<(Browser, Vec<Tab>)> {
         let end = Instant::now() + Duration::from_millis(700);
-        let (mut found, mut empty) = (Browser::default(), false);
+        let (mut found, mut tabs, mut empty) = (Browser::default(), vec![], false);
         let mut stack = vec![(unsafe { self.auto.ElementFromHandleBuildCache(win::hwnd(hwnd), &self.deep) }?, true)];
         while let Some((e, cached)) = stack.pop() {
             match unsafe { e.CachedControlType() }.map_or("custom", role) {
                 // The page itself: large, and its own fields must not pass for the address bar.
                 "document" => continue,
-                "tabitem" => { found.tabs += 1; continue; }
+                "tabitem" => { found.tabs += 1; tabs.push(Tab { name: unsafe { e.CachedName() }.unwrap_or_default().to_string(), element: e }); continue; }
                 "edit" | "combobox" if found.address.is_none() => { found.address = describe(&e, 0, 0).value; empty = true; }
                 _ => {}
             }
             stack.extend(self.children(&e, cached).map(|k| (k, !cached)));
-            if Instant::now() > end { return Ok(found); }
+            if Instant::now() > end { return Ok((found, tabs)); }
         }
         // An empty field has no value. Only after a look at all of them is that the address of an empty tab.
         if empty { found.address.get_or_insert_default(); }
-        Ok(found)
+        Ok((found, tabs))
     }
 
     /// Depth-first, so that the order matches how the window reads.

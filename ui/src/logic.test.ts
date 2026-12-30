@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { closed, cut, pace, stroke, accelerator, armed, ending, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets, sides, frame, visits, resting, spring, type Body, days } from './logic'
+import { entering, seating, closed, cut, pace, stroke, accelerator, armed, ending, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets, sides, frame, visits, resting, spring, type Body, days } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null, tier: 1 } as const
@@ -103,6 +103,19 @@ test('the pointer arrives softly, never swings over, keeps its speed and survive
   const speed = b.vx
   spring(b, { x: 1000, y: 600 }, 16)
   expect(b.vx / speed).toBeGreaterThan(0.7)
+})
+
+test('the pointer reaches its first target in about 300 ms and is back in the orb in about 400', () => {
+  const left = (w: number, time: number) => { const b = resting({ x: 0, y: 0 }); for (let t = 0; t < time; t += 16) spring(b, { x: 1500, y: 0 }, 16, w); return 1500 - b.x }
+  expect(left(34, 300)).toBeLessThan(8)
+  expect(left(26, 400)).toBeLessThan(8)
+  expect([entering(1500), entering(70), entering(0)]).toEqual([1, 0.5, 0])
+})
+
+test('cards open to where there is more room', () => {
+  expect(seating({ left: 960, right: 960, top: 35, bottom: 1005 }, 1.5)).toEqual({ up: false, left: 320, right: 320, room: 600 })
+  expect(seating({ left: 47, right: 1873, top: 900, bottom: 140 }, 1.5)).toEqual({ up: true, left: 47 / 1.5, right: 320, room: 600 })
+  expect(seating({ left: 700, right: 700, top: 384, bottom: 300 }, 1).room).toBe(384)
 })
 
 test('a message stays long enough to read, but not for ever', () => expect(['Done', 'x'.repeat(200), 'x'.repeat(5000)].map(reading)).toEqual([3220, 14_000, 30_000]))

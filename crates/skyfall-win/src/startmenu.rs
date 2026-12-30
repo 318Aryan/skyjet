@@ -6,10 +6,12 @@ use skyfall_core::{Gate, Halt, Permit};
 use std::time::{Duration, Instant};
 use windows::Win32::{Globalization::GetUserDefaultUILanguage, System::SystemServices::LANG_ENGLISH, UI::Input::KeyboardAndMouse::*};
 
-/// From the Windows key to Enter.
-const LIMIT: Duration = Duration::from_millis(1200);
+/// From the Windows key to a sure match.
+const LIMIT: Duration = Duration::from_millis(1300);
 /// For the whole name: quick, but to be seen.
-const TYPING: Duration = Duration::from_millis(200);
+const TYPING: Duration = Duration::from_millis(300);
+/// How long the match is there to be seen before Enter.
+const STAND: Duration = Duration::from_millis(450);
 
 type Entry = (String, String, bool);
 
@@ -68,32 +70,34 @@ pub fn enter(pc: &impl Pc, name: &str, permit: &Permit) -> Result<bool> {
     if halt == Some(Halt::Cancelled) { r } else { Ok(r.unwrap_or(false)) }
 }
 
+/// Between two characters. Short names do not crawl.
+fn gap(name: &str) -> Duration { (TYPING / name.chars().count().max(1) as u32).min(Duration::from_millis(60)) }
+
 fn attempt(pc: &impl Pc, name: &str, keys: u32, permit: &Permit) -> Result<bool> {
     let begun = Instant::now();
     let mine = || pc.in_start() && pc.modifiers_free() && pc.keys() == keys;
     pc.press(VK_LWIN, permit)?;
     if !crate::poll(LIMIT, || permit.check().is_err() || pc.in_start()) { return Ok(false); }
-    let gap = (TYPING / name.chars().count().max(1) as u32).min(Duration::from_millis(30));
     for c in name.chars() {
         permit.check()?;
         if !mine() { return Ok(false); }
         pc.put(c, permit)?;
-        std::thread::sleep(gap);
+        std::thread::sleep(gap(name));
     }
-    let (mut sure, mut left) = (false, None);
+    let (mut sure, mut left) = (None::<Instant>, None);
     loop {
         let found = pc.found();
         let is = |i: usize| found.get(i).is_some_and(|e| is_app(e, name));
         let mut chosen = (0..found.len()).filter(|i| found[*i].2);
         let at = chosen.next().filter(|_| chosen.next().is_none());
         permit.check()?;
-        if !mine() || begun.elapsed() > LIMIT { return Ok(false); }
+        if !mine() || sure.is_none() && begun.elapsed() > LIMIT { return Ok(false); }
         match at {
-            // Seen twice, because more results may still push in.
-            Some(i) if is(i) => { if sure { return pc.press(VK_RETURN, permit).map(|()| true); } sure = true; }
+            // All the time and again at the end, because more results may still push in.
+            Some(i) if is(i) => if sure.get_or_insert_with(Instant::now).elapsed() >= STAND { return pc.press(VK_RETURN, permit).map(|()| true); },
             // "Notepad" is also a command, which Windows puts above the app, with a heading in between. One step at a time.
-            Some(i) if (i + 1..i + 4).any(is) => { sure = false; if left.replace(i) != Some(i) { pc.press(VK_DOWN, permit)?; } }
-            _ => sure = false,
+            Some(i) if (i + 1..i + 4).any(is) => { sure = None; if left.replace(i) != Some(i) { pc.press(VK_DOWN, permit)?; } }
+            _ => sure = None,
         }
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -105,7 +109,7 @@ mod tests {
     use std::{cell::{Cell, RefCell}, sync::Arc};
 
     #[derive(Default)]
-    struct Fake { gate: Arc<Gate>, open: Cell<bool>, stuck: bool, held: bool, person: Cell<u32>, sent: RefCell<String>, found: Vec<(&'static str, &'static str)>, at: Cell<usize>, /** After "^Not". */ then: Option<fn(&Fake)> }
+    struct Fake { gate: Arc<Gate>, open: Cell<bool>, stuck: bool, held: bool, person: Cell<u32>, sent: RefCell<String>, found: Vec<(&'static str, &'static str)>, at: Cell<usize>, looks: Cell<u32>, /** After "^Not". */ then: Option<fn(&Fake)>, /** While the match stands. */ late: Option<fn(&Fake)> }
     impl Pc for Fake {
         fn in_start(&self) -> bool { self.open.get() }
         fn modifiers_free(&self) -> bool { !self.held }
@@ -122,7 +126,11 @@ mod tests {
             if let Some(f) = self.then && *self.sent.borrow() == "^Not" { f(self); }
             Ok(())
         }
-        fn found(&self) -> Vec<Entry> { self.found.iter().enumerate().map(|(i, (a, b))| (a.to_string(), b.to_string(), i == self.at.get())).collect() }
+        fn found(&self) -> Vec<Entry> {
+            self.looks.set(self.looks.get() + 1);
+            if let Some(f) = self.late && self.looks.get() == 3 { f(self); }
+            self.found.iter().enumerate().map(|(i, (a, b))| (a.to_string(), b.to_string(), i == self.at.get())).collect()
+        }
     }
     const APP: (&str, &str) = ("PP\u{e000}Notepad\u{e001}", " Notepad, App, Press right to view options");
     const COMMAND: (&str, &str) = ("C:\\x\\Notepad.exe", " Notepad, Run command, Press right to switch preview");
@@ -132,8 +140,11 @@ mod tests {
 
     #[test]
     fn enter_opens_only_that_very_app() {
+        let t = Instant::now();
         let (r, keys) = run(&Fake { found: vec![APP, WEB], ..Default::default() });
         assert_eq!((r.unwrap(), keys.as_str()), (true, "^Notepad!"));
+        assert!(t.elapsed() >= STAND + gap("Notepad") * 7, "too quick to follow");
+        assert_eq!((gap("Notepad") * 7 > TYPING * 9 / 10, gap("VLC"), gap("")), (true, Duration::from_millis(60), Duration::from_millis(60)));
         let (r, keys) = run(&Fake { found: vec![COMMAND, APP, WEB], ..Default::default() });
         assert_eq!((r.unwrap(), keys.as_str()), (true, "^Notepadv!"));
         let (r, keys) = run(&Fake { found: vec![COMMAND, ("gr", "Apps"), APP], ..Default::default() });
@@ -166,5 +177,15 @@ mod tests {
         assert_eq!(run(|f| f.gate.take_over()), (Ok(false), "^Not".into(), true), "Start belongs to the person now");
         assert_eq!(run(|f| f.person.set(1)), (Ok(false), "^Not".into(), true));
         assert_eq!(run(|f| f.open.set(false)), (Ok(false), "^Not".into(), false));
+    }
+
+    #[test]
+    fn what_happens_while_the_match_stands_still_counts() {
+        let run = |f: fn(&Fake)| { let f = Fake { found: vec![APP, WEB], late: Some(f), ..Default::default() }; let (r, keys) = run(&f); (r.map_err(|e| e.downcast::<Halt>().unwrap()), keys, f.open.get()) };
+        assert_eq!(run(|f| f.at.set(1)), (Ok(false), "^Notepad~".into(), false), "something else is chosen now");
+        assert_eq!(run(|f| f.gate.cancel_all()), (Err(Halt::Cancelled), "^Notepad~".into(), false));
+        assert_eq!(run(|f| f.gate.take_over()), (Ok(false), "^Notepad".into(), true));
+        assert_eq!(run(|f| f.person.set(1)), (Ok(false), "^Notepad".into(), true));
+        assert_eq!(run(|f| f.open.set(false)), (Ok(false), "^Notepad".into(), false));
     }
 }

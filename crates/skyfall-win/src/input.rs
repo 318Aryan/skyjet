@@ -155,6 +155,12 @@ pub fn press(vk: VIRTUAL_KEY, permit: &Permit) -> Result<()> {
     down(vk.0, permit)
 }
 
+/// One key for the system, down and up in one go: nothing stays held, so it may come beside another input sequence.
+pub fn tap(vk: VIRTUAL_KEY, permit: &Permit) -> Result<()> {
+    permit.check()?;
+    send(&[event(vk.0, true), event(vk.0, false)])
+}
+
 /// Classic edit controls and Notepad take the whole text in one message, at the caret and undoable.
 /// Notepad also has to: it drops and repeats characters that arrive as fast key events.
 fn insert(target: HWND, text: &str, permit: &Permit) -> Result<bool> {

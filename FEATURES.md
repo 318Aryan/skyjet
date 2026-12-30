@@ -12,10 +12,11 @@ What works today. Anything planned or known to be weak is listed at the end, and
 
 - **From any app:** press `Ctrl+Alt+S` to start listening and again to stop, or switch to hold-to-talk in Settings. The app you
   are using keeps the keyboard. If the orb was hidden it appears, and leaves again when nothing is happening.
-- **An orb, not a window.** It moves with your voice and says in a few words what it is doing. Point at it for the buttons, or switch on "Text box" to type. Answers appear in a black box below it and leave once you had time to read them.
+- **An orb, not a window.** It moves with your voice and says in a few words what it is doing. Point at it for the buttons, or switch on "Text box" to type. Answers appear in a box beside it and leave once you had time to read them. Drag it to any place on the screen.
 - **Commands run at once.** A short pause after "open YouTube" is enough. Say "open YouTube and then…" and YouTube opens while you are still talking, because it is
   clear and easily undone. The rest of the sentence goes on from there, to the AI if it needs one.
 - **Actions, not chat:** a finished task shows a tick. Answers, questions and problems appear as text. Skyfall never speaks.
+- **No silent refusals:** right after you switch the microphone on, words it cannot make out or use get an answer. "Don't open Spotify" is confirmed, and "write to Rahul, but don't send it" is written and left there.
 - **Everyday speech:** filler words, restarts ("open Chrome, no, Edge"), common mishearings, Hinglish and Devanagari.
 - **A second model** checks unclear speech and can correct the first one; a command never runs twice because of it.
 - **Interrupting:** a task freezes the moment a voice starts. Real words pause or replace it; a cough or a click lets it carry on.
@@ -25,6 +26,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
 
 - **On this PC, no model needed:** open apps (through the Start menu, where you can watch), websites, files and folders; switch, snap, minimise and close windows; volume
   and media; typing, key presses, scrolling; file search in your user folder; several of these in one sentence.
+- **Where you are:** a site that is open in a tab is used again, searches go into the site's own search field, and "go back" presses the browser's Back button. A pointer leaves the orb, goes to what is pressed and returns.
 - **With Claude or ChatGPT:** anything longer. The AI reads windows through Windows accessibility, takes a screenshot when it must, and acts
   through the same checked actions.
 - **Pictures and recordings to keep or send:** "make a three second recording of this window", "take a screenshot of this chart". Up to a minute, without sound, with a red dot while it runs. They are saved in Pictures\Skyfall and Videos\Skyfall, which OneDrive may upload.

@@ -38,6 +38,12 @@ const PAINT: Duration = Duration::from_millis(150);
 const AT_REST: Duration = Duration::from_millis(300);
 /// How long the AI points at something before it acts, in careful pace.
 const CAREFUL: Duration = Duration::from_millis(900);
+/// How long the pointer takes to a button that a quick command presses. Mirrors `ui/src/overlay.tsx`.
+const FLIGHT: Duration = Duration::from_millis(280);
+/// After this long without a sign of the results, a search typed into a page has not worked.
+const ARRIVES: Duration = Duration::from_millis(2500);
+/// Shorter sounds are no sentence. Counts the silence that ends one.
+const SPOKE: Duration = Duration::from_millis(1800);
 /// Seconds before the camera takes a picture.
 const COUNTDOWN: u32 = 2;
 /// How long the offer to send must have been visible, and the keyboard quiet, before Tab counts.
@@ -114,6 +120,10 @@ struct Inner {
     overheard: u8,
     /// The same as judged by the listening service, which hears more than words.
     strangers: u8,
+    /// The microphone was just switched on, and nothing said since has led to anything. `tried`: the AI was asked about such words.
+    fresh: bool, tried: bool,
+    /// When the voice that is heard now began.
+    voice_since: Option<Instant>,
     /// The utterance that the listening service has dealt with, and whether it was a request.
     served: Option<(u64, bool)>,
     /// What this PC's own recogniser made of the utterance.
@@ -129,7 +139,7 @@ struct Inner {
     /// Paused because the user took the mouse or keyboard.
     hands: bool,
     /// The browser window in which the user's last command opened a new tab. Taking it back closes that tab.
-    tab: Option<(i64, Instant)>,
+    tab: Option<(i64, Instant, Action)>,
     /// The window that marks for the user point into, where it was, and since when.
     pointing: Option<(i64, Rect, Instant)>,
     /// The screen is being recorded, until about then.
@@ -374,6 +384,7 @@ impl Runtime {
         };
         v.set_listening(on);
         if on { self.attend(); }
+        lock(&self.inner).fresh = on;
         let (e, was) = { let mut i = lock(&self.inner); i.listening = on; (Self::state_event(&i), i.state) };
         self.emit(e);
         // Switching the microphone must not end a task that has just begun.
@@ -578,7 +589,7 @@ impl Runtime {
             VoiceEvent::Level { rms } => self.emit(UiEvent::Level { rms }),
             VoiceEvent::Ready | VoiceEvent::Snap => {}
             // The second opinion is dropped once the user talks again, so the first reading has to do.
-            VoiceEvent::SpeechStart { utterance } => { self.settle_unsure(); self.flinch(utterance); self.warm(); }
+            VoiceEvent::SpeechStart { utterance } => { self.settle_unsure(); lock(&self.inner).voice_since = Some(Instant::now()); self.flinch(utterance); self.warm(); }
             VoiceEvent::Error { message } => { self.say("notice", &format!("Voice: {message}")); }
             VoiceEvent::Partial { utterance, text, audio_lag_ms, paused } => {
                 self.metrics.record("partial.lag", Duration::from_secs_f32(audio_lag_ms.max(0.0) / 1e3));
@@ -601,6 +612,9 @@ impl Runtime {
                 self.drop_guess();
                 self.unflinch(Some(utterance));
                 self.release_hold(utterance);
+                // Once: who has just switched the microphone on waits for something to happen. A cough is shorter.
+                let waits = { let mut i = lock(&self.inner); i.voice_since.is_some_and(|t| t.elapsed() > SPOKE) && ["no words", "unclear sound", "playback"].contains(&reason.as_str()) && std::mem::take(&mut i.fresh) };
+                if waits { self.say("notice", if reason == "playback" { "I could only hear the sound this PC plays. Please say it again, a little closer or louder." } else { "I could not make out the words. Please say it again." }); }
             }
             VoiceEvent::Final { utterance, text, confidence, alternatives, since_speech_end_ms, secondary } => {
                 self.metrics.record(if secondary { "final.second_opinion" } else { "final.after_speech" }, Duration::from_secs_f32(since_speech_end_ms.max(0.0) / 1e3));
@@ -659,7 +673,7 @@ impl Runtime {
             || matches!(self.resolve(text, &[], 1.0, false), Resolution::Control { .. })
     }
     /// The listening service understood something, or found that it was not for us.
-    fn requested(self: &Arc<Self>, utterance: u64, wishes: &[Wish], ask: Option<String>, heard: &str) {
+    fn requested(self: &Arc<Self>, utterance: u64, mut wishes: &[Wish], mut ask: Option<String>, heard: &str) {
         // It is told of no question or rule of ours, so their answers go the usual way.
         if self.rule_for(heard).is_some() || lock(&self.inner).clarify.is_some() || lock(&self.approvals).waiting.is_some() { return; }
         if matches!(self.resolve(heard, &[], 1.0, false), Resolution::Control { control: Control::Wrong }) {
@@ -672,18 +686,31 @@ impl Runtime {
             return;
         }
         // A refusal can sound like its opposite: "Chrome ko band mat karna".
-        let refused = forbids(heard);
-        if refused || wishes.is_empty() && ask.is_none() {
+        if forbids(heard) {
+            if self.declined(heard) { lock(&self.inner).served = Some((utterance, true)); self.drop_guess(); self.release_hold(utterance); return; }
+            // "Write to Rahul, but don't send it": only the AI can tell what is to be left out.
+            if !wishes.is_empty() || ask.is_some() { (wishes, ask) = (&[], Some(heard.to_owned())); }
+        }
+        if wishes.is_empty() && ask.is_none() {
+            // Words with our name in them count anyway, and go the usual way.
+            let named = self.answers_us(heard);
             let mut i = lock(&self.inner);
-            i.served = Some((utterance, false));
-            i.strangers = i.strangers.saturating_add(1);
-            return;
+            let awaited = !named && i.attentive.is_some_and(|t| Instant::now() < t) && spoken_words(heard).len() > 1;
+            // The service has its doubts, but the user has just switched the microphone on or asked for something: the AI decides.
+            if awaited && i.fresh { i.tried = true; ask = Some(heard.to_owned()); }
+            else if awaited && sounds_like_a_request(heard) { ask = Some(heard.to_owned()); }
+            else {
+                i.served = Some((utterance, false));
+                i.strangers = i.strangers.saturating_add(1);
+                return;
+            }
         }
         if wishes.iter().any(|w| w.action == "stop") { lock(&self.inner).served = Some((utterance, true)); self.stop(); return; }
         self.attend();
         let (ran, shown, broken, before, local) = {
             let mut i = lock(&self.inner);
             i.served = Some((utterance, true));
+            i.fresh = false;
             i.last_partial = None;
             let local = Some(&i.local).filter(|l| l.0 == utterance).map(|l| l.1.clone()).unwrap_or_default();
             let (ran, shown, broken, before) = i.early.take().filter(|e| e.utterance == utterance).map_or_else(Default::default, |e| (e.ran, Some(e.shown), e.broken, e.before));
@@ -715,14 +742,24 @@ impl Runtime {
             return;
         }
         for (n, w) in wishes.iter().enumerate() {
+            // "Open Google in a new tab" may come as two wishes, and outside a browser there is no tab to add first.
+            let site = |w: &Wish| w.action == "open_website";
+            if w.action == "new_tab" && wishes.get(n + 1).is_some_and(site) { continue; }
+            let fresh = site(w) && (n > 0 && wishes[n - 1].action == "new_tab" || wishes.len() == 1 && says_new_tab(heard, &w.target));
             let opened = n.checked_sub(1).and_then(|n| wishes.get(n)).and_then(|w| match w.action.as_str() { "open_website" => Some(w.target.as_str()), "new_tab" => Some(""), _ => None });
-            let words = if wishes.len() == 1 && unsaid(w) { None } else if w.action == "web_search" { self.search_words(&w.target, heard, opened) } else { in_plain_words(w) };
+            // "chess.com/learn" while Chess.com is in front, and no link of that name was found: the AI finds the right one and presses it.
+            let part = || w.action == "open_website" && self.view().foreground().is_some_and(|f| skyfall_core::policy::is_browser(&f.app) && part_by_address(&w.target, &f.title));
+            // "Play lofi music" names something to look for. The service often leaves the name out.
+            let named = w.action == "play" && names_music(&w.target, heard);
+            let words = if wishes.len() == 1 && unsaid(w) || part() || named { None } else if w.action == "web_search" { self.search_words(&w.target, heard, opened) } else { in_plain_words(w).map(|p| if fresh { p + " in a new tab" } else { p }) };
             match words.map(|p| self.resolve(&p, &[], 1.0, false)) {
                 Some(Resolution::Act { actions, label, .. }) => commands.push(Command { actions, label, early: false, settled: true }),
                 // Not something Skyfall knows by itself, so the AI gets the whole sentence.
                 _ => rest = Some(heard.to_owned()),
             }
         }
+        // "Which file in Downloads is the newest?" is not answered by opening the folder.
+        if rest.is_none() && !commands.is_empty() && wants_an_answer(heard) { rest = Some(heard.to_owned()); }
         let done = commands.iter().map(|c| c.label.clone()).collect::<Vec<_>>().join("; ");
         let any = !commands.is_empty();
         if any || rest.as_ref().is_some_and(|r| !lock(&self.inner).guess.as_ref().is_some_and(|g| same_words(&g.text, r))) { self.drop_guess(); }
@@ -768,7 +805,8 @@ impl Runtime {
             w.join(" ") == name || a == b && a.join(" ") == name
         }).collect();
         // The same link often stands in a menu and in the page. More than that is a list, and the AI has to choose.
-        let first = found.first().filter(|_| found.len() <= 2)?;
+        // Links of the very same name lead to the same place; buttons of one name belong to the entries of a list.
+        let first = found.first().filter(|_| found.len() <= 2 || found.len() <= 5 && found.iter().all(|e| e.role == "link"))?;
         let out = (vec![Action::InvokeElement { hwnd, element: first.id }], format!("Open {} on this page", clip(first.name.trim(), 40)));
         // The policy judges the press by what is known of the control.
         lock(&self.inner).elements = Some((hwnd, els));
@@ -799,7 +837,7 @@ impl Runtime {
             }
             (None, None) => (any(&["google", "web", "internet", "online", "गूगल", "वेब", "इंटरनेट", "ऑनलाइन"]).then(|| "the web".into()), false),
         };
-        tab |= opened.is_none() && any(&["tab", "टैब"]) && any(&["new", "naya", "nayi", "naye", "another", "नया", "नई", "नए", "न्यू"]);
+        tab |= opened.is_none() && says_new_tab(heard, what);
         let here = any(&["yaha", "yahan", "yahi", "yahin", "idhar", "isme", "ismein", "here", "यहाँ", "यहां", "यहा", "यहीं", "यही", "इधर", "इसमें", "इसमे"]);
         let mut said = match site {
             Some(s) if s == "the web" || s == "Google" => format!("google for {what}"),
@@ -896,11 +934,24 @@ impl Runtime {
     }
     /// After a spoken request: did it lead to anything?
     fn weigh(&self, turn: &Turn) {
+        let tried = std::mem::take(&mut lock(&self.inner).tried);
         if !lock(&self.inner).spoken { return; }
         if turn.actions > 0 { return self.attend(); }
         if !turn.idle { return; }
         let n = { let mut i = lock(&self.inner); i.attentive = None; i.overheard = i.overheard.saturating_add(1); i.overheard };
-        if n == OVERHEARD { self.say("notice", "I hear talk that is not for me. Say \"Skyfall\" first, or click the orb."); }
+        if tried { self.say("notice", "I heard you, but did not find anything to do in it. Please say it another way."); }
+        else if n == OVERHEARD { self.say("notice", "I hear talk that is not for me. Say \"Skyfall\" first, or click the orb."); }
+    }
+    /// "Spotify mat kholna": says that it stays undone, if that is all there is to it.
+    fn declined(&self, text: &str) -> bool {
+        if !forbids(text) || !lock(&self.inner).attentive.is_some_and(|t| Instant::now() < t) { return false; }
+        let Resolution::Act { label, .. } = self.resolve(&without_not(text), &[], 1.0, false) else { return false };
+        lock(&self.inner).fresh = false;
+        self.emit(UiEvent::Partial { text: String::new() });
+        self.say("user", text);
+        let (first, more) = label.split_at(label.chars().next().map_or(0, char::len_utf8));
+        self.say("assistant", &format!("Okay, I won't {}{more}.", first.to_lowercase()));
+        true
     }
     /// True if the AI is already at work on exactly these words; it may go ahead now.
     fn confirm_guess(&self, utterance: Option<u64>, text: &str, alternatives: &[String], confidence: f32) -> bool {
@@ -974,6 +1025,7 @@ impl Runtime {
             i.last_partial = None;
             i.early.take().filter(|e| Some(e.utterance) == utterance)
         };
+        if early.is_none() && utterance.is_some() && self.declined(text) { self.drop_guess(); return; }
         if early.is_none() && let Some((actions, label)) = self.on_page(text, false) {
             self.drop_guess();
             if utterance.is_some() { self.attend(); }
@@ -991,7 +1043,7 @@ impl Runtime {
             self.release_hold(u);
             return;
         }
-        lock(&self.inner).spoken = utterance.is_some();
+        { let mut i = lock(&self.inner); i.spoken = utterance.is_some(); i.fresh = false; }
         match shown { Some(id) => self.restate(id, "user", text), None if !matches!(r, Resolution::Nothing) => { self.say("user", text); } None => {} }
         if matches!(r, Resolution::Nothing) { return; }
         if utterance.is_some() && !matches!(r, Resolution::Escalate { .. }) { self.attend(); }
@@ -1060,22 +1112,37 @@ impl Runtime {
 
     fn run_job(self: &Arc<Self>, job: Job) {
         // While Claude is mid-task a quick command runs beside it and leaves its state alone.
-        let own_state = lock(&self.inner).turn.is_none();
+        // A head start of the AI that turned out needless only winds down.
+        let alone = || lock(&self.inner).turn.as_ref().is_none_or(|t| t.permit.cancelled());
+        let own_state = alone();
         let _acting = (job.origin == Origin::Workflow).then(|| Acting::new(&self.acting));
         if own_state { self.begin(&job.label); lock(&self.inner).done.clear(); self.set_state(TaskState::Executing); }
         let mut result = Ok(());
         let tab = lock(&self.inner).tab.take();
         let mut back = None;
-        // A new tab has no previous page, so going back means closing it, if nothing has happened there since.
-        if job.actions == [hotkey("alt+left")] && let Some((hwnd, at)) = tab
-            && self.view().foreground().is_some_and(|w| w.hwnd == hwnd) && (self.hooks.since_user_input)().is_none_or(|d| d > at.elapsed()) { back = Some(hotkey("ctrl+w")); }
+        // A new tab has no previous page, so going back means closing it; from a tab that was open already it means going where the
+        // user was. Only if nothing has happened there since.
+        if job.actions == [hotkey("alt+left")] && let Some((hwnd, at, undo)) = tab
+            && self.view().foreground().is_some_and(|w| w.hwnd == hwnd) && (self.hooks.since_user_input)().is_none_or(|d| d > at.elapsed()) { back = Some(undo); }
         for (n, a) in back.iter().chain(job.actions.iter().filter(|_| back.is_none())).enumerate() {
             let label = if job.actions.len() == 1 { job.label.clone() } else { describe(a) };
             let received = (n == 0).then_some(job.received);
             // "Open Notepad and type hello" must not type into something else when Notepad did not open.
             if uses_front(a) && job.broken.load(SeqCst) { result = Err(anyhow!("Skipped \"{label}\", because the step before it did not work.")); break; }
-            match self.perform(a, job.origin, &job.permit, label, 1, received) {
-                Ok(o) if o.data["opened_in"] == "new_tab" => lock(&self.inner).tab = o.data["hwnd"].as_i64().map(|h| (h, Instant::now())),
+            if job.origin == Origin::User {
+                match self.search_here(a, &job.label, &job.permit) { Ok(true) => continue, Ok(false) => {} Err(e) => { job.broken.store(true, SeqCst); result = Err(e); break; } }
+            }
+            let button = if job.origin == Origin::User { self.back_button(a) } else { None };
+            match self.perform(button.as_ref().unwrap_or(a), job.origin, &job.permit, label, 1, received) {
+                Ok(o) if o.verified && ["new_tab", "existing_tab"].iter().any(|k| o.data["opened_in"] == **k) => {
+                    let undo = match o.data["was"].as_u64() {
+                        _ if o.data["opened_in"] == "new_tab" => Some(hotkey("ctrl+w")),
+                        Some(n @ 1..=8) => Some(hotkey(&format!("ctrl+{n}"))),
+                        Some(_) => None,
+                        None => Some(Action::PreviousWindow),
+                    };
+                    lock(&self.inner).tab = o.data["hwnd"].as_i64().zip(undo).map(|(h, u)| (h, Instant::now(), u));
+                }
                 Ok(o) => if !o.verified && matches!(a, Action::LaunchApp { .. } | Action::FocusWindow { .. } | Action::PreviousWindow | Action::OpenUrl { .. } | Action::OpenPath { .. }) { job.broken.store(true, SeqCst); }
                 Err(e) => { job.broken.store(true, SeqCst); result = Err(e); break; }
             }
@@ -1085,8 +1152,47 @@ impl Runtime {
         if own_state {
             let _ = self.store.add_task(&job.label, if result.is_ok() { "completed" } else { "failed" });
             // The AI may have started on the rest of the sentence meanwhile.
-            if lock(&self.inner).turn.is_none() { self.set_state(if result.is_ok() { TaskState::Completed } else { TaskState::Failed }); }
+            if alone() { self.set_state(if result.is_ok() { TaskState::Completed } else { TaskState::Failed }); }
         }
+    }
+
+    /// The browser in front with its controls, and which of them are the page.
+    fn browser(&self) -> Option<(WindowInfo, Vec<UiElement>, std::ops::Range<usize>)> {
+        let w = self.view().foreground().cloned().filter(|w| skyfall_core::policy::is_browser(&w.app) && !self.hidden(&w.app))?;
+        let els = self.desktop.inspect(w.hwnd).ok()?;
+        let page = els.iter().position(|e| e.role == "document")?;
+        let end = els[page + 1..].iter().position(|e| e.depth <= els[page].depth).map_or(els.len(), |n| page + 1 + n);
+        Some((w, els, page..end))
+    }
+    /// Going back presses the browser's own button, for all to see. Without one the keys do it.
+    fn back_button(&self, a: &Action) -> Option<Action> {
+        if *a != hotkey("alt+left") { return None; }
+        let (w, els, page) = self.browser()?;
+        let element = els.iter().enumerate().find(|(n, e)| !page.contains(n) && e.enabled && e.role == "button" && e.name.trim() == "Back")?.1.id;
+        lock(&self.inner).elements = Some((w.hwnd, els));
+        Some(Action::InvokeElement { hwnd: w.hwnd, element })
+    }
+    /// A search on the site in front goes into its own search field. False if there is none or it does not work: then the address does it.
+    fn search_here(self: &Arc<Self>, a: &Action, label: &str, permit: &Permit) -> Result<bool> {
+        let (Action::OpenUrl { url }, Some((_, what))) = (a, label.strip_prefix("Search ").and_then(|l| l.split_once(" for "))) else { return Ok(false) };
+        let Some((w, els, page)) = self.browser() else { return Ok(false) };
+        if skyfall_core::address_bar(&w, &els).and_then(|e| e.value.as_deref()).is_none_or(|now| site(now) != site(url)) { return Ok(false); }
+        let Some(r) = els[page].iter().find(|e| e.enabled && e.rect.w > 40 && e.rect.h > 0 && matches!(e.role.as_str(), "edit" | "combobox") && spoken_words(&e.name).iter().any(|w| w == "search")).map(|e| e.rect) else { return Ok(false) };
+        for a in [Action::Click { x: r.x + r.w / 3, y: r.y + r.h / 2, button: MouseButton::Left, count: 1 }, hotkey("ctrl+a"), Action::TypeText { text: what.to_owned() }, hotkey("enter")] {
+            match self.perform(&a, Origin::User, permit, describe(&a), 1, None) {
+                Ok(o) if o.verified || !matches!(a, Action::TypeText { .. }) => {}
+                Err(e) if e.is::<Halt>() => return Err(e),
+                _ => return Ok(false),
+            }
+        }
+        // The page says in its title what it shows. The same search again changes nothing, and then the address is right too.
+        let until = Instant::now() + ARRIVES;
+        while Instant::now() < until {
+            permit.check()?;
+            if self.view().windows.iter().any(|n| n.hwnd == w.hwnd && n.title != w.title) { return Ok(true); }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(false)
     }
 
     /// Looks up what an action would hit, right now.
@@ -1196,12 +1302,15 @@ impl Runtime {
             self.give_focus_back(a, permit)?;
             seen = permit.takeovers();
         }
-        let show = if origin == Origin::Agent { pointer(a, before.element.as_ref()) } else { None };
-        let careful = show.is_some() && lock(&self.inner).settings.pace == "careful";
+        // The user's own commands show it too where something is pressed for them.
+        let presses = matches!(a, Action::Click { .. } | Action::InvokeElement { .. });
+        let show = if origin == Origin::Agent || origin == Origin::User && presses { pointer(a, before.element.as_ref()) } else { None };
+        let pace = if origin == Origin::User { FLIGHT } else { CAREFUL };
+        let careful = show.is_some() && (origin == Origin::User || lock(&self.inner).settings.pace == "careful");
         if careful && let Some((x, y, to, press)) = show {
             self.emit(UiEvent::Pointer { x, y, to, press });
             // Long enough to see where it goes and to say no.
-            let until = Instant::now() + CAREFUL;
+            let until = Instant::now() + pace;
             while Instant::now() < until { permit.check()?; std::thread::sleep(Duration::from_millis(20)); }
             looked = None;
         }
@@ -2113,12 +2222,45 @@ fn wants_an_answer(text: &str) -> bool {
     let w = spoken_words(text);
     let any = |list: &[&str]| w.iter().any(|w| list.contains(&w.as_str()));
     w.first().is_some_and(|f| ["what", "what's", "when", "where", "who", "whose", "which", "why", "how", "is", "are", "was", "were", "does", "do", "did", "has", "have"].contains(&f.as_str()))
-        || any(&["kya", "kab", "kahan", "kaun", "kitna", "kitne", "kitni", "kyun", "क्या", "कब", "कहाँ", "कहां", "कौन", "कितना", "कितने", "कितनी", "क्यों"]) && !any(&["sakte", "sakta", "sakti", "सकते", "सकता", "सकती"])
+        || any(&["kya", "kab", "kahan", "kaun", "kaunsi", "kaunsa", "kaunse", "konsi", "konsa", "konse", "kitna", "kitne", "kitni", "kyun", "क्या", "कब", "कहाँ", "कहां", "कौन", "कौनसी", "कौनसा", "कौनसे", "कितना", "कितने", "कितनी", "क्यों"]) && !any(&["sakte", "sakta", "sakti", "सकते", "सकता", "सकती"])
 }
 /// "Don't", in any of the languages Skyfall hears. Whatever comes with it is not to be done.
 fn forbids(heard: &str) -> bool {
     let w = spoken_words(heard);
     w.iter().any(|w| ["mat", "मत", "don't", "dont", "never"].contains(&w.as_str())) || w.windows(2).any(|p| p[0] == "do" && p[1] == "not")
+}
+/// Whether a new tab is asked for, outside the name of what is to be opened.
+fn says_new_tab(heard: &str, what: &str) -> bool {
+    let (words, named) = (spoken_words(heard), spoken_words(what));
+    let any = |list: &[&str]| list.iter().any(|l| words.iter().any(|w| same_letters(l, w) && !named.contains(w)));
+    any(&["tab", "टैब"]) && any(&["new", "naya", "nayi", "naye", "another", "नया", "नई", "नए", "न्यू"])
+}
+/// The same request without its "don't", as a command.
+fn without_not(text: &str) -> String {
+    const PLAIN: &[(&str, &str)] = &[("kholna", "kholo"), ("karna", "karo"), ("chalana", "chalao"), ("bajana", "bajao"), ("खोलना", "खोलो"), ("करना", "करो"), ("चलाना", "चलाओ"), ("बजाना", "बजाओ")];
+    let text = text.to_lowercase().replace("do not ", " ");
+    spoken_words(&text).iter().filter(|w| !["mat", "मत", "don't", "dont", "never"].contains(&w.as_str())).map(|w| PLAIN.iter().find(|p| same_letters(p.0, w)).map_or(w.as_str(), |p| p.1)).collect::<Vec<_>>().join(" ")
+}
+/// Whether "play" is about something named, and not only about going on with what is there.
+fn names_music(target: &str, heard: &str) -> bool {
+    const JUST: &[&str] = &["play", "resume", "continue", "start", "music", "song", "songs", "video", "the", "a", "it", "this", "that", "please", "again", "now", "on", "back", "gaana", "gana", "gaane", "gane", "chalao", "chala", "chalaiye", "chalu", "bajao", "baja", "karo", "kar", "do", "dena", "shuru", "wapas", "phir", "fir", "se", "ab", "isko", "ise", "ye", "yeh", "zara", "na", "ko", "wala",
+        "म्यूजिक", "म्यूज़िक", "गाना", "गाने", "वीडियो", "चलाओ", "चला", "चलाइए", "चालू", "बजाओ", "बजा", "करो", "कर", "दो", "शुरू", "वापस", "फिर", "से", "अब", "इसको", "इसे", "ये", "यह", "ज़रा", "ना", "को", "प्ले", "सॉन्ग"];
+    let more = |s: &str| spoken_words(s).iter().any(|w| !JUST.iter().any(|j| same_letters(j, w)));
+    more(if target.trim().is_empty() { heard } else { target })
+}
+/// The host of an address, also of one as a browser shows it.
+fn site(address: &str) -> String {
+    let a = address.trim().to_lowercase();
+    let a = a.split_once("://").map_or(a.as_str(), |(_, r)| r).split(['/', '?', '#']).next().unwrap_or_default();
+    a.strip_prefix("www.").unwrap_or(a).to_owned()
+}
+/// "chess.com/learn" while Chess.com is in front.
+fn part_by_address(target: &str, title: &str) -> bool {
+    let t = target.trim();
+    let t = t.split_once("://").map_or(t, |(_, r)| r);
+    let Some((host, path)) = t.split_once('/') else { return false };
+    let words = spoken_words(&site(host));
+    !path.trim_matches('/').is_empty() && part_of_page(&words.iter().map(String::as_str).chain(["\u{1}"]).collect::<Vec<_>>(), title).1
 }
 /// The wish of a listening service as the command a person would say, so that it takes the same way as every other command.
 fn in_plain_words(w: &Wish) -> Option<String> {

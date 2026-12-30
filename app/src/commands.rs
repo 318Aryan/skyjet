@@ -17,7 +17,9 @@ pub fn control(a: State<App>, op: String) {
 }
 #[tauri::command(async)] pub fn new_conversation(a: State<App>) -> R<()> { a.rt.new_conversation().map_err(e) }
 #[tauri::command] pub fn approve(a: State<App>, id: u64, allow: bool) { a.rt.answer(id, allow) }
-#[tauri::command] pub fn set_bar_parts(app: AppHandle, width: u32, height: u32, parts: Vec<skyfall_core::Rect>) -> R<()> { shell::set_bar_parts(&app, width, height, parts).map_err(e) }
+#[tauri::command] pub fn set_bar_parts(app: AppHandle, width: u32, height: u32, parts: Vec<skyfall_core::Rect>) -> R<shell::Room> { shell::set_bar_parts(&app, width, height, parts).map_err(e) }
+#[tauri::command(async)] pub fn drag_bar(app: AppHandle) { shell::drag_bar(&app) }
+#[tauri::command] pub fn landed(app: AppHandle, trip: u64) { shell::landed(&app, trip) }
 #[tauri::command] pub fn hide_bar(app: AppHandle) { shell::hide_bar(&app) }
 /// The monitor below an overlay, for the moment its view moves in on a mark. Kept only in memory, and only by that page.
 #[tauri::command(async)]

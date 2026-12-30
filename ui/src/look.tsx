@@ -16,7 +16,7 @@ type Anim = { a: Animation; el: Element; prop: 'transform' | 'opacity' | 'transl
  * Moves in on what is marked and comes back. The screen itself is never changed: a picture of it, taken once and kept only in memory,
  * is enlarged above it. Everything runs on the compositor and ends invisible, so nothing stays even if this page hangs.
  */
-export function Look({ marks, zoom, acting, last, settle }: { marks: Mark[]; zoom: boolean; acting: boolean; last: RefObject<Point | null>; settle: RefObject<() => void> }) {
+export function Look({ marks, zoom, acting, last, home, settle }: { marks: Mark[]; zoom: boolean; acting: boolean; last: RefObject<Point | null>; home: () => Point | null; settle: RefObject<() => void> }) {
   const root = useRef<HTMLDivElement>(null)
   const seen = useRef({ places: '', colors: '' })
   const running = useRef<Anim[]>([])
@@ -65,9 +65,11 @@ export function Look({ marks, zoom, acting, last, settle }: { marks: Mark[]; zoo
         ...each.flatMap((v, i) => [{ offset: arrive(i), [prop]: v }, { offset: arrive(i) + hold / all, [prop]: v, easing }]),
         { offset: 1, [prop]: end },
       ]
-      // It comes from the side where there is room, so that it is seen coming.
+      // It comes out of the orb, or from the side where there is room, so that it is seen coming.
       const t = tips[0]!, far = Math.hypot(w / 2 - t.x, h * 0.6 - t.y) || 1
-      const from = last.current ?? { x: t.x + ((w / 2 - t.x) / far) * 230, y: t.y + ((h * 0.6 - t.y) / far) * 230 }
+      const orb = last.current ? null : home()
+      if (orb && !still) pointer.querySelector('svg')!.animate({ scale: [0, 1] }, { duration: 240, easing: 'ease-out' })
+      const from = last.current ?? orb ?? { x: t.x + ((w / 2 - t.x) / far) * 230, y: t.y + ((h * 0.6 - t.y) / far) * 230 }
       const px = (p: Point) => `${p.x}px ${p.y}px`
       last.current = tips.at(-1)!
       const tags = [...root.current!.querySelectorAll<HTMLElement>('.tag')]

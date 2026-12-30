@@ -226,6 +226,34 @@ pub fn half(work: Rect, left: bool) -> Rect {
     if left { Rect { w, ..work } } else { Rect { x: work.x + w, w: work.w - w, ..work } }
 }
 
+fn close(a: Rect, b: Rect) -> bool { [a.x - b.x, a.y - b.y, a.w - b.w, a.h - b.h].iter().all(|d| d.abs() <= 2) }
+
+/// Whether Windows key + arrow is to be pressed (again). A window that was snapped to the other side only comes loose at
+/// first. On the right side but not half as wide, it fits beside another one, and the next press would send it away.
+fn press_again(frame: Rect, want: Rect, left: bool, pressed: u32) -> bool {
+    let edge = |r: Rect| if left { r.x } else { r.x + r.w };
+    let beside = (edge(frame) - edge(want)).abs() <= 2 && (frame.y - want.y).abs() <= 2 && (frame.h - want.h).abs() <= 2 && frame.w < want.w * 2 - 2;
+    !close(frame, want) && pressed < 3 && (pressed == 0 || !beside)
+}
+
+/// As the user would, so that Windows offers the other windows for the other half.
+fn snap(h: HWND, want: Rect, left: bool, permit: &Permit) -> Result<bool> {
+    let (mut pressed, small) = (0, minimized(h));
+    if !focus(h, permit)? { return Ok(false); }
+    // It may come back from the taskbar to that very half.
+    if small { crate::poll(Duration::from_millis(300), || close(frame(h), want)); }
+    while press_again(frame(h), want, left, pressed) {
+        if !focus(h, permit)? { break; }
+        let was = frame(h);
+        if crate::input::hotkey(&["win".into(), if left { "left" } else { "right" }.into()], permit).is_err() { permit.check()?; break; }
+        pressed += 1;
+        // No change: snapping is switched off, or this window cannot.
+        if !crate::poll(Duration::from_millis(500), || frame(h) != was) { break; }
+        crate::poll(Duration::from_millis(300), || close(frame(h), want));
+    }
+    Ok(!minimized(h) && close(frame(h), want))
+}
+
 pub fn operate(op: WindowOp, target: Option<i64>, permit: &Permit) -> Result<(bool, String)> {
     let h = match target {
         Some(h) => hwnd(h),
@@ -261,9 +289,11 @@ pub fn operate(op: WindowOp, target: Option<i64>, permit: &Permit) -> Result<(bo
             (gone, if gone { format!("Closed {name}") } else { format!("Asked {name} to close; it is still open, perhaps asking to save") })
         }
         WindowOp::SnapLeft | WindowOp::SnapRight => {
-            let want = half(work_area(h)?, op == WindowOp::SnapLeft);
+            let left = op == WindowOp::SnapLeft;
+            let want = half(work_area(h)?, left);
+            let done = format!("Snapped {name} to the {}", if left { "left" } else { "right" });
+            if snap(h, want, left, permit)? { return Ok((true, done)); }
             if zoomed() || minimized(h) { show(SW_RESTORE)?; crate::poll(ms(700), || !zoomed() && !minimized(h)); }
-            let close = |a: Rect| [a.x - want.x, a.y - want.y, a.w - want.w, a.h - want.h].iter().all(|d| d.abs() <= 2);
             let mut ok = false;
             // Second pass: the border size is only right once the restore animation has settled.
             for _ in 0..2 {
@@ -273,10 +303,10 @@ pub fn operate(op: WindowOp, target: Option<i64>, permit: &Permit) -> Result<(bo
                     SetWindowPos(h, None, want.x - (inner.x - outer.x), want.y - (inner.y - outer.y), want.w + outer.w - inner.w, want.h + outer.h - inner.h,
                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS)
                 }?;
-                ok = crate::poll(ms(400), || close(frame(h)));
+                ok = crate::poll(ms(400), || close(frame(h), want));
                 if ok { break; }
             }
-            (ok, format!("Snapped {name} to the {}", if op == WindowOp::SnapLeft { "left" } else { "right" }))
+            (ok, done)
         }
     })
 }
@@ -290,6 +320,20 @@ mod tests {
         let work = Rect { x: -1921, y: -100, w: 1921, h: 1040 };
         let (l, r) = (half(work, true), half(work, false));
         assert_eq!((l.x, l.w + r.w, l.x + l.w, r.x + r.w), (-1921, 1921, r.x, 0));
+    }
+
+    #[test]
+    fn a_snap_is_repeated_only_until_it_fits() {
+        let work = Rect { x: 0, y: 0, w: 1920, h: 1040 };
+        let (l, r) = (half(work, true), half(work, false));
+        let loose = Rect { x: 200, y: 100, w: 800, h: 600 };
+        assert!(!press_again(l, l, true, 0) && !press_again(r, r, false, 1), "there already");
+        assert!(press_again(loose, l, true, 0) && press_again(work, l, true, 0) && press_again(r, l, true, 0));
+        assert!(press_again(loose, l, true, 1), "came loose from the other side");
+        assert!(press_again(work, l, true, 1) && press_again(r, l, true, 1));
+        let (wide, narrow) = (Rect { w: 1200, ..l }, Rect { x: 1200, w: 720, ..l });
+        assert!(press_again(wide, l, true, 0) && !press_again(wide, l, true, 1) && !press_again(narrow, r, false, 1));
+        assert!(!press_again(loose, l, true, 3));
     }
 
     #[test]

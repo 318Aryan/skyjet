@@ -1,4 +1,4 @@
-import type { Approval, Clarify, LogEntry, Mark, Message, Point, Rect, Settings, Snapshot, Step, TaskState, UiEvent } from './ipc'
+import type { Approval, Clarify, LogEntry, Mark, Message, Point, Rect, Room, Settings, Snapshot, Step, TaskState, UiEvent } from './ipc'
 
 export type State = {
   state: TaskState
@@ -103,10 +103,10 @@ export function stroke(p: Point[]): string {
 /** Where the pointer is, how fast it moves in pixels a second, and the place it is drawn to, which runs ahead to the target. */
 export type Body = Point & { vx: number; vy: number; ax: number; ay: number }
 export const resting = (p: Point): Body => ({ x: p.x, y: p.y, vx: 0, vy: 0, ax: p.x, ay: p.y })
-/** One frame of a spring that sets off gently and arrives without swinging over. It keeps its speed when the target changes. True once it is there. */
-export function spring(b: Body, to: Point, ms: number): boolean {
+/** One frame of a spring that sets off gently and arrives without swinging over. It keeps its speed when the target changes. `w`: the larger, the sooner. True once it is there. */
+export function spring(b: Body, to: Point, ms: number, w = 24): boolean {
   // Exact for any frame length, so a late frame never makes it jump past.
-  const w = 24, t = Math.min(ms, 50) / 1000, e = Math.exp(-w * t)
+  const t = Math.min(ms, 50) / 1000, e = Math.exp(-w * t)
   for (const [p, v, a] of [['x', 'vx', 'ax'], ['y', 'vy', 'ay']] as const) {
     b[a] = to[p] + (b[a] - to[p]) * e
     const d = b[p] - b[a], c = b[v] + w * d
@@ -117,6 +117,8 @@ export function spring(b: Body, to: Point, ms: number): boolean {
   Object.assign(b, resting(to))
   return true
 }
+/** How large the pointer should be on its way into the orb, `far` pixels from it. */
+export const entering = (far: number) => Math.min(1, far / 140)
 /** It leans a little into fast sideways moves, in degrees. */
 export const lean = (b: Body) => Math.max(-10, Math.min(10, b.vx / 220))
 /** Scale and shift of a view that has moved in. */
@@ -142,6 +144,11 @@ export function visits(rects: Rect[], w: number, h: number): Rect[][] {
     else stops.push([r])
   }
   return stops.length > 4 ? [rects] : stops
+}
+/** What the bar's page may use around the orb, in its own pixels: cards open to where there is more room. */
+export const seating = (r: Room, k: number) => {
+  const up = r.top > r.bottom
+  return { up, left: Math.min(320, r.left / k), right: Math.min(320, r.right / k), room: Math.min(600, (up ? r.top : r.bottom) / k) }
 }
 /** Which labels go above their control: all that have room there, except where the one before is in the way. */
 export function sides(marks: Mark[]): boolean[] {

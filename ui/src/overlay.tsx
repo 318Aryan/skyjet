@@ -1,27 +1,40 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { watchOrigin, type Mark, type Point, type Rect, type UiEvent } from './ipc'
-import { closed, lean, resting, spring, stroke, toCss, visible, type Body } from './logic'
+import { call, onNative, watchOrigin, type Trip, type Mark, type Point, type Rect, type UiEvent } from './ipc'
+import { closed, entering, lean, resting, spring, stroke, tip, toCss, visible, type Body } from './logic'
 import { Arrow, Look } from './look'
 import { useSkyfall } from './shared'
 
+type Target = Extract<UiEvent, { type: 'pointer' }>
+
 export function Overlay() {
   const [origin, setOrigin] = useState<Point | null>(null)
-  const [pointer, setPointer] = useState<Extract<UiEvent, { type: 'pointer' }> | null>(null)
+  const [target, setTarget] = useState<Target | null>(null)
+  /** Out of the orb: led by `Look` from mark to mark, or by itself to what the AI presses. */
+  const [out, setOut] = useState<'look' | 'act' | null>(null)
   const last = useRef<Point | null>(null)
+  const trip = useRef<Trip>({ trip: 0, out: false, at: null })
   const settle = useRef(() => {})
+  const here = (x: number, y: number) => ({ x: (x - origin!.x) / devicePixelRatio, y: (y - origin!.y) / devicePixelRatio })
+  const home = () => (origin && trip.current.at ? here(...trip.current.at) : null)
   const { s } = useSkyfall((e) => {
-    if (e.type === 'pointer') setPointer(e)
-    if (e.type === 'overlay') setPointer(null)
+    if (e.type === 'pointer') { setTarget(e); setOut('act') }
+    if (e.type === 'overlay') {
+      const box = e.marks.findLast((m) => m.shape === 'box')
+      setTarget(null)
+      // Every monitor has this page: those that do not show the mark must know, too, where the pointer is.
+      if (box && origin && !visible(toCss(box.rect, origin, devicePixelRatio), innerWidth, innerHeight)) last.current = tip(toCss(box.rect, origin, devicePixelRatio))
+      setOut((now) => (box ? 'look' : now && 'act'))
+    }
     if (e.type === 'pointer' || e.type === 'settle') settle.current()
   })
   const working = s.state !== 'idle' && s.state !== 'listening' && s.state !== 'completed' && s.state !== 'failed' && s.state !== 'cancelled'
-  useEffect(() => { if (!working) setPointer(null) }, [working])
+  const landed = () => { last.current = null; setOut(null); setTarget(null); call('landed', { trip: trip.current.trip }) }
   const [size, redraw] = useState(0)
 
   useEffect(() => {
     let off = () => {}
     let dead = false
-    watchOrigin(setOrigin).then((un) => (dead ? un() : (off = un)))
+    Promise.all([watchOrigin(setOrigin), onNative('trip', (t) => { trip.current = t })]).then((all) => { off = () => all.forEach((un) => un()); if (dead) off() })
     const resize = () => redraw((n) => n + 1)
     addEventListener('resize', resize)
     return () => { dead = true; off(); removeEventListener('resize', resize) }
@@ -38,7 +51,7 @@ export function Overlay() {
       {s.recording > 0 && <Recording seconds={s.recording} />}
       <div className="notes">{notes.map((m, i) => <Note key={i} text={m.label ?? ''} color={m.color} />)}</div>
       {/* What is drawn on the screen would not move with the view. */}
-      <Look marks={boxes} zoom={!drawn.length} acting={!!pointer} last={last} settle={settle} />
+      <Look marks={boxes} zoom={!drawn.length} acting={out !== 'look'} last={last} home={home} settle={settle} />
       {drawn.map((m, i) => {
         if (m.shape === 'path') return <Path key={i} mark={m} points={(m.path ?? []).map(([x, y]) => toCss({ x, y, w: 0, h: 0 }, origin!, devicePixelRatio))} />
         const { x, y, w, h } = m.rect
@@ -62,7 +75,7 @@ export function Overlay() {
         )
       })}
       {origin && s.approval?.at && <Offer rect={toCss(s.approval.at, origin, devicePixelRatio)} reason={s.approval.reason} />}
-      {origin && pointer && <Pointer origin={origin} at={pointer} last={last} />}
+      {origin && out === 'act' && <Pointer at={target} back={!working} stopped={s.state === 'cancelled'} last={last} here={here} home={home} landed={landed} />}
     </>
   )
 }
@@ -93,37 +106,60 @@ function Path({ mark: { rect: r, label, color, width }, points }: { mark: Mark; 
   )
 }
 
-/** The AI's own pointer: glides to where it acts and shows the press. The person's pointer stays theirs. */
-function Pointer({ origin, at, last }: { origin: Point; last: RefObject<Point | null>; at: { x: number; y: number; to: [number, number] | null; press: boolean } }) {
+/** How soon it arrives: about 300 ms from the orb to the first target, which `FLIGHT` in `runtime.rs` counts on, and 400 ms back. */
+const FIRST = 34, NEXT = 24, BACK = 26
+/** It stays this long where it has just pressed. */
+const STAY = 300
+
+/** The AI's own pointer: comes out of the orb, glides to where it acts, shows the press, and goes back in when the work is done. The person's pointer stays theirs. */
+function Pointer({ at, back, stopped, last, here, home, landed }: { at: Target | null; back: boolean; stopped: boolean; last: RefObject<Point | null>; here: (x: number, y: number) => Point; home: () => Point | null; landed: () => void }) {
   const el = useRef<HTMLDivElement>(null)
-  const body = useRef<Body | null>(null)
+  const way = useRef<{ b: Body; size: number; at: Target | null; i: number; speed: number; since: number } | null>(null)
   useEffect(() => {
-    const css = (x: number, y: number) => ({ x: (x - origin.x) / devicePixelRatio, y: (y - origin.y) / devicePixelRatio })
     const node = el.current!, still = matchMedia('(prefers-reduced-motion: reduce)').matches
-    const stops = [css(at.x, at.y), ...(at.to ? [css(...at.to)] : [])]
-    // The first time it comes from a little below, so that it is seen coming.
-    const b = (body.current ??= resting(last.current ?? { x: stops[0]!.x + 90, y: stops[0]!.y + 120 }))
-    let i = 0, before = 0, id = 0
-    const put = () => { last.current = { x: b.x, y: b.y }; node.style.translate = `${b.x}px ${b.y}px`; node.style.rotate = `${lean(b)}deg` }
+    const stops = at ? [here(at.x, at.y), ...(at.to ? [here(...at.to)] : [])] : []
+    if (!way.current) {
+      // Without the orb it comes from a little below, so that it is seen coming.
+      const from = last.current ?? home() ?? (stops[0] && { x: stops[0].x + 90, y: stops[0].y + 120 })
+      if (!from) return landed()
+      const born = !last.current && !!home() && !still
+      way.current = { b: resting(from), size: born ? 0 : 1, at, i: 0, speed: born ? FIRST : NEXT, since: 0 }
+    }
+    const w = way.current, b = w.b
+    if (w.at !== at) Object.assign(w, { at, i: 0 })
+    // Told to stop, it turns round at once; otherwise it first does what it came for.
+    if (stopped) Object.assign(w, { i: stops.length, since: 0 })
+    let before = 0, id = 0
+    const put = () => { last.current = { x: b.x, y: b.y }; node.style.translate = `${b.x}px ${b.y}px`; node.style.rotate = `${lean(b)}deg`; node.style.scale = `${w.size}` }
     const step = (now: number) => {
-      const to = stops[i]!
-      const there = still ? !!Object.assign(b, resting(to)) : spring(b, to, before ? now - before : 16)
+      const ms = before ? now - before : 16, to = stops[w.i], orb = home()
       before = now
-      put()
-      if (there) {
-        if (at.press && i === 0) {
-          node.querySelector('i')!.animate({ scale: [0.2, 1.5], opacity: [0.75, 0] }, { duration: 420, easing: 'ease-out' })
-          if (!still) node.querySelector('svg')!.animate({ scale: [1, 0.8, 1] }, { duration: 240, easing: 'ease-out' })
+      let size = 1
+      if (to) {
+        if (still ? !!Object.assign(b, resting(to)) : spring(b, to, ms, w.speed)) {
+          if (at!.press && w.i === 0) {
+            node.querySelector('i')!.animate({ scale: [0.2, 1.5], opacity: [0.75, 0] }, { duration: 420, easing: 'ease-out' })
+            if (!still) node.querySelector('svg')!.animate({ scale: [1, 0.8, 1] }, { duration: 240, easing: 'ease-out' })
+          }
+          Object.assign(w, { i: w.i + 1, speed: NEXT, since: now })
         }
-        if (++i === stops.length) return
+      } else if (back && now - w.since > STAY) {
+        if (!orb || still) return landed()
+        spring(b, orb, ms, BACK)
+        const far = Math.hypot(b.x - orb.x, b.y - orb.y)
+        if (far < 4) return landed()
+        size = entering(far)
       }
-      id = requestAnimationFrame(step)
+      w.size += (size - w.size) * (still ? 1 : 1 - Math.exp(-ms / 45))
+      if (!back && !stops[w.i] && w.size > 0.995) w.size = 1
+      put()
+      if (back || stops[w.i] || w.size < 1) id = requestAnimationFrame(step)
     }
     put()
     id = requestAnimationFrame(step)
     // The next target takes over place and speed, so several steps are one flowing movement.
     return () => cancelAnimationFrame(id)
-  }, [at, origin])
+  }, [at, back, stopped])
   return (
     <div ref={el} className="pointer" aria-hidden="true"><i />
       <Arrow />

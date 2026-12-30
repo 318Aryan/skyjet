@@ -141,7 +141,11 @@ export type Commands = {
   control(a: { op: 'pause' | 'resume' | 'stop' }): void
   approve(a: { id: number; allow: boolean }): void
   /** Physical pixels. */
-  set_bar_parts(a: { width: number; height: number; parts: Rect[] }): void
+  set_bar_parts(a: { width: number; height: number; parts: Rect[] }): Room
+  /** The orb follows the mouse until its button is let go. */
+  drag_bar(): void
+  /** The pointer is back in the orb. */
+  landed(a: { trip: number }): void
   hide_bar(): void
   /** The monitor below this overlay as a bitmap file. Rejects when there must be no picture. */
   view(): ArrayBuffer
@@ -196,13 +200,23 @@ export async function onUiEvent(fn: (e: UiEvent) => void): Promise<() => void> {
   return listen<UiEvent>('skyfall', (e) => fn(e.payload))
 }
 
-/** Whether the pointer is over a drawn part of the bar. */
-export async function onHover(fn: (over: boolean) => void): Promise<() => void> {
-  if (import.meta.env.DEV && mock) return () => {}
-  return listen<boolean>('hover', (e) => fn(e.payload))
-}
-
 export type Point = { x: number; y: number }
+/** How far the screen goes on around the middle of the orb, in physical pixels. */
+export type Room = { left: number; right: number; top: number; bottom: number }
+/** Whether the AI's pointer is out of the orb, which is at `at` in physical virtual-desktop pixels unless it is hidden. */
+export type Trip = { trip: number; out: boolean; at: [number, number] | null }
+/** `hover`: the mouse is over a drawn part of the bar. */
+type Native = { hover: boolean; room: Room; trip: Trip }
+
+/** What the windows themselves have to say. In a plain browser `dispatchEvent(new CustomEvent('trip', { detail }))` says it. */
+export async function onNative<K extends keyof Native>(name: K, fn: (x: Native[K]) => void): Promise<() => void> {
+  if (import.meta.env.DEV && mock) {
+    const f = (e: Event) => fn((e as CustomEvent).detail)
+    addEventListener(name, f)
+    return () => removeEventListener(name, f)
+  }
+  return listen<Native[K]>(name, (e) => fn(e.payload))
+}
 
 /** Physical virtual-desktop position of this window, re-reported when it moves. */
 export async function watchOrigin(fn: (p: Point) => void): Promise<() => void> {

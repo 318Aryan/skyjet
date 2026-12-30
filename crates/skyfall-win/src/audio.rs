@@ -30,6 +30,19 @@ fn target(op: VolumeOp, now: u8) -> u8 {
     }
 }
 
+/// The level to start from, and the volume key to press how often, 2% each. Windows shows its volume display only for a key.
+fn keys(op: VolumeOp, now: u8) -> Option<(u8, VIRTUAL_KEY, u8)> {
+    let want = target(op, now);
+    let times = (want.abs_diff(now) / 2).max(1);
+    match op {
+        VolumeOp::Up(_) => Some((now, VK_VOLUME_UP, times)),
+        VolumeOp::Down(_) => Some((now, VK_VOLUME_DOWN, times)),
+        VolumeOp::Set(_) if want < 2 => Some((want + 2, VK_VOLUME_DOWN, 1)),
+        VolumeOp::Set(_) => Some((want - 2, VK_VOLUME_UP, 1)),
+        _ => None,
+    }
+}
+
 /// Current level in percent, and whether sound is muted.
 pub fn read() -> Result<(u8, bool)> {
     let v = endpoint()?;
@@ -47,8 +60,22 @@ pub fn volume(op: VolumeOp, permit: &Permit) -> Result<(bool, String)> {
         // As with the volume keys, asking for sound also unmutes.
         _ => false,
     };
-    permit.check()?;
-    if want_level != level { unsafe { v.SetMasterVolumeLevelScalar(want_level as f32 / 100.0, std::ptr::null()) }?; }
+    let set = |to: u8| -> Result<()> { permit.check()?; Ok(unsafe { v.SetMasterVolumeLevelScalar(to as f32 / 100.0, std::ptr::null()) }?) };
+    if let Some((from, key, times)) = keys(op, level) {
+        if from != level { set(from)?; }
+        for _ in 0..times {
+            let (was, _) = read()?;
+            input::tap(key, permit)?;
+            // At either end, or where the keys do something else.
+            if !poll(Duration::from_millis(300), || read().is_ok_and(|(l, _)| l != was)) { break; }
+        }
+    } else if want_mute != muted {
+        input::tap(VK_VOLUME_MUTE, permit)?;
+        poll(Duration::from_millis(300), || read().is_ok_and(|(_, m)| m == want_mute));
+    }
+    // The odd percent, and whatever the keys did not do.
+    let (level, muted) = read()?;
+    if want_level != level { set(want_level)?; }
     permit.check()?;
     if want_mute != muted { unsafe { v.SetMute(want_mute, std::ptr::null()) }?; }
     let ok = poll(Duration::from_millis(200), || read().is_ok_and(|(l, m)| l.abs_diff(want_level) <= 1 && m == want_mute));
@@ -112,5 +139,14 @@ mod tests {
         assert_eq!(target(VolumeOp::Up(20), 90), 100);
         assert_eq!(target(VolumeOp::Down(20), 10), 0);
         assert_eq!(target(VolumeOp::Mute, 42), 42);
+    }
+
+    #[test]
+    fn the_keys_go_as_far_as_the_target() {
+        assert_eq!(keys(VolumeOp::Up(10), 40), Some((40, VK_VOLUME_UP, 5)));
+        assert_eq!(keys(VolumeOp::Down(5), 40), Some((40, VK_VOLUME_DOWN, 2)));
+        assert_eq!(keys(VolumeOp::Up(10), 100), Some((100, VK_VOLUME_UP, 1)), "shown also when it cannot get louder");
+        assert_eq!((keys(VolumeOp::Set(50), 10), keys(VolumeOp::Set(0), 10)), (Some((48, VK_VOLUME_UP, 1)), Some((2, VK_VOLUME_DOWN, 1))));
+        assert_eq!(keys(VolumeOp::ToggleMute, 10), None);
     }
 }

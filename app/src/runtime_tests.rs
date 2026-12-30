@@ -987,7 +987,7 @@ fn touching_the_mouse_takes_over_and_letting_go_gives_back() {
 #[test]
 fn taking_back_a_link_closes_the_new_tab_once() {
     let r = rig();
-    lock(&r.rt.inner).tab = Some((7, Instant::now()));
+    lock(&r.rt.inner).tab = Some((7, Instant::now(), hotkey("ctrl+w")));
     for n in 1..=2 {
         r.rt.queue(vec![hotkey("alt+left")], "Go back".into(), Instant::now(), Origin::User, &Arc::default());
         until("done", || r.acts() == n);
@@ -995,6 +995,21 @@ fn taking_back_a_link_closes_the_new_tab_once() {
     assert_eq!(r.log(), ["Press ctrl+w", "Press alt+left"]);
 }
 
+#[test]
+fn a_new_tab_is_opened_only_when_asked_for() {
+    let r = rig();
+    let hear = |n: u64, wishes: &[(&str, &str)], heard: &str| {
+        lock(&r.fake.log).clear();
+        r.rt.on_voice(VoiceEvent::Request { utterance: n, actions: wishes.iter().map(|(a, t)| Wish { action: (*a).into(), target: (*t).into() }).collect(), ask: None, heard: heard.into(), since_speech_end_ms: 1.0 });
+    };
+    let google = Action::OpenUrl { url: "https://www.google.com".into() };
+    for (n, wishes, heard, new) in [(1, &[("open_website", "Google")][..], "Google ko naye tab mein kholo", true), (2, &[("new_tab", ""), ("open_website", "Google")], "naya tab kholo aur Google kholo", true), (3, &[("open_website", "Google")], "Google kholo", false)] {
+        hear(n, wishes, heard);
+        until(heard, || r.acts() == 1 + usize::from(new));
+        let want = if new { vec![hotkey("ctrl+t"), google.clone()] } else { vec![google.clone()] };
+        assert_eq!(*lock(&r.fake.log), want, "{heard}");
+    }
+}
 #[test]
 fn an_older_command_is_not_taken_back_once_the_ai_has_acted() {
     let r = rig();
@@ -1761,4 +1776,109 @@ fn what_the_user_calls_wrong_is_noted_with_what_was_done() {
     // Gemini hears it too, whatever it makes of it.
     r.rt.on_voice(VoiceEvent::Request { utterance: 9, actions: vec![], ask: Some("that was wrong".into()), heard: "That was wrong.".into(), since_speech_end_ms: 1.0 });
     assert_eq!(std::fs::read_to_string(r.rt.data().join(WRONG)).unwrap().lines().count(), 2);
+}
+/// What failed when Skyfall was compared with another operator, sentence by sentence.
+#[test]
+fn nothing_said_right_after_switching_on_is_dropped_in_silence() {
+    let r = rig();
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    let hear = |utterance, actions: Vec<Wish>, ask: Option<&str>, heard: &str| r.rt.on_voice(VoiceEvent::Request { utterance, actions, ask: ask.map(str::to_owned), heard: heard.into(), since_speech_end_ms: 1.0 });
+    let sent = || lock(&ai.sent).clone();
+    let done = || { let g = lock(&r.rt.inner).session_gen; r.rt.on_agent(Event::Text("skip".into()), g); r.rt.on_agent(Event::TurnDone(Ok(())), g); };
+    let said = |what: &str| lock(&r.rt.inner).messages.iter().filter(|m| m.role != "user" && m.text.contains(what)).count();
+    let on = || { r.rt.attend(); lock(&r.rt.inner).fresh = true; };
+    on();
+    let letter = "WhatsApp pe Rahul ke liye message likho ki main late aaunga, bhejna mat";
+    hear(1, vec![], Some("write to Rahul"), letter);
+    until("written, not sent", || sent().len() == 1);
+    assert!(sent()[0].starts_with(letter), "the AI hears the not");
+    done();
+    on();
+    for (n, no) in ["Spotify mat kholna", "स्पॉटिफाई मत खोलना", "don't open Spotify"].into_iter().enumerate() {
+        hear(2 + n as u64, vec![], None, no);
+        assert_eq!((said("I won't open Spotify"), sent().len(), r.acts()), (n + 1, 1, 0), "{no}");
+    }
+    r.heard(5, "Spotify mat kholna");
+    assert_eq!((said("I won't open Spotify"), sent().len(), r.acts()), (4, 1, 0), "also without the service");
+    // The service took it for talk. The microphone was just switched on, so the AI decides, once.
+    on();
+    hear(6, vec![], None, "Meri screen ka kya haal hai");
+    until("asked", || sent().len() == 2);
+    done();
+    assert_eq!(said("did not find anything to do"), 1);
+    hear(7, vec![], None, "Meri screen ka kya haal hai");
+    assert_eq!(sent().len(), 2);
+    // Nothing could be made out. A cough says nothing.
+    for (long, n) in [(false, 0), (true, 1), (true, 1)] {
+        if n == 0 || said("make out") == 0 { on(); }
+        r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 8 });
+        if long { lock(&r.rt.inner).voice_since = Instant::now().checked_sub(Duration::from_secs(3)); }
+        r.rt.on_voice(VoiceEvent::Rejected { utterance: 8, reason: "no words".into() });
+        assert_eq!(said("make out"), n);
+    }
+}
+#[test]
+fn what_is_to_be_played_and_questions_reach_the_ai() {
+    let r = rig();
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    let hear = |utterance, actions: &[(&str, &str)], heard: &str| r.rt.on_voice(VoiceEvent::Request { utterance, actions: actions.iter().map(|(a, t)| Wish { action: (*a).into(), target: (*t).into() }).collect(), ask: None, heard: heard.into(), since_speech_end_ms: 1.0 });
+    let done = || { let g = lock(&r.rt.inner).session_gen; r.rt.on_agent(Event::TurnDone(Ok(())), g); };
+    let last = || lock(&ai.sent).last().cloned().unwrap_or_default();
+    for (n, target) in ["lofi music", ""].into_iter().enumerate() {
+        hear(1 + n as u64, &[("open_website", "YouTube"), ("play", target)], "Open YouTube and play some lofi music");
+        until("the rest", || lock(&ai.sent).len() == n + 1 && r.acts() == n + 1);
+        assert!(last().contains("lofi") && last().contains("<done>Open YouTube</done>"), "{}", last());
+        done();
+    }
+    hear(3, &[("open_folder", "Downloads")], "Downloads mein sabse nayi file kaunsi hai");
+    until("the question", || lock(&ai.sent).len() == 3);
+    done();
+    hear(4, &[("play", "")], "Pehla video chalao");
+    until("which one", || lock(&ai.sent).len() == 4);
+    done();
+    let n = lock(&ai.sent).len();
+    for (u, t) in [(5, "video chala do"), (6, "गाना चलाओ"), (7, "play the music")] { let before = r.acts(); hear(u, &[("play", "")], t); until(t, || r.acts() == before + 1); }
+    assert_eq!(lock(&ai.sent).len(), n, "going on needs no AI");
+    assert!(matches!(lock(&r.fake.log).last(), Some(Action::Media { .. })));
+}
+#[test]
+fn a_quick_command_shows_that_it_worked_while_a_needless_head_start_ends() {
+    let r = rig();
+    r.turn();
+    r.rt.set_state(TaskState::Cancelled);
+    r.rt.agent_gate.cancel_all();
+    lock(&r.events).clear();
+    r.rt.queue(vec![Action::Volume { op: VolumeOp::Down(10) }], "Volume down".into(), Instant::now(), Origin::User, &Arc::default());
+    until("said", || lock(&r.events).iter().any(|e| matches!(e, UiEvent::State { state: TaskState::Completed, .. })));
+}
+#[test]
+fn the_site_in_front_is_used_like_a_person_would() {
+    let r = rig();
+    let el = |id, depth, role: &str, name: &str| UiElement { id, depth, role: role.into(), name: name.into(), enabled: true, rect: Rect { x: 100, y: 10 * id as i32, w: 200, h: 8 }, ..Default::default() };
+    let bar = UiElement { value: Some("youtube.com/watch?v=1".into()), ..el(2, 1, "edit", "Address and search bar") };
+    let page = |field: &str| vec![el(1, 1, "button", "Back"), bar.clone(), el(3, 1, "document", "YouTube"), el(4, 2, "combobox", field), el(5, 2, "button", "Back")];
+    *lock(&r.fake.screen) = page("Search");
+    let run = |a: Action, label: &str| { lock(&r.fake.log).clear(); r.rt.queue(vec![a], label.into(), Instant::now(), Origin::User, &Arc::default()); };
+    run(hotkey("alt+left"), "Go back");
+    until("back", || r.acts() == 1);
+    assert_eq!(*lock(&r.fake.log), [Action::InvokeElement { hwnd: 7, element: 1 }], "the browser's button, not one of the page");
+    assert!(lock(&r.events).iter().any(|e| matches!(e, UiEvent::Pointer { x: 200, y: 14, press: true, .. })), "and it can be seen");
+    let url = |s: &str| Action::OpenUrl { url: s.into() };
+    let results = "https://www.youtube.com/results?search_query=mr+beast";
+    run(url(results), "Search YouTube for mr beast");
+    until("typed", || r.acts() == 4);
+    lock(&r.fake.windows)[0].title = "mr beast - YouTube".into();
+    std::thread::sleep(Duration::from_millis(80));
+    assert_eq!(r.log()[1..], ["Press ctrl+a".to_owned(), describe(&Action::TypeText { text: "mr beast".into() }), "Press enter".into()]);
+    // Another site, or no field: the address.
+    for (field, to, label) in [("Search", "https://www.google.com/search?q=cats", "Search Google for cats"), ("Your name", results, "Search YouTube for mr beast")] {
+        *lock(&r.fake.screen) = page(field);
+        run(url(to), label);
+        until("by address", || r.acts() == 1);
+        assert_eq!(*lock(&r.fake.log), [url(to)]);
+    }
+    let chess = "Play Chess Online - Chess.com - Google Chrome";
+    for (target, want) in [("chess.com/learn", true), ("https://www.chess.com/puzzles", true), ("chess.com", false), ("chess.com/", false), ("youtube.com/feed", false)] { assert_eq!(part_by_address(target, chess), want, "{target}"); }
 }

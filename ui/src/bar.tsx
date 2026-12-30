@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { call, onHover, type Approval, type TaskState } from './ipc'
-import { armed, cut, ending, lengthy, pace, plain, reading, turns } from './logic'
+import { call, onNative, type Approval, type Room, type TaskState } from './ipc'
+import { armed, cut, ending, lengthy, pace, plain, reading, seating, turns } from './logic'
 import { Orb } from './orb'
 import { Icon, useSkyfall, type Run } from './shared'
 
@@ -9,13 +9,15 @@ const LABEL: Record<TaskState, string> = {
   awaiting_approval: 'Needs your yes', recovering: 'Trying again', completed: 'Done', failed: 'Did not finish', cancelled: 'Stopped',
 }
 const RESTING: TaskState[] = ['idle', 'listening', 'completed', 'failed', 'cancelled']
-/** The window is this big all the time; only what is drawn takes the mouse. Mirrors `shell.rs`. */
-const WIDTH = 520, HEIGHT = 640, LEAVE_MS = 2500
+/** The window is this big all the time, with the orb in its middle; only what is drawn takes the mouse. Mirrors `shell.rs`. */
+const WIDTH = 640, HEIGHT = 1200, LEAVE_MS = 2500
+/** A press that moves this far drags the orb instead. */
+const SLIP = 5
 /** How long something stays to finish leaving. The style sheet's exits are shorter. */
 const EXIT_MS = 240
 
 /** An orb over a small pill that says what is going on. Pointing at it brings out its buttons, or turns it into a text bar with
- *  the orb at its front; answers appear below. Everything is one set of elements that change place, so any movement can turn round. */
+ *  the orb at its front; answers appear below it, or above it low on the screen. Everything is one set of elements that change place, so any movement can turn round. */
 export function Bar() {
   const { s, run, error, setError } = useSkyfall()
   const { approval, clarify, settings } = s
@@ -26,6 +28,8 @@ export function Bar() {
   const busy = !RESTING.includes(s.state)
   const ended = useBriefly(s.state)
   const mute = useMute()
+  const out = useOut()
+  const drag = useDrag(run)
   const typing = !!settings && (settings.typing || mute)
   const open = hovered || !!text
   const writing = typing && open
@@ -74,10 +78,10 @@ export function Bar() {
 
   return (
     <main className="dock" onPointerEnter={stay} onPointerLeave={leave}>
-      <form className="head" data-bar={writing} data-part data-tauri-drag-region onSubmit={(e) => { e.preventDefault(); submit(text) }}>
-        <button type="button" className="ball" aria-label={s.listening ? 'Stop listening' : 'Start listening'} onClick={() => listen(!s.listening)}><Orb state={busy ? s.state : (ended ?? 'idle')} listening={s.listening} />{settings?.allow_all && <span className="unasked" title="Skyfall does everything without asking (Settings, Privacy)" />}</button>
-        <button type="button" className="close hide" data-on={open} tabIndex={open ? 0 : -1} aria-label="Hide Skyfall" title="Hide" onClick={() => run(call('hide_bar'))}><Icon name="close" /></button>
-        <div className="pill glass" data-open={open} data-uneven={open && !writing && busy} data-tauri-drag-region>
+      <form className="head" data-bar={writing} {...drag} onSubmit={(e) => { e.preventDefault(); submit(text) }}>
+        <button type="button" className="ball" data-part aria-label={s.listening ? 'Stop listening' : 'Start listening'} onClick={() => listen(!s.listening)}><Orb state={busy ? s.state : (ended ?? 'idle')} listening={s.listening} hollow={out} />{settings?.allow_all && <span className="unasked" title="Skyfall does everything without asking (Settings, Privacy)" />}</button>
+        <button type="button" className="close hide" data-part data-on={open} tabIndex={open ? 0 : -1} aria-label="Hide Skyfall" title="Hide" onClick={() => run(call('hide_bar'))}><Icon name="close" /></button>
+        <div className="pill glass" data-open={open} data-uneven={open && !writing && busy} data-part>
           <Slide on={open && !writing}>{mic}</Slide>
           <Words text={writing ? (text ? '' : hint) : label} hint={writing} busy={busy && !paused && s.state !== 'awaiting_approval'} icon={!writing && good && <Icon name={good.sure ? 'check' : 'info'} />} letters={writing ? text.length : null}>
             {writing && <input ref={input} type="text" value={text} aria-label="Tell Skyfall what to do" autoComplete="off" maxLength={8000} onChange={(e) => setText(e.target.value)} />}
@@ -150,7 +154,7 @@ function Words({ text, hint, busy, icon, letters, children }: { text: string; hi
     field.current!.style.setProperty('--fit', `${live.offsetWidth + 1}px`)
   }, [text, hint, !!icon])
   return (
-    <span ref={field} className="words" data-tauri-drag-region style={{ width: letters === null ? undefined : `clamp(150px, ${letters + 1}ch, 300px)` }} data-typed={!!letters}>
+    <span ref={field} className="words" style={{ width: letters === null ? undefined : `clamp(150px, ${letters + 1}ch, 300px)` }} data-typed={!!letters}>
       {rows.map(({ id, out, value }) => <span key={id} className="label" aria-hidden="true" data-out={out} data-hint={value.hint} data-busy={value.busy && !value.hint}>{value.icon}{value.text}</span>)}
       {children}
     </span>
@@ -209,15 +213,59 @@ function useHover() {
   const leave = () => { clearTimeout(timer.current); timer.current = window.setTimeout(() => setOn(false), LEAVE_MS) }
   useEffect(() => {
     let off = () => {}, dead = false
-    onHover((over) => (over ? stay() : leave())).then((un) => (dead ? un() : (off = un)))
+    onNative('hover', (over) => (over ? stay() : leave())).then((un) => (dead ? un() : (off = un)))
     return () => { dead = true; off() }
   }, [])
   return [on, stay, leave] as const
 }
 
+/** While the AI's pointer is out of the orb. */
+function useOut() {
+  const [out, setOut] = useState(false)
+  useEffect(() => {
+    let off = () => {}, dead = false
+    onNative('trip', (t) => setOut(t.out)).then((un) => (dead ? un() : (off = un)))
+    return () => { dead = true; off() }
+  }, [])
+  return out
+}
+
+/** Whatever is grabbed, the orb and its buttons too, moves the bar once the mouse has moved a little. A press that stays is a click. */
+function useDrag(run: Run) {
+  const moved = useRef(false)
+  return {
+    onPointerDown: (e: React.PointerEvent) => {
+      moved.current = false
+      // In the text field it marks words. A finger does not move the mouse that the orb would follow.
+      if (e.button || e.pointerType === 'touch' || e.target instanceof HTMLInputElement) return
+      const { screenX: x, screenY: y } = e, stop = new AbortController()
+      addEventListener('pointermove', (m) => {
+        if (!m.buttons) return stop.abort()
+        if (Math.hypot(m.screenX - x, m.screenY - y) < SLIP) return
+        stop.abort()
+        moved.current = true
+        run(call('drag_bar'), true)
+      }, { signal: stop.signal })
+      addEventListener('pointerup', () => stop.abort(), { signal: stop.signal })
+    },
+    // Letting go over the button would press it. Keys, which have no `detail`, always do.
+    onClickCapture: (e: React.MouseEvent) => { if (moved.current && e.detail) { e.preventDefault(); e.stopPropagation() } },
+  }
+}
+
+/** Fits everything around the orb into the screen it is on. True if that changed anything. */
+function seat(r: Room) {
+  const { up, left, right, room } = seating(r, devicePixelRatio), root = document.documentElement
+  const was = root.style.cssText + root.dataset.up
+  root.dataset.up = String(up)
+  for (const [name, v] of [['--left', left], ['--right', right], ['--room', room]] as const) root.style.setProperty(name, `${v}px`)
+  return root.style.cssText + root.dataset.up !== was
+}
+
 /** Tells the native window which parts are drawn: at once when something changes, ten times a second while it moves, and when it has arrived. */
 function useParts(run: Run) {
   const last = useRef(''), due = useRef(0)
+  const soon = () => { due.current ||= window.setTimeout(() => { due.current = 0; report() }, 100) }
   const report = () => {
     if (due.current) return
     const k = devicePixelRatio
@@ -227,9 +275,9 @@ function useParts(run: Run) {
     })
     // devicePixelRatio also carries the Windows text-size setting, which the native scale does not.
     const a = { width: Math.ceil(WIDTH * k), height: Math.ceil(HEIGHT * k), parts }
-    if (JSON.stringify(a) !== last.current) { last.current = JSON.stringify(a); run(call('set_bar_parts', a), true) }
+    if (JSON.stringify(a) !== last.current) { last.current = JSON.stringify(a); run(call('set_bar_parts', a).then((r) => { if (seat(r)) soon() }), true) }
     const moving = document.getAnimations().some((x) => x.playState === 'running' && x.effect?.getComputedTiming().endTime !== Infinity)
-    if (moving) due.current = window.setTimeout(() => { due.current = 0; report() }, 100)
+    if (moving) soon()
   }
   useLayoutEffect(() => {
     report()
@@ -237,6 +285,13 @@ function useParts(run: Run) {
     document.querySelectorAll('[data-part]').forEach((e) => watch.observe(e))
     return () => watch.disconnect()
   })
+  useEffect(() => {
+    let off = () => {}, dead = false
+    onNative('room', (r) => { if (seat(r)) soon() }).then((un) => (dead ? un() : (off = un)))
+    // The scale of the screen changed.
+    addEventListener('resize', soon)
+    return () => { dead = true; off(); removeEventListener('resize', soon) }
+  }, [])
 }
 
 /** Shows a message for as long as it takes to read, and while the pointer is on it. */

@@ -356,6 +356,8 @@ fn harmless_enter(t: &Target, typed: &str) -> bool {
         let (there, typed) = (e.value.as_deref().unwrap_or_default().trim(), typed.trim_end_matches(['\n', '\r']));
         return if typed.is_empty() { plain_address(there) } else { there.is_empty() && !typed.contains(['\n', '\r']) && plain_address(typed) };
     }
+    // A question to ChatGPT goes to nobody else, like a search.
+    if field && (w.app == "chatgpt" || browser && words(&w.title).any(|t| t == "chatgpt")) && ["ask", "message chatgpt", "chat with chatgpt"].iter().any(|n| name.trim() == *n || name.starts_with(&format!("{n} "))) { return true; }
     if messaging(w) || commits(&e.name) { return false; }
     let cell = w.app == "excel" && (e.role == "dataitem" || field && name.trim_end_matches(|c: char| c.is_ascii_digit()).len() < name.len() && !name.contains(' '));
     // The Start menu, Run and Explorer's address bar start programs; a field in an editor may be the file name in its save dialog.
@@ -435,6 +437,8 @@ mod tests {
     fn enter_asks_unless_the_place_is_known_to_be_harmless() {
         assert!(asks(agent(key("enter"), &at("whatsapp", "WhatsApp", "edit", "Type a message"))));
         assert_eq!(agent(key("enter"), &at("notepad", "Untitled", "document", "Text editor")), Verdict::Allow);
+        assert_eq!(agent(key("enter"), &at("chrome", "ChatGPT", "edit", "Ask anything")), Verdict::Allow, "a question is like a search");
+        for (title, field) in [("Pay with ChatGPT", "Card number"), ("Rahul - WhatsApp", "Ask anything"), ("Shop", "Ask anything")] { assert!(asks(agent(key("enter"), &at("chrome", title, "edit", field))), "{title}"); }
         assert!(asks(agent(key("ctrl+enter"), &at("chrome", "Docs", "edit", "Comment"))));
         assert!(asks(agent(Action::TypeText { text: "hi\n".into() }, &at("slack", "Slack", "edit", "Message"))));
         let shop = at("chrome", "Checkout", "edit", "Coupon code");

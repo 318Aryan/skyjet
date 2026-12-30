@@ -1,4 +1,4 @@
-// Development only: stands in for the Rust side in a plain browser; `emit(event)` in its console plays any event. `?s=running|approval|clarify|done|guide&theme=dark`, `&long` for a long text to approve, `&fail` for errors
+// Development only: stands in for the Rust side in a plain browser; `emit(event)` in its console plays any event. `?s=running|approval|clarify|done|guide&theme=dark`, `&long` for a long text to approve, `&fail` for errors, `&room=left,right,top,bottom` for the orb near an edge
 import type { Commands, Connecting, Provider, ProviderStatus, Settings, Snapshot, Step, UiEvent } from './ipc'
 
 const q = new URLSearchParams(location.search)
@@ -76,7 +76,9 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   quit: () => {}, open_page: () => {}, finish_setup: () => { document.title = 'finished' }, rehearse: ({ on: go }) => { if (go) setTimeout(() => emit({ type: 'partial', text: 'open calculator' }), 300) },
   setup_status: () => ({ required_bytes: models === 'none' ? 515315391 : 0, optional_bytes: models === 'none' ? 475271763 : 0, download: { active: models === 'busy', done: 310e6, total: 990587154, doing: 'Downloading', error: null }, voice: { ready: models === 'done', model: null, error: null } }),
   download_models: () => { models = 'busy'; setTimeout(() => { models = 'done' }, 2500) }, cancel_download: () => { models = 'none' },
-  set_bar_parts: (a) => { Object.assign(globalThis, { parts: (globalThis as any).parts + 1, drawn: a.parts }) }, hide_bar: () => { document.title = 'hidden' }, open_settings: () => {},
+  set_bar_parts: (a) => { Object.assign(globalThis, { parts: (globalThis as any).parts + 1, drawn: a.parts }); const [left, right, top, bottom] = (q.get('room') ?? '960,960,35,1005').split(',').map(Number) as [number, number, number, number]; return { left, right, top, bottom } },
+  drag_bar: () => { document.title = 'drag' }, landed: ({ trip }) => { Object.assign(globalThis, { landed: performance.now() }); dispatchEvent(new CustomEvent('trip', { detail: { trip, out: false, at: null } })) },
+  hide_bar: () => { document.title = 'hidden' }, open_settings: () => {},
   save_settings: ({ settings }) => emit({ type: 'settings', settings }),
   memory_list: ({ kind }) => memory.filter((x) => x.kind === kind),
   memory_put: ({ kind, key, value }) => { const id = nextId++; memory.push({ kind, id, key, value }); return id },

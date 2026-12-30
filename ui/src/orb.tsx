@@ -22,20 +22,21 @@ const LOOK: Partial<Record<TaskState, Look>> = {
 const PUSH: Partial<Record<Look, number>> = { think: 0.6, done: 2.4, fail: -0.9 }
 
 /** Skyfall's signature: a green flower that never stands still while it listens or works, and which swells with the voice. */
-/** `large`: the one in Home and setup, modelled in more depth and never quite still. */
-export function Orb({ state, listening, large = false }: { state: TaskState; listening: boolean; large?: boolean }) {
+/** `large`: the one in Home and setup, modelled in more depth and never quite still. `hollow`: the pointer has left it. */
+export function Orb({ state, listening, large = false, hollow = false }: { state: TaskState; listening: boolean; large?: boolean; hollow?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const orb = useRef<ReturnType<typeof animate>>(null)
   const look = LOOK[state] ?? (listening ? 'listen' : 'rest')
   useLayoutEffect(() => { orb.current = animate(canvas.current!, large); return orb.current.end }, [])
   useLayoutEffect(() => orb.current!.show(look), [look])
+  useLayoutEffect(() => orb.current!.empty(hollow), [hollow])
   useEffect(() => {
     if (!listening) return
     let off = () => {}, dead = false
     onUiEvent((e) => { if (e.type === 'level') orb.current?.hear(e.rms) }).then((un) => (dead ? un() : (off = un)))
     return () => { dead = true; off() }
   }, [listening])
-  return <span className="orb" aria-hidden="true"><canvas ref={canvas} /></span>
+  return <span className="orb" aria-hidden="true" data-hollow={hollow}><canvas ref={canvas} /></span>
 }
 
 /** Twenty half turns: every wave in the shader is back where it was, and the numbers stay small enough to be exact. */
@@ -48,6 +49,7 @@ function animate(canvas: HTMLCanvasElement, large: boolean) {
   let look: Look = 'rest', now = LOOKS.rest
   let heard = 0, heardAt = 0, level = 0, voice = 0
   let flow = 2, turn = 0, breath = 0, kick = 0, speed = 0
+  let bare = 0, hollow = 0
   let last = 0, frame = 0, timer = 0
 
   const draw = (at: number) => {
@@ -57,6 +59,7 @@ function animate(canvas: HTMLCanvasElement, large: boolean) {
     last = at
     const ease = still.matches ? 1 : 1 - Math.exp(-dt / 150)
     now = now.map((v, i) => v + (goal[i]! - v) * ease)
+    hollow += (bare - hollow) * ease
     if (at - heardAt > 120) heard = 0
     level = swell(level, heard, dt)
     // The second, short smoothing rounds off the corners between the 30 levels a second.
@@ -68,11 +71,11 @@ function animate(canvas: HTMLCanvasElement, large: boolean) {
     speed -= (200 * kick + 13 * speed) * s
     kick += speed * s
 
-    const near = now.every((v, i) => Math.abs(v - goal[i]!) < 0.004) && Math.abs(kick) + Math.abs(speed) < 0.004
+    const near = now.every((v, i) => Math.abs(v - goal[i]!) < 0.004) && Math.abs(bare - hollow) < 0.004 && Math.abs(kick) + Math.abs(speed) < 0.004
     const settled = near && voice < 0.004 && !heard && (still.matches || (!large && !goal[0] && !goal[1]))
-    if (settled) { now = goal; level = voice = kick = speed = 0 }
+    if (settled) { now = goal; hollow = bare; level = voice = kick = speed = 0 }
     const air = now[2]! * Math.sin(breath), sway = still.matches ? 0 : voice
-    paint([flow, turn, now[10]!, voice, sway, now[3]!, now[4]!, now[5]!, now[6]!, now[7]!, now[8]! + air + sway * 0.08 + kick, now[9]! + air * 7 + voice * 0.75 + Math.max(0, kick) * 6])
+    paint([flow, turn, now[10]!, voice, sway, now[3]!, now[4]!, now[5]!, now[6]!, now[7]!, now[8]! + air + sway * 0.08 + kick, now[9]! + air * 7 + voice * 0.75 + Math.max(0, kick) * 6, hollow])
     if (settled) return
     // The edge creeps along at a few pixels a second: 30 pictures a second look the same as 60, and silence can last for hours.
     if (near && voice < 0.02 && (look === 'listen' || look === 'ask' || look === 'rest' || look === 'pause' || look === 'fail')) timer = window.setTimeout(() => { timer = 0; frame = requestAnimationFrame(draw) }, 22)
@@ -98,6 +101,11 @@ function animate(canvas: HTMLCanvasElement, large: boolean) {
       speed += PUSH[next] ?? 0
       wake()
     },
+    empty(on: boolean) {
+      if (+on === bare) return
+      bare = +on
+      wake()
+    },
     hear(rms: number) {
       // The level is already in decibels: a quiet room sits below 0.3 and must not move the orb.
       heard = Math.max(0, (rms - 0.35) * 2)
@@ -117,7 +125,7 @@ function animate(canvas: HTMLCanvasElement, large: boolean) {
 const VERTEX = 'attribute vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }'
 /** The canvas, 70 px for an orb of 50, reaches 1.4 orb radii from the middle, which leaves room for the swell, the glow and the shadow. */
 const FRAGMENT = `precision highp float;
-uniform float u[15];
+uniform float u[16];
 #define FLOW u[0]
 #define TURN u[1]
 #define SHAPE u[2]
@@ -130,10 +138,12 @@ uniform float u[15];
 #define MUTE u[9]
 #define SIZE u[10]
 #define LIGHT u[11]
-#define PIXEL u[12]
-#define LARGE u[13]
+// The pointer has left: only a pale skin stays.
+#define HOLLOW u[12]
+#define PIXEL u[13]
+#define LARGE u[14]
 // How many orb radii the canvas reaches from the middle.
-#define REACH u[14]
+#define REACH u[15]
 #define GREEN vec3(.30, .72, .43)
 // Seven soft petals, a tenth deep: how far out the edge is at an angle, as circles centred at half the size.
 float petals(float a) {
@@ -211,6 +221,8 @@ void main() {
   float gleam = pow(.5 + .5 * sin(FLOW * 1.4), 3.) * pow(.5 + .5 * cos(a + FLOW * .8), 2.) * (1. - MUTE * 2.);
   c = mix(c, vec3(.95, 1., .94), (1. - .65 * LARGE) * (.62 + .2 * WORK) * smoothstep(.5, 1., d) * smoothstep(-.75, .1, q.y) * max(0., gleam));
 
+  c = mix(c, mix(c, vec3(.90, .98, .91), .72), HOLLOW);
+  float skin = 1. - HOLLOW * .68 * smoothstep(1., .55, d);
   float inside = smoothstep(.8 * seam, -.8 * seam, r - edge), out_ = smoothstep(REACH, REACH - .3, r);
   float halo = out_ * exp(-mix(8., 4.5, LARGE) * max(0., r - body * .93)) * min(.7, .5 * VOICE + .18 * LIGHT);
   // Round, not petalled: following the petals it would show rays between them.
@@ -219,7 +231,7 @@ void main() {
   if (LARGE > .5) shade = .30 * smoothstep(1.45, .55, length((p + vec2(0., .30)) * vec2(1., 1.12)));
   vec3 back = mix(GREEN, vec3(.96, .74, .40), AMBER) * halo;
   back += vec3(.03, .42, .20) * LARGE * shade * (1. - halo);
-  gl_FragColor = vec4(mix(back, min(c, 1.), inside), mix(halo + shade * (1. - halo), 1., inside));
+  gl_FragColor = vec4(mix(back, min(c, 1.) * skin, inside), mix(halo + shade * (1. - halo), skin, inside));
 }`
 
 /** Returns what draws one picture. Without WebGL the sky in the style sheet stays, and only its size moves. */

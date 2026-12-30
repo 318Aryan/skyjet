@@ -2,25 +2,31 @@
 use crate::App;
 use anyhow::{Context, Result, bail};
 use skyfall_core::{Rect, TaskState, ui::{Settings, UiEvent}};
-use std::{sync::atomic::Ordering::Relaxed, time::Instant};
-use tauri::{image::Image, webview::PageLoadEvent, Theme, AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use std::{sync::{Mutex, atomic::Ordering::Relaxed}, time::{Duration, Instant}};
+use tauri::{image::Image, webview::PageLoadEvent, Theme, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri::{menu::{Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
-use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect, IsWindowVisible, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, HWND_TOPMOST, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindow};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, GetWindowRect, IsWindowVisible, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, HWND_TOPMOST, SM_SWAPBUTTON, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow};
 
 /// Until the page reports its real size. Mirrors `ui/src/bar.tsx`.
-const WIDTH: f64 = 520.0;
-const HEIGHT: f64 = 640.0;
+const WIDTH: f64 = 640.0;
+const HEIGHT: f64 = 1200.0;
+/// From the middle of the orb to where the screen may end.
+const ORB: f64 = 31.0;
 const SPARE: [&str; 4] = ["Ctrl+Alt+K", "Ctrl+Alt+J", "Ctrl+Shift+Space", "Ctrl+Alt+F9"];
 /// Longer than `BACK` and the fade after it in `ui/src/look.tsx`.
-const SETTLE: std::time::Duration = std::time::Duration::from_millis(330);
-const LINGER: std::time::Duration = std::time::Duration::from_secs(4);
+const SETTLE: Duration = Duration::from_millis(330);
+/// The pointer is back in the orb long before this, unless its page hangs.
+const RETURN: Duration = Duration::from_millis(2500);
+const LINGER: Duration = Duration::from_secs(4);
 
 pub fn build(app: &AppHandle) -> Result<()> {
     WebviewWindowBuilder::new(app, "bar", WebviewUrl::App("index.html?w=bar".into()))
-        .title("Skyfall").inner_size(WIDTH, HEIGHT).decorations(false).transparent(true).shadow(false)
+        .title("Skyfall").inner_size(WIDTH, HEIGHT)
+        // Windows would otherwise make it no higher than the screen.
+        .max_inner_size(3000.0, 4000.0).decorations(false).transparent(true).shadow(false)
         .always_on_top(true).skip_taskbar(true).resizable(false).maximizable(false).visible(false).build()?;
 
     follow_pointer(app);
@@ -60,7 +66,7 @@ pub fn build(app: &AppHandle) -> Result<()> {
         Ok(t) => *st.stop.lock().unwrap_or_else(|p| p.into_inner()) = Some(t),
         Err(e) => warn("EMERGENCY STOP", &s.stop_shortcut, e),
     }
-    if s.onboarded { show_bar(app); Ok(()) } else { open_setup(app) }
+    if s.onboarded { show_bar(app); prepare(app); Ok(()) } else { open_setup(app) }
 }
 
 pub fn set_theme(app: &AppHandle, theme: &str) {
@@ -207,8 +213,8 @@ fn dismiss_later(app: &AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(LINGER);
         let st = app.state::<App>();
-        // A card below the orb is the second part.
-        let folded = st.hits.lock().unwrap_or_else(|p| p.into_inner()).len() < 2;
+        // The orb, its cross and the pill; a card is the fourth part.
+        let folded = st.hits.lock().unwrap_or_else(|p| p.into_inner()).len() < 4;
         if st.summoned.load(Relaxed) && st.changes.load(Relaxed) == n && folded { hide_bar(&app); }
     });
 }
@@ -219,19 +225,26 @@ fn dismiss_later(app: &AppHandle) {
 fn follow_pointer(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
-        let mut over = None;
+        let (mut over, mut room, mut turn) = (None, None, 0u32);
         loop {
-            std::thread::sleep(std::time::Duration::from_millis(25));
+            std::thread::sleep(Duration::from_millis(25));
             let Some(b) = bar(&app) else { continue };
             let Ok(h) = b.hwnd() else { continue };
             let h = HWND(h.0);
             if !unsafe { IsWindowVisible(h) }.as_bool() { over = None; continue; }
+            turn = turn.wrapping_add(1);
+            // A monitor may have gone, or changed its size.
+            if turn % 80 == 0 && !pressed() {
+                let areas = areas(&app);
+                let now = middle(h).and_then(|c| Some((c, rest(c, margin(h)?, &areas)?)));
+                if let Some((c, (to, area))) = now && (c != to || room != Some(area)) { room = Some(area); if let Some(r) = seat(h, c, None, &areas) { let _ = b.emit_to("bar", "room", r); } }
+            }
             let mut p = POINT::default();
             // Fails while the PC is locked.
             if unsafe { GetCursorPos(&mut p) }.is_err() { continue; }
             let now = drawn(&app, h).iter().any(|r| r.contains(p.x, p.y));
             // Not in the middle of dragging the orb.
-            if over == Some(now) || !now && unsafe { GetAsyncKeyState(0x01) } < 0 { continue; }
+            if over == Some(now) || !now && pressed() { continue; }
             over = Some(now);
             let _ = b.set_ignore_cursor_events(!now);
             let _ = b.emit_to("bar", "hover", now);
@@ -245,26 +258,113 @@ fn drawn(app: &AppHandle, h: HWND) -> Vec<Rect> {
     app.try_state::<App>().map(|st| st.hits.lock().unwrap_or_else(|p| p.into_inner()).iter().map(|r| Rect { x: r.x + w.left, y: r.y + w.top, ..*r }).collect()).unwrap_or_default()
 }
 
-/// Top centre of the monitor the pointer is on, unless the bar is already somewhere on that monitor.
-fn place(app: &AppHandle, b: &WebviewWindow) {
-    let Some(m) = app.cursor_position().ok().and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten()).or_else(|| app.primary_monitor().ok().flatten()) else { return };
-    let placed = &app.state::<App>().placed;
-    if placed.swap(true, Relaxed) && b.current_monitor().ok().flatten().is_some_and(|now| now.position() == m.position()) { return; }
-    let (area, k) = (m.work_area(), m.scale_factor());
-    let w = b.outer_size().map_or(WIDTH * k, |s| f64::from(s.width));
-    let _ = b.set_position(PhysicalPosition::new(area.position.x + ((f64::from(area.size.width) - w) / 2.0) as i32, area.position.y));
+/// Whether the main mouse button is down. `GetAsyncKeyState` does not know of swapped buttons.
+fn pressed() -> bool { unsafe { GetAsyncKeyState(i32::from(if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON.0 } else { VK_LBUTTON.0 })) < 0 } }
+
+/// How far the screen goes on around the middle of the orb, in physical pixels.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+pub struct Room { left: i32, right: i32, top: i32, bottom: i32 }
+
+fn room((x, y): (i32, i32), a: Rect) -> Room { Room { left: x - a.x, right: a.x + a.w - x, top: y - a.y, bottom: a.y + a.h - y } }
+fn areas(app: &AppHandle) -> Vec<Rect> {
+    app.available_monitors().unwrap_or_default().iter().map(|m| { let a = m.work_area(); Rect { x: a.position.x, y: a.position.y, w: a.size.width as i32, h: a.size.height as i32 } }).collect()
+}
+/// The place nearest to `p` that is at least `margin` inside a work area, and that area.
+fn rest((x, y): (i32, i32), margin: i32, areas: &[Rect]) -> Option<((i32, i32), Rect)> {
+    let within = |v: i32, from: i32, size: i32| v.min(from + size - margin).max(from + margin);
+    areas.iter().map(|a| ((within(x, a.x, a.w), within(y, a.y, a.h)), *a)).min_by_key(|((u, v), _)| i64::from(u - x).pow(2) + i64::from(v - y).pow(2))
+}
+fn frame(h: HWND) -> Option<Rect> {
+    let mut r = RECT::default();
+    unsafe { GetWindowRect(h, &mut r) }.ok()?;
+    Some(Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top })
+}
+/// The middle of the bar's window, where the orb is.
+fn middle(h: HWND) -> Option<(i32, i32)> { frame(h).map(|r| r.center()) }
+/// The page is `WIDTH` wide whatever the scale of the screen and of its text.
+fn margin(h: HWND) -> Option<i32> { frame(h).map(|r| (ORB * f64::from(r.w) / WIDTH).ceil() as i32) }
+
+/// Puts the orb as near to `p` as the screens allow. The window around it may hang over their edges.
+fn seat(h: HWND, p: (i32, i32), size: Option<(i32, i32)>, areas: &[Rect]) -> Option<Room> {
+    let mut around = None;
+    // A monitor of another scale resizes the window as it arrives, so its middle is set again.
+    for _ in 0..3 {
+        let now = frame(h)?;
+        let (w, t) = size.filter(|_| around.is_none()).unwrap_or((now.w, now.h));
+        let (c, area) = rest(p, (ORB * f64::from(w) / WIDTH).ceil() as i32, areas)?;
+        let to = Rect { x: c.0 - w / 2, y: c.1 - t / 2, w, h: t };
+        around = Some(room(c, area));
+        if to == now { break; }
+        if let Err(e) = unsafe { SetWindowPos(h, None, to.x, to.y, to.w, to.h, SWP_NOZORDER | SWP_NOACTIVATE) } { tracing::warn!("bar: {e}"); break; }
+    }
+    around
 }
 
-/// The page's size in physical pixels, and the parts of it that are drawn. Keeps the middle where it is.
-pub fn set_bar_parts(app: &AppHandle, width: u32, height: u32, parts: Vec<Rect>) -> Result<()> {
+/// Top centre of the monitor the pointer is on, unless the orb is already somewhere on that monitor.
+fn place(app: &AppHandle, b: &WebviewWindow) {
+    let Ok(h) = b.hwnd() else { return };
+    let (h, areas, mut p) = (HWND(h.0), areas(app), POINT::default());
+    let _ = unsafe { GetCursorPos(&mut p) };
+    let Some(at) = middle(h) else { return };
+    let (Some((_, here)), Some((_, now))) = (rest((p.x, p.y), 0, &areas), rest(at, 0, &areas)) else { return };
+    let stay = app.state::<App>().placed.swap(true, Relaxed) && here == now;
+    if let Some(r) = seat(h, if stay { at } else { (here.center().0, here.y) }, None, &areas) { let _ = b.emit_to("bar", "room", r); }
+}
+
+/// The orb follows the mouse until the button is let go. Windows' own dragging would not let the window hang over the top of the screen.
+pub fn drag_bar(app: &AppHandle) {
+    let Some(b) = bar(app) else { return };
+    let (areas, mut p) = (areas(app), POINT::default());
+    let Ok(h) = b.hwnd() else { return };
+    let h = HWND(h.0);
+    let Some(at) = middle(h) else { return };
+    if unsafe { GetCursorPos(&mut p) }.is_err() { return; }
+    let (dx, dy, mut last) = (at.0 - p.x, at.1 - p.y, p);
+    while pressed() {
+        if unsafe { GetCursorPos(&mut p) }.is_ok() && p != last {
+            last = p;
+            if let Some(r) = seat(h, (p.x + dx, p.y + dy), None, &areas) { let _ = b.emit_to("bar", "room", r); }
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+}
+
+/// The page's size in physical pixels, and the parts of it that are drawn: the orb comes first. Keeps the middle where it is.
+pub fn set_bar_parts(app: &AppHandle, width: u32, height: u32, parts: Vec<Rect>) -> Result<Room> {
     *app.state::<App>().hits.lock().unwrap_or_else(|p| p.into_inner()) = parts;
-    let b = bar(app).context("no bar")?;
-    let (size, was) = (PhysicalSize::new(width.clamp(200, 3000), height.clamp(100, 4000)), b.outer_size()?);
-    if size == was { return Ok(()); }
-    let p = b.outer_position()?;
-    b.set_size(size)?;
-    b.set_position(PhysicalPosition::new(p.x + (was.width as i32 - size.width as i32) / 2, p.y))?;
-    Ok(())
+    let h = HWND(bar(app).context("no bar")?.hwnd()?.0);
+    let (size, was, areas) = ((width.clamp(200, 3000) as i32, height.clamp(100, 4000) as i32), frame(h).context("no bar")?, areas(app));
+    let (_, area) = rest(was.center(), 0, &areas).context("no monitor")?;
+    if size == (was.w, was.h) { return Ok(room(was.center(), area)); }
+    seat(h, was.center(), Some(size), &areas).context("no monitor")
+}
+
+/// Where the AI's pointer comes from and returns to. Every page hears it, because the orb is hollow meanwhile.
+fn tell_trip(app: &AppHandle) {
+    let st = app.state::<App>();
+    let at = bar(app).and_then(|b| b.hwnd().ok()).map(|h| HWND(h.0)).filter(|h| unsafe { IsWindowVisible(*h) }.as_bool()).and_then(|h| drawn(app, h).first().map(Rect::center));
+    let _ = app.emit("trip", serde_json::json!({"trip": st.trip.load(Relaxed), "out": st.out.load(Relaxed), "at": at}));
+}
+/// The pointer is back in the orb. An older trip's end says nothing about the present one.
+pub fn landed(app: &AppHandle, trip: u64) {
+    let st = app.state::<App>();
+    if st.trip.load(Relaxed) == trip && st.out.swap(false, Relaxed) { tell_trip(app); }
+}
+/// Hides the overlay once its view has come back and its pointer is in the orb, or after a while if the page hangs.
+fn hide_overlays(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let st = app.state::<App>();
+        let trip = st.trip.load(Relaxed);
+        std::thread::sleep(SETTLE);
+        let end = Instant::now() + RETURN;
+        while st.out.load(Relaxed) && st.rt.overlay_done() && Instant::now() < end { std::thread::sleep(Duration::from_millis(20)); }
+        if st.trip.load(Relaxed) != trip || !st.rt.overlay_done() { return; }
+        landed(&app, trip);
+        for (_, w) in overlay_windows(&app) { let _ = w.hide(); }
+        // It set off again just now.
+        if st.trip.load(Relaxed) != trip { let _ = overlays(&app, true); }
+    });
 }
 
 pub fn open_settings(app: &AppHandle) -> Result<()> { page(app, "settings", "Skyfall Home") }
@@ -278,6 +378,7 @@ pub fn setup_closed(app: &AppHandle) {
         // The last step really listens.
         if rt.voice.get().is_some() { rt.set_listening(false); }
         show_bar(&app);
+        prepare(&app);
     });
 }
 pub fn close_setup(app: &AppHandle) { if let Some(w) = app.get_webview_window("setup") { let _ = w.destroy(); } }
@@ -301,21 +402,22 @@ pub fn on_event(app: &AppHandle, e: &UiEvent) {
             let _ = t.set_tooltip(Some(if *listening { "Skyfall is listening" } else { "Skyfall" }));
         }
     }
+    let goes = match e { UiEvent::Pointer { .. } => true, UiEvent::Overlay { marks } => marks.iter().any(|m| m.shape == "box"), _ => false };
+    if let Some(st) = app.try_state::<App>() {
+        if goes { st.trip.fetch_add(1, Relaxed); st.out.store(true, Relaxed); }
+        // The orb may have been moved since.
+        if goes || st.out.load(Relaxed) && matches!(e, UiEvent::State { .. } | UiEvent::Overlay { .. }) { tell_trip(app); }
+    }
     match e {
         UiEvent::Approval { .. } => {
             // Shown without focus: a key the user is typing elsewhere must not answer it.
             peek(app);
         }
-        UiEvent::State { state: TaskState::Preparing, .. } => if let Err(e) = overlays(app) { tracing::warn!("overlay: {e:#}") },
-        UiEvent::Recording { seconds: 1.. } => if let Err(e) = overlays(app) { tracing::warn!("overlay: {e:#}") },
-        UiEvent::State { .. } | UiEvent::Overlay { .. } | UiEvent::Recording { .. } if app.try_state::<App>().is_some_and(|a| a.rt.overlay_done()) => {
-            // The page needs a moment to come back from what it moved in on.
-            let app = app.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(SETTLE);
-                if app.state::<App>().rt.overlay_done() { for (_, w) in overlay_windows(&app) { let _ = w.hide(); } }
-            });
-        }
+        UiEvent::State { state: TaskState::Preparing, .. } => if let Err(e) = overlays(app, true) { tracing::warn!("overlay: {e:#}") },
+        UiEvent::Recording { seconds: 1.. } => if let Err(e) = overlays(app, true) { tracing::warn!("overlay: {e:#}") },
+        // A quick command points without having said that it prepares.
+        UiEvent::Pointer { .. } => { if let Err(e) = overlays(app, true) { tracing::warn!("overlay: {e:#}") } hide_overlays(app); }
+        UiEvent::State { .. } | UiEvent::Overlay { .. } | UiEvent::Recording { .. } if app.try_state::<App>().is_some_and(|a| a.rt.overlay_done()) => hide_overlays(app),
         // Above the orb, which is in the picture that the view moves in on.
         UiEvent::Overlay { marks } if marks.iter().any(|m| m.shape == "box") => for (_, w) in overlay_windows(app) {
             if let Ok(h) = w.hwnd() { let _ = unsafe { SetWindowPos(HWND(h.0), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) }; }
@@ -326,8 +428,24 @@ pub fn on_event(app: &AppHandle, e: &UiEvent) {
 
 fn overlay_windows(app: &AppHandle) -> impl Iterator<Item = (String, WebviewWindow)> { app.webview_windows().into_iter().filter(|(l, _)| l.starts_with("overlay-")) }
 
-/// One click-through window per monitor, created the first time Claude works.
-fn overlays(app: &AppHandle) -> Result<()> {
+/// Loads the overlay's pages while nothing happens, so that the first movement is not lost on a page that is still loading.
+fn prepare(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2));
+        let r = overlays(&app, false);
+        let st = app.state::<App>();
+        // Work that began meanwhile was turned away at the lock.
+        let r = r.and_then(|()| if st.out.load(Relaxed) || !st.rt.overlay_done() { overlays(&app, true) } else { Ok(()) });
+        if let Err(e) = r { tracing::warn!("overlay: {e:#}"); }
+    });
+}
+
+/// One click-through window per monitor.
+fn overlays(app: &AppHandle, show: bool) -> Result<()> {
+    // Never waits: the main thread may be here, and building a window needs it.
+    static ONE: Mutex<()> = Mutex::new(());
+    let Ok(_one) = ONE.try_lock() else { return Ok(()) };
     for (n, m) in app.available_monitors()?.iter().enumerate() {
         let label = format!("overlay-{n}");
         let w = match app.get_webview_window(&label) {
@@ -344,7 +462,7 @@ fn overlays(app: &AppHandle) -> Result<()> {
         };
         w.set_position(*m.position())?;
         w.set_size(*m.size())?;
-        w.show()?;
+        if show { w.show()?; }
     }
     Ok(())
 }
@@ -359,4 +477,23 @@ pub fn own_rects(app: &AppHandle) -> Vec<Rect> {
 
 pub fn own_focused(app: &AppHandle) -> bool {
     app.webview_windows().values().any(|w| w.is_focused().unwrap_or(false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_orb_rests_anywhere_but_whole() {
+        let areas = [Rect { x: 0, y: 0, w: 1920, h: 1040 }, Rect { x: -2560, y: -300, w: 2560, h: 1400 }];
+        let at = |p| rest(p, 31, &areas).unwrap();
+        assert_eq!(at((700, 900)), ((700, 900), areas[0]));
+        // Corners, the taskbar, and a monitor to the left of and above the first.
+        assert_eq!(at((1919, 1079)).0, (1889, 1009));
+        assert_eq!(at((-2600, -400)), ((-2529, -269), areas[1]));
+        assert_eq!(at((-20, 500)), ((-31, 500), areas[1]));
+        assert_eq!(at((10, 500)).0, (31, 500));
+        assert_eq!(room((31, 500), areas[0]), Room { left: 31, right: 1889, top: 500, bottom: 540 });
+        assert!(rest((0, 0), 31, &[]).is_none());
+    }
 }
