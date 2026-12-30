@@ -209,6 +209,16 @@ impl Uia {
             Ok(all)
         })
     }
+    /// Name and address of all links of the page, in its order, wherever it is scrolled to.
+    pub fn links(&self, hwnd: i64) -> Result<Vec<(String, String)>> {
+        self.call(Duration::from_secs(4), move |s| unsafe {
+            let is = |t: UIA_CONTROLTYPE_ID| s.auto.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(t.0));
+            let page = s.auto.ElementFromHandle(win::hwnd(hwnd))?.FindFirst(TreeScope_Descendants, &is(UIA_DocumentControlTypeId)?)?;
+            let found = page.FindAllBuildCache(TreeScope_Descendants, &is(UIA_HyperlinkControlTypeId)?, &s.cache)?;
+            let value = |e: &IUIAutomationElement| e.GetCachedPropertyValue(UIA_ValueValuePropertyId).ok().and_then(|v| BSTR::try_from(&v).ok()).map(|b| b.to_string()).unwrap_or_default();
+            (0..found.Length()?).map(|i| { let e = found.GetElement(i)?; Ok((e.CachedName().unwrap_or_default().to_string(), value(&e))) }).collect()
+        })
+    }
     /// Only the fields in which something can be entered.
     pub fn fields(&self, hwnd: i64) -> Result<Vec<UiElement>> { self.call(Duration::from_millis(500), move |s| s.fields(hwnd)) }
     /// The window without the page in it, and where among its rows the page belongs.

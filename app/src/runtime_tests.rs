@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 
 /// Records what would have happened to the computer.
 #[derive(Default)]
-struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool, photos: AtomicU32 }
+struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool, photos: AtomicU32, links: Mutex<Vec<(String, String)>> }
 
 impl Desktop for Fake {
     fn context(&self) -> DesktopContext { DesktopContext { windows: lock(&self.windows).clone() } }
@@ -18,6 +18,7 @@ impl Desktop for Fake {
     fn element_at(&self, _: i32, _: i32) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
     fn focused_element(&self) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
     fn selected_text(&self) -> Result<Option<String>> { Ok(None) }
+    fn links(&self, _: i64) -> Result<Vec<(String, String)>> { Ok(lock(&self.links).clone()) }
     fn monitors(&self) -> Vec<Monitor> { screens() }
     fn screenshot(&self, _: ShotTarget, _: u32, _: &[String]) -> Result<Screenshot> {
         anyhow::ensure!(self.camera.load(SeqCst), "no screen");
@@ -92,7 +93,7 @@ impl Rig {
     /// A Claude turn without Claude.
     pub(super) fn turn(&self) {
         lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
-            last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false, idle: false, camera: false, route: vec![], judged: false, replay: false });
+            last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay: false });
         self.rt.begin("t");
         lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
     }
@@ -2111,4 +2112,30 @@ fn a_click_is_learned_as_a_press_on_what_was_there() {
     until("done", || done(&r));
     assert!(matches!(lock(&r.fake.log)[3], Action::Click { x: 520, y: 110, .. }), "{:?}", lock(&r.fake.log));
     assert_eq!(lock(&p.sent).len(), 1);
+}
+
+#[test]
+fn a_shop_is_read_as_one_list_and_not_searched_for_ever() {
+    let r = rig();
+    r.turn();
+    r.rt.brain.write().unwrap().set_country("IN");
+    let el = |id, depth, role: &str, value: Option<&str>| UiElement { id, depth, role: role.into(), name: "Address and search bar".into(), value: value.map(Into::into), enabled: true, ..Default::default() };
+    *lock(&r.fake.screen) = vec![el(1, 1, "edit", Some("youtube.com")), el(2, 1, "document", None), el(3, 2, "hyperlink", None)];
+    let sold = |name: &str, price: &str, id: &str| [name, price].map(|t| (t.to_string(), format!("https://www.amazon.in/x/dp/{id}/ref=sr_1")));
+    *lock(&r.fake.links) = [sold("Cordless Hair Dryer, Pink", "₹2,048 List: ₹2,840", "B000000001"), sold("Cordless Hair Dryer, Blue", "₹999", "B000000002"), sold("Diffuser for hair dryers", "₹99", "B000000003")].concat();
+    let shop = || r.rt.tool("shop", json!({"query": "cordless hair dryer", "min_price": 500}));
+    let said = text(&shop().unwrap());
+    assert!(matches!(&lock(&r.fake.log)[..], [Action::OpenUrl { url }] if url == "https://www.amazon.in/s?k=cordless+hair+dryer&s=price-asc-rank&low-price=500"));
+    let rows: Vec<_> = said.lines().skip(1).collect();
+    assert_eq!(rows, ["₹999 | Cordless Hair Dryer, Blue | https://www.amazon.in/dp/B000000002", "₹2,048 | Cordless Hair Dryer, Pink | https://www.amazon.in/dp/B000000001"], "{said}");
+    let open = |url: &str| text(&r.act(json!({"kind": "open_url", "url": url})).join().unwrap().unwrap());
+    let search = |q: &str| open(&format!("https://www.amazon.in/s?k={q}"));
+    assert!(!search("wireless+hair+dryer").contains("Decide now"));
+    assert!(search("hair%20dryer").contains("Decide now"));
+    for q in ["yoga+mat", "desk+lamp", "water+bottle", "phone+case", "usb+cable", "notebook"] { assert!(!search(q).contains("Decide now"), "a shopping list is not going in circles"); }
+    search("mini+hair+dryer");
+    search("hair+dryer+usb");
+    let n = r.acts();
+    assert!(search("small+hair+dryer").contains("Do not search again") && r.acts() == n);
+    assert!(open("https://www.amazon.in/dp/B000000002").contains("\"ok\":true"), "a product may still be opened");
 }

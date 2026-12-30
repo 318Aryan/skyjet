@@ -118,6 +118,8 @@ pub trait Desktop: Send + Sync {
         let _ = last;
         Ok((0, Some(self.screenshot(target, max_edge, excluded)?)))
     }
+    /// Name and address of every link of the page in this browser window, also of those that are not in view.
+    fn links(&self, _hwnd: i64) -> Result<Vec<(String, String)>> { Ok(vec![]) }
     /// Saves `target`, or the part of it inside `area`, as a file and names its path. 0 seconds is a still picture.
     /// Ends as soon as the permit is cancelled, and then leaves no file. A pause or a takeover does not end it.
     fn record(&self, target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], permit: &Permit) -> Result<Outcome> {

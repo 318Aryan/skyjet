@@ -52,9 +52,94 @@ pub fn cheapest_first(text: &str, address: &str) -> Option<String> {
     Some(format!("https://www.{shop}{start}{}&{key}={value}", kept.join("&").replace(' ', "+")))
 }
 
+/// Something for sale in a list of results. `link` is short, so that it costs the AI few words to open.
+#[derive(Debug, PartialEq)]
+pub struct Product { pub name: String, pub price: f64, pub shown: String, pub link: String, pub ad: bool }
+
+/// "₹2,499 M.R.P: ₹4,999" -> 2499 and "₹2,499". The first is what is to be paid.
+/// shortcut: only where the currency stands first; for "12,99 €" the decimal comma would have to be known too.
+fn price(text: &str) -> Option<(f64, String)> {
+    let t = text.trim_start();
+    let mark = ["₹", "$", "£", "Rs. ", "Rs.", "Rs "].into_iter().find(|m| t.starts_with(m))?;
+    let number: String = t[mark.len()..].chars().take_while(|c| c.is_ascii_digit() || matches!(c, ',' | '.')).collect();
+    let number = number.trim_end_matches(['.', ',']);
+    Some((number.replace(',', "").parse().ok()?, format!("{mark}{number}")))
+}
+
+/// Which product a link of a shop leads to, as a short address, and whether it is an advertisement.
+fn product(address: &str) -> Option<(String, bool)> {
+    let plain = address.replace("%2F", "/");
+    let (host, rest) = plain.split_once("://")?.1.split_once('/')?;
+    // Amazon counts the click on an advertisement at an address of its own.
+    let (ad, host) = (rest.starts_with("sspa/") || host.starts_with("sponsored-ads."), host.replace("sponsored-ads.", "www."));
+    if let Some((_, after)) = rest.split_once("dp/").filter(|_| host.contains("amazon.")) {
+        let id: String = after.chars().take_while(char::is_ascii_alphanumeric).collect();
+        return (id.len() == 10).then(|| (format!("https://{host}/dp/{id}"), ad));
+    }
+    // Where it leads is hidden, so it stays what it is.
+    if ad { return Some((address.into(), true)); }
+    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let id = query.split('&').find(|p| p.starts_with("pid=")).filter(|_| host.ends_with("flipkart.com")).map(|p| format!("?{p}")).unwrap_or_default();
+    (path.len() > 3).then(|| (format!("https://{host}/{path}{id}"), false))
+}
+
+/// The products of a page of results, cheapest first: a shop links picture, name and price of each to the same address.
+pub fn products(links: &[(String, String)]) -> Vec<Product> {
+    let mut out: Vec<Product> = vec![];
+    for (text, address) in links {
+        let Some((link, ad)) = product(address) else { continue };
+        let at = out.iter().position(|p| p.link == link).unwrap_or_else(|| { out.push(Product { name: String::new(), price: 0.0, shown: String::new(), link, ad }); out.len() - 1 });
+        let p = &mut out[at];
+        match price(text) {
+            Some((price, shown)) if p.shown.is_empty() => (p.price, p.shown) = (price, shown),
+            None if text.len() > p.name.len() => p.name = text.trim().into(),
+            _ => {}
+        }
+    }
+    out.retain(|p| !p.shown.is_empty() && p.name.chars().count() > 8);
+    out.sort_by(|a, b| a.price.total_cmp(&b.price));
+    out
+}
+
+/// The shop's own search, cheapest first. `front` is the address of the page in front, `amazon` the one of the user's country.
+pub fn search_shop(query: &str, front: &str, amazon: &str, least: Option<u32>, most: Option<u32>) -> String {
+    let shop = site(front);
+    let words = query.split_whitespace().map(|w| w.bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'-' { char::from(b).to_string() } else { format!("%{b:02X}") }).collect::<String>()).collect::<Vec<_>>().join("+");
+    if shop == "flipkart.com" {
+        let limit = |end: &str, v: Option<u32>, none: &str| format!("&p%5B%5D=facets.price_range.{end}%3D{}", v.map_or(none.into(), |v| v.to_string()));
+        let limits = if least.or(most).is_some() { limit("from", least, "Min") + &limit("to", most, "Max") } else { String::new() };
+        return format!("https://www.flipkart.com/search?q={words}&sort=price_asc{limits}");
+    }
+    let limit = |name: &str, v: Option<u32>| v.map(|v| format!("&{name}={v}")).unwrap_or_default();
+    format!("https://www.{}/s?k={words}&s=price-asc-rank{}{}", if shop.starts_with("amazon.") { &shop } else { amazon }, limit("low-price", least), limit("high-price", most))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_of_results_becomes_one_list_with_the_cheapest_first() {
+        let l = |text: &str, to: &str| (text.to_string(), to.to_string());
+        let a = "https://www.amazon.in/Nova-Dryer/dp/B0B76KY9KG/ref=sr_1_2?dib=eyJ2";
+        let f = "https://www.flipkart.com/chbao-mini/p/itm85306e9f3d9ac?pid=HDRHG74RHF8Z3RXB&lid=LST&q=x";
+        let ad = "https://www.amazon.in/sspa/click?ie=UTF8&url=%2FSome-Dryer%2Fdp%2FB000000001%2Fref%3D";
+        let got = products(&[l("Skip to", "https://www.amazon.in/s"), l("Nova Hair Dryer 1400 Watts", a), l("3 ratings", a), l("₹1,597 List: ₹2,094", a), l("₹999 one more offer", a), l("Some Dryer, Pink", ad), l("₹1,200.50", ad),
+            l("Another Dryer, Red", "https://sponsored-ads.amazon.in/clk?p=eAH&url=https://www.amazon.in%2FAnother%2Fdp%2FB000000003%2Fref"), l("₹2,999", "https://sponsored-ads.amazon.in/clk?p=eAH&url=https://www.amazon.in%2FAnother%2Fdp%2FB000000003%2Fref"),
+            l("CHBAO Mini Foldable", f), l("₹253₹1,59984% off", f), l("No price here", "https://www.amazon.in/dp/B000000002"), l("stars", "javascript:void(0)")]);
+        let row = |name: &str, price, shown: &str, link: &str, ad| Product { name: name.into(), price, shown: shown.into(), link: link.into(), ad };
+        assert_eq!(got, [row("CHBAO Mini Foldable", 253.0, "₹253", "https://www.flipkart.com/chbao-mini/p/itm85306e9f3d9ac?pid=HDRHG74RHF8Z3RXB", false),
+            row("Some Dryer, Pink", 1200.5, "₹1,200.50", "https://www.amazon.in/dp/B000000001", true), row("Nova Hair Dryer 1400 Watts", 1597.0, "₹1,597", "https://www.amazon.in/dp/B0B76KY9KG", false),
+            row("Another Dryer, Red", 2999.0, "₹2,999", "https://www.amazon.in/dp/B000000003", true)]);
+    }
+
+    #[test]
+    fn a_shop_is_searched_where_the_user_is() {
+        let at = |front: &str, least| search_shop("wireless hair dryer & comb", front, "amazon.in", least, None);
+        assert_eq!(at("youtube.com", None), "https://www.amazon.in/s?k=wireless+hair+dryer+%26+comb&s=price-asc-rank");
+        assert_eq!(at("https://www.amazon.de/dp/x", Some(500)), "https://www.amazon.de/s?k=wireless+hair+dryer+%26+comb&s=price-asc-rank&low-price=500");
+        assert!(at("flipkart.com/search?q=x", Some(500)).ends_with("&sort=price_asc&p%5B%5D=facets.price_range.from%3D500&p%5B%5D=facets.price_range.to%3DMax"));
+    }
 
     #[test]
     fn the_first_video_is_the_first_result_with_a_length() {

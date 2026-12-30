@@ -799,6 +799,7 @@ impl Brain {
         let home = self.at_home("https://www.amazon.com");
         for n in &mut self.names { if let Goal::Url(u) = &mut n.goal && u == "https://www.amazon.com" { u.clone_from(&home); } }
     }
+    pub fn amazon(&self) -> String { format!("amazon.{}", self.amazon) }
     fn at_home(&self, address: &str) -> String {
         const AMERICA: &str = "https://www.amazon.com";
         address.strip_prefix(AMERICA).map_or_else(|| address.into(), |rest| format!("https://www.amazon.{}{rest}", self.amazon))
