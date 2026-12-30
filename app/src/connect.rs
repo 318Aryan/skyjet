@@ -1,13 +1,13 @@
 //! Direct connections to Gmail, Google Calendar and WhatsApp Business, with the user's own OAuth client or access token.
 //! Secrets live only in Windows Credential Manager. Neither they nor anything read or sent is logged.
-use crate::{App, commands::e};
+use crate::{commands::R, App, commands::e};
 use anyhow::{Context, Result, bail};
 use base64::{Engine, engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD}};
 use reqwest::{Client, Method, RequestBuilder, Url};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use skyfall_core::{Gate, Halt, Permit};
-use std::{collections::HashMap, io::{Read, Write}, net::TcpListener, sync::{Arc, Mutex, MutexGuard, OnceLock}, time::{Duration, Instant}};
+use skyfall_core::{Gate, Halt, Permit, lock};
+use std::{collections::HashMap, io::{Read, Write}, net::TcpListener, sync::{Arc, Mutex, OnceLock}, time::{Duration, Instant}};
 use tauri::{AppHandle, Manager, State};
 
 const SIGN_IN: &str = "https://accounts.google.com";
@@ -70,7 +70,6 @@ pub struct Connections {
 #[derive(Default)]
 pub struct Req<'a> { pub method: Method, pub path: &'a str, pub query: &'a [(&'a str, &'a str)], pub body: Option<Value>, pub etag: Option<&'a str> }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 fn random() -> Result<String> {
     let mut b = [0u8; 32];
     getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("no secure random source: {e}"))?;
@@ -478,7 +477,7 @@ fn plain(html: &str) -> String {
             "style" | "script" | "head" | "title" => rest.to_ascii_lowercase().find(&format!("</{name}")).and_then(|e| Some(e + rest[e..].find('>')? + 1)),
             _ => rest.find('>').map(|e| e + 1),
         };
-        if ["br", "p", "/p", "div", "tr", "li", "h1", "h2", "h3", "table"].contains(&name.trim_end_matches('/')) || name == "/p" { out.push('\n'); } else if ["td", "th"].contains(&name.as_str()) { out.push(' '); }
+        if ["br", "p", "/p", "div", "tr", "li", "h1", "h2", "h3", "table"].contains(&name.trim_end_matches('/')) { out.push('\n'); } else if ["td", "th"].contains(&name.as_str()) { out.push(' '); }
         rest = end.map_or("", |e| &rest[e..]);
     }
     out.push_str(rest);
@@ -578,8 +577,6 @@ fn fill(t: &Value, values: &[String]) -> Result<(String, Vec<Value>)> {
 
 // ---- the page in Settings --------------------------------------------------------------------------------------
 
-type R<T> = Result<T, String>;
-
 #[tauri::command]
 pub fn connections(a: State<App>) -> Value { a.rt.connect.status() }
 impl Connections {
@@ -601,7 +598,7 @@ pub fn connect_google(app: AppHandle, a: State<App>, service: Service, id: Optio
     let permit = c.gate.permit();
     std::thread::spawn(move || {
         let rt = &app.state::<App>().rt;
-        let r = rt.connect.sign_in(service, &permit, |url| std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]).spawn().map(|_| ()).context("Your browser could not be opened"));
+        let r = rt.connect.sign_in(service, &permit, crate::providers::browse);
         // The next request gets the new tools.
         if r.is_ok() { rt.drop_session(); }
         *lock(&rt.connect.signing) = match r {

@@ -257,9 +257,9 @@ pub fn kind(app: &str, title: &str, elements: Option<&[UiElement]>) -> Kind {
     CHATS.iter().find(|c| c.1.contains(&app) || browser && site.as_ref().map_or_else(|| named(c.0[0]), |s| s.on(c.2))).map_or(Kind::Plain, |c| Kind::Chat(c.0))
 }
 
-fn overlap(a: Rect, b: Rect) -> Option<Rect> {
+pub fn overlap(a: Rect, b: Rect) -> Option<Rect> {
     let (x, y) = (a.x.max(b.x), a.y.max(b.y));
-    let r = Rect { x, y, w: (a.x + a.w).min(b.x + b.w) - x, h: (a.y + a.h).min(b.y + b.h) - y };
+    let r = Rect { x, y, w: a.x.saturating_add(a.w).min(b.x + b.w) - x, h: a.y.saturating_add(a.h).min(b.y + b.h) - y };
     (r.w > 0 && r.h > 0).then_some(r)
 }
 /// What is left of `a` around `cut`.

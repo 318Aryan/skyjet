@@ -1,7 +1,7 @@
 //! Windows, tray and shortcuts.
 use crate::App;
 use anyhow::{Context, Result, bail};
-use skyfall_core::{Rect, TaskState, ui::{Settings, UiEvent}};
+use skyfall_core::{Rect, TaskState, ui::{Settings, UiEvent}, lock};
 use std::{sync::{Mutex, atomic::Ordering::Relaxed}, time::{Duration, Instant}};
 use tauri::{image::Image, webview::PageLoadEvent, Theme, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri::{menu::{Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
@@ -72,7 +72,7 @@ pub fn build(app: &AppHandle) -> Result<()> {
         }
     }
     match stop_thread(app, &s.stop_shortcut) {
-        Ok(t) => *st.stop.lock().unwrap_or_else(|p| p.into_inner()) = Some(t),
+        Ok(t) => *lock(&st.stop) = Some(t),
         Err(e) => warn("EMERGENCY STOP", &s.stop_shortcut, e),
     }
     if s.onboarded { show_bar(app); prepare(app); Ok(()) } else { open_setup(app) }
@@ -150,7 +150,7 @@ pub fn shortcut_status(app: &AppHandle) -> serde_json::Value {
     let st = app.state::<App>();
     let s = st.rt.settings();
     let on = |k: &str| app.global_shortcut().is_registered(k);
-    serde_json::json!({"open": on(&s.shortcut), "listen": on(&s.listen_shortcut), "stop": st.stop.lock().unwrap_or_else(|p| p.into_inner()).is_some()})
+    serde_json::json!({"open": on(&s.shortcut), "listen": on(&s.listen_shortcut), "stop": lock(&st.stop).is_some()})
 }
 
 pub fn apply_shortcuts(app: &AppHandle, old: &Settings, new: &Settings) -> Result<()> {
@@ -161,7 +161,7 @@ pub fn apply_shortcuts(app: &AppHandle, old: &Settings, new: &Settings) -> Resul
     let mut added = vec![];
     let r = (|| {
         for (_, now, register) in &changed { register(app, now).with_context(|| format!("{now} cannot be used"))?; added.push(*now); }
-        let mut stop = st.stop.lock().unwrap_or_else(|p| p.into_inner());
+        let mut stop = lock(&st.stop);
         if old.stop_shortcut != new.stop_shortcut || stop.is_none() {
             // The old one stays active until the new one is registered.
             match stop_thread(app, &new.stop_shortcut) {
@@ -215,7 +215,7 @@ pub fn hide_bar(app: &AppHandle) {
     app.state::<App>().summoned.store(false, Relaxed);
     if let Some(b) = bar(app) { reveal(&b, SW_HIDE); }
     let rt = app.state::<App>().rt.clone();
-    std::thread::spawn(move || if rt.voice.get().is_some() { rt.set_listening(false) });
+    std::thread::spawn(move || rt.set_listening(false));
 }
 /// A bar that a shortcut brought up leaves once nothing is happening and its details are closed.
 fn dismiss_later(app: &AppHandle) {
@@ -225,7 +225,7 @@ fn dismiss_later(app: &AppHandle) {
         let st = app.state::<App>();
         if !st.summoned.load(Relaxed) || st.changes.load(Relaxed) != n { return; }
         // The orb, its cross and the pill; a card is the fourth part.
-        let folded = st.hits.lock().unwrap_or_else(|p| p.into_inner()).len() < 4;
+        let folded = lock(&st.hits).len() < 4;
         // An answer is still being read: look again later.
         if folded { return hide_bar(&app); }
     });
@@ -265,9 +265,8 @@ fn follow_pointer(app: &AppHandle) {
 }
 /// What the bar shows, on the desktop.
 fn drawn(app: &AppHandle, h: HWND) -> Vec<Rect> {
-    let mut w = RECT::default();
-    if unsafe { GetWindowRect(h, &mut w) }.is_err() { return vec![]; }
-    app.try_state::<App>().map(|st| st.hits.lock().unwrap_or_else(|p| p.into_inner()).iter().map(|r| Rect { x: r.x + w.left, y: r.y + w.top, ..*r }).collect()).unwrap_or_default()
+    let Some(w) = frame(h) else { return vec![] };
+    app.try_state::<App>().map(|st| lock(&st.hits).iter().map(|r| Rect { x: r.x + w.x, y: r.y + w.y, ..*r }).collect()).unwrap_or_default()
 }
 
 /// Whether the main mouse button is down. `GetAsyncKeyState` does not know of swapped buttons.
@@ -343,7 +342,7 @@ pub fn drag_bar(app: &AppHandle) {
 
 /// The page's size in physical pixels, and the parts of it that are drawn: the orb comes first. Keeps the middle where it is.
 pub fn set_bar_parts(app: &AppHandle, width: u32, height: u32, parts: Vec<Rect>) -> Result<Room> {
-    *app.state::<App>().hits.lock().unwrap_or_else(|p| p.into_inner()) = parts;
+    *lock(&app.state::<App>().hits) = parts;
     let h = HWND(bar(app).context("no bar")?.hwnd()?.0);
     let (size, was, areas) = ((width.clamp(200, 3000) as i32, height.clamp(100, 4000) as i32), frame(h).context("no bar")?, areas(app));
     let (_, area) = rest(was.center(), 0, &areas).context("no monitor")?;
@@ -388,7 +387,7 @@ pub fn setup_closed(app: &AppHandle) {
         let rt = &app.state::<App>().rt;
         rt.rehearse(false);
         // The last step really listens.
-        if rt.voice.get().is_some() { rt.set_listening(false); }
+        rt.set_listening(false);
         show_bar(&app);
         prepare(&app);
     });
@@ -425,8 +424,7 @@ pub fn on_event(app: &AppHandle, e: &UiEvent) {
             // Shown without focus: a key the user is typing elsewhere must not answer it.
             peek(app);
         }
-        UiEvent::State { state: TaskState::Preparing, .. } => if let Err(e) = overlays(app, true) { tracing::warn!("overlay: {e:#}") },
-        UiEvent::Recording { seconds: 1.. } => if let Err(e) = overlays(app, true) { tracing::warn!("overlay: {e:#}") },
+        UiEvent::State { state: TaskState::Preparing, .. } | UiEvent::Recording { seconds: 1.. } => if let Err(e) = overlays(app, true) { tracing::warn!("overlay: {e:#}") },
         // A quick command points without having said that it prepares.
         UiEvent::Pointer { .. } => { if let Err(e) = overlays(app, true) { tracing::warn!("overlay: {e:#}") } hide_overlays(app); }
         UiEvent::State { .. } | UiEvent::Overlay { .. } | UiEvent::Recording { .. } if app.try_state::<App>().is_some_and(|a| a.rt.overlay_done()) => hide_overlays(app),

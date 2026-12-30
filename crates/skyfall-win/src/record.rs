@@ -1,7 +1,7 @@
 //! Stills and recordings kept as files. The pictures come from `shot`, so what is black there is black here.
 use crate::{capture::Live, guard::Guard, shot::{self, Canvas}, win};
 use anyhow::{Context, Result, bail, ensure};
-use skyfall_core::{Halt, Outcome, Permit, Rect, ShotTarget, guard::Sight};
+use skyfall_core::{Halt, Outcome, Permit, Rect, ShotTarget, guard::{Sight, overlap}};
 use std::{
     fs::File,
     path::{Path, PathBuf},
@@ -125,12 +125,6 @@ impl Source {
         }
         Ok(true)
     }
-}
-
-pub(crate) fn overlap(a: Rect, b: Rect) -> Option<Rect> {
-    let (x, y) = (a.x.max(b.x), a.y.max(b.y));
-    let r = Rect { x, y, w: a.x.saturating_add(a.w).min(b.x + b.w) - x, h: a.y.saturating_add(a.h).min(b.y + b.h) - y };
-    (r.w > 0 && r.h > 0).then_some(r)
 }
 
 type Copy<'a> = &'a mut dyn FnMut(&mut Canvas) -> Result<bool>;

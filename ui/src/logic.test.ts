@@ -3,7 +3,7 @@ import type { Settings, UiEvent } from './ipc'
 import { entering, seating, closed, cut, pace, stroke, accelerator, armed, ending, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets, sides, frame, visits, resting, spring, type Body, days } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
-const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null, tier: 1 } as const
+const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null } as const
 
 test('messages stream by id and full text replaces', () => {
   const a = { type: 'message', id: 7, role: 'assistant' } as const
@@ -72,7 +72,7 @@ test('metric targets', () => {
 
 test('each request keeps its own steps and replies in order', () => {
   const m = (id: number, role: 'user' | 'assistant' | 'notice') => ({ id, role, text: `${id}` })
-  const st = (id: number) => ({ id, label: '', status: 'done' as const, detail: null, ms: 1, tier: 1 })
+  const st = (id: number) => ({ id, label: '', status: 'done' as const, detail: null, ms: 1 })
   const t = turns([m(1, 'notice'), m(2, 'user'), m(5, 'assistant'), m(7, 'user')], [st(3), st(4), st(6), st(8)])
   expect(t.map((x) => [x.ask, x.items.map((i) => ('steps' in i ? i.steps.map((y) => y.id) : i.message.id))])).toEqual([[null, [1]], ['2', [[3, 4], 5, [6]]], ['7', [[8]]]])
 })
@@ -136,7 +136,7 @@ test('a passed reset is not shown as upcoming', () => {
 })
 
 test('the tick is only for confirmed results, and one step is named', () => {
-  const s = (id: number, status: 'done' | 'unverified') => ({ id, label: 'Open Gmail', status, detail: null, ms: null, tier: 1 })
+  const s = (id: number, status: 'done' | 'unverified') => ({ id, label: 'Open Gmail', status, detail: null, ms: null })
   const end = (...steps: ReturnType<typeof s>[]) => ending(turns([], steps)[0])
   expect(end(s(1, 'done'))).toEqual({ sure: true, text: 'Open Gmail' })
   expect(end(s(1, 'done'), s(2, 'done'))).toEqual({ sure: true, text: 'Done' })

@@ -121,6 +121,11 @@ pub const PHRASES: &[(&str, Do)] = &[
       copy everything on page|play something|play something else|move this|open this|open it|open that|show me|go home|make it work|undo everything|take me home|select this|cut video|pause download", Claude),
 ];
 
+/// A search that begins like this is a question, and names in it are part of it.
+pub const ASKING: &[&str] = &["how", "what", "why", "when", "where", "who", "which"];
+pub const LOOKING: &[&str] = &["search", "google", "look", "find"];
+pub const ON_DISK: &[&str] = &["files", "computer", "documents", "pc", "laptop", "folders"];
+pub const ON_THE_WEB: &[&str] = &["web", "internet", "online", "google"];
 pub const EDITORS: &[&str] = &["code", "cursor", "windsurf"];
 /// Said to be written, these are the text itself. Anything else after "write" may be a topic.
 pub const SET_TEXT: &[&str] = &["good morning", "good afternoon", "good evening", "good night", "hello", "hello world", "hi", "hi there", "hello there", "thank you", "thank you so much", "thank you very much", "thanks", "thanks a lot",

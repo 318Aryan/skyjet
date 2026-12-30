@@ -20,3 +20,6 @@ pub use gate::{Gate, Halt, Permit};
 
 /// Ends the value of a page that has more below.
 pub const MORE_BELOW: &str = " (continues below the visible part; scroll to read it)";
+
+/// What a mutex guards stays usable after another thread panicked.
+pub fn lock<T: ?Sized>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> { m.lock().unwrap_or_else(std::sync::PoisonError::into_inner) }

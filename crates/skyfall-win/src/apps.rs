@@ -1,9 +1,9 @@
 //! Installed applications, from the shell's own Applications folder.
 use anyhow::{Result, bail, ensure};
-use skyfall_core::{AppEntry, Permit, WindowInfo};
+use skyfall_core::{AppEntry, Permit, WindowInfo, lock};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, PoisonError, atomic::{AtomicBool, Ordering::SeqCst}, mpsc::Receiver},
+    sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::SeqCst}, mpsc::Receiver},
     time::{Duration, Instant},
 };
 use windows::Win32::{
@@ -31,7 +31,7 @@ impl Registry {
             let r = std::panic::catch_unwind(enumerate).unwrap_or_else(|_| Err(anyhow::anyhow!("panicked")));
             let mut tell = vec![];
             {
-                let mut s = me.state.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut s = lock(&me.state);
                 let first = s.loaded.replace(Instant::now()).is_none();
                 match r {
                     Ok(list) => {
@@ -49,7 +49,7 @@ impl Registry {
 
     pub fn on_changed(&self, f: Listener) {
         let loaded = {
-            let mut s = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut s = lock(&self.state);
             s.listeners.push(f.clone());
             s.loaded.is_some()
         };
@@ -58,7 +58,7 @@ impl Registry {
 
     /// Returns at once, except right after start-up when the first listing may still be running.
     pub fn list(self: &Arc<Self>) -> Arc<Vec<AppEntry>> {
-        let read = || { let s = self.state.lock().unwrap_or_else(PoisonError::into_inner); (s.list.clone(), s.loaded) };
+        let read = || { let s = lock(&self.state); (s.list.clone(), s.loaded) };
         crate::poll(Duration::from_secs(3), || read().1.is_some());
         let (list, loaded) = read();
         if loaded.is_some_and(|t| t.elapsed() > STALE) { self.refresh(); }

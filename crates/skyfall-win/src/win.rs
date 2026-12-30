@@ -284,9 +284,7 @@ pub fn operate(op: WindowOp, target: Option<i64>, permit: &Permit) -> Result<(bo
     let h = match target {
         Some(h) => hwnd(h),
         None => {
-            let all = list();
-            let w = all.iter().find(|w| w.foreground).or_else(|| all.iter().find(|w| !w.minimized));
-            hwnd(w.ok_or_else(|| anyhow!("there is no window to act on"))?.hwnd)
+            hwnd(crate::scene::front_of(&list()).ok_or_else(|| anyhow!("there is no window to act on"))?.hwnd)
         }
     };
     ensure_user_window(h)?;

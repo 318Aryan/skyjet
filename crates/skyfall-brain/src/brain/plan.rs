@@ -125,18 +125,12 @@ impl Front {
                 WindowOp::Minimize | WindowOp::Close => self,
                 _ => Front { ctx: Some(front(*h)), place: Place::Inside, lost: false, typing: true },
             },
-            Some(Action::Window { op: WindowOp::Minimize | WindowOp::Close, .. }) => Front { ctx: Some(front(OPENED)), place: Place::Web, lost: true, typing: false },
-            Some(a) if *a == key_action("win+d") => Front { ctx: Some(front(OPENED)), place: Place::Web, lost: true, typing: false },
-            Some(a) if *a == key_action("ctrl+t") => {
-                let mut c = current.clone();
-                for w in c.windows.iter_mut().filter(|w| w.foreground) { w.title.clear(); }
-                Front { ctx: Some(c), place: Place::Web, ..self }
-            }
+            Some(a) if matches!(a, Action::Window { op: WindowOp::Minimize | WindowOp::Close, .. }) || *a == key_action("win+d") => Front { ctx: Some(front(OPENED)), place: Place::Web, lost: true, typing: false },
             // Another tab, and nobody knows which page it shows.
-            Some(Action::Hotkey { keys }) if matches!(keys.join("+").as_str(), "ctrl+tab" | "ctrl+shift+tab" | "ctrl+w" | "ctrl+shift+t") || matches!(keys.as_slice(), [c, n] if c == "ctrl" && n.parse::<u8>().is_ok_and(|n| n > 0)) => {
+            Some(Action::Hotkey { keys }) if matches!(keys.join("+").as_str(), "ctrl+t" | "ctrl+tab" | "ctrl+shift+tab" | "ctrl+w" | "ctrl+shift+t") || matches!(keys.as_slice(), [c, n] if c == "ctrl" && n.parse::<u8>().is_ok_and(|n| n > 0)) => {
                 let mut c = current.clone();
                 for w in c.windows.iter_mut().filter(|w| w.foreground) { w.title.clear(); }
-                Front { ctx: Some(c), place: Place::Inside, ..self }
+                Front { ctx: Some(c), place: if keys[1] == "t" { Place::Web } else { Place::Inside }, ..self }
             }
             _ => self,
         }
@@ -246,7 +240,7 @@ impl Brain {
         }
         let Some(Resolution::Act { mut actions, confidence, mut label, .. }) = res else { return Heard::Unclear };
         // "search for cats" after "open youtube" is a search there. "google cats" and "search the web for cats" are not.
-        let named_web = after(&toks, &["google", "do a google search"]).is_some() || toks.iter().take(4).any(|w| has(&["web", "internet", "online", "google"], &w.norm));
+        let named_web = after(&toks, &["google", "do a google search"]).is_some() || toks.iter().take(4).any(|w| has(t::ON_THE_WEB, &w.norm));
         if !named_web && let [.., Action::OpenUrl { url }] = actions.as_mut_slice() && let Some(q) = url.strip_prefix(t::WEB_SEARCH) {
             match front.place {
                 Place::Web => {}

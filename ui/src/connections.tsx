@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react'
 import { call, type Connected } from './ipc'
 import { Fold, More, useLoad, type Props } from './settings'
-import { Confirm, Icon, type Run } from './shared'
+import { Confirm, Problem, type Run } from './shared'
 
 type PartProps = { st: Connected; run: Run; reload: () => void }
-const Problem = ({ children }: { children: React.ReactNode }) => <p className="why" role="alert"><Icon name="warning" /><span>{children}</span></p>
 const Input = ({ label, secret, value, onChange }: { label: string; secret?: boolean; value: string; onChange: (v: string) => void }) => (
   <input type={secret ? 'password' : 'text'} aria-label={label} placeholder={label} autoComplete="off" spellCheck={false} value={value} onChange={(e) => onChange(e.target.value)} />
 )

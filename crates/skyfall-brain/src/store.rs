@@ -2,7 +2,7 @@ use crate::memory::{Item, MemorySnapshot, is_web_url, parse_workflow, validate};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, ErrorCode, params};
 use serde::Serialize;
-use skyfall_core::{Action, Origin, ui::{Settings, StepStatus}};
+use skyfall_core::{Action, Origin, ui::{Settings, StepStatus}, lock};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -19,10 +19,6 @@ pub struct Entry {
     pub origin: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Task { pub at: i64, pub text: String, pub state: String }
-
-const KEEP_TASKS: i64 = 1000;
 const KEEP_ACTIONS: i64 = 10_000;
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS memory(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL COLLATE NOCASE, value TEXT NOT NULL, UNIQUE(kind, key));
@@ -123,7 +119,7 @@ impl Store {
     /// Set when the previous database was damaged. Show it to the user.
     pub fn notice(&self) -> Option<&str> { self.notice.as_deref() }
 
-    fn db(&self) -> MutexGuard<'_, Connection> { self.db.lock().unwrap_or_else(|e| e.into_inner()) }
+    fn db(&self) -> MutexGuard<'_, Connection> { lock(&self.db) }
 
     pub fn list(&self, kind: &str) -> Result<Vec<Item>> {
         let db = self.db();
@@ -167,7 +163,6 @@ impl Store {
             aliases: pairs("alias")?,
             websites: pairs("website")?.into_iter().filter(|w| is_web_url(&w.1)).collect(),
             vocabulary: pairs("vocabulary")?.into_iter().map(|v| v.0).collect(),
-            preferences: pairs("preference")?,
             corrections: pairs("correction")?,
             workflows: pairs("workflow")?.into_iter().filter_map(|(k, v)| Some((k, parse_workflow(&v).ok()?))).collect(),
         })
@@ -197,24 +192,6 @@ impl Store {
         flush_deleted(&db)
     }
 
-    /// `text` is stored as given: it is the user's own task history.
-    pub fn add_task(&self, text: &str, state: &str) -> Result<i64> {
-        let db = self.db();
-        db.execute("INSERT INTO tasks(at, text, state) VALUES(?, ?, ?)", params![now_ms(), text, state])?;
-        let id = db.last_insert_rowid();
-        db.execute("DELETE FROM tasks WHERE id <= ?", [id - KEEP_TASKS])?;
-        Ok(id)
-    }
-
-    /// Newest first.
-    pub fn tasks(&self, limit: u32) -> Result<Vec<Task>> {
-        let db = self.db();
-        let mut q = db.prepare_cached("SELECT at, text, state FROM tasks ORDER BY id DESC LIMIT ?")?;
-        let rows = q.query_map([limit], |r| Ok(Task { at: r.get(0)?, text: r.get(1)?, state: r.get(2)? }))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    /// Fields that are missing or no longer valid fall back to their defaults one by one.
     /// What listening through a paid service cost today, after adding `more`. Survives a restart, so the daily limit does too.
     pub fn spent_today(&self, more: f64) -> Result<f64> {
         let db = self.db();
@@ -222,6 +199,7 @@ impl Store {
         Ok(db.query_row("SELECT TOTAL(dollars) FROM spent WHERE day = date('now', 'localtime')", [], |r| r.get(0))?)
     }
 
+    /// Fields that are missing or no longer valid fall back to their defaults one by one.
     pub fn load_settings(&self) -> Result<Settings> {
         use rusqlite::OptionalExtension;
         let json: Option<String> = self.db().query_row("SELECT json FROM settings WHERE id = 1", [], |r| r.get(0)).optional()?;

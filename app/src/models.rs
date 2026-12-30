@@ -1,17 +1,15 @@
 //! Fetches the speech models with the curl and tar that ship with Windows, and checks each file before using it.
+use skyfall_core::lock;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::Read;
-use std::os::windows::{ffi::OsStrExt, process::CommandExt};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::{Mutex, MutexGuard, atomic::{AtomicBool, Ordering::Relaxed}};
+use std::process::{Child, Stdio};
+use std::sync::{Mutex, atomic::{AtomicBool, Ordering::Relaxed}};
 use std::time::Duration;
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 pub struct Part { pub to: String, pub url: String, pub sha256: String, pub bytes: u64, pub optional: bool }
 
 #[derive(Clone, Default, Serialize)]
@@ -21,7 +19,6 @@ static PROGRESS: Mutex<Progress> = Mutex::new(Progress { active: false, done: 0,
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static CURL: Mutex<Option<Child>> = Mutex::new(None);
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 pub fn progress() -> Progress { lock(&PROGRESS).clone() }
 pub fn parts() -> Vec<Part> { serde_json::from_str(include_str!("../../scripts/models.json")).expect("models.json is checked by a test") }
 /// Everything voice needs is in `dir`.
@@ -66,9 +63,9 @@ fn fetch(dir: &Path, p: &Part, before: u64) -> Result<()> {
     let say = |doing: &str, done: u64| { let mut s = lock(&PROGRESS); s.doing = doing.into(); s.done = before + done.min(p.bytes); };
     say("Downloading", size());
     if size() != p.bytes {
-        let child = Command::new(system("curl.exe"))
+        let child = crate::agent::quiet(&system("curl.exe"))
             .args(["-fsSL", "--retry", "5", "--connect-timeout", "20", "--speed-limit", "1000", "--speed-time", "60", "-C", "-", "-o"]).arg(&part).arg(&p.url)
-            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).creation_flags(CREATE_NO_WINDOW).spawn().context("could not start curl")?;
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().context("could not start curl")?;
         *lock(&CURL) = Some(child);
         let status = loop {
             if CANCEL.load(Relaxed) && let Some(c) = &mut *lock(&CURL) { let _ = c.kill(); }
@@ -92,7 +89,7 @@ fn fetch(dir: &Path, p: &Part, before: u64) -> Result<()> {
         let tmp = dir.join(format!("{}.unpack", p.to));
         if tmp.exists() { std::fs::remove_dir_all(&tmp)?; }
         std::fs::create_dir(&tmp)?;
-        let s = Command::new(system("tar.exe")).arg("-xf").arg(&part).arg("-C").arg(&tmp).args(["--strip-components", "1", "--exclude", "*/test_wavs*"]).creation_flags(CREATE_NO_WINDOW).status()?;
+        let s = crate::agent::quiet(&system("tar.exe")).arg("-xf").arg(&part).arg("-C").arg(&tmp).args(["--strip-components", "1", "--exclude", "*/test_wavs*"]).status()?;
         ensure!(s.success(), "could not unpack {}", part.display());
         std::fs::rename(&tmp, &to)?;
         std::fs::remove_file(&part)?;
@@ -112,8 +109,8 @@ fn hash(f: &Path) -> Result<String> {
 }
 
 fn free_space(dir: &Path) -> Result<u64> {
-    let (wide, mut free): (Vec<u16>, u64) = (dir.as_os_str().encode_wide().chain([0]).collect(), 0);
-    unsafe { windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(windows::core::PCWSTR(wide.as_ptr()), Some(&mut free), None, None)? };
+    let mut free = 0;
+    unsafe { windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(&windows::core::HSTRING::from(dir), Some(&mut free), None, None)? };
     Ok(free)
 }
 

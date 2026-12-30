@@ -1,10 +1,10 @@
 //! Connecting, switching and disconnecting AI providers. Sign-in always happens in the provider's own program.
-use crate::{App, agent, claude, codex, commands::e, runtime::Runtime};
+use skyfall_core::lock;
+use crate::{App, agent, claude, codex, commands::{R, e}, runtime::Runtime};
+use anyhow::Context;
 use serde_json::{Value, json};
 use std::{io::Write, path::PathBuf, process::{Command, Stdio}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::SeqCst}}, time::Duration};
 use tauri::{AppHandle, Manager, State};
-
-type R<T> = Result<T, String>;
 
 /// The one sign-in that can be under way.
 static NOW: Mutex<Option<Connecting>> = Mutex::new(None);
@@ -12,7 +12,7 @@ static CANCEL: AtomicBool = AtomicBool::new(false);
 #[derive(Clone, serde::Serialize)]
 pub struct Connecting { provider: String, /** `install`, `sign_in`, `done` or `failed`. */ stage: &'static str, error: Option<String> }
 
-fn now() -> std::sync::MutexGuard<'static, Option<Connecting>> { NOW.lock().unwrap_or_else(|p| p.into_inner()) }
+fn now() -> std::sync::MutexGuard<'static, Option<Connecting>> { lock(&NOW) }
 fn stage(provider: &str, stage: &'static str, error: Option<String>) { *now() = Some(Connecting { provider: provider.into(), stage, error }); }
 
 /// The key that only writes speech down. Kept apart from the key for tasks, so that saving it never starts paying for those.
@@ -120,9 +120,13 @@ fn install(provider: &str) -> R<()> {
     let r = in_window(c, &format!("{name} was not installed. Try again, or use the link below."));
     if here() { Ok(()) } else { r.and(Err(format!("{name} was installed but cannot be found yet. Restart Skyfall."))) }
 }
+pub fn browse(url: &str) -> anyhow::Result<()> {
+    Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]).spawn().context("Your browser could not be opened")?;
+    Ok(())
+}
 fn sign_in(provider: &str, data: &std::path::Path) -> R<()> {
     if agent::is_openai(provider) {
-        return codex::login(data, &CANCEL, |url| Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]).spawn().map(|_| ()).map_err(Into::into)).map_err(e);
+        return codex::login(data, &CANCEL, browse).map_err(e);
     }
     // Claude Code needs its window: some browsers show a code to paste there.
     let mut c = agent::quiet(&claude::find_cli().ok_or("Claude Code is not installed")?);

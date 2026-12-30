@@ -2,7 +2,6 @@
 // The MCP tool schema is one large json! literal.
 #![recursion_limit = "256"]
 mod agent;
-mod anthropic;
 mod claude;
 mod codex;
 mod commands;
@@ -17,7 +16,7 @@ mod runtime;
 mod shell;
 
 use runtime::{Hooks, Runtime, Voice};
-use skyfall_core::{Desktop, VoiceEvent};
+use skyfall_core::{Desktop, VoiceEvent, lock};
 use skyfall_voice::VoiceEngine;
 use skyfall_win::{WinDesktop, hotkeys::StopThread};
 use std::path::PathBuf;
@@ -27,8 +26,8 @@ use tauri::{Emitter, Manager};
 pub struct App {
     pub rt: Arc<Runtime>,
     pub data: PathBuf,
-    pub voice: Arc<OnceLock<Arc<VoiceEngine>>>,
-    pub voice_status: Arc<Mutex<serde_json::Value>>,
+    pub voice: OnceLock<Arc<VoiceEngine>>,
+    pub voice_status: Mutex<serde_json::Value>,
     pub stop: Mutex<Option<StopThread>>,
     pub voice_started: AtomicBool,
     /// The drawn parts of the bar's window, relative to it.
@@ -47,17 +46,16 @@ pub struct App {
     pub out: AtomicBool,
 }
 
-struct VoiceLink(Arc<VoiceEngine>);
-impl Voice for VoiceLink {
-    fn set_listening(&self, on: bool) { self.0.set_listening(on) }
-    fn set_busy(&self, on: bool) { self.0.set_busy(on) }
-    fn set_vocabulary(&self, words: Vec<String>) { self.0.set_vocabulary(words) }
-    fn set_endpoint_hint(&self, complete: bool) { self.0.set_endpoint_hint(complete) }
-    fn end_utterance(&self) { self.0.end_utterance() }
-    fn verifies_speaker(&self) -> bool { self.0.verifies_speaker() }
-    fn set_cloud(&self, key: Option<String>) { self.0.set_cloud(key) }
-    fn allow_cloud(&self, allowed: bool) { self.0.allow_cloud(allowed) }
-    fn cloud_use(&self) -> (f64, Option<String>) { let s = self.0.cloud_status(); (s.dollars, s.problem) }
+impl Voice for VoiceEngine {
+    fn set_listening(&self, on: bool) { self.set_listening(on) }
+    fn set_busy(&self, on: bool) { self.set_busy(on) }
+    fn set_vocabulary(&self, words: Vec<String>) { self.set_vocabulary(words) }
+    fn set_endpoint_hint(&self, complete: bool) { self.set_endpoint_hint(complete) }
+    fn end_utterance(&self) { self.end_utterance() }
+    fn verifies_speaker(&self) -> bool { self.verifies_speaker() }
+    fn set_cloud(&self, key: Option<String>) { self.set_cloud(key) }
+    fn allow_cloud(&self, allowed: bool) { self.allow_cloud(allowed) }
+    fn cloud_use(&self) -> (f64, Option<String>) { let s = self.cloud_status(); (s.dollars, s.problem) }
 }
 
 fn main() {
@@ -78,8 +76,7 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
-            commands::snapshot, commands::submit, commands::set_listening, commands::control, commands::approve, commands::set_bar_parts, commands::drag_bar, commands::landed, commands::hide_bar, commands::view, commands::quit,
-            commands::open_settings, commands::setup_status, commands::download_models, commands::cancel_download, providers::provider_status, providers::connect, providers::connecting, providers::cancel_connect, providers::disconnect, providers::set_api_key, providers::listening_status, providers::openai_models,
+            commands::snapshot, commands::submit, commands::set_listening, commands::control, commands::approve, commands::set_bar_parts, commands::drag_bar, commands::landed, commands::hide_bar, commands::view, commands::open_settings, commands::setup_status, commands::download_models, commands::cancel_download, providers::provider_status, providers::connect, providers::connecting, providers::cancel_connect, providers::disconnect, providers::set_api_key, providers::listening_status, providers::openai_models,
             commands::open_page, commands::rehearse, commands::finish_setup, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
             commands::enroll_voice, commands::delete_voice, commands::voice_enrolled,
@@ -139,7 +136,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
         Touch::Tab { quiet } => { if !r1.approve_by_tab(quiet) { r1.hands(); } }
         Touch::Esc => {
             // Twice within a second stops everything, whichever app has the keyboard.
-            let twice = esc.lock().unwrap_or_else(|p| p.into_inner()).replace(std::time::Instant::now()).is_some_and(|t| t.elapsed().as_secs_f32() < 1.0);
+            let twice = lock(&esc).replace(std::time::Instant::now()).is_some_and(|t| t.elapsed().as_secs_f32() < 1.0);
             if twice { let rt = r1.clone(); std::thread::spawn(move || rt.stop_if_busy()); } else { r1.hands(); }
         }
         _ => r1.hands(),
@@ -153,7 +150,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     let r2 = rt.clone();
     desktop.on_apps_changed(move || r2.refresh_brain());
 
-    let state = App { rt: rt.clone(), data, voice: Arc::default(), voice_status: Arc::new(Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null}))), stop: Mutex::new(None), voice_started: Default::default(), hits: Default::default(), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default(), trip: Default::default(), out: Default::default() };
+    let state = App { rt: rt.clone(), data, voice: Default::default(), voice_status: Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null})), stop: Mutex::new(None), voice_started: Default::default(), hits: Default::default(), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default(), trip: Default::default(), out: Default::default() };
     app.manage(state);
     if let Some(n) = rt.store.notice() { rt.say("notice", n); }
     shell::build(app)?;
@@ -180,8 +177,8 @@ pub fn voice_config(st: &App) -> Option<skyfall_core::VoiceConfig> {
 /// Loads the models and then stays, passing on what the voice engine hears. Does nothing when it is already running.
 fn start_voice(app: tauri::AppHandle) {
     let st = app.state::<App>();
-    let (rt, slot, status) = (st.rt.clone(), st.voice.clone(), st.voice_status.clone());
-    let set = |v| *status.lock().unwrap_or_else(|e| e.into_inner()) = v;
+    let rt = st.rt.clone();
+    let set = |v| *lock(&st.voice_status) = v;
     let Some(cfg) = voice_config(&st) else {
         set(serde_json::json!({"ready": false, "model": null, "error": "The voice models are not downloaded yet."}));
         if rt.settings().onboarded { rt.say("notice", "Voice is off because its models are not downloaded. Open Settings, Voice to get them. Typing works."); }
@@ -195,8 +192,8 @@ fn start_voice(app: tauri::AppHandle) {
     match VoiceEngine::start(cfg, move |e| { let _ = tx.send(e); }) {
         Ok(v) => {
             let v = Arc::new(v);
-            let _ = slot.set(v.clone());
-            let _ = rt.voice.set(Arc::new(VoiceLink(v)));
+            let _ = st.voice.set(v.clone());
+            let _ = rt.voice.set(v);
             rt.apply_listening();
             rt.refresh_brain();
             let mut ready = false;

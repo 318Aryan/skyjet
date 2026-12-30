@@ -1,3 +1,4 @@
+use crate::lock;
 use serde::Serialize;
 use std::{collections::{BTreeMap, VecDeque}, sync::Mutex, time::Duration};
 
@@ -12,13 +13,13 @@ pub struct Summary { pub name: String, pub count: usize, pub p50_ms: f64, pub p9
 
 impl Metrics {
     pub fn record(&self, name: &str, d: Duration) {
-        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut m = lock(&self.0);
         let q = m.entry(name.to_owned()).or_default();
         if q.len() == KEEP { q.pop_front(); }
         q.push_back(d.as_secs_f64() * 1e3);
     }
     pub fn summary(&self) -> Vec<Summary> {
-        let m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let m = lock(&self.0);
         m.iter().map(|(n, q)| summarize(n, q.iter().copied())).collect()
     }
 }

@@ -15,11 +15,11 @@ const settings: Settings = {
   blocked_apps: ['1password', 'bitwarden', 'keepass'], private_apps: ['1password', 'bitwarden', 'keepass', 'protonpass'], onboarded: true,
 }
 const steps: Step[] = [
-  { id: 2, label: 'Open Notepad', status: 'done', detail: null, ms: 412, tier: 1 },
-  { id: 12, label: 'Open Downloads', status: 'done', detail: null, ms: 84, tier: 3 },
-  { id: 13, label: 'Search for invoice files', status: 'done', detail: '14 files', ms: 212, tier: 3 },
-  { id: 15, label: 'Create folder Invoices 2026', status: 'unverified', detail: 'The folder did not appear in time', ms: 1530, tier: 3 },
-  { id: 16, label: 'Move acme-1042.pdf', status: scene === 'done' ? 'done' : 'running', detail: null, ms: scene === 'done' ? 61 : null, tier: 3 },
+  { id: 2, label: 'Open Notepad', status: 'done', detail: null, ms: 412 },
+  { id: 12, label: 'Open Downloads', status: 'done', detail: null, ms: 84 },
+  { id: 13, label: 'Search for invoice files', status: 'done', detail: '14 files', ms: 212 },
+  { id: 15, label: 'Create folder Invoices 2026', status: 'unverified', detail: 'The folder did not appear in time', ms: 1530 },
+  { id: 16, label: 'Move acme-1042.pdf', status: scene === 'done' ? 'done' : 'running', detail: null, ms: scene === 'done' ? 61 : null },
 ]
 const goal = 'Sort the invoices'
 const task = 'Move this year’s invoices from Downloads into one folder'
@@ -64,7 +64,7 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
     const id = nextId++
     emit({ type: 'message', id, role: 'user', text, delta: false })
     state('executing', text)
-    const step = { type: 'step', id, label: text, detail: null, tier: 1 } as const
+    const step = { type: 'step', id, label: text, detail: null } as const
     emit({ ...step, status: 'running', ms: null })
     await wait(300)
     emit({ ...step, status: 'done', ms: 300 })
@@ -76,7 +76,7 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   new_conversation: () => { snapshot.messages = []; snapshot.steps = [] },
   check_shortcut: ({ keys }) => { if (keys === 'Ctrl+S') throw `${keys} is used inside many apps and would stop working there. Add Alt or Shift.` },
   shortcut_status: () => ({ open: true, listen: !q.has('taken'), stop: true }),
-  quit: () => {}, open_page: () => {}, finish_setup: () => { document.title = 'finished' }, rehearse: ({ on: go }) => { if (go) setTimeout(() => emit({ type: 'partial', text: 'open calculator' }), 300) },
+  open_page: () => {}, finish_setup: () => { document.title = 'finished' }, rehearse: ({ on: go }) => { if (go) setTimeout(() => emit({ type: 'partial', text: 'open calculator' }), 300) },
   setup_status: () => ({ required_bytes: models === 'none' ? 515315391 : 0, optional_bytes: models === 'none' ? 475271763 : 0, download: { active: models === 'busy', done: 310e6, total: 990587154, doing: 'Downloading', error: null }, voice: { ready: models === 'done', model: null, error: null } }),
   download_models: () => { models = 'busy'; setTimeout(() => { models = 'done' }, 2500) }, cancel_download: () => { models = 'none' },
   set_bar_parts: (a) => { Object.assign(globalThis, { parts: (globalThis as any).parts + 1, drawn: a.parts }); const [left, right, top, bottom] = (q.get('room') ?? '960,960,35,1005').split(',').map(Number) as [number, number, number, number]; return { left, right, top, bottom } },
@@ -151,7 +151,6 @@ if (scene === 'draw') setTimeout(() => {
 if (scene === 'look') setTimeout(() => {
   document.body.style.background = `url(${q.get('bg')}) 0 0 / 100% 100%`
   state('executing', task)
-  Object.assign(globalThis, { emit })
   emit({ type: 'overlay', marks: JSON.parse(q.get('marks')!) })
 }, 100)
 if (scene === 'guide') setTimeout(() => {

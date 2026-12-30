@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { call, onNative, type Approval, type Room, type TaskState } from './ipc'
-import { armed, cut, ending, lengthy, pace, plain, reading, seating, turns } from './logic'
+import { RESTING, armed, cut, ending, lengthy, pace, plain, reading, seating, turns } from './logic'
 import { Orb } from './orb'
 import { Icon, useSkyfall, type Run } from './shared'
 
@@ -8,7 +8,6 @@ const LABEL: Record<TaskState, string> = {
   idle: 'Ready', listening: 'Listening', interpreting: 'Working', preparing: 'Working', executing: 'Working', paused: 'Paused',
   awaiting_approval: 'Needs your yes', recovering: 'Trying again', completed: 'Done', failed: 'Did not finish', cancelled: 'Stopped',
 }
-const RESTING: TaskState[] = ['idle', 'listening', 'completed', 'failed', 'cancelled']
 /** The window is this big all the time, with the orb in its middle; only what is drawn takes the mouse. Mirrors `shell.rs`. */
 const WIDTH = 640, HEIGHT = 1200, LEAVE_MS = 2500
 /** A press that moves this far drags the orb instead. */
@@ -211,22 +210,14 @@ function useHover() {
   const timer = useRef(0)
   const stay = () => { clearTimeout(timer.current); setOn(true) }
   const leave = () => { clearTimeout(timer.current); timer.current = window.setTimeout(() => setOn(false), LEAVE_MS) }
-  useEffect(() => {
-    let off = () => {}, dead = false
-    onNative('hover', (over) => (over ? stay() : leave())).then((un) => (dead ? un() : (off = un)))
-    return () => { dead = true; off() }
-  }, [])
+  useEffect(() => onNative('hover', (over) => (over ? stay() : leave())), [])
   return [on, stay, leave] as const
 }
 
 /** While the AI's pointer is out of the orb. */
 function useOut() {
   const [out, setOut] = useState(false)
-  useEffect(() => {
-    let off = () => {}, dead = false
-    onNative('trip', (t) => setOut(t.out)).then((un) => (dead ? un() : (off = un)))
-    return () => { dead = true; off() }
-  }, [])
+  useEffect(() => onNative('trip', (t) => setOut(t.out)), [])
   return out
 }
 
@@ -286,11 +277,10 @@ function useParts(run: Run) {
     return () => watch.disconnect()
   })
   useEffect(() => {
-    let off = () => {}, dead = false
-    onNative('room', (r) => { if (seat(r)) soon() }).then((un) => (dead ? un() : (off = un)))
+    const off = onNative('room', (r) => { if (seat(r)) soon() })
     // The scale of the screen changed.
     addEventListener('resize', soon)
-    return () => { dead = true; off(); removeEventListener('resize', soon) }
+    return () => { off(); removeEventListener('resize', soon) }
   }, [])
 }
 

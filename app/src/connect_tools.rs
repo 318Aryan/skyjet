@@ -45,14 +45,9 @@ impl Runtime {
         // Nothing else acts while a question is open.
         let _lane = writes.then(|| lock(&self.agent_lane));
         permit.check()?;
-        {
-            let mut i = lock(&self.inner);
-            let t = i.turn.as_mut().context("the task has ended")?;
-            t.actions += 1;
-            if t.actions > MAX_AGENT_ACTIONS { bail!("this task reached its limit of {MAX_AGENT_ACTIONS} actions; tell the user where things stand"); }
-        }
+        count(&mut lock(&self.inner))?;
         let (id, start) = (self.id(), Instant::now());
-        let step = |label: &str, status, detail, ms| self.step(Step { id, label: label.into(), status, detail, ms, tier: 3 });
+        let step = |label: &str, status, detail, ms| self.step(Step { id, label: label.into(), status, detail, ms });
         step(doing, StepStatus::Running, None, None);
         self.set_state(TaskState::Executing);
         let r: Result<Told> = (|| {
@@ -73,9 +68,7 @@ impl Runtime {
         let (label, status, detail) = match &r {
             Ok((_, None)) => (did, StepStatus::Done, None),
             Ok((_, Some(remark))) => (did, StepStatus::Unverified, Some((*remark).to_owned())),
-            Err(e) if e.is::<Halt>() => (doing, StepStatus::Cancelled, None),
-            Err(e) if e.is::<Denied>() => (doing, StepStatus::Denied, Some(e.to_string())),
-            Err(e) => (doing, StepStatus::Failed, Some(format!("{e:#}"))),
+            Err(e) => { let (status, detail) = ended(e); (doing, status, detail) }
         };
         step(label, status, detail, ms);
         if writes && let Err(e) = self.store.log_step(did, Origin::Agent, status) { tracing::warn!("action log: {e:#}"); }
@@ -210,8 +203,8 @@ impl Runtime {
         let mut told = guests(&old);
         let doubt = (!asks_to_change(&task, op == "delete")).then(|| format!("You did not plainly ask to {op} an event"));
         let once = if old["recurringEventId"].is_string() { "\nOnly this one of a repeating event" } else { "" };
+        let mail = if told.is_empty() { String::new() } else { format!("\nThese guests get a mail about it: {}", told.join(", ")) };
         if op == "delete" {
-            let mail = if told.is_empty() { String::new() } else { format!("\nThese guests get a mail about it: {}", told.join(", ")) };
             self.agree(doubt, "Delete this event?", format!("{}{once}{mail}", lines(&old)), permit)?;
         } else {
             let added: Vec<&String> = invite.iter().filter(|g| !told.contains(g)).collect();
@@ -225,7 +218,6 @@ impl Runtime {
             let mut after = old.clone();
             for (k, v) in new.as_object().into_iter().flatten() { after[k] = v.clone(); }
             let invited = if added.is_empty() { String::new() } else { format!("\nNew guests, who get an invitation: {}", added.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")) };
-            let mail = if told.is_empty() { String::new() } else { format!("\nThese guests get a mail about it: {}", told.join(", ")) };
             let detail = format!("Now:\n{}\n\nAfterwards:\n{}{once}{invited}{mail}", lines(&old), lines(&after));
             told.extend(added.into_iter().cloned());
             self.agree(doubt.or_else(stranger), "Change this event?", detail, permit)?;

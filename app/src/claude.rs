@@ -1,5 +1,6 @@
 //! Drives the user's own, unmodified Claude Code CLI over its documented stream-json interface.
 //! Skyfall never reads or stores Claude credentials; the CLI handles sign-in itself.
+use skyfall_core::lock;
 use crate::agent::{self, Agent, Event, Launch, Usage, Window};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
@@ -83,7 +84,7 @@ impl Session {
     }
 
     fn write(&self, v: Value) -> Result<()> {
-        let mut s = self.stdin.lock().unwrap_or_else(|e| e.into_inner());
+        let mut s = lock(&self.stdin);
         writeln!(s, "{v}")?;
         Ok(s.flush()?)
     }
@@ -94,7 +95,7 @@ impl Agent for Session {
         self.write(json!({"type": "user", "message": {"role": "user", "content": text}}))
     }
     fn think(&self, effort: &'static str) {
-        let mut now = self.effort.lock().unwrap_or_else(|e| e.into_inner());
+        let mut now = lock(&self.effort);
         if *now == effort { return; }
         tracing::info!("claude: effort {effort}");
         // A program that is gone fails at the request itself, where the user hears of it.
@@ -105,11 +106,10 @@ impl Agent for Session {
     fn interrupt(&self) -> Result<()> {
         self.write(json!({"type": "control_request", "request_id": "stop", "request": {"subtype": "interrupt"}}))
     }
-    fn usage(&self) -> Option<Usage> { None }
     fn alive(&self) -> bool {
-        matches!(self.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait(), Ok(None))
+        matches!(lock(&self.child).try_wait(), Ok(None))
     }
-    fn kill(&self) { let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).kill(); }
+    fn kill(&self) { let _ = lock(&self.child).kill(); }
 }
 
 /// What the model read for this one answer. The sums at the end of a turn count every step.

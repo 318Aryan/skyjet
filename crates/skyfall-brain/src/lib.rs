@@ -7,4 +7,4 @@ mod text;
 
 pub use brain::{is_arrow, Brain, Command, Input, Plan, Recent, RecentItem};
 pub use memory::{Item, MemorySnapshot};
-pub use store::{Entry, Store, Task};
+pub use store::{Entry, Store};

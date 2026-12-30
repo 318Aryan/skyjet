@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { call, type SetupStatus } from './ipc'
-import { turns } from './logic'
+import { RESTING, turns } from './logic'
 import { Orb } from './orb'
 import { Providers } from './providers'
 import { Microphone, Risky, type Props } from './settings'
@@ -127,7 +127,7 @@ function Try({ settings, run, live }: StepProps) {
   const [from] = useState(() => Math.max(0, ...live.messages.map((m) => m.id), ...live.steps.map((x) => x.id)))
   const turn = turns(live.messages.filter((m) => m.id > from), live.steps.filter((x) => x.id > from)).at(-1)
   const steps = turn?.items.flatMap((x) => ('steps' in x ? x.steps : [])) ?? []
-  const busy = !['idle', 'listening', 'completed', 'failed', 'cancelled'].includes(live.state)
+  const busy = !RESTING.includes(live.state)
   // Windows cannot always confirm that a page has opened, and that is no failure.
   const done = !busy && steps.length > 0 && steps.every((x) => x.status === 'done' || x.status === 'unverified')
   const failed = !busy && !!turn && (live.state === 'failed' || steps.some((x) => x.status === 'failed'))

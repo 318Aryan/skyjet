@@ -1,9 +1,10 @@
 //! Which windows were in front, and whether the person is touching the mouse or keyboard.
+use skyfall_core::lock;
 use crate::input::TAG;
 use anyhow::Result;
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
-    sync::{Arc, Mutex, OnceLock, PoisonError, atomic::{AtomicU32, Ordering::SeqCst}, mpsc::channel},
+    sync::{Arc, Mutex, OnceLock, atomic::{AtomicU32, Ordering::SeqCst}, mpsc::channel},
     thread::JoinHandle,
     time::{Duration, Instant},
 };
@@ -24,12 +25,12 @@ fn remember(history: &mut Vec<i64>, h: i64) {
 }
 
 unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, h: HWND, _: i32, _: i32, _: u32, _: u32) {
-    if !h.is_invalid() { remember(&mut HISTORY.lock().unwrap_or_else(PoisonError::into_inner), h.0 as i64); }
+    if !h.is_invalid() { remember(&mut lock(&HISTORY), h.0 as i64); }
 }
 
 /// Handles of recent foreground windows, newest first. They may be closed or not be user windows.
 pub fn foreground_history() -> Vec<i64> {
-    HISTORY.lock().unwrap_or_else(PoisonError::into_inner).iter().rev().copied().collect()
+    lock(&HISTORY).iter().rev().copied().collect()
 }
 
 fn pump() {
@@ -40,7 +41,7 @@ fn pump() {
 /// Starts recording foreground changes for the life of the process.
 pub(crate) fn start_history() -> Result<()> {
     static STARTED: Mutex<bool> = Mutex::new(false);
-    let mut started = STARTED.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut started = lock(&STARTED);
     if *started { return Ok(()); }
     let (tx, rx) = channel();
     std::thread::Builder::new().name("skyfall-foreground".into()).spawn(move || {
@@ -52,7 +53,7 @@ pub(crate) fn start_history() -> Result<()> {
     })?;
     anyhow::ensure!(rx.recv()?, "could not watch the foreground window");
     // Whatever is already open, so that the first "previous window" works.
-    let mut history = HISTORY.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut history = lock(&HISTORY);
     for w in crate::win::list().iter().rev().filter(|w| !w.minimized) { remember(&mut history, w.hwnd); }
     *started = true;
     Ok(())
@@ -133,10 +134,10 @@ fn read(msg: &MSG, judge: &mut Judge, shared: &Shared) -> Option<Touch> {
         let real = raw.header.dwType == RIM_TYPEKEYBOARD.0 && !raw.header.hDevice.is_invalid();
         if !real { return None; }
         let k = &raw.data.keyboard;
-        let (fresh, counts) = (judge.fresh(k, modifiers), judge.key(k, &shared.own.lock().unwrap_or_else(PoisonError::into_inner), modifiers));
+        let (fresh, counts) = (judge.fresh(k, modifiers), judge.key(k, &lock(&shared.own), modifiers));
         counts.then(|| match VIRTUAL_KEY(k.VKey) {
             VK_ESCAPE if fresh => Touch::Esc,
-            VK_TAB if fresh => Touch::Tab { quiet: shared.last.lock().unwrap_or_else(PoisonError::into_inner).map(|t| t.elapsed()) },
+            VK_TAB if fresh => Touch::Tab { quiet: lock(&shared.last).map(|t| t.elapsed()) },
             _ => Touch::Key,
         })
     }
@@ -173,12 +174,12 @@ impl UserInput {
     }
 
     /// When the person last used the mouse or keyboard, since `watch`.
-    pub fn last(&self) -> Option<Instant> { *self.shared.last.lock().unwrap_or_else(PoisonError::into_inner) }
+    pub fn last(&self) -> Option<Instant> { *lock(&self.shared.last) }
     /// Counts the person's key presses.
     pub fn keys(&self) -> u32 { self.shared.keys.load(SeqCst) }
     /// Only the first listener is kept.
     pub(crate) fn listen(&self, f: impl Fn(Touch) + Send + Sync + 'static) { let _ = self.shared.listener.set(Box::new(f)); }
-    pub(crate) fn set_own(&self, shortcuts: Vec<(u32, u32)>) { *self.shared.own.lock().unwrap_or_else(PoisonError::into_inner) = shortcuts; }
+    pub(crate) fn set_own(&self, shortcuts: Vec<(u32, u32)>) { *lock(&self.shared.own) = shortcuts; }
 }
 
 fn listen(shared: &Shared) {
@@ -188,7 +189,7 @@ fn listen(shared: &Shared) {
             if msg.message == WM_QUIT { return; }
             if let Some(touch) = read(&msg, &mut judge, shared) {
                 let now = Instant::now();
-                *shared.last.lock().unwrap_or_else(PoisonError::into_inner) = Some(now);
+                *lock(&shared.last) = Some(now);
                 if touch != Touch::Mouse { shared.keys.fetch_add(1, SeqCst); }
                 if let Some(f) = shared.listener.get() && (matches!(touch, Touch::Esc | Touch::Tab { .. }) || told.is_none_or(|t| now - t > TELL_EVERY)) {
                     told = Some(now);

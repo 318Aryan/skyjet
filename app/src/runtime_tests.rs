@@ -370,7 +370,7 @@ fn a_command_typed_into_the_bar_goes_to_the_app_behind_it() {
     let r = rig();
     r.own_focused.store(true, SeqCst);
     let copy = Action::Hotkey { keys: vec!["ctrl".into(), "c".into()] };
-    r.rt.perform(&copy, Origin::User, &r.rt.user_gate.permit(), "Copy".into(), 1, None).unwrap();
+    r.rt.perform(&copy, Origin::User, &r.rt.user_gate.permit(), "Copy".into(), None).unwrap();
     assert!(matches!(lock(&r.fake.log).as_slice(), [Action::FocusWindow { hwnd: 7, .. }, Action::Hotkey { .. }]));
 }
 
@@ -580,7 +580,6 @@ impl Agent for Judge {
         Ok(())
     }
     fn interrupt(&self) -> Result<()> { Ok(()) }
-    fn usage(&self) -> Option<Usage> { None }
     fn alive(&self) -> bool { true }
     fn kill(&self) {}
 }
@@ -790,7 +789,7 @@ fn codex_reaches_only_skyfalls_tools() {
     let (ep, rt) = (r.rt.endpoint.clone(), r.rt.clone());
     std::thread::spawn(move || tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap().block_on(crate::mcp::serve(ep, rt)));
     r.rt.save_settings(Settings { provider: "openai_api".into(), openai_model: "gpt-5.5".into(), ..r.rt.settings() }).unwrap();
-    let l = crate::agent::Launch { effort: "medium", system: crate::agent::system_prompt(""), model: "gpt-5.5", api_key: Some("sk-fake".into()), tools: true, more: vec![], pipe: &r.rt.endpoint.pipe, token: &r.rt.endpoint.token, data: &r.rt.hooks.data };
+    let l = crate::agent::Launch { effort: "medium", system: crate::agent::system_prompt(""), model: "gpt-5.5", api_key: Some("sk-fake".into()), tools: true, pipe: &r.rt.endpoint.pipe, token: &r.rt.endpoint.token, data: &r.rt.hooks.data };
     let weak = Arc::downgrade(&r.rt);
     let t = Instant::now();
     let s = crate::codex::Session::start(l, false, move |e| if let Some(rt) = weak.upgrade() { rt.on_agent(e, 0) }).unwrap();
@@ -1047,7 +1046,6 @@ struct Stubborn;
 impl Agent for Stubborn {
     fn send(&self, _: &str) -> Result<()> { Ok(()) }
     fn interrupt(&self) -> Result<()> { bail!("no turn yet") }
-    fn usage(&self) -> Option<Usage> { None }
     fn alive(&self) -> bool { true }
     fn kill(&self) {}
 }
@@ -1177,7 +1175,6 @@ struct Notes { sent: Mutex<Vec<String>>, stopped: AtomicU64 }
 impl Agent for Notes {
     fn send(&self, t: &str) -> Result<()> { lock(&self.sent).push(t.into()); Ok(()) }
     fn interrupt(&self) -> Result<()> { self.stopped.fetch_add(1, SeqCst); Ok(()) }
-    fn usage(&self) -> Option<Usage> { None }
     fn alive(&self) -> bool { true }
     fn kill(&self) {}
 }
@@ -1797,14 +1794,14 @@ fn what_the_user_calls_wrong_is_noted_with_what_was_done() {
     r.rt.submit("open gmail");
     until("gmail", || r.acts() == 1 && lock(&r.rt.inner).steps.iter().any(|s| matches!(s.status, StepStatus::Done)));
     r.rt.submit("that was wrong");
-    let note = std::fs::read_to_string(r.rt.data().join(WRONG)).unwrap();
+    let note = std::fs::read_to_string(r.rt.hooks.data.join(WRONG)).unwrap();
     let v: Value = serde_json::from_str(note.trim()).unwrap();
     assert_eq!(v["request"]["heard"], "open gmail");
     assert!(v["steps"].to_string().contains("mail"), "{note}");
     assert_eq!(r.acts(), 1);
     // Gemini hears it too, whatever it makes of it.
     r.rt.on_voice(VoiceEvent::Request { utterance: 9, actions: vec![], ask: Some("that was wrong".into()), heard: "That was wrong.".into(), since_speech_end_ms: 1.0 });
-    assert_eq!(std::fs::read_to_string(r.rt.data().join(WRONG)).unwrap().lines().count(), 2);
+    assert_eq!(std::fs::read_to_string(r.rt.hooks.data.join(WRONG)).unwrap().lines().count(), 2);
 }
 /// What failed when Skyfall was compared with another operator, sentence by sentence.
 #[test]
@@ -1971,7 +1968,6 @@ fn a_long_session_is_replaced_and_told_what_was_said() {
     impl Agent for Long {
         fn send(&self, _: &str) -> Result<()> { Ok(()) }
         fn interrupt(&self) -> Result<()> { Ok(()) }
-        fn usage(&self) -> Option<Usage> { None }
         fn alive(&self) -> bool { true }
         fn kill(&self) { self.1.store(true, SeqCst); }
         fn size(&self) -> u64 { self.0 }

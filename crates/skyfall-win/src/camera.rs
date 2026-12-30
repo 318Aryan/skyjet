@@ -2,8 +2,8 @@
 //! The camera is open only inside `take`. Pictures stay in memory and are never logged.
 use crate::{shot, start};
 use anyhow::{Result, anyhow, bail, ensure};
-use skyfall_core::{Halt, Permit, Screenshot};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc::RecvTimeoutError};
+use skyfall_core::{Halt, Permit, Screenshot, lock};
+use std::sync::{Arc, Mutex, mpsc::RecvTimeoutError};
 use std::time::{Duration, Instant};
 use windows::Win32::{
     Foundation::{E_ACCESSDENIED, ERROR_BUSY, ERROR_NO_SYSTEM_RESOURCES, ERROR_SHARING_VIOLATION},
@@ -27,7 +27,6 @@ trait Source { fn next(&mut self) -> Result<Frame>; }
 /// How to close what is open. Closing ends a read that hangs, so whoever waits can do it too.
 #[derive(Default)]
 struct Slot { close: Option<Box<dyn FnOnce() + Send>>, over: bool }
-fn lock(s: &Mutex<Slot>) -> MutexGuard<'_, Slot> { s.lock().unwrap_or_else(PoisonError::into_inner) }
 fn close(s: &Mutex<Slot>) {
     let mut s = lock(s);
     s.over = true;

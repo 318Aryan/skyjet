@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { call, onNative, watchOrigin, type Trip, type Mark, type Point, type Rect, type UiEvent } from './ipc'
-import { closed, entering, lean, resting, spring, stroke, tip, toCss, visible, type Body } from './logic'
+import { RESTING, closed, entering, lean, resting, spring, stroke, tip, toCss, visible, type Body } from './logic'
 import { Arrow, Look } from './look'
 import { useSkyfall } from './shared'
 
@@ -27,7 +27,7 @@ export function Overlay() {
     }
     if (e.type === 'pointer' || e.type === 'settle') settle.current()
   })
-  const working = s.state !== 'idle' && s.state !== 'listening' && s.state !== 'completed' && s.state !== 'failed' && s.state !== 'cancelled'
+  const working = !RESTING.includes(s.state)
   const landed = () => { last.current = null; setOut(null); setTarget(null); call('landed', { trip: trip.current.trip }) }
   const [size, redraw] = useState(0)
 

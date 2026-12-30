@@ -52,13 +52,12 @@ fn log_never_holds_private_text() {
 fn wipe_leaves_no_bytes() {
     let d = dir("wipe");
     let s = Store::open(d.join("s.db")).unwrap();
-    for i in 0..200 { s.add_task(&format!("REMEMBERME {i}"), "completed").unwrap(); }
-    s.put("preference", "REMEMBERME", "x").unwrap();
+    for i in 0..200 { s.put("preference", &format!("REMEMBERME {i}"), "x").unwrap(); }
     fs::write(d.join("s.db.corrupt-1"), "REMEMBERME").unwrap();
     assert!(on_disk(&d, "REMEMBERME"));
     s.wipe_all().unwrap();
     assert!(!on_disk(&d, "REMEMBERME"));
-    assert!(s.tasks(5).unwrap().is_empty());
+    assert!(s.list("preference").unwrap().is_empty());
 }
 
 #[test]

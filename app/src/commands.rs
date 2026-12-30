@@ -1,11 +1,12 @@
 //! Commands the frontend may call. Only Skyfall's own bundled pages can reach these.
+use skyfall_core::lock;
 use crate::{App, shell};
 use serde_json::{Value, json};
 use skyfall_core::ui::Settings;
 use std::process::Command;
 use tauri::{AppHandle, Manager, State};
 
-type R<T> = Result<T, String>;
+pub type R<T> = Result<T, String>;
 pub fn e(x: impl std::fmt::Display) -> String { format!("{x:#}") }
 
 #[tauri::command] pub fn snapshot(a: State<App>) -> Value { a.rt.snapshot() }
@@ -28,7 +29,6 @@ pub fn view(w: tauri::WebviewWindow, a: State<App>) -> R<tauri::ipc::Response> {
     let (p, s) = (w.inner_position().map_err(e)?, w.inner_size().map_err(e)?);
     skyfall_win::view(skyfall_core::Rect { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32 }, private).map(tauri::ipc::Response::new).map_err(e)
 }
-#[tauri::command] pub fn quit(app: AppHandle) { shell::quit(&app) }
 #[tauri::command(async)] pub fn open_settings(app: AppHandle) -> R<()> { shell::open_settings(&app).map_err(e) }
 
 #[tauri::command(async)]
@@ -47,17 +47,11 @@ pub fn save_settings(app: AppHandle, a: State<App>, settings: Settings) -> R<()>
 #[tauri::command(async)]
 pub fn check_shortcut(app: AppHandle, a: State<App>, which: String, keys: String) -> R<()> { shell::check_shortcut(&app, &a.rt.settings(), &which, &keys).map_err(e) }
 #[tauri::command(async)] pub fn shortcut_status(app: AppHandle) -> Value { shell::shortcut_status(&app) }
-const KINDS: [&str; 8] = ["alias", "website", "vocabulary", "preference", "correction", "workflow", "rule", "route"];
-fn kind(k: &str) -> R<()> { if KINDS.contains(&k) { Ok(()) } else { Err(format!("unknown memory kind {k}")) } }
 
 #[tauri::command(async)]
-pub fn memory_list(a: State<App>, kind: String) -> R<Value> {
-    self::kind(&kind)?;
-    serde_json::to_value(a.rt.store.list(&kind).map_err(e)?).map_err(e)
-}
+pub fn memory_list(a: State<App>, kind: String) -> R<Vec<skyfall_brain::Item>> { a.rt.store.list(&kind).map_err(e) }
 #[tauri::command(async)]
 pub fn memory_put(a: State<App>, kind: String, key: String, value: String) -> R<i64> {
-    self::kind(&kind)?;
     let id = a.rt.store.put(&kind, &key, &value).map_err(e)?;
     a.rt.refresh_brain();
     Ok(id)
@@ -68,7 +62,7 @@ pub fn memory_delete(a: State<App>, id: i64) -> R<()> { a.rt.store.delete(id).ma
 pub fn memory_wipe(a: State<App>) -> R<()> {
     let settings = a.rt.settings();
     a.rt.store.wipe_all().map_err(e)?;
-    if let Err(err) = std::fs::remove_file(a.rt.data().join(crate::runtime::WRONG)) && err.kind() != std::io::ErrorKind::NotFound { return Err(err.to_string()); }
+    if let Err(err) = std::fs::remove_file(a.data.join(crate::runtime::WRONG)) && err.kind() != std::io::ErrorKind::NotFound { return Err(err.to_string()); }
     // Losing the private and blocked app lists here would quietly weaken privacy.
     a.rt.store.save_settings(&settings).map_err(e)?;
     a.rt.refresh_brain();
@@ -77,7 +71,7 @@ pub fn memory_wipe(a: State<App>) -> R<()> {
 #[tauri::command(async)] pub fn run_workflow(a: State<App>, name: String) -> R<()> { a.rt.run_workflow(&name).map_err(e) }
 #[tauri::command(async)] pub fn save_workflow(a: State<App>, name: String) -> R<()> { a.rt.save_workflow(&name).map_err(e) }
 #[tauri::command(async)]
-pub fn actions_log(a: State<App>, limit: u32) -> R<Value> { serde_json::to_value(a.rt.store.actions(limit).map_err(e)?).map_err(e) }
+pub fn actions_log(a: State<App>, limit: u32) -> R<Vec<skyfall_brain::Entry>> { a.rt.store.actions(limit).map_err(e) }
 #[tauri::command(async)] pub fn clear_log(a: State<App>) -> R<()> { a.rt.store.clear_actions().map_err(e) }
 
 #[tauri::command(async)]
@@ -87,7 +81,7 @@ pub fn diagnostics(a: State<App>) -> Value {
     let codex = crate::codex::cli_version();
     json!({
         "metrics": a.rt.metrics.summary(), "cpu_percent": cpu, "memory_mb": mem,
-        "voice": *a.voice_status.lock().unwrap_or_else(|p| p.into_inner()),
+        "voice": *lock(&a.voice_status),
         "claude": {"found": claude.is_ok(), "version": claude.as_ref().ok(), "error": claude.as_ref().err().map(e)},
         "codex": codex,
         "monitors": a.rt.desktop.monitors(),
@@ -127,7 +121,7 @@ pub fn setup_status(a: State<App>) -> Value {
     let parts = crate::models::parts();
     let bytes = |optional: bool| parts.iter().filter(|p| p.optional == optional && !dir.join(&p.to).exists()).map(|p| p.bytes).sum::<u64>();
     json!({"required_bytes": bytes(false), "optional_bytes": bytes(true), "download": crate::models::progress(),
-           "voice": *a.voice_status.lock().unwrap_or_else(|p| p.into_inner())})
+           "voice": *lock(&a.voice_status)})
 }
 #[tauri::command(async)]
 pub fn download_models(app: AppHandle, a: State<App>, optional: bool) {

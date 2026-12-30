@@ -1,7 +1,7 @@
 //! Keeps passwords, payments and messages out of video: knows the windows on the screen and what they show, for `skyfall_core::guard`.
 //! `look` and `check` go around taking a picture and only compare windows. A thread of its own reads pages, and only while somebody checks.
 use crate::{shot, uia::{Book, Signal, Uia}, win};
-use skyfall_core::{Rect, ShotTarget, guard::{Calm, Kind, Sight, View, decide, kind, secret_field, to_read}, policy::is_browser};
+use skyfall_core::{Rect, ShotTarget, guard::{Calm, Kind, Sight, View, decide, kind, secret_field, to_read}, policy::is_browser, lock};
 use std::{
     collections::HashMap,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
@@ -47,7 +47,7 @@ impl State {
 }
 
 struct Shared { state: Mutex<State>, news: Condvar, target: ShotTarget, private: Vec<String>, request: Option<String> }
-impl Shared { fn lock(&self) -> MutexGuard<'_, State> { self.state.lock().unwrap_or_else(PoisonError::into_inner) } }
+impl Shared { fn lock(&self) -> MutexGuard<'_, State> { lock(&self.state) } }
 
 /// One for each video; it stops reading when dropped.
 pub struct Guard(Arc<Shared>);

@@ -1,7 +1,7 @@
 //! A live picture of the desktop: the windows, and the elements of the one in front.
 //! A thread re-reads the front window when it reports a change. It runs only while somebody keeps asking.
 use crate::{uia::{Book, Row, Signal, Uia}, web::web, win};
-use skyfall_core::{Changes, UiElement, WindowInfo};
+use skyfall_core::{Changes, UiElement, WindowInfo, lock};
 use std::{
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
@@ -19,9 +19,9 @@ const RECHECK: Duration = Duration::from_secs(5);
 const SILENT: Duration = ms(1000);
 /// How old it may be while the window goes on changing.
 const MOVING: Duration = ms(200);
-/// How long a caller waits for a reading before it does without.
 /// Browsers describe the old place this long after scrolling, measured at up to 650 ms, and never say that it changed.
 const LAG: Duration = ms(800);
+/// How long a caller waits for a reading before it does without.
 const PATIENCE: Duration = ms(2500);
 const MAX_GONE: usize = 1000;
 
@@ -102,14 +102,14 @@ impl Shared {
         self.uia.book.number(hwnd, &mut rows);
         Ok((rows, true))
     }
-    fn lock(&self) -> MutexGuard<'_, State> { self.state.lock().unwrap_or_else(PoisonError::into_inner) }
+    fn lock(&self) -> MutexGuard<'_, State> { lock(&self.state) }
     fn wait<'a>(&self, s: MutexGuard<'a, State>, limit: Duration) -> MutexGuard<'a, State> { self.news.wait_timeout(s, limit).unwrap_or_else(PoisonError::into_inner).0 }
 }
 
 fn is_private(app: &str, private: &[String]) -> bool { app.is_empty() || skyfall_core::listed(app, private) }
 
 /// The window the user means by "this one": the topmost if Skyfall's own bar or the taskbar has the keyboard.
-fn front_of(all: &[WindowInfo]) -> Option<&WindowInfo> {
+pub(crate) fn front_of(all: &[WindowInfo]) -> Option<&WindowInfo> {
     all.iter().find(|w| w.foreground).or_else(|| all.iter().find(|w| !w.minimized))
 }
 

@@ -17,15 +17,9 @@ pub struct MemorySnapshot {
     pub websites: Vec<(String, String)>,
     /// Words the recogniser should be corrected towards, e.g. "Flipi".
     pub vocabulary: Vec<String>,
-    pub preferences: Vec<(String, String)>,
     /// Misheard phrase -> meant phrase.
     pub corrections: Vec<(String, String)>,
     pub workflows: Vec<(String, Vec<Action>)>,
-}
-
-impl MemorySnapshot {
-    /// Words the recogniser should be biased towards.
-    pub fn vocabulary_words(&self) -> Vec<String> { self.vocabulary.clone() }
 }
 
 pub fn is_web_url(url: &str) -> bool {

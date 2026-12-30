@@ -1,5 +1,8 @@
 import type { Approval, Clarify, LogEntry, Mark, Message, Point, Rect, Room, Settings, Snapshot, Step, TaskState, UiEvent } from './ipc'
 
+/** The states in which no task is under way. */
+export const RESTING: TaskState[] = ['idle', 'listening', 'completed', 'failed', 'cancelled']
+
 export type State = {
   state: TaskState
   task: string | null

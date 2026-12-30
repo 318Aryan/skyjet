@@ -121,14 +121,12 @@ impl Turn {
     /// The turn is over; `Err` says why its sound was not a command. `Ok(true)` means it interrupts only now.
     pub fn end(&mut self, text: &str, scene: &Scene) -> Result<bool, &'static str> {
         let late = self.words_heard(text, scene, true);
-        let interrupted = self.interrupted();
         self.active = None;
         let real = real_words(text);
         if real.is_empty() { return Err(if text.trim().is_empty() { "no words" } else { "filler" }) }
         if !scene.owner { return Err("other speaker") }
         if scene.playback && !says_stop(&real) { return Err("playback") }
-        if interrupted { return Ok(late) }
-        Ok(false)
+        Ok(late)
     }
 
     fn words_heard(&mut self, text: &str, scene: &Scene, last: bool) -> bool {

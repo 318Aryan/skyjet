@@ -46,12 +46,10 @@ export type Settings = {
   countdown: boolean
   /** A text box in the bar. */
   typing: boolean
-  /** Shows the words as they are heard. */
   /** What the user always wants of the AI. */
   instructions: string
   /** `fast` or `careful` */
   pace: string
-  /** `start` or `direct` */
   /** Speech is understood by Google Gemini, with the user's own key. */
   cloud_listening: boolean
   /** Dollars a day, 0 for no limit. */
@@ -64,7 +62,7 @@ export type Settings = {
 }
 
 export type Message = { id: number; role: 'user' | 'assistant' | 'notice'; text: string }
-export type Step = { id: number; label: string; status: StepStatus; detail: string | null; ms: number | null; tier: number }
+export type Step = { id: number; label: string; status: StepStatus; detail: string | null; ms: number | null }
 /** `at`: the button that sends, where Tab is offered. */
 export type Approval = { id: number; reason: string; detail: string; at: Rect | null; /** Goes ahead by itself after this many seconds without a no. */ seconds: number | null }
 export type Clarify = { question: string; options: string[] }
@@ -156,7 +154,6 @@ export type Commands = {
   hide_bar(): void
   /** The monitor below this overlay as a bitmap file. Rejects when there must be no picture. */
   view(): ArrayBuffer
-  quit(): void
   new_conversation(): void
   /** Rejects with the reason the keys cannot be used. */
   check_shortcut(a: { which: Which; keys: string }): void
@@ -227,13 +224,14 @@ export type Trip = { trip: number; out: boolean; at: [number, number] | null }
 type Native = { hover: boolean; room: Room; trip: Trip }
 
 /** What the windows themselves have to say. In a plain browser `dispatchEvent(new CustomEvent('trip', { detail }))` says it. */
-export async function onNative<K extends keyof Native>(name: K, fn: (x: Native[K]) => void): Promise<() => void> {
+export function onNative<K extends keyof Native>(name: K, fn: (x: Native[K]) => void): () => void {
   if (import.meta.env.DEV && mock) {
     const f = (e: Event) => fn((e as CustomEvent).detail)
     addEventListener(name, f)
     return () => removeEventListener(name, f)
   }
-  return listen<Native[K]>(name, (e) => fn(e.payload))
+  const off = listen<Native[K]>(name, (e) => fn(e.payload))
+  return () => { off.then((f) => f()) }
 }
 
 /** Physical virtual-desktop position of this window, re-reported when it moves. */

@@ -1,10 +1,11 @@
 //! Live pictures of a monitor or a window with Windows.Graphics.Capture. They stay on the graphics chip until somebody reads one.
 //! What is private is black in a frame before anyone can get hold of it; the picture with it never leaves the worker.
-use crate::{record::overlap, shot::{self, Canvas}, win};
+use skyfall_core::{guard::overlap, lock};
+use crate::{shot::{self, Canvas}, win};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use skyfall_core::{Rect, Screenshot, ShotTarget};
 use std::{
-    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc::{Receiver, SyncSender, sync_channel}},
+    sync::{Arc, Condvar, Mutex, PoisonError, mpsc::{Receiver, SyncSender, sync_channel}},
     time::{Duration, Instant},
 };
 use windows::{
@@ -33,7 +34,6 @@ const STALE: Duration = Duration::from_millis(250);
 const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(PoisonError::into_inner) }
 
 /// Says before each frame whether it may be shown, and which apps (lower-case names) must be black in it.
 pub type Check = Box<dyn FnMut() -> Option<Vec<String>> + Send>;

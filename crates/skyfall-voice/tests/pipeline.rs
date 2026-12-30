@@ -58,7 +58,7 @@ fn listens_interrupts_and_ignores_playback() {
     assert_eq!(e.len(), 2, "{e:?}");
 
     assert!(v.enroll_speaker(5.0).is_err(), "the microphone is off");
-    assert!(!v.input_devices().unwrap().iter().any(|d| d.id.is_empty()));
+    assert!(!skyfall_voice::input_devices().unwrap().iter().any(|d| d.id.is_empty()));
 }
 
 /// Push-to-talk as the app does it: `end_utterance` when the key goes up, the microphone off 200 ms later.
@@ -168,7 +168,7 @@ fn missing_models_are_an_error_at_start() {
 fn live_devices() {
     let Some((v, rx)) = engine() else { return };
     let count = |ms: u64| { std::thread::sleep(Duration::from_millis(ms)); rx.try_iter().inspect(|e| if !matches!(e, E::Level { .. }) { println!("{e:?}") }).filter(|e| matches!(e, E::Level { .. })).count() };
-    println!("{:?}", v.input_devices().unwrap().iter().map(|d| &d.name).collect::<Vec<_>>());
+    println!("{:?}", skyfall_voice::input_devices().unwrap().iter().map(|d| &d.name).collect::<Vec<_>>());
     v.set_listening(true);
     assert!(count(2000) > 30, "no sound arrived");
     v.set_listening(false);

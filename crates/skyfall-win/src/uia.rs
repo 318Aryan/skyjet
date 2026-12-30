@@ -1,10 +1,10 @@
 //! UI Automation on a worker thread that is abandoned and replaced when an app hangs it.
 use crate::{web, win};
 use anyhow::{Result, anyhow, bail, ensure};
-use skyfall_core::{Permit, Rect, UiElement, guard::secret_field};
+use skyfall_core::{Permit, Rect, UiElement, guard::secret_field, lock};
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex, MutexGuard, PoisonError, atomic::{AtomicBool, Ordering::SeqCst}, mpsc::{RecvTimeoutError, Sender, channel}},
+    sync::{Arc, Mutex, MutexGuard, atomic::{AtomicBool, Ordering::SeqCst}, mpsc::{RecvTimeoutError, Sender, channel}},
     time::{Duration, Instant},
 };
 use windows::Win32::{
@@ -18,7 +18,7 @@ use windows::Win32::{
 };
 use windows::core::{BSTR, ComObject, Interface, Ref, implement};
 
-const MAX_ELEMENTS: usize = 400;
+pub(crate) const MAX_ELEMENTS: usize = 400;
 /// Stops very large pages; what was found so far is still returned.
 const INSPECT_BUDGET: Duration = Duration::from_millis(1500);
 const PAGE_BUDGET: Duration = Duration::from_millis(2200);
@@ -44,7 +44,7 @@ struct Ids { next: u32, by_runtime_id: HashMap<Vec<i32>, u32>, told: HashMap<u32
 pub struct Book(Arc<Mutex<HashMap<i64, Ids>>>);
 
 impl Book {
-    fn open(&self) -> MutexGuard<'_, HashMap<i64, Ids>> { self.0.lock().unwrap_or_else(PoisonError::into_inner) }
+    fn open(&self) -> MutexGuard<'_, HashMap<i64, Ids>> { lock(&self.0) }
 
     pub fn number(&self, hwnd: i64, rows: &mut [Row]) {
         let mut book = self.open();
@@ -181,12 +181,12 @@ impl Uia {
     fn call<T: Send + 'static>(&self, limit: Duration, f: impl FnOnce(&mut State) -> Result<T> + Send + 'static) -> Result<T> {
         let (tx, rx) = channel();
         let generation = {
-            let w = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
+            let w = lock(&self.worker);
             let _ = w.jobs.send(Box::new(move |s| { let _ = tx.send(f(s)); }));
             w.generation
         };
         rx.recv_timeout(limit).unwrap_or_else(|e| {
-            let mut w = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut w = lock(&self.worker);
             if w.generation == generation { *w = spawn(generation + 1, self.book.clone()); }
             bail!(match e {
                 RecvTimeoutError::Timeout => "the app did not answer UI Automation in time",
@@ -225,7 +225,7 @@ impl Uia {
             for i in 0..fields.Length()? {
                 let e = fields.GetElement(i)?;
                 if !secret_field(&describe(&e, 0, 0)) { continue; }
-                let typed = e.GetCachedPropertyValue(UIA_ValueValuePropertyId).ok().and_then(|v| BSTR::try_from(&v).ok()).map(|b| b.to_string()).unwrap_or_default();
+                let typed = cached_text(&e, UIA_ValueValuePropertyId).unwrap_or_default();
                 if !typed.trim().is_empty() { text = text.replace(typed.trim(), "(hidden)"); }
             }
             Ok(text)
@@ -237,8 +237,7 @@ impl Uia {
             let is = |t: UIA_CONTROLTYPE_ID| s.auto.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(t.0));
             let page = s.auto.ElementFromHandle(win::hwnd(hwnd))?.FindFirst(TreeScope_Descendants, &is(UIA_DocumentControlTypeId)?)?;
             let found = page.FindAllBuildCache(TreeScope_Descendants, &is(UIA_HyperlinkControlTypeId)?, &s.cache)?;
-            let value = |e: &IUIAutomationElement| e.GetCachedPropertyValue(UIA_ValueValuePropertyId).ok().and_then(|v| BSTR::try_from(&v).ok()).map(|b| b.to_string()).unwrap_or_default();
-            (0..found.Length()?).map(|i| { let e = found.GetElement(i)?; Ok((e.CachedName().unwrap_or_default().to_string(), value(&e))) }).collect()
+            (0..found.Length()?).map(|i| { let e = found.GetElement(i)?; Ok((e.CachedName().unwrap_or_default().to_string(), cached_text(&e, UIA_ValueValuePropertyId).unwrap_or_default())) }).collect()
         })
     }
     /// Only the fields in which something can be entered.
@@ -284,7 +283,7 @@ impl Uia {
 
     pub fn selected_text(&self) -> Result<Option<String>> {
         self.call(Duration::from_secs(2), |s| unsafe {
-            let Some((_, pattern)) = s.focused_text_pattern() else { return Ok(None) };
+            let Some(pattern) = s.focused_text_pattern() else { return Ok(None) };
             let ranges = pattern.GetSelection()?;
             let mut out = vec![];
             for i in 0..ranges.Length()? { out.push(ranges.GetElement(i)?.GetText(MAX_TEXT)?.to_string()); }
@@ -296,7 +295,7 @@ impl Uia {
     pub fn focused_text(&self) -> Option<String> {
         // Patient, because an app that is still starting answers late, and giving up means typing blind.
         self.call(Duration::from_secs(3), |s| unsafe {
-            if let Some((_, p)) = s.focused_text_pattern() { return Ok(Some(p.DocumentRange()?.GetText(MAX_TEXT)?.to_string())); }
+            if let Some(p) = s.focused_text_pattern() { return Ok(Some(p.DocumentRange()?.GetText(MAX_TEXT)?.to_string())); }
             let e = s.auto.GetFocusedElement()?;
             if e.CurrentIsPassword()?.as_bool() { return Ok(None); }
             Ok(e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|v| v.CurrentValue()).ok().map(|v| v.to_string()))
@@ -383,8 +382,12 @@ impl Uia {
         }).unwrap_or(false)
     }
 
-    pub fn invoke(&self, hwnd: i64, id: u32, permit: &Permit) -> Result<Acted> { self.act(permit, move |s, live| s.invoke(hwnd, id, live)) }
+    pub fn invoke(&self, hwnd: i64, id: u32, permit: &Permit) -> Result<Acted> { self.act(permit, move |s, live| { let (e, name) = s.recheck(hwnd, id)?; s.press(&e, name, hwnd, live) }) }
     pub fn set_text(&self, hwnd: i64, id: u32, text: String, permit: &Permit) -> Result<Acted> { self.act(permit, move |s, live| s.set_text(hwnd, id, &text, live)) }
+}
+
+fn cached_text(e: &IUIAutomationElement, p: UIA_PROPERTY_ID) -> Option<String> {
+    unsafe { e.GetCachedPropertyValue(p) }.ok().and_then(|v| BSTR::try_from(&v).ok()).map(|b| b.to_string()).filter(|s| !s.is_empty())
 }
 
 fn runtime_id(e: &IUIAutomationElement) -> Result<Vec<i32>> {
@@ -427,7 +430,7 @@ fn describe(e: &IUIAutomationElement, id: u32, depth: u8) -> UiElement {
         let role = e.CachedControlType().map_or("custom", role);
         // A field that will not say counts as a password.
         let is_password = e.CachedIsPassword().map_or(true, |b| b.as_bool());
-        let text = |p| e.GetCachedPropertyValue(p).ok().and_then(|v| BSTR::try_from(&v).ok()).map(|b| b.to_string()).filter(|s| !s.is_empty());
+        let text = |p| cached_text(e, p);
         let value = match role {
             _ if is_password => None,
             "checkbox" => e.GetCachedPropertyValue(UIA_ToggleToggleStatePropertyId).ok().and_then(|v| i32::try_from(&v).ok())
@@ -468,7 +471,7 @@ fn useful(e: &UiElement, parent: &str) -> bool {
 fn create() -> windows::core::Result<IUIAutomation> {
     static SET_UP: Mutex<bool> = Mutex::new(false);
     let new = || unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) };
-    let mut set_up = SET_UP.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut set_up = lock(&SET_UP);
     if !*set_up {
         let first = new()?;
         unsafe { first.CreateCacheRequest() }?;
@@ -643,12 +646,12 @@ impl State {
     }
 
     /// In browsers the text pattern sits on the document above the focused node.
-    fn focused_text_pattern(&self) -> Option<(IUIAutomationElement, IUIAutomationTextPattern)> {
+    fn focused_text_pattern(&self) -> Option<IUIAutomationTextPattern> {
         unsafe {
             let mut e = self.auto.GetFocusedElement().ok()?;
             if e.CurrentIsPassword().ok()?.as_bool() { return None; }
             for _ in 0..8 {
-                if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) { return Some((e, p)); }
+                if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) { return Some(p); }
                 e = self.walker.GetParentElement(&e).ok()?;
             }
             None
@@ -676,11 +679,6 @@ impl State {
             };
             Ok(Acted::ByHand { at, name })
         }
-    }
-
-    fn invoke(&mut self, hwnd: i64, id: u32, live: &Live) -> Result<Acted> {
-        let (e, name) = self.recheck(hwnd, id)?;
-        self.press(&e, name, hwnd, live)
     }
 
     fn press(&self, e: &IUIAutomationElement, name: String, hwnd: i64, live: &Live) -> Result<Acted> {

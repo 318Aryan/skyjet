@@ -11,7 +11,7 @@ pub enum UiEvent {
     /// `role` is `user`, `assistant` or `notice`. `delta` appends to the message with the same id.
     Message { id: u64, role: &'static str, text: String, delta: bool },
     /// Same `id` again means the step changed status.
-    Step { id: u64, label: String, status: StepStatus, detail: Option<String>, ms: Option<f64>, tier: u8 },
+    Step { id: u64, label: String, status: StepStatus, detail: Option<String>, ms: Option<f64> },
     /// `at`: the button that sends, where Tab is offered.
     Approval { id: u64, reason: String, detail: String, at: Option<Rect>, /** Goes ahead by itself after this many seconds without a no. */ seconds: Option<u32> },
     ApprovalClosed { id: u64 },

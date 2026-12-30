@@ -3,17 +3,17 @@
 //! The browser starts this same program once more (`host`), which passes messages between the extension and a pipe of the running
 //! Skyfall. Only this Windows account may open the pipe, and both ends make sure that the other one is this very program; the
 //! browser lets nothing but the extension talk to the host. No port is open, so no web page can reach it.
-use crate::{uia::{Row, Seen, Thing}, win};
+use crate::{uia::{MAX_ELEMENTS, Row, Seen, Thing}, win};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use skyfall_core::{Permit, Rect, UiElement};
+use skyfall_core::{Permit, Rect, UiElement, lock};
 use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
     os::windows::io::AsRawHandle,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, atomic::{AtomicU64, Ordering::SeqCst}, mpsc::{Sender, channel}},
+    sync::{Arc, Mutex, OnceLock, atomic::{AtomicU64, Ordering::SeqCst}, mpsc::{Sender, channel}},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions}, sync::mpsc::{UnboundedSender, unbounded_channel}};
@@ -33,7 +33,6 @@ const FILES: [(&str, &str); 3] = [("manifest.json", include_str!("../../../exten
 /// Browsers of Chromium, whose extensions these are.
 const BROWSERS: &[&str] = &["chrome", "msedge", "brave", "vivaldi", "opera", "chromium"];
 const MAX_MESSAGE: usize = 8 << 20;
-const MAX_ELEMENTS: usize = 400;
 /// A page that has not answered by then is read the other way, and not asked again for `SULK`.
 const PATIENCE: Duration = Duration::from_millis(300);
 const SULK: Duration = Duration::from_secs(2);
@@ -66,7 +65,6 @@ impl Pages {
 
 struct Conn { browser: u32, app: String, out: UnboundedSender<Value>, next: AtomicU64, waiting: Mutex<HashMap<u64, Sender<Value>>>, pages: Mutex<Pages>, sulking: Mutex<Option<Instant>> }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(PoisonError::into_inner) }
 
 impl Conn {
     fn ask(&self, mut q: Value, limit: Duration) -> Result<Value> {

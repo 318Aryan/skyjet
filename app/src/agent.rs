@@ -128,7 +128,7 @@ pub trait Agent: Send + Sync {
     fn send(&self, text: &str) -> Result<()>;
     fn interrupt(&self) -> Result<()>;
     /// Asks the provider now. `None` when it only reports usage along with an answer.
-    fn usage(&self) -> Option<Usage>;
+    fn usage(&self) -> Option<Usage> { None }
     fn alive(&self) -> bool;
     fn kill(&self);
 }
@@ -144,8 +144,6 @@ pub struct Launch<'a> {
     pub token: &'a str,
     /// Without them it can only answer.
     pub tools: bool,
-    /// Tools of the services the user connected.
-    pub more: Vec<serde_json::Value>,
     /// Skyfall's data folder.
     pub data: &'a std::path::Path,
 }

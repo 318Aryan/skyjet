@@ -1,4 +1,4 @@
-use crate::{asr::{self, Hypothesis, Offline, Stream, Streaming, Word, read}, audio::{self, InputDevice}, cloud::{self, Cloud, CloudStatus, News, Order}, echo::{self, rms}, speaker::{self, Speaker}, snap::Snaps, turn::{canonical, is_noise, only_stop, real_words, words, Edge, Scene, Turn, VAD_HANGOVER_MS}};
+use crate::{asr::{self, Hypothesis, Offline, Stream, Streaming, Word, read}, audio, cloud::{self, Cloud, CloudStatus, News, Order}, echo::{self, rms}, speaker::{self, Speaker}, snap::Snaps, turn::{canonical, is_noise, only_stop, real_words, words, Edge, Scene, Turn, VAD_HANGOVER_MS}};
 use anyhow::{Context, Result, bail};
 use sherpa_onnx::{SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 use skyfall_core::{VoiceConfig, VoiceEvent};
@@ -188,7 +188,6 @@ impl VoiceEngine {
     /// Forbids sending for now, also for an utterance that is already on its way.
     pub fn allow_cloud(&self, allowed: bool) { self.cloud.allow(allowed) }
     pub fn cloud_status(&self) -> CloudStatus { self.cloud.status() }
-    pub fn input_devices(&self) -> Result<Vec<InputDevice>> { audio::input_devices() }
 
     /// Learns the user's voice from `seconds` of speech and stores only its embedding. Blocks until enough was heard.
     pub fn enroll_speaker(&self, seconds: f32) -> Result<()> {
@@ -453,7 +452,7 @@ impl Pipeline {
                 (self.emit)(VoiceEvent::SpeechStart { utterance: u });
                 self.heard = self.recent.iter().copied().collect();
                 self.playback = echo::follows(&self.mic, &self.speakers) > PLAYBACK;
-                (self.clouded, self.ours) = (0, !self.checks_voice());
+                (self.clouded, self.ours) = (0, self.shared.profile.read().unwrap().is_none());
                 (self.asked, self.owed, self.words, self.wanted, self.hold) = (false, false, None, false, self.ignored >= CLOUD_TALK);
                 self.mic.drain(..self.mic.len().saturating_sub(PRE_ROLL / FRAME));
                 (self.fixed, self.reading) = (Fixed::default(), vec![]);
@@ -642,7 +641,6 @@ impl Pipeline {
         self.speaker.get()?.embed(pcm)
     }
 
-    fn checks_voice(&self) -> bool { self.shared.profile.read().unwrap().is_some() }
     fn is_owner(&self) -> bool {
         let Some(p) = self.shared.profile.read().unwrap().clone() else { return true };
         if self.shared.config.read().unwrap().verify_speaker { return self.embed(&self.heard).is_some_and(|e| speaker::similarity(&p, &e) >= SAME_SPEAKER) }

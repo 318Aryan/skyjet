@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { call, type Connecting, type Page, type Provider, type ProviderStatus } from './ipc'
 import { resets } from './logic'
 import { Field, Fold, More, Switch, type Props } from './settings'
-import { Choice, Confirm, Dialog, Icon, ModelPicker, type Run } from './shared'
+import { Choice, Confirm, Dialog, Icon, ModelPicker, Problem, type Run } from './shared'
 import './providers.css'
 
 type Group = { name: string; maker: string; program: string; plan: Provider; key: Provider; hint: string; signOut: string; keyHint: string; terms: string; pages: { keys: Page; install: Page; terms: Page } }
@@ -90,7 +90,7 @@ export function Providers({ settings, save, run, simple }: Props & { simple?: bo
 export const NAMES: Record<Provider, string> = { claude_code: 'Claude plan', api: 'Claude API key', chatgpt: 'ChatGPT plan', openai_api: 'OpenAI API key' }
 const isPlan = (p: Provider) => p === 'claude_code' || p === 'chatgpt'
 
-/** Loads again when a sign-in ends or `nudge` changes. */
+/** Loads again when a sign-in ends or the provider changes. */
 export function useStatus(run: Run, provider: Provider, now: Connecting | null) {
   const [st, setSt] = useState<ProviderStatus | null>(null)
   const [checking, setChecking] = useState(true)
@@ -111,7 +111,6 @@ type PartProps = Props & { g: Group; status: Status; now: Connecting | null; con
 
 const planName = (st: ProviderStatus | null) => st?.plan && `${st.plan[0]!.toUpperCase()}${st.plan.slice(1)} plan`
 const waitText = (g: Group, stage: Connecting['stage']) => (stage === 'install' ? `Installing ${g.program}. Follow the window that opened.` : `Finish signing in ${g.plan === 'chatgpt' ? 'in your browser' : 'in the window that opened'}.`)
-const Problem = ({ children }: { children: React.ReactNode }) => <p className="why" role="alert"><Icon name="warning" /><span>{children}</span></p>
 
 /** How the one in use stands, in a few words. */
 function brief({ g, status: [st, checking], now }: PartProps, provider: Provider): { text: string; bad?: boolean } {

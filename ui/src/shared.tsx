@@ -47,17 +47,17 @@ export function useSkyfall(onEvent?: (e: UiEvent) => void) {
     dispatch({ type: 'settings', settings: next })
     if (!(await run(call('save_settings', { settings: next })))) dispatch({ type: 'settings', settings: old })
   }
-  const reload = () => run(call('snapshot').then((snapshot) => dispatch({ type: 'snapshot', snapshot })))
-  return { s, save, run, reload, error, setError }
+  return { s, save, run, error, setError }
 }
 
 export type Run = ReturnType<typeof useSkyfall>['run']
 
 /** Glyphs from Segoe Fluent Icons, which ships with Windows 11. */
 const GLYPHS = {
-  mic: '\ue720', pause: '\ue769', play: '\ue768', stop: '\ue71a', down: '\ue70d', check: '\ue73e', history: '\ue81c', fresh: '\ue710', info: '\ue946', keyboard: '\ue765', lock: '\ue72e', memory: '\ue8f1', pulse: '\ue9d9', warning: '\ue7ba', settings: '\ue713', close: '\ue711', hide: '\ue921', power: '\ue7e8', remove: '\ue74d', ai: '\ue99a', home: '\ue80f', usage: '\ue9d2', next: '\ue76c', link: '\ue71b',
+  mic: '\ue720', pause: '\ue769', play: '\ue768', down: '\ue70d', check: '\ue73e', history: '\ue81c', info: '\ue946', keyboard: '\ue765', lock: '\ue72e', memory: '\ue8f1', pulse: '\ue9d9', warning: '\ue7ba', settings: '\ue713', close: '\ue711', remove: '\ue74d', ai: '\ue99a', home: '\ue80f', usage: '\ue9d2', next: '\ue76c', link: '\ue71b',
 }
 export const Icon = ({ name }: { name: keyof typeof GLYPHS }) => <span className="icon" aria-hidden="true">{GLYPHS[name]}</span>
+export const Problem = ({ children }: { children: React.ReactNode }) => <p className="why" role="alert"><Icon name="warning" /><span>{children}</span></p>
 
 export const STATUS: Record<StepStatus, string> = {
   running: 'Running', done: 'Done', unverified: 'Not confirmed', failed: 'Failed', denied: 'Denied', cancelled: 'Stopped',

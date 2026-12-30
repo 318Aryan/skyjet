@@ -92,7 +92,7 @@ fn after<'a>(toks: &'a [Tok], list: &[&str]) -> Option<&'a [Tok]> { list.iter().
 /// Takes a phrase of either list off the ends of a search. The flag tells whether there was one.
 fn without<'a>(q: &'a [Tok], first: &[&str], last: &[&str]) -> (&'a [Tok], bool) {
     // "how to open links in a new tab"
-    if q.first().is_some_and(|w| has(&["how", "what", "why", "when", "where", "who", "which"], &w.norm)) { return (q, false); }
+    if q.first().is_some_and(|w| has(t::ASKING, &w.norm)) { return (q, false); }
     let start = after(q, first).unwrap_or(q);
     // "wish you were here"
     let part_of_text = |at: usize| start[at].norm == "here" && at > 0 && has(&["were", "was", "is", "are", "am", "im", "be", "been", "got", "get", "come", "comes", "of", "near", "around", "from", "to"], &start[at - 1].norm);
@@ -103,6 +103,11 @@ fn without<'a>(q: &'a [Tok], first: &[&str], last: &[&str]) -> (&'a [Tok], bool)
 /// Also where nothing is known about the window.
 fn browser_in_front(ctx: &DesktopContext) -> bool {
     ctx.foreground().is_some_and(|w| w.app.is_empty() && w.title.is_empty() || norm(&w.app).split(' ').any(|w| has(plan::BROWSERS, w)))
+}
+
+/// A site with a search of its own, by one of its names.
+fn searchable(name: &str) -> Option<(&'static str, &'static str)> {
+    t::SITES.iter().filter(|s| !s.2.is_empty()).find(|s| s.0.split('|').any(|n| norm(n) == name)).map(|s| (s.0.split('|').next().unwrap_or(s.0), s.2))
 }
 
 /// The searchable site that the browser in front shows, judged by the name at the end of its title: "cats - YouTube - Google Chrome".
@@ -119,7 +124,7 @@ fn site_in_front(ctx: &DesktopContext) -> Option<(&'static str, &'static str)> {
     // "YouTube and 3 more pages", "(3) YouTube"
     let last = last.split_once(" and ").filter(|(_, r)| r.contains("more page")).map_or(last.as_str(), |(site, _)| site).trim_start_matches(|c: char| c.is_ascii_digit() || c == ' ');
     if last == "google search" { return Some(("the web", t::WEB_SEARCH)); }
-    t::SITES.iter().filter(|s| !s.2.is_empty()).find(|s| s.0.split('|').any(|n| norm(n) == last)).map(|s| (s.0.split('|').next().unwrap_or(s.0), s.2))
+    searchable(last)
 }
 
 /// Phrase form used by the table: small words that never change the meaning are dropped.
@@ -249,7 +254,7 @@ fn drop_repeats(toks: &mut Vec<Tok>) {
             let next: String = toks[to..].iter().skip_while(|w| has(t::VERBS, &w.norm) || has(&["the", "a", "an", "my"], &w.norm)).map(|w| w.norm.as_str()).collect();
             said.is_empty() || said.len() > 2 && next.len() > said.len() && next.starts_with(&said)
         };
-        if has(t::VERBS, &toks[i].norm) && !has(&["search", "google", "find", "look"], &toks[i].norm) {
+        if has(t::VERBS, &toks[i].norm) && !has(t::LOOKING, &toks[i].norm) {
             if let Some(n) = (2..=4).find(|n| toks.get(i + n).is_some_and(|w| w.norm == toks[i].norm) && cut_short(i + 1, i + n)) { toks.drain(i..i + n); continue; }
             if has(&["open", "launch", "close", "start"], &toks[i].norm) && toks.len() == i + 3 && cut_short(i + 1, i + 2) && toks[i + 1].norm.len() > 2 { toks.remove(i + 1); continue; }
         }
@@ -395,7 +400,7 @@ fn hinglish(toks: &[Tok]) -> Vec<Tok> {
                 return out;
             }
             // "lofi youtube pe dhoondo"
-            if last == "dhoondo" && let [what @ .., site, place] = query && is_place(&place.norm) && !what.is_empty() && t::SITES.iter().any(|s| !s.2.is_empty() && s.0.split('|').any(|n| norm(n) == site.norm)) {
+            if last == "dhoondo" && let [what @ .., site, place] = query && is_place(&place.norm) && !what.is_empty() && searchable(&site.norm).is_some() {
                 let mut out = build(&["search", "for"], what);
                 out.extend([Tok::new("on"), site.clone()]);
                 return out;
@@ -891,11 +896,9 @@ impl Brain {
         }
         Some(found)
     }
-    fn open_named(&self, target: &[Tok], least: f32, cx: Cx) -> Option<Found> {
-        let mut target = target;
+    fn open_named(&self, mut target: &[Tok], least: f32, cx: Cx) -> Option<Found> {
         while let Some(at) = ["in the browser", "in my browser", "in browser", "on my computer", "again"].iter().find_map(|p| ends(target, p)) { target = &target[..at]; }
-        let alias = self.names.iter().find(|n| matches!(n.goal, Goal::Say(_)) && n.key.text == join(target));
-        if let Some(Goal::Say(v)) = alias.map(|n| &n.goal) {
+        if let Some(v) = self.alias(&join(target)) {
             if cx.depth > 0 { return None; }
             let v = tokenize(v);
             return self.open(&v, least, cx.deeper()).or_else(|| self.whole(v, cx.deeper()));
@@ -937,15 +940,11 @@ impl Brain {
         let score = |v: &Vec<(f32, &Name)>| v.first().map_or(0.0, |h| h.0);
         // An installed app beats a site with the same name.
         let hits = if score(&apps) > 0.0 && score(&apps) + 0.05 >= score(&sites) { &apps } else { &sites };
-        let Some(&(best, name)) = hits.first() else {
-            return match text.as_str() {
-                "mail" | "email" | "emails" | "mails" | "inbox" => ask("Which mail?", vec!["Open Gmail".into(), "Open Outlook".into()]),
-                _ => None,
-            };
-        };
-        if matches!(text.as_str(), "mail" | "email" | "emails" | "mails" | "inbox") && best < 0.98 {
+        let hit = hits.first().copied();
+        if matches!(text.as_str(), "mail" | "email" | "emails" | "mails" | "inbox") && hit.is_none_or(|h| h.0 < 0.98) {
             return ask("Which mail?", vec!["Open Gmail".into(), "Open Outlook".into()]);
         }
+        let (best, name) = hit?;
         let rivals: Vec<&&Name> = hits.iter().filter(|h| h.0 > best - MARGIN).map(|h| &h.1).collect();
         if best < 1.0 && rivals.len() > 1 {
             return ask("Which one?", rivals.iter().take(5).map(|n| format!("Open {}", n.display)).collect());
@@ -1048,7 +1047,7 @@ impl Brain {
                 let title = norm(&w.title);
                 ws.iter().all(|x| title.split([' ', '.']).any(|y| y == *x))
             };
-            let by_title = w.title.split([" - ", " | ", " \u{2014} "].as_slice()[0]).chain([w.title.as_str()])
+            let by_title = w.title.split(" - ").chain([w.title.as_str()])
                 .map(|s| key.similarity_to(s)).fold(if has_all { 0.88 } else { 0.0 }, f32::max);
             let best = app.max(by_title);
             (best >= ASK).then_some((best, app >= by_title, w))
@@ -1057,18 +1056,17 @@ impl Brain {
         out
     }
 
+    fn alias(&self, name: &str) -> Option<&str> { self.names.iter().find_map(|n| match &n.goal { Goal::Say(v) if n.key.text == name => Some(v.as_str()), _ => None }) }
     /// Resolves "my editor" style names before looking at windows.
     fn unalias(&self, target: &[Tok]) -> String {
         let text = join(target);
-        self.names.iter().find_map(|n| match &n.goal { Goal::Say(v) if n.key.text == text => Some(norm(v)), _ => None })
-            .unwrap_or_else(|| join(after(target, &["the", "my"]).unwrap_or(target)))
+        self.alias(&text).map(norm).unwrap_or_else(|| join(after(target, &["the", "my"]).unwrap_or(target)))
     }
 
     fn known_app(&self, target: &str) -> bool { self.lookup(&self.app_names, target).first().is_some_and(|h| h.0 >= ACT_CLOSE) }
 
     fn focus(&self, target: &[Tok], titles_too: bool, cx: Cx) -> Option<Found> {
-        let target = after(target, &["back to", "over to", "to", "on"]).unwrap_or(target);
-        let mut target = target;
+        let mut target = after(target, &["back to", "over to", "to", "on"]).unwrap_or(target);
         while let Some(at) = ["window", "app", "tab", "document", "file", "spreadsheet"].iter().find_map(|p| ends(target, p)) { if at == 0 { break; } target = &target[..at]; }
         let name = self.unalias(target);
         if name.is_empty() { return found(Resolution::Nothing, false); }
@@ -1115,11 +1113,11 @@ impl Brain {
             let at = rest.iter().rposition(|w| w.norm == "on").filter(|at| *at > 0)?;
             let place = join(&rest[at + 1..]);
             if rest[0].norm == "how" { return None; }
-            if rest[..at].iter().any(|w| has(t::POINTING, &w.norm)) || !t::SITES.iter().any(|s| !s.2.is_empty() && s.0.split('|').any(|n| norm(n) == place)) { return None; }
+            if rest[..at].iter().any(|w| has(t::POINTING, &w.norm)) || searchable(&place).is_none() { return None; }
             return self.search(&[&[Tok::new("find")], rest].concat(), cx);
         }
         // "youtube search lofi beats"
-        if let Some(at) = toks.iter().take(3).position(|w| w.norm == "search").filter(|at| *at > 0) && let name = join(&toks[..at]) && t::SITES.iter().any(|s| !s.2.is_empty() && s.0.split('|').any(|n| norm(n) == name)) {
+        if let Some(at) = toks.iter().take(3).position(|w| w.norm == "search").filter(|at| *at > 0) && let name = join(&toks[..at]) && searchable(&name).is_some() {
             let q = after(&toks[at + 1..], &["for"]).unwrap_or(&toks[at + 1..]);
             let turned: Vec<Tok> = std::iter::once(toks[at].clone()).chain(toks[..at].iter().cloned()).chain([Tok::new("for")]).chain(q.iter().cloned()).collect();
             return if q.is_empty() { found(Resolution::Nothing, false) } else { self.search(&turned, cx) };
@@ -1150,12 +1148,12 @@ impl Brain {
             t::SITES.iter().filter(|s| !s.2.is_empty()).find(|s| s.0.split('|').any(|n| key.similarity(&Key::new(n)) >= 0.85)).map(|s| (s.0.split('|').next().unwrap_or(s.0), s.2))
         };
         // "google how to sell on amazon"
-        let question = google && has(&["how", "what", "why", "when", "where", "who", "which"], &q[0].norm);
+        let question = google && has(t::ASKING, &q[0].norm);
         if !question && let Some(at) = q.iter().rposition(|w| matches!(w.norm.as_str(), "on" | "in" | "at")) && at > 0 && at + 1 < q.len() {
             let place = &q[at + 1..];
             let p = join(after(place, &["my", "the", "this"]).unwrap_or(place));
             if let Some(s) = site_of(place) { site = Some(s); query = &q[..at]; }
-            else if matches!(p.as_str(), "files" | "computer" | "pc" | "laptop" | "documents" | "folders" | "downloads") { return self.files(&q[..at], cx); }
+            else if p == "downloads" || has(t::ON_DISK, &p) { return self.files(&q[..at], cx); }
             else if p == "page" && !play_only { return find_on_page(&q[..at], cx).or_else(give_up); }
             else if matches!(p.as_str(), "page" | "document" | "file" | "code" | "email" | "inbox" | "tab" | "window" | "contacts" | "calendar" | "notes") || self.known_app(&p) { return give_up(); }
         }
@@ -1163,11 +1161,11 @@ impl Brain {
             let place = join(after(&q[..at], &["my", "the"]).unwrap_or(&q[..at]));
             if let Some(s) = site_of(&q[..at]) { site = Some(s); query = &q[at + 1..]; }
             else if matches!(place.as_str(), "this page" | "page") { return find_on_page(&q[at + 1..], cx).or_else(give_up); }
-            else if matches!(place.as_str(), "files" | "computer" | "documents" | "pc" | "laptop" | "folders") { return self.files(&q[at + 1..], cx); }
+            else if has(t::ON_DISK, &place) { return self.files(&q[at + 1..], cx); }
             else if matches!(place.as_str(), "email" | "emails" | "inbox" | "messages" | "calendar" | "document" | "sheet" | "spreadsheet" | "chat" | "folder" | "pdf" | "notes" | "contacts") || self.known_app(&place) { return give_up(); }
         }
         // Without a named place the search belongs to the site the user is on.
-        let named_web = verb.iter().any(|w| has(&["web", "internet", "online", "google"], &w.norm));
+        let named_web = verb.iter().any(|w| has(t::ON_THE_WEB, &w.norm));
         if !play && site.is_none() && q.iter().any(|w| matches!(w.norm.as_str(), "file" | "files")) && matches!(q[0].norm.as_str(), "my" | "file" | "the" | "a") {
             return self.files(q, cx);
         }
@@ -1193,7 +1191,7 @@ impl Brain {
     fn files(&self, q: &[Tok], cx: Cx) -> Option<Found> {
         let named = q.iter().any(|w| matches!(w.norm.as_str(), "file" | "files" | "document" | "pdf" | "spreadsheet" | "called" | "named"));
         let vague = q.iter().any(|w| matches!(w.norm.as_str(), "i" | "we" | "yesterday" | "today" | "last" | "latest" | "recent" | "newest" | "oldest" | "from" | "that" | "which" | "about" | "all" | "every" | "and" | "with" | "largest" | "biggest" | "this" | "in" | "on"));
-        let asked_for_files = cx.said.iter().any(|w| matches!(w.norm.as_str(), "files" | "computer" | "documents" | "pc" | "laptop" | "folders"));
+        let asked_for_files = cx.said.iter().any(|w| has(t::ON_DISK, &w.norm));
         // "a song called pause"
         let other = q.iter().any(|w| has(&["song", "songs", "video", "movie", "film", "album", "artist", "restaurant", "place", "game", "app", "website", "person", "book", "online"], &w.norm));
         if vague || other || !(named || asked_for_files) { return found(escalate(cx.said), false); }
@@ -1272,18 +1270,18 @@ impl Brain {
     /// Splits compounds. Half a request is never run: either every part is a simple command or Claude gets it all.
     fn whole(&self, toks: Vec<Tok>, cx: Cx) -> Option<Found> {
         if let Some(f) = steer(&toks, cx.recent) { return Some(f); }
-        if doubtful(strip_wrapping(&toks)) { return None; }
         let toks = strip_wrapping(&toks).to_vec();
+        if doubtful(&toks) { return None; }
         if toks.is_empty() { return found(Resolution::Nothing, false); }
         // An editor has a terminal and lines of its own, and a folder opens a terminal in its place.
         let front = cx.ctx.foreground().map_or("", |w| w.app.as_str());
-        let editor = has(&["code", "cursor", "windsurf", "devenv", "idea64", "pycharm64"], front);
+        let editor = has(t::EDITORS, front) || has(&["devenv", "idea64", "pycharm64"], front);
         let said: Vec<&str> = toks.iter().map(|w| w.norm.as_str()).filter(|w| !has(&["the", "a"], w)).collect();
         if editor && (matches!(said.as_slice(), [.., "terminal"] | [.., "terminal", "here"]) || matches!(said.as_slice(), ["go", "to", "line", ..])) || front == "explorer" && said.ends_with(&["terminal", "here"]) {
             return found(escalate(cx.said), false);
         }
         if let Some(f) = self.workflow(&toks) { return Some(f); }
-        if let Some(Goal::Say(v)) = self.names.iter().find(|n| matches!(n.goal, Goal::Say(_)) && n.key.text == join(&toks)).map(|n| &n.goal) && cx.depth == 0 {
+        if cx.depth == 0 && let Some(v) = self.alias(&join(&toks)) {
             let v = tokenize(v);
             return self.whole(v.clone(), cx.deeper()).filter(|f| !matches!(f.res, Resolution::Escalate { .. })).or_else(|| self.open(&v, ACT, cx.deeper()));
         }
@@ -1468,7 +1466,7 @@ impl Brain {
 
         // "search for cats, click the first one"
         let spoken: Vec<&str> = text.split_whitespace().collect();
-        if body.first().is_some_and(|w| has(&["search", "google", "look", "find"], &w.norm))
+        if body.first().is_some_and(|w| has(t::LOOKING, &w.norm))
             && spoken.windows(2).any(|p| p[0].ends_with([',', '.', ';']) && has(&["click", "open", "press", "sort", "filter", "compare", "summarize", "summarise", "read", "tell", "pick", "select", "play"], &norm(p[1]))) {
             return Found { res: escalate(&toks), closed: false };
         }

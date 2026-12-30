@@ -103,7 +103,6 @@ export function Look({ marks, zoom, acting, last, home, settle }: { marks: Mark[
           shot.getContext('bitmaprenderer')!.transferFromImageBitmap(picture)
         } else views = views.map(() => STILL)
       }
-      if (off) { pointer.style.translate = `${tips[0]!.x}px ${tips[0]!.y}px`; last.current = tips[0]!; return }
       play()
     })()
     return () => { off = true }

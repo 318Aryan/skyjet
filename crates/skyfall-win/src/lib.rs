@@ -21,11 +21,12 @@ pub mod watch;
 pub mod web;
 mod win;
 
+use skyfall_core::lock;
 use anyhow::{Result, anyhow, bail, ensure};
 use skyfall_core::*;
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, PoisonError, mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel}},
+    sync::{Arc, Mutex, mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel}},
     time::{Duration, Instant},
 };
 use windows::Win32::{
@@ -180,7 +181,7 @@ impl WinDesktop {
         let new = !win::list().iter().any(|w| w.app == "notepad");
         if startmenu::readable() && only() && !win::list().iter().any(mine) {
             let before = windows_now();
-            let entered = { let _one = self.input.lock().unwrap_or_else(PoisonError::into_inner); startmenu::enter(&startmenu::Keyboard { uia: &self.uia, person: &self.person }, &app.name, permit)? };
+            let entered = { let _one = lock(&self.input); startmenu::enter(&startmenu::Keyboard { uia: &self.uia, person: &self.person }, &app.name, permit)? };
             // Never a second time: an app that is slow to show a window would open twice.
             tracing::debug!(entered, "opening through Start");
             if entered { return Ok((self.watch(&before, start(|| Ok(())), limit, permit, mine)? && (!new || self.empty_note(permit)?), format!("Opened {} from Start", app.name))); }
@@ -203,7 +204,7 @@ impl WinDesktop {
             if now != title { (title, since) = (now, Instant::now()); }
         }
         if !old_note(&title) { return Ok(true); }
-        let _one = self.input.lock().unwrap_or_else(PoisonError::into_inner);
+        let _one = lock(&self.input);
         if win::foreground() != h || input::hotkey(&["ctrl".into(), "n".into()], &step).is_err() { permit.check()?; return Ok(false); }
         Ok(poll(Duration::from_millis(1500), || permit.cancelled() || !old_note(&win::title(h))) && win::foreground() == h)
     }
@@ -231,7 +232,7 @@ impl WinDesktop {
     /// Types into the address bar of the window in front, in a new tab if told how many there are. None if that is not
     /// possible; a new tab that came all the same stays, because closing one could hit the user's.
     fn type_address(&self, h: i64, url: &str, tabs: Option<usize>, permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
-        let _one = self.input.lock().unwrap_or_else(PoisonError::into_inner);
+        let _one = lock(&self.input);
         let hands = permit.takeovers();
         let in_front = || win::foreground() == win::hwnd(h);
         let mine = || in_front() && permit.takeovers() == hands;
@@ -273,7 +274,7 @@ impl WinDesktop {
                 if named.is_empty() { continue; }
                 let Some(old) = self.uia.selected(&tabs) else { continue };
                 let Some(new) = named.into_iter().find(|i| *i != old) else { continue };
-                let _one = self.input.lock().unwrap_or_else(PoisonError::into_inner);
+                let _one = lock(&self.input);
                 let hands = permit.takeovers();
                 // A title is only a hint; the address decides.
                 let right = self.uia.select(&tabs[new], permit).is_ok() && poll(Duration::from_millis(700), || permit.cancelled() || self.uia.browser(w.hwnd).is_some_and(there)) && !permit.cancelled();
@@ -302,7 +303,7 @@ impl WinDesktop {
         };
         let before = windows_now();
         // A link goes to the browser window used last.
-        let last = win::list().into_iter().find(|w| w.app == browser && !w.minimized).or_else(|| win::list().into_iter().find(|w| w.app == browser));
+        let last = win::list().into_iter().filter(|w| w.app == browser).min_by_key(|w| w.minimized);
         let old = last.and_then(|w| Some((w.hwnd, self.uia.browser(w.hwnd)?)));
         // A browser that has to start first needs longer.
         let limit = Duration::from_secs(if old.is_some() { 4 } else { 10 });
@@ -543,7 +544,7 @@ impl Desktop for WinDesktop {
         permit.check()?;
         let _touch = scene::Touched(&self.scene);
         let mut data = serde_json::Value::Null;
-        let one_at_a_time = || self.input.lock().unwrap_or_else(PoisonError::into_inner);
+        let one_at_a_time = || lock(&self.input);
         let (verified, detail) = match action {
             Action::OpenUrl { url: action_url } => {
                 let url = valid_url(action_url)?;

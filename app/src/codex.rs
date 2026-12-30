@@ -1,6 +1,7 @@
 //! Drives OpenAI's own, unmodified Codex CLI through `codex app-server`, its documented interface for other programs.
 //! Codex does the ChatGPT sign-in and keeps the credentials; Skyfall only gives it a private folder, so the user's own
 //! Codex settings, tools and sign-in are neither used nor changed.
+use skyfall_core::lock;
 use crate::agent::{self, Agent, Event, Launch, Usage, Window};
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -8,7 +9,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Stdio};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc};
+use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc};
 use std::time::{Duration, Instant};
 
 const REPLY: Duration = Duration::from_secs(20);
@@ -20,8 +21,6 @@ const OFF: &[&str] = &["shell_tool", "unified_exec", "apps", "plugins", "remote_
 const CONFIG: &[&str] = &["agents.enabled=false", "web_search=\"disabled\"", "sandbox_mode=\"read-only\"", "approval_policy=\"never\"", "project_doc_max_bytes=0",
     "include_environment_context=false", "include_permissions_instructions=false", "include_apps_instructions=false", "skills.include_instructions=false",
     "history.persistence=\"none\"", "analytics.enabled=false", "check_for_update_on_startup=false", "model_reasoning_effort=\"low\""];
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
 /// The real program: npm's `codex` is only a script around it.
 pub fn find_cli() -> Option<PathBuf> {
@@ -197,18 +196,18 @@ pub fn logout(data: &Path) -> Result<()> {
     r.map(|_| ())
 }
 
-static MODELS: OnceLock<Mutex<Vec<[String; 2]>>> = OnceLock::new();
+static MODELS: Mutex<Vec<[String; 2]>> = Mutex::new(Vec::new());
 fn remember_models(rpc: &Rpc) {
     let Ok(v) = rpc.ask("model/list", json!({})) else { return };
     let list = v["data"].as_array().into_iter().flatten().filter_map(|m| Some([m["model"].as_str()?.to_owned(), m["displayName"].as_str()?.to_owned()])).collect();
-    *lock(MODELS.get_or_init(Mutex::default)) = list;
+    *lock(&MODELS) = list;
 }
 /// Id and name of the models Codex offers.
 pub fn models(data: &Path) -> Vec<[String; 2]> {
-    let known = lock(MODELS.get_or_init(Mutex::default)).clone();
+    let known = lock(&MODELS).clone();
     if !known.is_empty() { return known; }
     if let Ok(rpc) = Rpc::open(data, true, None, |_, _| {}) { remember_models(&rpc); rpc.kill(); }
-    lock(MODELS.get_or_init(Mutex::default)).clone()
+    lock(&MODELS).clone()
 }
 
 /// Codex's own browser sign-in. `open` shows OpenAI's page; Codex receives the answer, not Skyfall.
