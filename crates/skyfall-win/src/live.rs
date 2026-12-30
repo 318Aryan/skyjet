@@ -671,3 +671,26 @@ fn a_scroll_goes_beside_a_popup_over_the_middle() {
     drop(popup);
     assert!(poll(S, || input::beside_popup(x, y) == (x, y)), "the middle is free again");
 }
+
+/// Windows once ended Skyfall over an event of a window that was no longer followed. Touches nothing on the screen.
+#[test]
+#[ignore = "watches the windows that are open for 50 seconds"]
+fn following_many_windows_quickly_is_survived() {
+    let heard = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let all: Vec<_> = (0..3).map(|n| { let heard = heard.clone(); std::thread::spawn(move || {
+        let (u, begun, mut turns) = (crate::uia::Uia::new(Default::default()), Instant::now(), n);
+        while begun.elapsed() < Duration::from_secs(50) {
+            let open = win::list();
+            let Some(w) = open.get(turns % open.len().max(1)) else { break };
+            let heard = heard.clone();
+            let _ = u.follow(Some((w.hwnd, Arc::new(move |_| { heard.fetch_add(1, std::sync::atomic::Ordering::SeqCst); }))));
+            let _ = u.inspect(w.hwnd);
+            std::thread::sleep(Duration::from_millis(turns as u64 * 7 % 40));
+            turns += 1;
+        }
+        let _ = u.follow(None);
+        turns
+    }) }).collect();
+    let turns: usize = all.into_iter().map(|t| t.join().unwrap()).sum();
+    println!("{turns} windows followed, {} events", heard.load(std::sync::atomic::Ordering::SeqCst));
+}

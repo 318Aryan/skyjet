@@ -687,7 +687,7 @@ impl Runtime {
         }
         // A refusal can sound like its opposite: "Chrome ko band mat karna".
         if forbids(heard) {
-            if self.declined(heard) { lock(&self.inner).served = Some((utterance, true)); self.drop_guess(); self.release_hold(utterance); return; }
+            if lock(&self.inner).attentive.is_some_and(|t| Instant::now() < t) && self.declined(heard) { lock(&self.inner).served = Some((utterance, true)); self.drop_guess(); self.release_hold(utterance); return; }
             // "Write to Rahul, but don't send it": only the AI can tell what is to be left out.
             if !wishes.is_empty() || ask.is_some() { (wishes, ask) = (&[], Some(heard.to_owned())); }
         }
@@ -776,7 +776,7 @@ impl Runtime {
         const FIRST: [&[&str]; 9] = [&["click", "on"], &["go", "to"], &["open", "up"], &["click"], &["press"], &["open"], &["show", "me"], &["show"], &["tap"]];
         const LAST: [&[&str]; 17] = [&["mein", "jao"], &["me", "jao"], &["में", "जाओ"], &["pe", "click", "karo"], &["par", "click", "karo"], &["click", "karo"], &["open", "karo"], &["khol", "do"], &["pe", "jao"], &["par", "jao"], &["kholo"], &["dikhao"],
             &["खोलो"], &["खोल", "दो"], &["पर", "जाओ"], &["पर", "क्लिक", "करो"], &["दिखाओ"]];
-        if self.settings().mode != Mode::Execute { return None; }
+        if !self.settings().mode.acts() { return None; }
         let w = self.view().foreground().cloned().filter(|w| skyfall_core::policy::is_browser(&w.app) && !self.hidden(&w.app))?;
         let all = spoken_words(&text.replace('/', " "));
         let mut said: Vec<&str> = all.iter().map(String::as_str).filter(|w| !["the", "please", "zara", "yaha", "yahan", "here", "se"].contains(w)).collect();
@@ -873,7 +873,7 @@ impl Runtime {
         if plan.commands.is_empty() { self.guess(utterance, text, paused); }
         let mut i = lock(&self.inner);
         let before = i.last_partial.replace(plan.clone()).unwrap_or_default();
-        if i.settings.mode != Mode::Execute || matches!(r, Resolution::Control { .. }) { return; }
+        if !i.settings.mode.acts() || matches!(r, Resolution::Control { .. }) { return; }
         let old = i.early.as_ref().filter(|e| e.utterance == utterance);
         let whole = plan.commands.len() == 1 && plan.rest.is_none();
         // After a short silence the last command is as good as finished. If more follows after all, that runs as well.
@@ -933,6 +933,11 @@ impl Runtime {
         i.overheard < OVERHEARD && sounds_like_a_request(text)
     }
     /// After a spoken request: did it lead to anything?
+    /// No task of the AI, no quick command.
+    fn at_rest(&self) -> bool {
+        let i = lock(&self.inner);
+        i.turn.as_ref().is_none_or(|t| t.permit.cancelled()) && matches!(i.state, TaskState::Idle | TaskState::Listening | TaskState::Completed | TaskState::Failed | TaskState::Cancelled)
+    }
     fn weigh(&self, turn: &Turn) {
         let tried = std::mem::take(&mut lock(&self.inner).tried);
         if !lock(&self.inner).spoken { return; }
@@ -944,7 +949,7 @@ impl Runtime {
     }
     /// "Spotify mat kholna": says that it stays undone, if that is all there is to it.
     fn declined(&self, text: &str) -> bool {
-        if !forbids(text) || !lock(&self.inner).attentive.is_some_and(|t| Instant::now() < t) { return false; }
+        if !forbids(text) { return false; }
         let Resolution::Act { label, .. } = self.resolve(&without_not(text), &[], 1.0, false) else { return false };
         lock(&self.inner).fresh = false;
         self.emit(UiEvent::Partial { text: String::new() });
@@ -1025,7 +1030,7 @@ impl Runtime {
             i.last_partial = None;
             i.early.take().filter(|e| Some(e.utterance) == utterance)
         };
-        if early.is_none() && utterance.is_some() && self.declined(text) { self.drop_guess(); return; }
+        if early.is_none() && (utterance.is_none() || lock(&self.inner).attentive.is_some_and(|t| Instant::now() < t)) && self.declined(text) { self.drop_guess(); return; }
         if early.is_none() && let Some((actions, label)) = self.on_page(text, false) {
             self.drop_guess();
             if utterance.is_some() { self.attend(); }
@@ -1045,12 +1050,20 @@ impl Runtime {
         }
         { let mut i = lock(&self.inner); i.spoken = utterance.is_some(); i.fresh = false; }
         match shown { Some(id) => self.restate(id, "user", text), None if !matches!(r, Resolution::Nothing) => { self.say("user", text); } None => {} }
-        if matches!(r, Resolution::Nothing) { return; }
+        if matches!(r, Resolution::Nothing) {
+            if matches!(spoken_words(text).as_slice(), [w] if ["open", "launch", "start", "kholo", "खोलो"].iter().any(|o| same_letters(o, w))) { self.say("user", text); self.say("assistant", "What should I open?"); }
+            return;
+        }
+        // "Pause" with nothing under way means the video. "Wait" means nothing then.
+        if matches!(r, Resolution::Control { control: Control::Pause }) && self.at_rest() {
+            if spoken_words(text).iter().any(|w| ["pause", "पॉज़", "पॉज"].iter().any(|p| same_letters(p, w))) { self.queue(vec![Action::Media { op: MediaOp::Pause }], "Pause".into(), received, Origin::User, &Arc::default()); }
+            return;
+        }
         if utterance.is_some() && !matches!(r, Resolution::Escalate { .. }) { self.attend(); }
         self.stop_pointing();
         let clarify = lock(&self.inner).clarify.take();
         let plan = match &r {
-            Resolution::Act { .. } | Resolution::Escalate { .. } if clarify.is_none() && self.settings().mode == Mode::Execute => self.plan(text, confidence, false),
+            Resolution::Act { .. } | Resolution::Escalate { .. } if clarify.is_none() && self.settings().mode.acts() => self.plan(text, confidence, false),
             _ => Plan::default(),
         };
         // Whoever goes on with the picture has to know its file, and the keys for a screenshot do not tell.
@@ -1122,7 +1135,7 @@ impl Runtime {
         let mut back = None;
         // A new tab has no previous page, so going back means closing it; from a tab that was open already it means going where the
         // user was. Only if nothing has happened there since.
-        if job.actions == [hotkey("alt+left")] && let Some((hwnd, at, undo)) = tab
+        if (job.actions == [hotkey("alt+left")] || job.actions == [Action::PreviousWindow]) && let Some((hwnd, at, undo)) = tab
             && self.view().foreground().is_some_and(|w| w.hwnd == hwnd) && (self.hooks.since_user_input)().is_none_or(|d| d > at.elapsed()) { back = Some(undo); }
         for (n, a) in back.iter().chain(job.actions.iter().filter(|_| back.is_none())).enumerate() {
             let label = if job.actions.len() == 1 { job.label.clone() } else { describe(a) };
@@ -1179,7 +1192,10 @@ impl Runtime {
         if skyfall_core::address_bar(&w, &els).and_then(|e| e.value.as_deref()).is_none_or(|now| site(now) != site(url)) { return Ok(false); }
         let Some(r) = els[page].iter().find(|e| e.enabled && e.rect.w > 40 && e.rect.h > 0 && matches!(e.role.as_str(), "edit" | "combobox") && spoken_words(&e.name).iter().any(|w| w == "search")).map(|e| e.rect) else { return Ok(false) };
         for a in [Action::Click { x: r.x + r.w / 3, y: r.y + r.h / 2, button: MouseButton::Left, count: 1 }, hotkey("ctrl+a"), Action::TypeText { text: what.to_owned() }, hotkey("enter")] {
-            match self.perform(&a, Origin::User, permit, describe(&a), 1, None) {
+            let go = || self.perform(&a, Origin::User, permit, describe(&a), 1, None);
+            // While the page still loads, its field may only just have appeared under the pointer.
+            let done = go().or_else(|e| if matches!(a, Action::Click { .. }) && !e.is::<Halt>() { go() } else { Err(e) });
+            match done {
                 Ok(o) if o.verified || !matches!(a, Action::TypeText { .. }) => {}
                 Err(e) if e.is::<Halt>() => return Err(e),
                 _ => return Ok(false),
@@ -1701,8 +1717,7 @@ impl Runtime {
         // The same request fails again, and then visibly, once the words are final.
         if guess && sent.is_err() { self.drop_guess(); lock(&self.inner).turn = None; return; }
         if let Err(e) = sent { self.fail(&format!("{e:#}")); }
-        // Only this mode acts.
-        else if self.settings().mode == Mode::Execute { self.prepare_checker(); }
+        else if self.settings().mode.acts() { self.prepare_checker(); }
     }
 
     fn frame(self: &Arc<Self>, text: &str) -> String {
@@ -1795,6 +1810,8 @@ impl Runtime {
             Event::Text(t) => {
                 let (live, shown) = { let mut i = lock(&self.inner); i.turn.as_mut().map_or((false, false), |x| { x.spoke = true; x.held.clear(); (!x.permit.cancelled(), x.message.take().is_some()) }) };
                 if live && silent(&t) && let Some(x) = &mut lock(&self.inner).turn { x.idle = true; }
+                // What was typed was meant for it, so silence would look broken.
+                if live && t.trim().to_lowercase().starts_with("skip") && silent(&t) && !lock(&self.inner).spoken { self.say("notice", "I did not find anything to do in that. Please say it another way."); }
                 if !live || silent(&t) { return; }
                 if !shown { self.say("assistant", &t); }
             }

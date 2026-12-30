@@ -11,6 +11,11 @@ pub enum TaskState {
 #[serde(rename_all = "snake_case")]
 pub enum Mode { Ask, Guide, #[default] Execute, Workflow }
 
+impl Mode {
+    /// Whether Skyfall does things itself. Someone who repeats saved steps wants everything else done as well.
+    pub fn acts(self) -> bool { matches!(self, Mode::Execute | Mode::Workflow) }
+}
+
 impl TaskState {
     pub fn terminal(self) -> bool { matches!(self, Self::Completed | Self::Failed | Self::Cancelled) }
 

@@ -691,7 +691,9 @@ impl Brain {
 
     pub fn set_apps(&mut self, apps: &[AppEntry]) {
         let mut seen = HashSet::new();
-        self.apps = apps.iter().filter(|a| seen.insert(a.name.to_lowercase())).cloned().collect();
+        // Chrome puts shortcuts to sites into the Start menu. The site itself is found in a tab that is open already.
+        let site = |a: &AppEntry| a.id.contains("._crx_") && { let name = norm(&a.name); self.names.iter().any(|n| matches!(n.goal, Goal::Url(_)) && n.key.text == name) };
+        self.apps = apps.iter().filter(|a| !site(a) && seen.insert(a.name.to_lowercase())).cloned().collect();
         self.app_names.clear();
         for (i, a) in self.apps.iter().enumerate() {
             let full = norm(&a.name);

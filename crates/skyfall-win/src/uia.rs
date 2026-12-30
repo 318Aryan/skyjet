@@ -85,6 +85,8 @@ impl IUIAutomationFocusChangedEventHandler_Impl for Ear_Impl {
     fn HandleFocusChangedEvent(&self, _: Ref<IUIAutomationElement>) -> windows::core::Result<()> { (self.0)(false); Ok(()) }
 }
 
+/// Much longer than an event waits in the queue.
+const RETIRED: Duration = Duration::from_secs(30);
 struct Followed { root: IUIAutomationElement, group: IUIAutomationEventHandlerGroup, focus: IUIAutomationFocusChangedEventHandler }
 
 struct State {
@@ -96,6 +98,8 @@ struct State {
     walker: IUIAutomationTreeWalker,
     book: Book,
     followed: Option<Followed>,
+    /// No longer followed. Windows may still have an event for them in its queue, and has ended the process over one whose listener was gone.
+    retired: Vec<(Instant, Followed)>,
     /// How many more times to wait for the page of a browser window.
     waits: HashMap<i64, u8>,
     /// What `place` found last.
@@ -194,8 +198,12 @@ impl Uia {
 
     pub fn at(&self, x: i32, y: i32) -> Result<Option<UiElement>> {
         self.call(Duration::from_secs(2), move |s| unsafe {
-            let e = s.auto.ElementFromPointBuildCache(POINT { x, y }, &s.cache)?;
-            Ok(Some(describe(&s.actionable(e), 0, 0)))
+            let look = || -> Result<UiElement> { Ok(describe(&s.actionable(s.auto.ElementFromPointBuildCache(POINT { x, y }, &s.cache)?), 0, 0)) };
+            let e = look()?;
+            // A browser may answer with a frame at first, and with what is really there a moment later.
+            if control(&e.role) && e.role != "document" || !e.name.is_empty() { return Ok(Some(e)); }
+            std::thread::sleep(Duration::from_millis(25));
+            Ok(Some(look().unwrap_or(e)))
         })
     }
 
@@ -410,7 +418,7 @@ impl State {
             deep.SetTreeScope(TreeScope(TreeScope_Element.0 | TreeScope_Children.0))?;
             let visible = auto.CreateAndCondition(&auto.ControlViewCondition()?, &auto.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))?)?;
             let walker = auto.ControlViewWalker()?;
-            Ok(Self { auto, cache, deep, visible, walker, book, followed: None, waits: HashMap::new(), scroller: None })
+            Ok(Self { auto, cache, deep, visible, walker, book, followed: None, retired: vec![], waits: HashMap::new(), scroller: None })
         }
     }
 
@@ -440,6 +448,8 @@ impl State {
                 // Fails when the window is gone, and its handlers with it.
                 let _ = auto.RemoveEventHandlerGroup(&f.root, &f.group);
                 let _ = auto.RemoveFocusChangedEventHandler(&f.focus);
+                self.retired.retain(|r| r.0.elapsed() < RETIRED);
+                self.retired.push((Instant::now(), f));
             }
             let Some((hwnd, signal)) = target else { return Ok(()) };
             let root = auto.ElementFromHandle(win::hwnd(hwnd))?;

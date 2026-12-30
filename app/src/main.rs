@@ -62,6 +62,9 @@ fn main() {
         return;
     }
     skyfall_win::set_dpi_aware();
+    // Windows starts it again after a crash, if it ran for a minute before. It never begins to listen by itself.
+    use windows::{Win32::System::Recovery::*, core::PCWSTR};
+    if let Err(e) = unsafe { RegisterApplicationRestart(PCWSTR::null(), RESTART_NO_HANG | RESTART_NO_PATCH | RESTART_NO_REBOOT) } { eprintln!("no restart after a crash: {e}"); }
     let r = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| shell::show_bar(app)))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())

@@ -239,3 +239,12 @@ fn a_search_stays_on_the_site_in_front() {
     // Only the AI can use the search field of a site we do not know.
     assert_eq!(on("Some Shop - Google Chrome", "yaha se mr beast search karo"), "escalate");
 }
+
+#[test]
+fn a_site_that_chrome_put_into_the_start_menu_is_still_the_site() {
+    let mut b = skyfall_brain::Brain::new(&skyfall_brain::MemorySnapshot::default());
+    let app = |id: &str, name: &str| skyfall_core::AppEntry { id: id.into(), name: name.into(), ..Default::default() };
+    b.set_apps(&[app("Chrome._crx_agimnk", "YouTube"), app("Chrome._crx_kinpkb", "My Own Tool"), app("Spotify.exe", "Spotify")]);
+    assert_eq!(say(&b, "open youtube"), say(&brain(), "open youtube"));
+    assert!(matches!(say(&b, "open my own tool"), Resolution::Act { actions, .. } if matches!(actions[..], [Action::LaunchApp { .. }])));
+}

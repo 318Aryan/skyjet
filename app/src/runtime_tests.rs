@@ -1882,3 +1882,37 @@ fn the_site_in_front_is_used_like_a_person_would() {
     let chess = "Play Chess Online - Chess.com - Google Chrome";
     for (target, want) in [("chess.com/learn", true), ("https://www.chess.com/puzzles", true), ("chess.com", false), ("chess.com/", false), ("youtube.com/feed", false)] { assert_eq!(part_by_address(target, chess), want, "{target}"); }
 }
+/// Found by 100 sentences typed into the running app.
+#[test]
+fn what_the_hundred_live_tests_found_stays_fixed() {
+    let r = rig();
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    let said = |what: &str| lock(&r.rt.inner).messages.iter().filter(|m| m.role != "user" && m.text.contains(what)).count();
+    for mode in [Mode::Execute, Mode::Workflow] {
+        r.rt.set_mode(mode);
+        lock(&r.fake.log).clear();
+        r.rt.submit("pause");
+        until("the video", || r.acts() == 1);
+        assert_eq!(*lock(&r.fake.log), [Action::Media { op: MediaOp::Pause }]);
+        until("over", || r.rt.at_rest());
+        r.rt.submit("wait");
+        assert!(r.rt.at_rest() && r.acts() == 1, "nothing to wait for");
+        r.rt.submit("open YouTube and search for lofi");
+        until("planned here", || r.acts() == 3);
+        until("over", || r.rt.at_rest());
+    }
+    r.rt.submit("Spotify mat kholna");
+    r.rt.submit("open");
+    assert_eq!((said("I won't open Spotify"), said("What should I open?"), lock(&ai.sent).len()), (1, 1, 0));
+    r.rt.submit("asdf qwer zxcv");
+    let g = lock(&r.rt.inner).session_gen;
+    r.rt.on_agent(Event::Text("skip".into()), g);
+    r.rt.on_agent(Event::TurnDone(Ok(())), g);
+    assert_eq!(said("did not find anything to do"), 1);
+    // While the AI works, "pause" is for it.
+    r.turn();
+    r.rt.set_state(TaskState::Executing);
+    r.rt.submit("pause");
+    assert!(r.rt.agent_gate.is_paused());
+}

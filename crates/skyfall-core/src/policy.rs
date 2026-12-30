@@ -68,6 +68,8 @@ const HARMLESS_NAMES: &[&str] = &["apply filter", "apply filters", "remove filte
 fn commits_as(e: &UiElement) -> bool {
     let whole = words(&e.name).collect::<Vec<_>>().join(" ");
     if HARMLESS_NAMES.contains(&whole.as_str()) { return false; }
+    // A shop's filter: "Apply the filter Wireless to narrow results".
+    if let Some(filter) = whole.strip_prefix("apply the filter ").and_then(|w| w.strip_suffix(" to narrow results")) { return commits(filter); }
     let mut said = e.name.split_whitespace();
     if e.role == "hyperlink" && said.clone().count() > 5 { return commits(&said.by_ref().take(2).collect::<Vec<_>>().join(" ")); }
     // "Open..." only shows a dialog.
@@ -425,6 +427,13 @@ mod tests {
         assert_eq!(agent(click(), &at("chrome", "Gmail", "button", "Compose")), Verdict::Allow);
         assert_eq!(agent(click(), &at("chrome", "Blog", "hyperlink", "Postcards")), Verdict::Allow);
         assert!(asks(agent(click(), &at("chrome", "Shop", "button", ""))));
+    }
+
+    #[test]
+    fn a_filter_of_a_shop_is_pressed_without_asking() {
+        let press = |name: &str| agent(click(), &at("chrome", "Shop", "hyperlink", name));
+        assert_eq!(press("Apply the filter Wireless to narrow results"), Verdict::Allow);
+        for name in ["Apply the filter Buy now to narrow results", "Apply the filter Wireless to narrow results and pay", "Apply now"] { assert!(asks(press(name)), "{name}"); }
     }
 
     #[test]
