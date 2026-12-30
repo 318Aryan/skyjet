@@ -804,6 +804,14 @@ impl Runtime {
     /// What the user asks to open is first looked for on the page in front. An app or site they name is not:
     /// a page could otherwise catch "open WhatsApp" with a link of its own.
     fn on_page(&self, text: &str, bare: bool) -> Option<(Vec<Action>, String)> {
+        if !bare && self.settings().mode.acts() && crate::page::asked(text) {
+            let (w, els, page) = self.browser()?;
+            let address = skyfall_core::address_bar(&w, &els)?.value.clone()?;
+            if let Some(url) = crate::page::cheapest_first(text, &address) { return Some((vec![Action::OpenUrl { url }], "Show the cheapest first".into())); }
+            let (id, name) = crate::page::video(text, &address, &els[page]).map(|e| (e.id, e.name.clone()))?;
+            lock(&self.inner).elements = Some((w.hwnd, els));
+            return Some((vec![Action::InvokeElement { hwnd: w.hwnd, element: id }], format!("Open {}", clip(name.trim(), 40))));
+        }
         let (hwnd, name, here) = self.page_name(text, bare)?;
         if !here || !self.unknown(&name) { return None; }
         let els = self.desktop.inspect(hwnd).ok()?;

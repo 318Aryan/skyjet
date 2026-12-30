@@ -1685,6 +1685,19 @@ fn what_the_page_in_front_offers_is_opened_there() {
     assert_eq!(*lock(&r.fake.log), [Action::InvokeElement { hwnd: 7, element: 3 }]);
 }
 #[test]
+fn the_first_video_and_the_cheapest_first_need_no_ai() {
+    let r = rig();
+    let el = |id, depth, role: &str, name: &str, value: Option<&str>| UiElement { id, depth, role: role.into(), name: name.into(), value: value.map(Into::into), enabled: true, ..Default::default() };
+    let show = |address: &str| *lock(&r.fake.screen) = vec![el(1, 1, "edit", "Address and search bar", Some(address)), el(2, 1, "document", "Results", None), el(3, 2, "link", "Ocean Waves 3 minutes, 4 seconds", None)];
+    show("youtube.com/results?search_query=waves");
+    assert_eq!(r.rt.on_page("play the first video", false).unwrap().0, [Action::InvokeElement { hwnd: 7, element: 3 }]);
+    assert!(r.rt.on_page("play the first video", true).is_none() && r.rt.on_page("play the second video", false).is_none() && r.rt.on_page("show the cheapest first", false).is_none());
+    show("amazon.in/s?k=yoga+mat");
+    assert_eq!(r.rt.on_page("show the cheapest first", false).unwrap().0, [Action::OpenUrl { url: "https://www.amazon.in/s?k=yoga+mat&s=price-asc-rank".into() }]);
+    r.rt.submit("sort by price");
+    until("opened", || r.acts() == 1);
+}
+#[test]
 fn a_part_of_the_site_in_front_is_opened_there_however_it_is_named() {
     let r = rig();
     let el = |id, depth, role: &str, name: &str| UiElement { id, depth, role: role.into(), name: name.into(), enabled: true, ..Default::default() };
