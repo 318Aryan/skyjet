@@ -438,7 +438,7 @@ mod tests {
         assert!(ours(me) && !ours(4) && browser_of(me).is_none());
         let mut other = std::process::Command::new("cmd").args(["/c", "pause"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().unwrap();
         let theirs = ours(other.id());
-        other.kill().unwrap();
+        other.kill().and_then(|()| other.wait()).unwrap();
         assert!(!theirs, "another program of the same account");
         runtime().unwrap().block_on(async {
             let name = format!("{}-test-{me}", pipe_name().unwrap());

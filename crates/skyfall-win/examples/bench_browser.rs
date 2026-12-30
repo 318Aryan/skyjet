@@ -162,7 +162,8 @@ fn exact(r: &Rig, heard: &Heard) {
         times.push(t.elapsed().as_secs_f64() * 1e3);
         assert!(ready["focused"] == true && ready["point"].is_array(), "{ready}");
         let end = Instant::now() + 1000 * MS;
-        let got = loop { if let Some(s) = heard.lock().unwrap().iter().find(|s| s.starts_with("/focused")) { break Some(s.clone()); } if Instant::now() > end { break None; } std::thread::sleep(MS); };
+        let got = loop { if let Some(s) = heard.lock().unwrap().iter().find(|s| s.starts_with("/focused")) { break Some(s.clone()); }
+            if Instant::now() > end { break None; } std::thread::sleep(MS); };
         match got { Some(s) if s == format!("/focused?{k}") => right += 1, Some(_) => wrong += 1, None => none += 1 }
     }
     println!("exact element among same names: {all} asked, {right} right, {wrong} wrong, {none} not told");
@@ -237,7 +238,7 @@ fn hidden(what: &str) {
         let _desk = CreateDesktopW(&HSTRING::from(DESKTOP), None, None, Default::default(), 0x1000_0000, None).unwrap();
         let mut line: Vec<u16> = format!("\"{}\" {what}", std::env::current_exe().unwrap().display()).encode_utf16().chain([0]).collect();
         let mut name: Vec<u16> = DESKTOP.encode_utf16().chain([0]).collect();
-        let std = |h| GetStdHandle(h).unwrap_or(HANDLE::default());
+        let std = |h| GetStdHandle(h).unwrap_or_default();
         let si = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, lpDesktop: PWSTR(name.as_mut_ptr()), dwFlags: STARTF_USESTDHANDLES, hStdInput: std(STD_INPUT_HANDLE), hStdOutput: std(STD_OUTPUT_HANDLE), hStdError: std(STD_ERROR_HANDLE), ..Default::default() };
         let mut pi = PROCESS_INFORMATION::default();
         CreateProcessW(None, Some(PWSTR(line.as_mut_ptr())), None, None, true, Default::default(), None, None, &si, &mut pi).unwrap();
