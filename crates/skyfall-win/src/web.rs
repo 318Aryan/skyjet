@@ -228,6 +228,18 @@ impl Web {
     }
 }
 
+/// For the benchmark, whose browser has no window that anyone could see.
+#[doc(hidden)]
+pub mod unseen {
+    use super::*;
+    /// From here on this process cannot focus, click or type.
+    pub fn start() { crate::set_dpi_aware(); win::UNSEEN.store(true, SeqCst); }
+    pub fn window(title: &str) -> Option<i64> { win::top_level().into_iter().find(|h| win::class(*h) == "Chrome_WidgetWin_1" && win::title(*h).starts_with(title)).map(win::id) }
+    pub fn rows(hwnd: i64) -> Option<Vec<(UiElement, Ref)>> {
+        Some(web().read(hwnd)?.rows.into_iter().filter_map(|(e, s)| match &s.thing { Thing::Web(r) => Some((e, r.clone())), _ => None }).collect())
+    }
+}
+
 /// One for the process, listening from the first call on.
 pub fn web() -> &'static Web {
     static WEB: OnceLock<Web> = OnceLock::new();

@@ -15,6 +15,10 @@ use windows::Win32::{
 };
 use windows::core::{BOOL, PWSTR};
 
+/// Set by the benchmark of the browser extension, for good: nothing here may then touch the screen, the focus, the mouse or the keyboard.
+pub static UNSEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn unseen() -> bool { UNSEEN.load(std::sync::atomic::Ordering::SeqCst) }
+
 pub fn hwnd(h: i64) -> HWND { HWND(h as *mut _) }
 pub fn id(h: HWND) -> i64 { h.0 as i64 }
 pub fn rect(r: RECT) -> Rect { Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top } }
@@ -105,7 +109,7 @@ pub fn class(h: HWND) -> String {
 pub fn shown(h: HWND) -> bool {
     let mut cloaked = 0u32;
     unsafe {
-        if !IsWindowVisible(h).as_bool() { return false; }
+        if !IsWindowVisible(h).as_bool() { return unseen(); }
         let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, (&raw mut cloaked).cast(), 4);
         cloaked == 0
     }
@@ -211,6 +215,7 @@ pub fn ensure_user_window(h: HWND) -> Result<()> {
 }
 
 pub fn focus(h: HWND, permit: &Permit) -> Result<bool> {
+    ensure!(!unseen(), "nothing may come to the front in this test");
     ensure_user_window(h)?;
     permit.check()?;
     if foreground() == h && !minimized(h) { return Ok(true); }

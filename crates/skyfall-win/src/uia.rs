@@ -716,6 +716,7 @@ impl State {
                 }
             }
             live.check()?;
+            ensure!(!win::unseen(), "no focus in this test");
             e.SetFocus()?;
         }
         Self::by_hand(&e, name)

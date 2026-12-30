@@ -17,6 +17,7 @@ pub const TAG: usize = 0x534B_5946;
 static HELD: [AtomicBool; 256] = [const { AtomicBool::new(false) }; 256];
 
 fn send(events: &[INPUT]) -> Result<()> {
+    ensure!(!win::unseen(), "no input in this test");
     let n = unsafe { SendInput(events, size_of::<INPUT>() as i32) };
     ensure!(n as usize == events.len(), "Windows blocked the input");
     Ok(())

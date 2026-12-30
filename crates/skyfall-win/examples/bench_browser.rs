@@ -1,10 +1,12 @@
-//! The browser extension against Windows' own description of a page, in Edge with a throw-away profile on a desktop nobody sees.
+//! What the browser extension tells of a page, how fast and how exactly, in headless Edge with a throw-away profile, on a desktop of its own.
+//! Nothing here can focus a window, click or type (`web::unseen`); the press itself is therefore not part of it,
+//! and neither is Windows' own description, which is only kept up to date for windows that are shown.
 //! cargo run -p skyfall-win --example bench_browser -- all
 //! Edge finds the host through the registry of this account, so an entry is made for the test that is removed again and that
 //! Windows forgets at the next start in any case. Nothing is run if there is one already.
 use skyfall_core::*;
-use skyfall_win::{WinDesktop, web};
-use std::{io::{Read, Write}, net::TcpListener, path::{Path, PathBuf}, process::{Child, Command}, sync::{Arc, Mutex}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use skyfall_win::web;
+use std::{io::{Read, Write}, net::TcpListener, path::{Path, PathBuf}, process::{Child, Command}, sync::{Arc, Mutex, atomic::{AtomicU32, Ordering::SeqCst}}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use windows::Win32::{
     Foundation::{ERROR_FILE_NOT_FOUND, HANDLE},
     System::{Console::*, Registry::*, StationsAndDesktops::*, Threading::*},
@@ -16,6 +18,7 @@ const KEY: PCWSTR = w!(r"Software\Google\Chrome\NativeMessagingHosts\app.skyfall
 const MS: Duration = Duration::from_millis(1);
 
 const ROWS: &str = r#"<!doctype html><title>skyfall rows</title><body style="font:20px sans-serif;margin:0"><p id=log style="position:fixed;top:0;right:0;margin:0;background:#fff">Pressed none</p><div id=all></div><script>
+document.addEventListener('focusin', (e) => fetch('/focused?' + e.target.parentNode.firstChild.data.trim().slice(5)))
 const press = (k) => (e) => { log.textContent = `Pressed ${k} ${e.isTrusted ? 'really' : 'by script'}`; fetch('/pressed?' + k + '&' + e.isTrusted) }
 for (let k = 0; k < 400; k++) { const d = document.createElement('div'); d.style.cssText = 'height:60px'; d.append(`Item ${k} `); const b = document.createElement('button'); b.textContent = 'Add to cart'; b.onclick = press(k); d.append(b); all.append(d) }
 const at = +new URLSearchParams(location.search).get('every')
@@ -49,6 +52,8 @@ fn serve() -> (u16, Heard) {
     (port, heard)
 }
 
+/// The browser of the moment, for the watchdog.
+static EDGE: AtomicU32 = AtomicU32::new(0);
 struct Edge(Child, PathBuf);
 impl Drop for Edge {
     fn drop(&mut self) {
@@ -57,13 +62,15 @@ impl Drop for Edge {
         for _ in 0..20 { if std::fs::remove_dir_all(&self.1).is_ok() { break; } std::thread::sleep(100 * MS); }
     }
 }
-fn edge(data: &Path, url: &str, extension: bool) -> Edge {
+fn edge(data: &Path, url: &str) -> Edge {
     let exe = ["C:\\Program Files (x86)", "C:\\Program Files"].map(|p| PathBuf::from(p).join("Microsoft\\Edge\\Application\\msedge.exe")).into_iter().find(|p| p.exists()).unwrap();
-    let profile = data.join(format!("profile-{extension}-{}", now()));
+    let profile = data.join(format!("profile-{}", now()));
     let mut c = Command::new(exe);
-    c.args(["--no-first-run", "--no-default-browser-check", "--disable-sync", "--mute-audio", "--disable-features=CalculateNativeWinOcclusion"]).arg(format!("--user-data-dir={}", profile.display()));
-    if extension { c.arg(format!("--load-extension={}", web::folder(data).display())); }
-    Edge(c.arg(url).spawn().unwrap(), profile)
+    c.args(["--no-first-run", "--no-default-browser-check", "--disable-sync", "--mute-audio", "--headless=new", "--window-size=1200,900"]).arg(format!("--user-data-dir={}", profile.display()));
+    c.arg(format!("--load-extension={}", web::folder(data).display()));
+    let e = Edge(c.arg(url).spawn().unwrap(), profile);
+    EDGE.store(e.0.id(), SeqCst);
+    e
 }
 fn now() -> u128 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() }
 
@@ -83,28 +90,27 @@ impl Entry {
 }
 impl Drop for Entry { fn drop(&mut self) { web::forbid(&self.0).unwrap(); println!("registry entry removed"); } }
 
-struct Rig { d: Arc<WinDesktop>, gate: Arc<Gate> }
+struct Rig { h: i64, gate: Arc<Gate> }
 impl Rig {
-    fn page(&self, title: &str) -> i64 {
-        let end = Instant::now() + 30_000 * MS;
+    fn new(title: &str) -> Self {
+        let end = Instant::now() + 15_000 * MS;
         loop {
-            // Whatever else Edge shows lies on top on this desktop, where nothing can be in front.
-            if let Some(w) = self.d.context().windows.iter().find(|w| w.title.starts_with(title)) { return w.hwnd; }
-            assert!(Instant::now() < end, "no page: {:?}", self.d.context().windows);
-            std::thread::sleep(100 * MS);
+            if let Some(h) = web::unseen::window(title) { return Self { h, gate: Gate::new() }; }
+            assert!(Instant::now() < end, "no page");
+            std::thread::sleep(50 * MS);
         }
     }
-    fn look(&self, since: u64) -> Changes { self.d.changes(since, &[], Duration::ZERO).unwrap() }
-    fn find(&self, name: &str) -> UiElement {
+    fn rows(&self) -> Vec<(UiElement, web::Ref)> { web::unseen::rows(self.h).unwrap_or_default() }
+    fn find(&self, name: &str) -> (UiElement, web::Ref) {
         let end = Instant::now() + 4000 * MS;
         loop {
-            let c = self.look(0);
-            if let Some(e) = c.elements.iter().find(|e| e.name == name && e.role != "text").or_else(|| c.elements.iter().find(|e| e.name == name)) { return e.clone(); }
-            if Instant::now() > end { for e in &c.elements { println!("{e:?}"); } panic!("no {name}"); }
+            let all = self.rows();
+            if let Some(r) = all.iter().find(|r| r.0.name == name && r.0.role != "text").or_else(|| all.iter().find(|r| r.0.name == name)) { return r.clone(); }
+            if Instant::now() > end { for r in &all { println!("{:?}", r.0); } panic!("no {name}"); }
             std::thread::sleep(20 * MS);
         }
     }
-    fn act(&self, a: Action) -> anyhow::Result<Outcome> { self.d.execute(&a, &self.gate.permit()) }
+    fn scroll(&self, at: (i32, i32), dy: f64) -> Option<bool> { web::web().scroll(self.h, at, (0.0, dy), &self.gate.permit()).unwrap() }
 }
 
 fn stats(name: &str, mut v: Vec<f64>) {
@@ -113,122 +119,115 @@ fn stats(name: &str, mut v: Vec<f64>) {
     println!("{name:<44} n={:<3} P50 {:>7.1}  P95 {:>7.1}  max {:>7.1} ms", v.len(), p(0.5), p(0.95), v[v.len() - 1]);
 }
 
-/// The page scrolls by itself, so that both ways see the same. As after an action, whoever asks waits for what is new.
-fn seen(r: &Rig, heard: &Heard, how: &str) {
-    let h = r.page("skyfall rows");
-    let mut times = vec![];
-    r.look(0);
+/// The page scrolls by itself, and says when: how long until `names` has what is new?
+fn seen(heard: &Heard, how: &str, mut names: impl FnMut() -> Vec<String>) {
+    let (mut times, mut asks, mut late) = (vec![], vec![], 0);
+    names();
     heard.lock().unwrap().clear();
-    while times.len() < 20 {
-        let Some(s) = heard.lock().unwrap().pop().filter(|s| s.starts_with("/scrolled")) else { std::thread::sleep(MS); continue };
+    for _ in 0..12 {
+        let s = loop { if let Some(s) = heard.lock().unwrap().pop().filter(|s| s.starts_with("/scrolled")) { break s; } std::thread::sleep(MS); };
         let (n, at) = s["/scrolled?".len()..].split_once('&').unwrap();
         let (want, at) = (format!("Item {n}"), at.parse::<u128>().unwrap());
-        // Any action marks what was read as out of date, also one that fails.
-        let _ = r.act(Action::CreateFolder { path: "nowhere".into() });
-        while !r.look(0).elements.iter().any(|e| e.name.trim() == want) { if now() - at > 3000 { println!("{how}: {want} not seen in 3 s"); break; } std::thread::sleep(2 * MS); }
-        times.push((now() - at) as f64);
+        loop {
+            let t = Instant::now();
+            let all = names();
+            asks.push(t.elapsed().as_secs_f64() * 1e3);
+            if all.iter().any(|e| e.trim() == want) { times.push((now() - at) as f64); break; }
+            if now() - at > 2000 { late += 1; break; }
+            std::thread::sleep(2 * MS);
+        }
     }
-    stats(&format!("{how}: scrolled until known"), times);
-    let (mut asks, mut els) = (vec![], 0);
-    for _ in 0..20 { let _ = r.act(Action::CreateFolder { path: "nowhere".into() }); let t = Instant::now(); els = r.look(0).elements.len(); asks.push(t.elapsed().as_secs_f64() * 1e3); std::thread::sleep(100 * MS); }
-    stats(&format!("{how}: asking after an action ({els} rows)"), asks);
-    let _ = h;
+    println!("{how}: {late} of 12 not known within 2 s");
+    if !times.is_empty() { stats(&format!("{how}: scrolled until known"), times); }
+    stats(&format!("{how}: one reading"), asks);
 }
 
-/// Buttons that are all called the same: is it always the one that was meant?
-fn presses(r: &Rig, heard: &Heard, how: &str, scroll: bool) {
-    let h = r.page("skyfall rows");
-    let (mut right, mut wrong, mut none, mut real, mut said, mut times, mut scrolls) = (0, 0, 0, 0, 0, vec![], vec![]);
-    let all = 40;
+/// Buttons that are all called the same: does the page take the one that was meant? The page itself tells which got the focus.
+fn exact(r: &Rig, heard: &Heard) {
+    let (mut right, mut wrong, mut none, mut times, mut scrolls) = (0, 0, 0, vec![], vec![]);
+    let all = 100;
     for i in 0..all {
-        if scroll && i % 4 == 0 {
-            let c = r.look(0);
-            let (x, y) = c.elements.iter().find(|e| e.role == "document").unwrap().rect.center();
+        if i % 4 == 0 {
+            let at = r.rows()[0].0.rect.center();
             let t = Instant::now();
-            let o = r.act(Action::Scroll { x, y, dx: 0, dy: if i % 32 < 16 { 13 } else { -11 } }).unwrap();
-            assert!(o.verified, "{o:?}");
+            assert_eq!(r.scroll(at, if i % 40 < 24 { 1300.0 } else { -900.0 }), Some(true));
             scrolls.push(t.elapsed().as_secs_f64() * 1e3);
         }
-        let els = r.look(0).elements;
-        let items: Vec<(&str, u32)> = els.windows(2).filter(|w| w[0].name.starts_with("Item ") && w[1].name == "Add to cart").map(|w| (w[0].name.trim(), w[1].id)).collect();
-        let (item, id) = items[(i * 7 + 3) % items.len()];
-        let k = item["Item ".len()..].to_owned();
+        let rows = r.rows();
+        let items: Vec<_> = rows.iter().filter(|b| b.0.name == "Add to cart").filter_map(|b| rows.iter().find(|t| t.0.name.starts_with("Item ") && (t.0.rect.center().1 - b.0.rect.center().1).abs() < 15).map(|t| (t.0.name.trim()[5..].to_owned(), b.1.clone()))).collect();
+        let (k, b) = &items[(i * 7 + 3) % items.len()];
         heard.lock().unwrap().clear();
         let t = Instant::now();
-        let o = r.act(Action::InvokeElement { hwnd: h, element: id });
+        let ready = b.ask("press", "Add to cart", "").unwrap();
         times.push(t.elapsed().as_secs_f64() * 1e3);
-        if o.as_ref().is_ok_and(|o| o.verified) { said += 1; }
-        if let Err(e) = &o { println!("{how}: {e:#}"); }
+        assert!(ready["focused"] == true && ready["point"].is_array(), "{ready}");
         let end = Instant::now() + 1000 * MS;
-        let got = loop { if let Some(s) = heard.lock().unwrap().iter().find(|s| s.starts_with("/pressed")) { break Some(s.clone()); } if Instant::now() > end { break None; } std::thread::sleep(MS); };
-        match got { Some(s) if s == format!("/pressed?{k}&true") => { right += 1; real += 1; } Some(s) if s == format!("/pressed?{k}&false") => right += 1, Some(_) => wrong += 1, None => none += 1 }
+        let got = loop { if let Some(s) = heard.lock().unwrap().iter().find(|s| s.starts_with("/focused")) { break Some(s.clone()); } if Instant::now() > end { break None; } std::thread::sleep(MS); };
+        match got { Some(s) if s == format!("/focused?{k}") => right += 1, Some(_) => wrong += 1, None => none += 1 }
     }
-    println!("{how}: {all} presses among same names: {right} right ({real} as if by hand, {said} confirmed by the page), {wrong} wrong, {none} missing");
-    stats(&format!("{how}: one press"), times);
-    if !scrolls.is_empty() { stats(&format!("{how}: one scroll"), scrolls); }
+    println!("exact element among same names: {all} asked, {right} right, {wrong} wrong, {none} not told");
+    stats("getting an element ready for the press", times);
+    stats("one scroll, answered by the page", scrolls);
 }
 
-fn form(r: &Rig, heard: &Heard) {
-    let h = r.page("skyfall form");
+fn form(r: &Rig) {
     r.find("Inside the frame");
-    let els = r.look(0).elements;
-    for e in &els { println!("{}{} {} {:?} = {:?} {:?}{}{}", "  ".repeat(e.depth.into()), e.id, e.role, e.name, e.value, e.rect, if e.is_password { " pw" } else { "" }, if e.enabled { "" } else { " off" }); }
-    assert!(!format!("{els:?}").contains("hunter") && !format!("{els:?}").contains("Hidden words"));
-    let id = |n: &str| r.find(n).id;
-    let set = |n: &str, t: &str| r.act(Action::SetElementText { hwnd: h, element: id(n), text: t.into() });
-    assert!(set("Name", "Zoë ünï").unwrap().verified && r.find("Typed Zoë ünï").role == "text");
-    assert!(set("Message", "two words").unwrap().verified && set("Area", "a\nb").unwrap().verified && set("Size", "large").unwrap().verified);
-    assert_eq!((r.find("Message").value.as_deref(), r.find("Size").value.as_deref()), (Some("two words"), Some("Large")));
-    println!("no such choice: {:#}", set("Size", "Huge").unwrap_err());
-    println!("password: {:#}", set("Secret", "x").unwrap_err());
-    println!("password made readable: {:#}", set("Shown", "x").unwrap_err());
-    let press = |n: &str| r.act(Action::InvokeElement { hwnd: h, element: id(n) });
-    println!("agree: {:?}", press("Agree").unwrap());
-    assert_eq!(r.find("Agree").value.as_deref(), Some("on"));
-    println!("a part of a button: {:#}", press("Continue").unwrap_err());
-    println!("disabled: {:#}", press("Off").unwrap_err());
-    println!("in a closed shadow root: {:?}", press("In the shadow").unwrap());
-    println!("in a frame of another site: {:?}", press("Inside the frame").map_err(|e| e.to_string()));
-    std::thread::sleep(200 * MS);
-    println!("the frame heard {:?}", heard.lock().unwrap());
-    let r1 = r.find("Top of the box").rect.center();
-    assert!(r.act(Action::Scroll { x: r1.0, y: r1.1, dx: 0, dy: 5 }).unwrap().verified);
+    let rows = r.rows();
+    for (e, _) in &rows { println!("{}{} {:?} = {:?} {:?}{}{}", "  ".repeat(e.depth.into()), e.role, e.name, e.value, e.rect, if e.is_password { " pw" } else { "" }, if e.enabled { "" } else { " off" }); }
+    let all = format!("{:?}", rows.iter().map(|r| &r.0).collect::<Vec<_>>());
+    assert!(!all.contains("hunter") && !all.contains("Hidden words"));
+    let set = |n: &str, t: &str| r.find(n).1.ask("text", n, t);
+    for (n, t) in [("Name", "Zoë ünï"), ("Message", "two words"), ("Area", "a\nb"), ("Size", "large")] { assert_eq!(set(n, t).unwrap()["done"], true, "{n}"); }
+    assert_eq!((r.find("Name").0.value.as_deref(), r.find("Message").0.value.as_deref(), r.find("Size").0.value.as_deref()), (Some("Zoë ünï"), Some("two words"), Some("Large")));
+    for (n, t) in [("Size", "Huge"), ("Secret", "x"), ("Shown", "x")] { println!("refused: {:#}", set(n, t).unwrap_err()); }
+    for n in ["Agree", "Delete", "In the shadow", "Inside the frame"] { assert!(r.find(n).1.ask("press", n, "").unwrap()["point"].is_array(), "{n}"); }
+    println!("refused: {:#}", r.find("Off").1.ask("press", "Off", "").unwrap_err());
+    println!("refused: {:#}", r.find("Agree").1.ask("press", "Something else", "").unwrap_err());
+    assert_eq!(r.scroll(r.find("Top of the box").0.rect.center(), 200.0), Some(true));
     r.find("Bottom of the box");
-    assert!(!r.look(0).elements.iter().any(|e| e.name == "Far below"));
-    let (x, y) = els[els.iter().position(|e| e.role == "document").unwrap()].rect.center();
-    assert!(r.act(Action::Scroll { x, y, dx: 0, dy: 100 }).unwrap().verified);
-    assert!(r.look(0).elements.iter().any(|e| e.name == "Far below"));
-    let o = r.act(Action::Scroll { x, y, dx: 0, dy: 5 }).unwrap();
-    assert!(!o.verified, "{o:?}");
+    assert!(!r.rows().iter().any(|e| e.0.name == "Far below"));
+    let at = rows[0].0.rect.center();
+    assert_eq!(r.scroll(at, 9000.0), Some(true));
+    r.find("Far below");
+    assert_eq!(r.scroll(at, 500.0), Some(false), "the page is at its end");
     println!("form: all right");
+}
+
+/// On the desktop made for this and no other.
+fn alone() -> bool {
+    let (mut name, mut n) = ([0u16; 64], 0);
+    let ok = unsafe { GetUserObjectInformationW(HANDLE(GetThreadDesktop(GetCurrentThreadId()).unwrap().0), UOI_NAME, Some(name.as_mut_ptr().cast()), 128, Some(&mut n)) }.is_ok();
+    ok && String::from_utf16_lossy(&name).trim_end_matches('\0') == DESKTOP
 }
 
 fn main() {
     if web::is_host() { return web::host().unwrap(); }
     let what = std::env::args().nth(1).unwrap_or("all".into());
-    if std::env::var_os("SKYFALL_HIDDEN").is_none() { return hidden(&what); }
-    // Never in the way: without a desktop of its own this must not run.
+    if !alone() { return hidden(&what); }
+    web::unseen::start();
     let data = std::env::temp_dir().join(format!("skyfall-browser-{}", std::process::id()));
     std::fs::create_dir_all(&data).unwrap();
     let (port, heard) = serve();
     let url = |p: &str| format!("http://localhost:{port}/{p}");
-    let r = Rig { d: WinDesktop::new().unwrap(), gate: Gate::new() };
+    let has = |w: &str| what == "all" || what == w;
     {
-        let _entry = Entry::new(data.clone());
+        let entry = Entry::new(data.clone());
+        // Whatever hangs, the entry and the browser go.
+        let theirs = data.clone();
+        std::thread::spawn(move || { std::thread::sleep(100_000 * MS); println!("took too long"); drop(Entry(theirs)); let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &EDGE.load(SeqCst).to_string()]).output(); std::process::exit(1) });
         let on = |p: &str| {
-            let e = edge(&data, &url(p), true);
+            let e = edge(&data, &url(p));
             let t = Instant::now();
-            while web::web().browsers().is_empty() && t.elapsed() < 20_000 * MS { std::thread::sleep(20 * MS); }
+            while web::web().browsers().is_empty() && t.elapsed() < 15_000 * MS { std::thread::sleep(20 * MS); }
             println!("connected: {:?} after {:?}", web::web().browsers(), t.elapsed());
-            std::thread::sleep(1500 * MS);
+            std::thread::sleep(1000 * MS);
             e
         };
-        if ["all", "form"].contains(&&*what) { let _e = on("form"); form(&r, &heard); }
-        if ["all", "seen"].contains(&&*what) { let _e = on("rows?every=2500"); seen(&r, &heard, "extension"); }
-        if ["all", "press"].contains(&&*what) { let _e = on("rows"); presses(&r, &heard, "extension", true); }
+        if has("form") { let _e = on("form"); form(&Rig::new("skyfall form")); }
+        if has("seen") { let _e = on("rows?every=2500"); let r = Rig::new("skyfall rows"); seen(&heard, "extension", || r.rows().into_iter().map(|r| r.0.name).collect()); }
+        if has("exact") { let _e = on("rows"); exact(&Rig::new("skyfall rows"), &heard); }
+        drop(entry);
     }
-    if ["all", "seen", "old"].contains(&&*what) { let _e = edge(&data, &url("rows?every=2500"), false); r.page("skyfall rows"); std::thread::sleep(3000 * MS); seen(&r, &heard, "Windows"); }
-    if ["all", "press", "old"].contains(&&*what) { let _e = edge(&data, &url("rows"), false); r.page("skyfall rows"); std::thread::sleep(3000 * MS); presses(&r, &heard, "Windows", false); }
     let _ = std::fs::remove_dir_all(&data);
 }
 
@@ -236,7 +235,6 @@ fn main() {
 fn hidden(what: &str) {
     unsafe {
         let _desk = CreateDesktopW(&HSTRING::from(DESKTOP), None, None, Default::default(), 0x1000_0000, None).unwrap();
-        std::env::set_var("SKYFALL_HIDDEN", "1");
         let mut line: Vec<u16> = format!("\"{}\" {what}", std::env::current_exe().unwrap().display()).encode_utf16().chain([0]).collect();
         let mut name: Vec<u16> = DESKTOP.encode_utf16().chain([0]).collect();
         let std = |h| GetStdHandle(h).unwrap_or(HANDLE::default());
