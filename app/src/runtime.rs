@@ -16,6 +16,7 @@ const MAX_AGENT_ACTIONS: u32 = 150;
 /// So often a task may search a shop for nearly the same thing: from the first number on the AI is told to decide, after the second it has to.
 const SEARCHES: (usize, usize) = (3, 5);
 const SHOP_ROWS: usize = 40;
+const MAX_AT_ONCE: usize = 60;
 /// Claude has gone quiet for this long while no tool of ours is running.
 /// What the user called wrong, a line of JSON each.
 pub const WRONG: &str = "wrong.jsonl";
@@ -1757,12 +1758,15 @@ impl Runtime {
 
     // ---- remembered routes ------------------------------------------------------------------------------
 
-    /// The steps that worked for exactly these words.
+    /// The steps that worked for these words, or for the same request about something else.
     fn route(&self, request: &str) -> Option<(i64, Route)> {
         if !self.settings().mode.acts() { return None; }
         let key = routes::key(request)?;
-        let item = self.store.list(ROUTE).ok()?.into_iter().find(|r| r.key == key)?;
-        Some((item.id, serde_json::from_str(&item.value).ok()?))
+        let all = self.store.list(ROUTE).ok()?;
+        let read = |v: &str| serde_json::from_str::<Route>(v).ok();
+        if let Some(item) = all.iter().find(|r| r.key == key) { return Some((item.id, read(&item.value)?)); }
+        // Or what worked for something of the same kind.
+        all.iter().rev().find_map(|r| Some((r.id, read(&r.value)?.like(&r.key, &key)?)))
     }
     fn keep_route(&self, key: &str, route: &Route) {
         let kept = serde_json::to_string(route).map_err(anyhow::Error::from).and_then(|v| self.store.put(ROUTE, key, &v)).and_then(|_| self.store.list(ROUTE));
@@ -2076,7 +2080,9 @@ impl Runtime {
         let t = Instant::now();
         // Screen content, so only for whoever turns it on with SKYFALL_LOG=trace.
         tracing::trace!(name, %args, "tool");
-        let r = permit.check().map_err(anyhow::Error::from).and_then(|()| self.tool_inner(name, args, &permit));
+        // Looking does no harm, so it need not wait until the user has finished the sentence.
+        let looks = ["windows", "inspect", "read", "find_apps"].contains(&name) && lock(&self.inner).guess.is_some() && !permit.cancelled();
+        let r = if looks { Ok(()) } else { permit.check().map_err(anyhow::Error::from) }.and_then(|()| self.tool_inner(name, args, &permit));
         tracing::trace!(name, answer = ?r.as_ref().map(|v| v.iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>()), "tool");
         self.metrics.record(&format!("tool.{name}"), t.elapsed());
         if let Some(t) = &mut lock(&self.inner).turn { t.tools_running = t.tools_running.saturating_sub(1); t.last_event = Instant::now(); }
@@ -2359,7 +2365,7 @@ impl Runtime {
         let middle = self.view().foreground().map(|w| w.rect.center());
         // Without a position a scroll goes to the middle of the front window, which is no place in a screenshot.
         let mut placed = vec![];
-        let mut actions: Vec<Action> = args["actions"].as_array().context("actions must be a list")?.iter().take(10).map(|v| {
+        let mut actions: Vec<Action> = for_each(&args)?.iter().map(|v| {
             let mut v = v.clone();
             // Defaults for fields that are obvious to leave out.
             if v["kind"] == "click" && let Some(o) = v.as_object_mut() { o.entry("button").or_insert(json!("left")); o.entry("count").or_insert(json!(1)); }
@@ -2445,6 +2451,8 @@ impl Runtime {
         let more = if more { "The page still continues below. If you have not found what you look for, scroll on (dy 100 goes to the end) before you answer.\n" } else if scrolled && news.is_empty() { "Nothing new came into view.\n" } else { "" };
         let circling = lock(&self.inner).turn.as_mut().and_then(|t| t.circles.note(&actions, !news.is_empty())).map(|s| format!("{s}\n")).unwrap_or_default();
         let finish = if goal.is_some_and(|_| skipped == 0 && !failed) { self.finish_line(&args["done_when"], already, permit)? } else { String::new() };
+        // The easy way did not do, so from here on it thinks longer. The next task begins as usual again.
+        if (finish.starts_with("NOT") || !circling.is_empty()) && self.settings().provider == "claude_code" && let Some(s) = lock(&self.session).clone() { s.think("high"); }
         let mut answer = vec![json!({"type": "text", "text": format!("{results}\n{finish}{circling}{enough}{more}{news}").trim_end()})];
         // Whoever clicks by position works from pictures (a drawing, a map), so the next picture comes along instead of costing another step.
         if actions.iter().any(|a| matches!(a, Action::Click { .. } | Action::Drag { .. })) && self.settings().screen_capture && skipped == 0 {
@@ -2588,6 +2596,33 @@ fn names_music(target: &str, heard: &str) -> bool {
     more(if target.trim().is_empty() { heard } else { target })
 }
 /// The host of an address, also of one as a browser shows it.
+/// The actions, once for every entry of `each`, with {1}, {2} and so on filled in. The AI decides once, and the rest needs no further thought.
+fn for_each(args: &Value) -> Result<Vec<Value>> {
+    fn fill(v: &Value, with: &[&str]) -> Value {
+        match v {
+            // In one go, so that a name with {2} in it stays what it is.
+            Value::String(s) => {
+                let (mut out, mut rest) = (String::new(), s.as_str());
+                while let Some(at) = rest.find('{') {
+                    out += &rest[..at];
+                    let part = rest[at + 1..].split_once('}').and_then(|(n, after)| Some((*with.get(n.parse::<usize>().ok()?.checked_sub(1)?)?, after)));
+                    match part { Some((w, after)) => { out += w; rest = after; } None => { out.push('{'); rest = &rest[at + 1..]; } }
+                }
+                (out + rest).into()
+            }
+            Value::Array(a) => a.iter().map(|v| fill(v, with)).collect(),
+            Value::Object(o) => o.iter().map(|(k, v)| (k.clone(), fill(v, with))).collect::<serde_json::Map<_, _>>().into(),
+            v => v.clone(),
+        }
+    }
+    let actions: Vec<Value> = args["actions"].as_array().context("actions must be a list")?.iter().take(10).cloned().collect();
+    let Some(each) = args["each"].as_array().filter(|e| !e.is_empty()) else { return Ok(actions) };
+    if each.len() * actions.len() > MAX_AT_ONCE { bail!("at most {MAX_AT_ONCE} actions in one call; give the first part of the list now and the rest in the next call"); }
+    Ok(each.iter().flat_map(|e| {
+        let with: Vec<&str> = match e { Value::Array(a) => a.iter().filter_map(Value::as_str).collect(), e => e.as_str().into_iter().collect() };
+        actions.iter().map(|a| fill(a, &with)).collect::<Vec<_>>()
+    }).collect())
+}
 /// How often this shop was searched now for nearly the same thing. `None` for any other step: a list of different things may be as long as it likes.
 /// shortcut: sees only searches opened as an address, count typed ones too when the AI circles that way.
 fn again(searched: &mut std::collections::HashMap<String, Vec<Vec<String>>>, a: &Action) -> Option<usize> {

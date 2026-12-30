@@ -2157,3 +2157,29 @@ fn done_means_what_can_be_seen() {
     assert!(act(json!({"file": "\\\\elsewhere\\share\\x"})).contains("NOT FINISHED"));
     assert!(text(&r.rt.tool("read", json!({"find": "hours"})).unwrap()).contains("9 to 5"));
 }
+
+#[test]
+fn one_decision_does_the_same_for_many() {
+    let r = rig();
+    r.turn();
+    let said = text(&r.rt.tool("act", json!({"each": [["a", "{1}"], ["b", "2"]], "actions": [{"kind": "open_url", "url": "https://x.com/{1}/{2}/{3}"}]})).unwrap());
+    let urls: Vec<String> = lock(&r.fake.log).iter().map(|a| if let Action::OpenUrl { url } = a { url.clone() } else { String::new() }).collect();
+    assert_eq!(urls, ["https://x.com/a/{1}/{3}", "https://x.com/b/2/{3}"], "{said}");
+    let many: Vec<Value> = (0..61).map(|n| json!([n.to_string()])).collect();
+    assert!(r.rt.tool("act", json!({"each": many, "actions": [{"kind": "open_url", "url": "https://x.com/{1}"}]})).unwrap_err().to_string().contains("at most 60"));
+}
+#[test]
+fn it_may_look_but_not_act_while_the_user_still_speaks() {
+    let r = rig();
+    r.turn();
+    lock(&r.rt.inner).guess = Some(Guess { utterance: 1, text: "open the first".into() });
+    r.rt.agent_gate.set_paused(true);
+    assert!(r.rt.tool("read", json!({})).is_ok());
+    let h = r.act(json!({"kind": "open_url", "url": "https://example.com"}));
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(r.acts(), 0);
+    lock(&r.rt.inner).guess = None;
+    r.rt.agent_gate.set_paused(false);
+    h.join().unwrap().unwrap();
+    assert_eq!(r.acts(), 1);
+}

@@ -92,6 +92,61 @@ impl Step {
     }
 }
 
+impl Route {
+    /// The same task for something else: what worked for "search amazon for shoes" (`old`) with what `new` has in the place of "shoes".
+    /// Only for words that went into a search, an address or a field. `None` where they also chose an app, a site or something to press.
+    pub fn like(&self, old: &str, new: &str) -> Option<Route> {
+        // Words that begin another job, or turn the request around.
+        const MORE: &[&str] = &["and", "then", "or", "but", "not", "dont", "without", "except", "aur", "phir", "nahi", "save", "send", "compare", "cheapest", "best", "sabse"];
+        let (a, b): (Vec<&str>, Vec<&str>) = (old.split(' ').collect(), new.split(' ').collect());
+        let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+        let end = a[start..].iter().rev().zip(b[start..].iter().rev()).take_while(|(x, y)| x == y).count();
+        let (was, now) = (&a[start..a.len() - end], &b[start..b.len() - end]);
+        if start + end < 2 || was.is_empty() || now.is_empty() || now.len() > 6 || now.iter().any(|w| MORE.contains(w)) { return None; }
+        let mut found = false;
+        let mut whole = self.whole;
+        let steps = self.steps.iter().map(|s| {
+            let mut s = s.clone();
+            // An element, a window or an app that goes by these words is another one now.
+            if was.iter().any(|w| parts(&s.name).iter().chain(&parts(&s.title)).any(|p| p == w)) { return None; }
+            match &mut s.action {
+                Action::OpenUrl { url } => {
+                    let at = url.find("://").and_then(|n| url[n + 3..].find('/').map(|m| n + 3 + m)).unwrap_or(url.len());
+                    let (host, rest) = url.split_at(at);
+                    if was.iter().any(|w| parts(host).iter().any(|p| p == w)) { return None; }
+                    if let Some(to) = ["+", "%20", "_", "-"].iter().find_map(|j| swap(rest, was, now, j, true)) {
+                        // A search always has an answer. A page of that name may not exist, so the AI has a look at it.
+                        whole &= rest.find('?').is_some_and(|q| rest[..q] == to[..q.min(to.len())]);
+                        (*url, found) = (format!("{host}{to}"), true);
+                    } else if parts(rest).iter().any(|p| was.contains(&p.as_str())) { return None; }
+                }
+                Action::TypeText { text } | Action::SetElementText { text, .. } => {
+                    if let Some(to) = swap(text, was, now, " ", false) { (*text, found) = (to, true); }
+                    else if parts(text).iter().any(|p| was.contains(&p.as_str())) { return None; }
+                }
+                a => if was.iter().any(|w| parts(&format!("{a:?}")).iter().any(|p| p == w)) { return None; },
+            }
+            Some(s)
+        }).collect::<Option<Vec<_>>>()?;
+        found.then_some(Route { whole, steps })
+    }
+}
+/// `was`, joined by `j`, replaced by `now` in the same writing. Only whole words.
+fn swap(text: &str, was: &[&str], now: &[&str], j: &str, web: bool) -> Option<String> {
+    let (low, want) = (text.to_ascii_lowercase(), was.join(j));
+    let at = low.find(&want)?;
+    let after = at + want.len();
+    let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+    // "%20shoes" ends with a digit that is no part of the word.
+    if !(edge(low[..at].chars().last()) || low[..at].ends_with("%20")) || !edge(low[after..].chars().next()) || low[after..].contains(&want) { return None; }
+    let big = text[at..].starts_with(|c: char| c.is_ascii_uppercase());
+    let words: Vec<String> = now.iter().map(|w| {
+        let w: String = if big { w.chars().take(1).flat_map(char::to_uppercase).chain(w.chars().skip(1)).collect() } else { (*w).into() };
+        if web { w.bytes().map(|b| if b.is_ascii_alphanumeric() { char::from(b).to_string() } else { format!("%{b:02X}") }).collect() } else { w }
+    }).collect();
+    Some(format!("{}{}{}", &text[..at], words.join(j), &text[after..]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,6 +172,24 @@ mod tests {
         ] { assert_eq!(address_said(url, request), want, "{url}"); }
         assert!(!said("299792458*60=", "how far does light go in a minute"));
         assert!(!said("", "anything"));
+    }
+
+    #[test]
+    fn what_worked_for_one_thing_works_for_another() {
+        let step = |action| Step { action, app: String::new(), title: String::new(), site: String::new(), role: String::new(), name: String::new(), state: None };
+        let open = |url: &str| Route { whole: true, steps: vec![step(Action::OpenUrl { url: url.into() })] };
+        let like = |url: &str, old: &str, new: &str| open(url).like(old, new).map(|r| (if let Action::OpenUrl { url } = &r.steps[0].action { url.clone() } else { String::new() }, r.whole));
+        let shop = "https://www.amazon.in/s?k=yoga+mat";
+        assert_eq!(like(shop, "search amazon for yoga mat", "search amazon for desk lamp & bulb"), Some(("https://www.amazon.in/s?k=desk+lamp+%26+bulb".into(), true)));
+        assert_eq!(like("https://en.wikipedia.org/wiki/Eiffel_Tower", "open the wikipedia page of the eiffel tower", "open the wikipedia page of the taj mahal"), Some(("https://en.wikipedia.org/wiki/Taj_Mahal".into(), false)));
+        for (old, new) in [("search amazon for yoga mat", "search amazon for lamps and buy one"), ("search amazon for yoga mat", "search flipkart for yoga mat"), ("search amazon for yoga mat", "do not search amazon for yoga mat"),
+            ("search amazon for yoga mat", "search amazon for the cheapest lamp"), ("yoga mat", "desk lamp"), ("search amazon for yoga mat", "search amazon for yoga mat")] { assert_eq!(like(shop, old, new), None, "{new}"); }
+        assert_eq!(like("https://www.youtube.com/", "open youtube in chrome", "open spotify in chrome"), None);
+        let volume = Route { whole: true, steps: vec![step(Action::Volume { op: VolumeOp::Set(20) })] };
+        assert!(volume.like("put the volume to 20", "put the volume to 30").is_none());
+        let mut pressed = open(shop);
+        pressed.steps.push(Step { name: "Yoga mat, blue".into(), role: "link".into(), ..step(Action::InvokeElement { hwnd: 1, element: 1 }) });
+        assert!(pressed.like("search amazon for yoga mat", "search amazon for lamps").is_none(), "that one is not there");
     }
 
     #[test]
