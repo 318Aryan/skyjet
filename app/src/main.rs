@@ -64,6 +64,10 @@ fn main() {
         if let Err(e) = mcp::bridge() { eprintln!("{e:#}"); std::process::exit(1); }
         return;
     }
+    if skyfall_win::web::is_host() {
+        if let Err(e) = skyfall_win::web::host() { eprintln!("{e:#}"); std::process::exit(1); }
+        return;
+    }
     skyfall_win::set_dpi_aware();
     // Windows starts it again after a crash, if it ran for a minute before. It never begins to listen by itself.
     use windows::{Win32::System::Recovery::*, core::PCWSTR};
@@ -78,7 +82,7 @@ fn main() {
             commands::open_page, commands::rehearse, commands::finish_setup, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
             commands::enroll_voice, commands::delete_voice, commands::voice_enrolled,
-            commands::check_shortcut, commands::shortcut_status, commands::new_conversation,
+            commands::check_shortcut, commands::shortcut_status, commands::new_conversation, commands::browser_status, commands::browser_allow, commands::browser_folder,
             connect::connections, connect::connect_google, connect::cancel_connection, connect::connect_whatsapp, connect::disconnect_service,
         ])
         .on_window_event(|w, e| {
@@ -111,6 +115,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     std::panic::set_hook(Box::new(|p| tracing::error!("panic at {}", p.location().map_or_else(|| "an unknown place".into(), ToString::to_string))));
 
     let store = Arc::new(skyfall_brain::Store::open(data.join("skyfall.db"))?);
+    skyfall_win::web::refresh(&data);
     let desktop = WinDesktop::new()?;
     let (h1, h2, h3, d1, d2) = (app.clone(), app.clone(), app.clone(), desktop.clone(), desktop.clone());
     let own = |d: &WinDesktop, s: &skyfall_core::ui::Settings| d.set_own_shortcuts(&[&s.shortcut, &s.listen_shortcut, &s.stop_shortcut]);

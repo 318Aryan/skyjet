@@ -50,6 +50,10 @@ provider chosen in Settings.
 - **The AI sees the front window without asking.** `skyfall-win` follows the front window through UI Automation events and
   keeps its controls under lasting ids. The first message to the AI carries them, and each result carries only what
   changed, which saves a round trip on most steps. It stops 30 s after the last question. Private apps are never read.
+- **Web pages through an extension, if there is one.** Browsers describe a page to UI Automation late after scrolling. The extension in
+  `extension/` reads it in the page and sends it over native messaging and a named pipe (`skyfall-win/src/web.rs`), into the same rows with the
+  same kind of ids, so rules and prompts know no difference. It only reads after `look`. If it is silent for 0.3 s, UI Automation answers.
+  Windows still makes the press, since pages trust only that; the page stops one that would land on another element.
 - **Judged again at the last moment.** If time passed since the target was looked up, or a control was read anew, the
   target is looked up and judged once more right before the input. If it is something else now, the step is refused.
 - **Enter is a decision.** A line break or Enter sends, submits or starts programs in most places, so the AI may press it

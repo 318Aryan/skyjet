@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Browser } from './browser'
 import { call, type Diagnostics as Diag, type Settings, type Which } from './ipc'
 import { accelerator, ms, plain, target } from './logic'
 import { Connections } from './connections'
@@ -131,7 +132,7 @@ function Shortcuts({ settings, save, run }: Props) {
   )
 }
 
-function General({ settings, save }: Props) {
+function General({ settings, save, run }: Props) {
   return (
     <>
       <section>
@@ -139,6 +140,7 @@ function General({ settings, save }: Props) {
         <Field label="Mode" hint={{ ask: 'Only answers you.', guide: 'Points at the screen, you do the clicking.', execute: 'Does it for you.' }[settings.mode]}><Choice label="Mode" value={settings.mode} options={MODES} onChange={(mode) => save({ mode })} /></Field>
         <Field label="Speed" hint={settings.pace === 'careful' ? 'Points at each button for a moment first, so you can stop it.' : undefined}><Choice label="Speed" value={settings.pace} options={[['fast', 'Fast'], ['careful', 'Careful']]} onChange={(pace) => save({ pace })} /></Field>
         <Switch label="Text box" hint="Type to Skyfall as well as talk." checked={settings.typing} onChange={(typing) => save({ typing })} />
+        <Browser run={run} />
       </section>
     </>
   )

@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Skyfall",
+  "version": "0.1.0",
+  "description": "Tells Skyfall on this PC what is on the page in front, while Skyfall works on it.",
+  "minimum_chrome_version": "125",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2wOiQ7my5T0fs5kTVhfyhWoq18jHUE7EY0gIUB3n6YE93Wo5d4Tl9Vjn9McIBXCjla6IKAvWYyJPAMoMpRcJcR+uqtguddkvHnDpQOmvsuaDZtaONnwwgdLJO5p6XXEPSVc0iln+qXBtYpeubHIm9swJ9+6e8zTpnQDlM6aEKkLWr/5sea0ASjGQCRvymlfCh/J71AMf8H7Alc37qtN32ybKAccf8tPEuoPBmhHWYxI4XAfLGmwt+4bEm8Y9w3W+s4DdF+g/bjhhgbyz8NbANjwXw3pudgajiey7LPLJEBuNJrGYP6beFWXXLt8iDvN9OHhBO31MAkhwKsblL4emPQIDAQAB",
+  "incognito": "not_allowed",
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "page.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true
+    }
+  ]
+}

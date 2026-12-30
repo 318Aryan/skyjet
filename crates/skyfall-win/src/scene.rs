@@ -1,6 +1,6 @@
 //! A live picture of the desktop: the windows, and the elements of the one in front.
 //! A thread re-reads the front window when it reports a change. It runs only while somebody keeps asking.
-use crate::{uia::{Book, Row, Signal, Uia}, win};
+use crate::{uia::{Book, Row, Signal, Uia}, web::web, win};
 use skyfall_core::{Changes, UiElement, WindowInfo};
 use std::{
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
@@ -61,8 +61,11 @@ impl<T> Track<T> {
     }
 }
 
-struct Front { hwnd: i64, rows: Track<Row>, started: Instant, done: Instant, speaks: bool }
+/// `web`: the browser extension told what is on the page.
+struct Front { hwnd: i64, rows: Track<Row>, started: Instant, done: Instant, speaks: bool, web: bool }
 impl Front {
+    /// How long after an action a reading may still show what was before it. The extension reads the page itself.
+    fn lag(&self) -> Duration { if self.web { Duration::ZERO } else { LAG } }
     /// Hardly anything in it: perhaps a browser that is still building its page, which it does without a word. Cheap to read again.
     fn bare(&self) -> bool { self.rows.items.len() < 10 }
 }
@@ -82,6 +85,8 @@ struct State {
     failed: Option<Instant>,
     /// First and last sign of change since the reading began.
     dirty: Option<(Instant, Instant)>,
+    /// The page has said that it changed since the reading began. It says so once for many changes, so there is no quiet to wait for.
+    news: bool,
     /// When Skyfall last did something itself; what was read before that is out of date.
     touched: Option<Instant>,
 }
@@ -89,6 +94,14 @@ struct State {
 struct Shared { state: Mutex<State>, news: Condvar, uia: Uia }
 
 impl Shared {
+    /// A web page comes from the extension if that answers, with the frame of the browser around it from Windows. True if so.
+    fn read(&self, hwnd: i64) -> anyhow::Result<(Vec<Row>, bool)> {
+        let Some(page) = web().read(hwnd) else { return Ok((self.uia.inspect(hwnd)?, false)) };
+        let (mut rows, place) = self.uia.frame(hwnd, page.view)?;
+        rows.splice(place..place, page.rows);
+        self.uia.book.number(hwnd, &mut rows);
+        Ok((rows, true))
+    }
     fn lock(&self) -> MutexGuard<'_, State> { self.state.lock().unwrap_or_else(PoisonError::into_inner) }
     fn wait<'a>(&self, s: MutexGuard<'a, State>, limit: Duration) -> MutexGuard<'a, State> { self.news.wait_timeout(s, limit).unwrap_or_else(PoisonError::into_inner).0 }
 }
@@ -101,7 +114,7 @@ fn front_of(all: &[WindowInfo]) -> Option<&WindowInfo> {
 }
 
 impl State {
-    fn new() -> Self { Self { asked: None, private: None, allowed: 0, waiting: 0, running: false, version: 1, windows: Track::new(1), front: None, failed: None, dirty: None, touched: None } }
+    fn new() -> Self { Self { asked: None, private: None, allowed: 0, waiting: 0, running: false, version: 1, windows: Track::new(1), front: None, failed: None, dirty: None, news: false, touched: None } }
 
     /// The front window, if it may be read.
     fn target(&self, all: &[WindowInfo]) -> Option<i64> {
@@ -109,16 +122,16 @@ impl State {
     }
 
     fn current(&self, hwnd: i64) -> Option<&Front> {
-        self.front.as_ref().filter(|f| f.hwnd == hwnd && self.touched.is_none_or(|t| f.started > t + LAG || f.started > t && f.done.elapsed() < ms(100))
-            && if self.dirty.is_some() { f.done.elapsed() < MOVING } else { f.speaks && !f.bare() || f.done.elapsed() < SILENT })
+        self.front.as_ref().filter(|f| f.hwnd == hwnd && self.touched.is_none_or(|t| f.started > t + f.lag() || f.started > t && f.done.elapsed() < ms(100))
+            && if self.dirty.is_some() { !(f.web && self.news) && f.done.elapsed() < MOVING } else { f.web || f.speaks && !f.bare() || f.done.elapsed() < SILENT })
     }
 
     /// When to read next; None if there is no need.
     fn due(&self, now: Instant) -> Option<Instant> {
         let Some(f) = &self.front else { return Some(now) };
         if self.waiting > 0 && self.current(f.hwnd).is_none() { return Some(now); }
-        let again = self.touched.map(|t| t + LAG).filter(|t| f.started <= *t);
-        let changed = match self.dirty { Some((first, last)) => Some((last + QUIET).min(first + RESTLESS)), None => f.speaks.then_some(f.done + if f.bare() { SILENT } else { RECHECK }) };
+        let again = self.touched.map(|t| t + f.lag()).filter(|t| f.started <= *t);
+        let changed = match self.dirty { Some(_) if f.web && self.news => Some(now), Some((first, last)) => Some((last + QUIET).min(first + RESTLESS)), None => (f.speaks || f.web).then_some(f.done + if f.bare() { SILENT } else { RECHECK }) };
         // A hair later, so that this reading counts as after the lag.
         let wanted = match (changed, again.map(|t| t + ms(1))) { (Some(a), Some(b)) => a.min(b), (a, b) => a.or(b)? };
         // At most about a tenth of the time goes into reading, however restless the window is.
@@ -226,6 +239,7 @@ fn keep(shared: &Arc<Shared>) {
             if following.is_none() { s.running = false; return; }
             (following, s.front) = (None, None);
             drop(s);
+            web().follow(None);
             let _ = shared.uia.follow(None);
             s = shared.lock();
             // Somebody may have asked again meanwhile.
@@ -237,9 +251,16 @@ fn keep(shared: &Arc<Shared>) {
         let target = s.target(&all);
         if target != following {
             following = target;
-            (s.front, s.dirty) = (None, None);
+            (s.front, s.dirty, s.news) = (None, None, false);
             drop(s);
             let theirs = Arc::downgrade(shared);
+            web().follow(target.map(|h| { let theirs = theirs.clone(); (h, Box::new(move || {
+                let Some(shared) = theirs.upgrade() else { return };
+                let mut s = shared.lock();
+                let now = Instant::now();
+                (s.dirty, s.news) = (Some((s.dirty.map_or(now, |d| d.0), now)), true);
+                shared.news.notify_all();
+            }) as _) }));
             let signal = move |hwnd: i64| -> Signal { Arc::new(move |app| {
                 let Some(shared) = theirs.upgrade() else { return };
                 let mut s = shared.lock();
@@ -255,16 +276,16 @@ fn keep(shared: &Arc<Shared>) {
         let now = Instant::now();
         let due = following.and_then(|h| Some((h, s.due(now)?)));
         if let Some((h, _)) = due.filter(|d| d.1 <= now) {
-            s.dirty = None;
+            (s.dirty, s.news) = (None, false);
             drop(s);
-            let rows = shared.uia.inspect(h);
+            let rows = shared.read(h);
             s = shared.lock();
             match rows {
-                Ok(rows) => {
+                Ok((rows, web)) => {
                     let version = s.version + 1;
                     let (mut track, speaks) = match s.front.take() { Some(f) => (f.rows, f.speaks), None => (Track::new(version), false) };
                     if track.update(rows, version, |r| r.0.id.into(), same_row) { s.version = version; }
-                    s.front = Some(Front { hwnd: h, rows: track, started: now, done: Instant::now(), speaks });
+                    s.front = Some(Front { hwnd: h, rows: track, started: now, done: Instant::now(), speaks, web });
                     shared.news.notify_all();
                 }
                 Err(e) => {
@@ -308,7 +329,7 @@ mod tests {
         let mut s = State::new();
         let now = Instant::now();
         assert_eq!(s.due(now), Some(now), "never read: due now, not a moment later");
-        s.front = Some(Front { hwnd: 1, rows: Track::new(2), started: now - ms(20), done: now - ms(10), speaks: false });
+        s.front = Some(Front { hwnd: 1, rows: Track::new(2), started: now - ms(20), done: now - ms(10), speaks: false, web: false });
         assert!(s.due(now).is_none() && s.current(1).is_some(), "still, and just read");
         s.touched = Some(now);
         s.dirty = Some((now, now));
@@ -327,6 +348,13 @@ mod tests {
         // A nearly empty window that sends events is still read again soon.
         s.front.as_mut().unwrap().speaks = true;
         assert_eq!(s.due(now), Some(now - ms(150) + SILENT));
+        // The extension reads the page as it is, so there is nothing to wait for after an action.
+        let f = s.front.as_mut().unwrap();
+        (f.web, f.started, f.done) = (true, now - ms(5), now - ms(4));
+        s.touched = Some(now - ms(6));
+        assert!(s.current(1).is_some());
+        (s.dirty, s.news) = (Some((now, now)), true);
+        assert!(s.current(1).is_none() && s.due(now) == Some(now + ms(5)), "told of a change");
     }
 
     #[test]

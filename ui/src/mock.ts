@@ -41,6 +41,7 @@ let memory = [
   { kind: 'alias', id: 1, key: 'the deck', value: 'C:\\Work\\Q3 review.pptx' }, { kind: 'alias', id: 2, key: 'music', value: 'Spotify' },
   { kind: 'workflow', id: 3, key: 'Morning setup', value: '[]' },
 ]
+let browser = q.has('linked')
 let enrolled = false, nextId = 100
 const soon = (h: number) => Math.round(Date.now() / 1000 + h * 3600)
 const status = (p: Partial<ProviderStatus>): ProviderStatus => ({ installed: true, connected: false, account: null, plan: null, problem: null, usage: null, cost: null, last_limit: null, ...p })
@@ -95,6 +96,8 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
     claude: { found: true, version: '3.0.4', error: null }, codex: '0.180.0',
     monitors: [{ index: 0, rect: { x: 0, y: 0, w: 2560, h: 1440 }, scale: 1.5, primary: true }, { index: 1, rect: { x: -1920, y: 120, w: 1920, h: 1080 }, scale: 1, primary: false }],
   }),
+  browser_status: () => ({ allowed: browser, connected: q.has('linked') ? ['chrome'] : [], folder: 'C:\\Users\\sam\\AppData\\Local\\app.skyfall.desktop\\browser-extension' }),
+  browser_allow: ({ on }) => { browser = on }, browser_folder: () => {},
   input_devices: () => [{ id: 'a', name: 'Headset (Jabra Evolve2)' }, { id: 'b', name: 'Microphone Array' }],
   enroll_voice: async () => { await wait(1500); enrolled = true }, delete_voice: () => { enrolled = false }, voice_enrolled: () => enrolled,
   listening_status: () => ({ key: q.has('cloud'), used: 0.03, problem: null }),

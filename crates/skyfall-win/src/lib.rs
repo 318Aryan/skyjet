@@ -18,6 +18,7 @@ mod shot;
 mod startmenu;
 mod uia;
 pub mod watch;
+pub mod web;
 mod win;
 
 use anyhow::{Result, anyhow, bail, ensure};
@@ -95,6 +96,7 @@ impl WinDesktop {
         // Lets any worker thread use COM and WinRT without initializing it first.
         unsafe { CoIncrementMTAUsage() }?;
         watch::start_history()?;
+        web::web();
         let apps = Arc::<apps::Registry>::default();
         apps.refresh();
         let book = uia::Book::default();
@@ -301,6 +303,43 @@ impl WinDesktop {
         Ok((Self::to_front(hwnd, permit)?, serde_json::json!({"hwnd": hwnd, "opened_in": how})))
     }
 
+    /// Presses exactly this element of a page. The page gives it the focus, then Windows presses what has the focus, or the mouse
+    /// does, because pages trust only such presses. One that would land on anything else is stopped in the page.
+    fn press_on_page(&self, hwnd: i64, e: &web::Ref, name: &str, permit: &Permit) -> Result<(bool, String)> {
+        permit.check()?;
+        let hit = || e.ask("pressed", name, "").ok().and_then(|r| r["hit"].as_bool());
+        if e.ask("press", name, "")?["focused"] == true && let Some(uia::Acted::Done { verified, detail }) = self.uia.press_focused(hwnd, name, permit)? {
+            let hit = hit();
+            if hit != Some(false) { return Ok((verified || hit == Some(true), detail)); }
+        }
+        ensure!(win::focus(win::hwnd(hwnd), permit)?, "could not bring the window of \"{name}\" to the front");
+        let at = e.ask("press", name, "")?["point"].take();
+        let (Some(x), Some(y)) = (at[0].as_f64(), at[1].as_f64()) else { bail!("something covers \"{name}\"") };
+        let (x, y) = web::web().on_screen(hwnd, e, x, y)?;
+        ensure!(input::window_at(x, y) == win::hwnd(hwnd), "something covers \"{name}\"");
+        // A frame does not know what its page puts over it.
+        if e.in_frame() { ensure!(self.uia.at(x, y)?.is_some_and(|u| u.name.trim() == name), "something covers \"{name}\""); }
+        input::click(x, y, MouseButton::Left, 1, permit)?;
+        let hit = hit();
+        ensure!(hit != Some(false), "something else came in the way of \"{name}\", so nothing was pressed; inspect the window again");
+        Ok((hit == Some(true), format!("Used \"{name}\"")))
+    }
+
+    fn fill_on_page(&self, hwnd: i64, e: &web::Ref, name: &str, text: &str, permit: &Permit) -> Result<(bool, String)> {
+        permit.check()?;
+        let done = |v| Ok((v, format!("Set \"{name}\"")));
+        let r = e.ask("text", name, text)?;
+        if r["done"] == true { return done(true); }
+        // Some editors take only keys.
+        ensure!(r["focused"] == true, "\"{name}\" did not accept the keyboard focus");
+        ensure!(!text.contains(['\n', '\r', '\t']), "this field only takes typed text, where a line break may send it; click it and use type_text, which asks the user first");
+        ensure!(win::focus(win::hwnd(hwnd), permit)?, "could not bring the window of \"{name}\" to the front");
+        ensure!(!self.uia.in_address_bar(hwnd), "that field did not accept the keyboard focus");
+        input::hotkey(&["ctrl".into(), "a".into()], permit)?;
+        if text.is_empty() { input::press(VK_DELETE, permit)?; } else { input::type_text(text, permit)?; }
+        done(poll(Duration::from_millis(500), || e.ask("holds", name, text).is_ok_and(|r| r["done"] == true)))
+    }
+
     /// Verified if the page in a Chromium window moved as far as it should. While a page is busy, Chromium merges all
     /// wheel notches into one event, and one event moves it by at most one screenful, so what is missing is sent again.
     fn scroll(&self, x: i32, y: i32, dx: i32, dy: i32, permit: &Permit) -> Result<(bool, String)> {
@@ -308,6 +347,11 @@ impl WinDesktop {
         let (x, y) = input::beside_popup(x, y);
         let h = input::window_at(x, y);
         let notch = if dy != 0 && win::is_chromium(h) { input::notch(h) } else { None };
+        // Through the extension at once, and the page says itself whether it moved.
+        if let Some(n) = notch && win::ensure_controllable(h).is_ok() && let Some(moved) = web::web().scroll(win::id(h), (x, y), (f64::from(dx.clamp(-100, 100)) * n, f64::from(dy.clamp(-100, 100)) * n), permit)? {
+            return Ok((moved, if moved { "Scrolled" } else { "Scrolled, but the page did not move" }.into()));
+        }
+        permit.check()?;
         let start = notch.and_then(|n| Some((n, self.uia.place(win::id(h), Some((x, y)))?)));
         let way = start.map_or(0.0, |(notch, _)| f64::from(dy.clamp(-100, 100)) * notch);
         let long = start.is_some_and(|(_, s)| way.abs() >= s.view * 0.9);
@@ -533,27 +577,31 @@ impl Desktop for WinDesktop {
                 let _one = one_at_a_time();
                 win::ensure_user_window(win::hwnd(*hwnd))?;
                 win::ensure_controllable(win::hwnd(*hwnd))?;
-                let acted = self.uia.invoke(*hwnd, *element, permit)?;
-                self.element(*hwnd, acted, permit, |(x, y)| {
-                    ensure!(input::window_at(x, y) == win::hwnd(*hwnd), "something covers that element");
-                    input::click(x, y, MouseButton::Left, 1, permit)?;
-                    Ok(false)
-                })?
+                if let Some((e, name)) = self.uia.book.on_page(*hwnd, *element) { self.press_on_page(*hwnd, &e, &name, permit)? } else {
+                    let acted = self.uia.invoke(*hwnd, *element, permit)?;
+                    self.element(*hwnd, acted, permit, |(x, y)| {
+                        ensure!(input::window_at(x, y) == win::hwnd(*hwnd), "something covers that element");
+                        input::click(x, y, MouseButton::Left, 1, permit)?;
+                        Ok(false)
+                    })?
+                }
             }
             Action::SetElementText { hwnd, element, text } => {
                 let _one = one_at_a_time();
                 win::ensure_user_window(win::hwnd(*hwnd))?;
                 win::ensure_controllable(win::hwnd(*hwnd))?;
-                let acted = self.uia.set_text(*hwnd, *element, text.clone(), permit)?;
-                // Typed line breaks press Enter, which may send, and nobody was asked about that.
-                ensure!(!text.contains(['\n', '\r', '\t']) || matches!(acted, uia::Acted::Done { .. }), "this field only takes typed text, where a line break may send it; click it and use type_text, which asks the user first");
-                self.element(*hwnd, acted, permit, |_| {
-                    ensure!(self.uia.is_focused(*hwnd, *element), "that field did not accept the keyboard focus");
-                    input::hotkey(&["ctrl".into(), "a".into()], permit)?;
-                    if text.is_empty() { input::press(VK_DELETE, permit)?; } else { input::type_text(text, permit)?; }
-                    let uia = &self.uia;
-                    Ok(poll(Duration::from_millis(500), || uia.holds(*hwnd, *element, text) || uia.focused_text().is_some_and(|t| uia::same_text(&t, text))))
-                })?
+                if let Some((e, name)) = self.uia.book.on_page(*hwnd, *element) { self.fill_on_page(*hwnd, &e, &name, text, permit)? } else {
+                    let acted = self.uia.set_text(*hwnd, *element, text.clone(), permit)?;
+                    // Typed line breaks press Enter, which may send, and nobody was asked about that.
+                    ensure!(!text.contains(['\n', '\r', '\t']) || matches!(acted, uia::Acted::Done { .. }), "this field only takes typed text, where a line break may send it; click it and use type_text, which asks the user first");
+                    self.element(*hwnd, acted, permit, |_| {
+                        ensure!(self.uia.is_focused(*hwnd, *element), "that field did not accept the keyboard focus");
+                        input::hotkey(&["ctrl".into(), "a".into()], permit)?;
+                        if text.is_empty() { input::press(VK_DELETE, permit)?; } else { input::type_text(text, permit)?; }
+                        let uia = &self.uia;
+                        Ok(poll(Duration::from_millis(500), || uia.holds(*hwnd, *element, text) || uia.focused_text().is_some_and(|t| uia::same_text(&t, text))))
+                    })?
+                }
             }
             Action::Click { x, y, button, count } => {
                 let _one = one_at_a_time();

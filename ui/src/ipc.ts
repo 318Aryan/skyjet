@@ -200,6 +200,10 @@ export type Commands = {
   cancel_download(): void
   rehearse(a: { on: boolean }): void
   finish_setup(): void
+  /** `allowed`: browsers may start Skyfall for its extension. `connected`: program names. */
+  browser_status(): { allowed: boolean; connected: string[]; folder: string }
+  browser_allow(a: { on: boolean }): void
+  browser_folder(): void
 }
 
 const mock = import.meta.env.DEV && !('__TAURI_INTERNALS__' in globalThis) ? import('./mock') : null

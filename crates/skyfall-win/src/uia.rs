@@ -1,5 +1,5 @@
 //! UI Automation on a worker thread that is abandoned and replaced when an app hangs it.
-use crate::win;
+use crate::{web, win};
 use anyhow::{Result, anyhow, bail, ensure};
 use skyfall_core::{Permit, Rect, UiElement};
 use std::{
@@ -29,7 +29,9 @@ type Job = Box<dyn FnOnce(&mut State) + Send>;
 struct Worker { jobs: Sender<Job>, generation: u64 }
 pub struct Uia { worker: Mutex<Worker>, pub book: Book }
 
-pub struct Seen { element: IUIAutomationElement, runtime_id: Vec<i32>, name: String }
+/// What a row stands for: something Windows describes, or an element of a page that the browser extension told of.
+pub enum Thing { Windows(IUIAutomationElement), Web(web::Ref), #[cfg(test)] None }
+pub struct Seen { pub thing: Thing, pub runtime_id: Vec<i32>, pub name: String }
 // UI Automation's client objects may be used from any thread of the multithreaded apartment, where all of ours are.
 unsafe impl Send for Seen {}
 unsafe impl Sync for Seen {}
@@ -44,7 +46,7 @@ pub struct Book(Arc<Mutex<HashMap<i64, Ids>>>);
 impl Book {
     fn open(&self) -> MutexGuard<'_, HashMap<i64, Ids>> { self.0.lock().unwrap_or_else(PoisonError::into_inner) }
 
-    fn number(&self, hwnd: i64, rows: &mut [Row]) {
+    pub fn number(&self, hwnd: i64, rows: &mut [Row]) {
         let mut book = self.open();
         book.retain(|h, _| *h == hwnd || unsafe { IsWindow(Some(win::hwnd(*h))) }.as_bool());
         let ids = book.entry(hwnd).or_default();
@@ -58,6 +60,11 @@ impl Book {
         }
         // Pages that keep replacing their content would otherwise fill this up.
         if ids.by_runtime_id.len() > 4 * MAX_ELEMENTS { ids.by_runtime_id.retain(|_, id| used.contains(id)); }
+    }
+
+    /// The element of a page and its name, if that is what the caller was shown under this number.
+    pub fn on_page(&self, hwnd: i64, id: u32) -> Option<(web::Ref, String)> {
+        match &**self.open().get(&hwnd)?.told.get(&id)? { Seen { thing: Thing::Web(r), name, .. } => Some((r.clone(), name.clone())), _ => None }
     }
 
     /// Records what the caller is shown. Only that can be acted on, and only while it still has the name it was shown with.
@@ -197,13 +204,33 @@ impl Uia {
     pub fn glance(&self, hwnd: i64) -> Result<Vec<UiElement>> {
         self.call(Duration::from_secs(2), move |s| {
             let end = Instant::now() + INSPECT_BUDGET;
-            let mut all: Vec<UiElement> = s.walk(hwnd, end)?.into_iter().map(|r| r.0).collect();
+            let mut all: Vec<UiElement> = s.walk(hwnd, end, None)?.0.into_iter().map(|r| r.0).collect();
             if all.len() >= MAX_ELEMENTS || Instant::now() > end { all.extend(s.fields(hwnd)?); }
             Ok(all)
         })
     }
     /// Only the fields in which something can be entered.
     pub fn fields(&self, hwnd: i64) -> Result<Vec<UiElement>> { self.call(Duration::from_millis(500), move |s| s.fields(hwnd)) }
+    /// The window without the page in it, and where among its rows the page belongs.
+    pub fn frame(&self, hwnd: i64, page: Rect) -> Result<(Vec<Row>, usize)> { self.call(Duration::from_secs(2), move |s| s.walk(hwnd, Instant::now() + INSPECT_BUDGET, Some(page))) }
+
+    /// Presses what a page has just given the focus. None if Windows does not hear of that in time.
+    pub fn press_focused(&self, hwnd: i64, name: &str, permit: &Permit) -> Result<Option<Acted>> {
+        let name = name.to_owned();
+        self.act(permit, move |s, live| {
+            let squash = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+            let end = Instant::now() + Duration::from_millis(250);
+            loop {
+                live.check()?;
+                if let Ok(e) = unsafe { s.auto.GetFocusedElementBuildCache(&s.cache) } {
+                    let d = describe(&e, 0, 0);
+                    if !d.is_password && d.role != "document" && squash(&d.name) == squash(&name) && s.window_of(&e) == Some(hwnd) { return s.press(&e, name, hwnd, live).map(Some); }
+                }
+                if Instant::now() > end { return Ok(None); }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        })
+    }
 
     /// Reports changes in this window, and focus changes anywhere, until another window or none is followed.
     pub fn follow(&self, target: Option<(i64, Signal)>) -> Result<()> { self.call(Duration::from_secs(5), move |s| s.follow(target)) }
@@ -439,7 +466,7 @@ impl State {
 
     fn inspect(&mut self, hwnd: i64) -> Result<Vec<Row>> {
         let start = Instant::now();
-        let mut r = self.walk(hwnd, start + INSPECT_BUDGET)?;
+        let mut r = self.walk(hwnd, start + INSPECT_BUDGET, None)?.0;
         // Browsers and Electron apps build their page tree only after the first question, and slowly on a busy computer.
         // Some have none at all, so a window is waited for only so often.
         let waits = self.waits.entry(hwnd).or_insert(3);
@@ -450,7 +477,7 @@ impl State {
         if web && !page(&r) && win::foreground() == win::hwnd(hwnd) { win::wake(win::hwnd(hwnd)); }
         while web && !page(&r) && start.elapsed() < PAGE_BUDGET {
             std::thread::sleep(Duration::from_millis(60));
-            r = self.walk(hwnd, Instant::now() + INSPECT_BUDGET)?;
+            r = self.walk(hwnd, Instant::now() + INSPECT_BUDGET, None)?.0;
         }
         self.book.number(hwnd, &mut r);
         Ok(r)
@@ -536,25 +563,38 @@ impl State {
         }
     }
 
-    /// Depth-first, so that the order matches how the window reads.
-    fn walk(&self, hwnd: i64, end: Instant) -> Result<Vec<Row>> {
-        let mut out: Vec<Row> = vec![];
+    /// The top-level window an element is in.
+    fn window_of(&self, e: &IUIAutomationElement) -> Option<i64> {
+        let mut e = e.clone();
+        for _ in 0..100 {
+            let h = unsafe { e.CurrentNativeWindowHandle() }.ok()?;
+            if !h.is_invalid() { return Some(win::id(win::root(h))); }
+            e = unsafe { self.walker.GetParentElement(&e) }.ok()?;
+        }
+        None
+    }
+
+    /// Depth-first, so that the order matches how the window reads. Leaves out the document at `page` and says where it was.
+    fn walk(&self, hwnd: i64, end: Instant, page: Option<Rect>) -> Result<(Vec<Row>, usize)> {
+        let (mut out, mut place): (Vec<Row>, _) = (vec![], None);
         let root = unsafe { self.auto.ElementFromHandleBuildCache(win::hwnd(hwnd), &self.deep) }?;
         // The flag says whether the children came along with the element.
         let mut stack = vec![(root, true, 0u8, String::new())];
         while let Some((e, cached, depth, parent)) = stack.pop() {
             let d = describe(&e, 0, depth);
+            if d.role == "document" && page.is_some_and(|p| { let (x, y) = d.rect.center(); p.contains(x, y) }) { place.get_or_insert(out.len()); continue; }
             let keep = useful(&d, &parent);
             let (next, name) = if keep { (depth.saturating_add(1), d.name.clone()) } else { (depth, parent) };
             // Two levels per call into the other app; one call per element is what made this slow.
             stack.extend(self.children(&e, cached).map(|k| (k, !cached, next, name.clone())));
             if keep && let Ok(runtime_id) = runtime_id(&e) {
-                let seen = Seen { element: e, runtime_id, name: d.name.clone() };
+                let seen = Seen { thing: Thing::Windows(e), runtime_id, name: d.name.clone() };
                 out.push((d, Arc::new(seen)));
             }
             if out.len() >= MAX_ELEMENTS || Instant::now() > end { break; }
         }
-        Ok(out)
+        let end = out.len();
+        Ok((out, place.unwrap_or(end)))
     }
 
     /// A click on a label or icon really lands on the control around it, and that is what must be judged.
@@ -583,11 +623,12 @@ impl State {
     /// The element as last shown to the caller, only if it is still the same one.
     fn recheck(&self, hwnd: i64, id: u32) -> Result<(IUIAutomationElement, String)> {
         let s = self.book.open().get(&hwnd).and_then(|w| w.told.get(&id)).cloned().ok_or_else(|| anyhow!("unknown element {id}; inspect the window again"))?;
-        let now = unsafe { s.element.CurrentName() }.map(|n| clip(n.to_string(), MAX_VALUE));
-        let same = runtime_id(&s.element).is_ok_and(|r| r == s.runtime_id) && now.is_ok_and(|n| n == s.name);
+        let Thing::Windows(element) = &s.thing else { bail!("\"{}\" is on a web page", s.name) };
+        let now = unsafe { element.CurrentName() }.map(|n| clip(n.to_string(), MAX_VALUE));
+        let same = runtime_id(element).is_ok_and(|r| r == s.runtime_id) && now.is_ok_and(|n| n == s.name);
         ensure!(same, "\"{}\" has changed or is gone; inspect the window again", s.name);
-        ensure!(unsafe { s.element.CurrentIsEnabled() }?.as_bool(), "\"{}\" is disabled", s.name);
-        Ok((s.element.clone(), s.name.clone()))
+        ensure!(unsafe { element.CurrentIsEnabled() }?.as_bool(), "\"{}\" is disabled", s.name);
+        Ok((element.clone(), s.name.clone()))
     }
 
     fn by_hand(e: &IUIAutomationElement, name: String) -> Result<Acted> {
@@ -604,6 +645,10 @@ impl State {
 
     fn invoke(&mut self, hwnd: i64, id: u32, live: &Live) -> Result<Acted> {
         let (e, name) = self.recheck(hwnd, id)?;
+        self.press(&e, name, hwnd, live)
+    }
+
+    fn press(&self, e: &IUIAutomationElement, name: String, hwnd: i64, live: &Live) -> Result<Acted> {
         let wait = Duration::from_millis(500);
         // An app that opens a modal dialog may not answer until it closes, so a timeout is not a failure.
         let sent = |r: windows::core::Result<()>, seen: Option<&dyn Fn() -> bool>, verb: &str| -> Result<Acted> {
@@ -616,7 +661,7 @@ impl State {
         unsafe {
             let kind = role(e.CurrentControlType()?);
             // The dialog for saving a file takes a typed name only when its field loses the focus, which a real click does.
-            if kind == "button" && win::class(win::hwnd(hwnd)) == "#32770" { live.check()?; return Self::by_hand(&e, name); }
+            if kind == "button" && win::class(win::hwnd(hwnd)) == "#32770" { live.check()?; return Self::by_hand(e, name); }
             let order: &[u8] = match kind {
                 "listitem" | "tabitem" | "radiobutton" | "treeitem" | "dataitem" => b"site",
                 "combobox" => b"ei",
@@ -650,7 +695,7 @@ impl State {
             }
         }
         live.check()?;
-        Self::by_hand(&e, name)
+        Self::by_hand(e, name)
     }
 
     fn set_text(&mut self, hwnd: i64, id: u32, text: &str, live: &Live) -> Result<Acted> {
@@ -733,7 +778,7 @@ mod tests {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         let auto = create().unwrap();
         let root = unsafe { auto.GetRootElement() }.unwrap();
-        let rows = |v: &[i32]| v.iter().map(|r| (el("button", "x"), Arc::new(Seen { element: root.clone(), runtime_id: vec![*r], name: "x".into() }))).collect::<Vec<Row>>();
+        let rows = |v: &[i32]| v.iter().map(|r| (el("button", "x"), Arc::new(Seen { thing: Thing::Windows(root.clone()), runtime_id: vec![*r], name: "x".into() }))).collect::<Vec<Row>>();
         let ids = |b: &Book, v| { let mut r = rows(v); b.number(1, &mut r); r.iter().map(|e| e.0.id).collect::<Vec<_>>() };
         let b = Book::default();
         assert_eq!(ids(&b, &[10, 11, 12]), [1, 2, 3]);

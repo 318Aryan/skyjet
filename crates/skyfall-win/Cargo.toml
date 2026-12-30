@@ -7,8 +7,10 @@ license.workspace = true
 [dependencies]
 skyfall-core.workspace = true
 anyhow.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+tokio = { version = "1", features = ["net", "io-util", "io-std", "rt", "macros", "sync", "time"] }
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 # `implement` expands to paths in windows-core.
 windows-core = "0.62"
@@ -32,6 +34,7 @@ features = [
     "Win32_Media_Audio_Endpoints",
     "Win32_Media_MediaFoundation",
     "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Storage_EnhancedStorage",
     "Win32_Storage_FileSystem",
     "Win32_Storage_Packaging_Appx",
@@ -39,8 +42,10 @@ features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_IO",
     "Win32_System_LibraryLoader",
+    "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Ole",
     "Win32_System_Performance",
+    "Win32_System_Pipes",
     "Win32_System_ProcessStatus",
     "Win32_System_Registry",
     "Win32_System_Search_Common",
@@ -62,3 +67,7 @@ features = [
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
+
+[dev-dependencies.windows]
+version = "0.62"
+features = ["Win32_System_Console", "Win32_System_StationsAndDesktops"]

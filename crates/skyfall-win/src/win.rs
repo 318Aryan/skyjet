@@ -3,12 +3,12 @@ use anyhow::{Result, anyhow, bail, ensure};
 use skyfall_core::{Permit, Rect, WindowInfo, WindowOp};
 use std::{collections::HashMap, sync::OnceLock, time::Duration};
 use windows::Win32::{
-    Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT, WPARAM},
+    Foundation::{CloseHandle, HANDLE, HLOCAL, HWND, LPARAM, LocalFree, RECT, WPARAM},
     Graphics::{
         Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
         Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
     },
-    Security::{GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TokenIntegrityLevel},
+    Security::{Authorization::ConvertSidToStringSidW, GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TOKEN_USER, TokenIntegrityLevel, TokenUser},
     Storage::Packaging::Appx::GetApplicationUserModelId,
     System::Threading::{OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW},
     UI::{Input::KeyboardAndMouse::IsWindowEnabled, WindowsAndMessaging::*},
@@ -52,14 +52,18 @@ fn open_process(pid: u32) -> Option<Handle> {
     unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok().map(Handle)
 }
 
-/// Lower-case executable stem.
-fn exe_of(pid: u32) -> Option<String> {
+/// Full path of the program a process runs.
+pub fn program(pid: u32) -> Option<String> {
     let p = open_process(pid)?;
     let mut buf = [0u16; 1024];
     let mut len = buf.len() as u32;
     unsafe { QueryFullProcessImageNameW(p.0, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len) }.ok()?;
-    let path = String::from_utf16_lossy(&buf[..len as usize]);
-    Some(std::path::Path::new(&path).file_stem()?.to_string_lossy().to_lowercase())
+    Some(String::from_utf16_lossy(&buf[..len as usize]))
+}
+
+/// Lower-case executable stem.
+pub fn exe_of(pid: u32) -> Option<String> {
+    Some(std::path::Path::new(&program(pid)?).file_stem()?.to_string_lossy().to_lowercase())
 }
 
 /// The packaged-app id of a process, if it has one.
@@ -153,6 +157,23 @@ pub fn list() -> Vec<WindowInfo> {
         out.push(WindowInfo { hwnd: id(h), title: title(h), app, pid, rect, minimized: min, foreground: h == fg });
     }
     out
+}
+
+/// The account a process runs under, as a security identifier.
+pub fn user_of(pid: u32) -> Option<String> {
+    let p = open_process(pid)?;
+    let mut token = HANDLE::default();
+    unsafe { OpenProcessToken(p.0, TOKEN_QUERY, &mut token) }.ok()?;
+    let token = Handle(token);
+    let mut buf = [0u64; 32];
+    let (mut len, mut sid) = (0, PWSTR::null());
+    unsafe {
+        GetTokenInformation(token.0, TokenUser, Some(buf.as_mut_ptr().cast()), size_of_val(&buf) as u32, &mut len).ok()?;
+        ConvertSidToStringSidW((*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid, &mut sid).ok()?;
+        let s = sid.to_string().ok();
+        LocalFree(Some(HLOCAL(sid.0.cast())));
+        s
+    }
 }
 
 fn integrity(pid: u32) -> Option<u32> {

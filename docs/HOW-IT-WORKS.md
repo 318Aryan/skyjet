@@ -89,6 +89,10 @@ It uses Media Foundation, a part of Windows, without administrator rights. **It 
 Skyfall prefers a control's real identity ("the Save button in this window") to a position on the screen. It uses Windows UI Automation first, which
 also works for pages in Chrome and Edge, and falls back to mouse and keyboard input. There is no action that runs a command or script.
 
+**Browser extension** (Settings, General, Browser; optional). Browsers tell Windows about a new part of a page only 0.5 to 0.65 s after scrolling. The extension tells Skyfall at once, scrolls, fills
+fields and makes sure that a press lands on exactly the element that was meant, also among many of the same name. You load it yourself in Chrome or Edge, version 125 or newer. Private windows, the browser's own pages and
+pages open since before are read the old way, and so is everything if it does not answer.
+
 **Pictures and recordings as files.** "Take a screenshot of this chart" or "make a three second recording of this window" saves a PNG in Pictures\Skyfall or an MP4 in
 Videos\Skyfall, named after the date and time. Recordings have no sound and no mouse pointer, last at most 60 seconds and aim at 30 pictures a second (reached in full HD, using 33 to 39 % of one processor thread); Windows encodes them, on the graphics chip
 where it can. On Windows 11 the pictures come from Windows' own screen capture, which leaves more of the processor free; elsewhere Skyfall copies the screen the older way. A red dot counts down on every monitor and is not in the recording. "Stop", Esc twice or the emergency stop ends it at once and deletes the unfinished file. If OneDrive looks after your Pictures or Videos folder, it uploads what is saved there. You can go on using
