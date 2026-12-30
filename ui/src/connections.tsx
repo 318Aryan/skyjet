@@ -59,8 +59,9 @@ function Google({ service, name, hint, st, run, reload }: PartProps & { service:
           <p className="hint">Google asks for a client of your own. It is free, takes a few minutes and serves Gmail and Calendar.</p>
           <ol className="how">
             <li><button type="button" className="link" onClick={() => run(call('open_page', { page: 'google_client' }))}>Open Google’s setup for personal use</button> with the account you want to connect.</li>
-            <li>Create a new project, keep “Desktop app” as the type, accept the policy and press Continue.</li>
+            <li>Create a new project and choose “Desktop app” as the application type. If “AI-powered agent” is ticked, leave it: Skyfall is one. Accept the policy and press Continue.</li>
             <li>Copy the client ID and the client secret into the fields below.</li>
+            <li><button type="button" className="link" onClick={() => run(call('open_page', { page: 'google_apis' }))}>Switch on the Gmail and Calendar APIs</button> in that same project, then press Connect.</li>
           </ol>
           <form className="row gap" onSubmit={connect}>
             <Input label="Client ID" value={id} onChange={setId} />
@@ -98,7 +99,8 @@ function WhatsApp({ st, run, reload }: PartProps) {
         </>
       ) : (
         <>
-          <p className="hint">Only for a number on Meta’s WhatsApp Business Platform. It can send, but not read chats. Meta charges for templates and for many messages.</p>
+          <p className="hint">Only for a number on Meta’s WhatsApp Business Platform. It can send, but not read chats.</p>
+          <p className="hint">This can cost money: Meta may charge your account for each template, and for texts beyond its free allowance.</p>
           <ol className="how">
             <li><button type="button" className="link" onClick={() => run(call('open_page', { page: 'whatsapp_setup' }))}>Follow Meta’s guide</button> to create an app with WhatsApp.</li>
             <li>Create a system user and a token with whatsapp_business_messaging and whatsapp_business_management.</li>

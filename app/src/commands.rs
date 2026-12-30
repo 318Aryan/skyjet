@@ -158,7 +158,8 @@ pub fn open_page(page: String) -> R<()> {
         "openai_keys" => "https://platform.openai.com/api-keys",
         "openai_install" => "https://learn.chatgpt.com/docs/codex/cli",
         "openai_terms" => "https://learn.chatgpt.com/docs/app-server",
-        "google_client" => "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true",
+        "google_client" => "https://console.cloud.google.com/auth/overview/personal",
+        "google_apis" => "https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com,calendar-json.googleapis.com",
         "whatsapp_setup" => "https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started",
         _ => return Err("unknown page".into()),
     };

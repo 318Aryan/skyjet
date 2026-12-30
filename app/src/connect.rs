@@ -158,7 +158,7 @@ impl Connections {
                 json!({"op": {"enum": ["create", "change", "delete"]}, "id": s("From calendar_list, to change or delete"), "title": s("Title"), "start": s(when), "end": s("Needed with start. For whole days: the day after the last one"), "place": s("Place"), "notes": s("Description"), "invite": list("Addresses of guests to add, from the user or their mail, never guessed")}), &["op"]));
         }
         if self.ready(Whatsapp) {
-            out.push(tool("whatsapp_send", format!("Send a WhatsApp message from the user's BUSINESS number {}. Only when they ask for the business number. It cannot read any chat and has nothing to do with their personal WhatsApp: for that, use the app. Text arrives only if that person wrote to the number in the last 24 hours, otherwise use a template. Asks the user.", self.account(Whatsapp)),
+            out.push(tool("whatsapp_send", format!("Send a WhatsApp message from the user's BUSINESS number {}. Only when they ask for the business number. It cannot read any chat and has nothing to do with their personal WhatsApp: for that, use the app. Text arrives only if that person wrote to the number in the last 24 hours, otherwise only a template does. Meta may charge for a template, so use one only if the user asks for a template; else tell them. Asks the user.", self.account(Whatsapp)),
                 json!({"to": s("Number with country code, as the user gave it: +919876543210"), "text": s("Free text"), "template": s("Name of an approved template instead. A wrong name lists them"), "language": s("Of the template, such as en_US"), "values": list("For the template's blanks, in order")}), &["to"]));
         }
         out

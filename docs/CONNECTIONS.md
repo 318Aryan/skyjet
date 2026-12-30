@@ -14,12 +14,14 @@ Whatever is not connected works by clicking, as before. Facts about Google and M
 Google wants every program to have an "OAuth client". You make your own, so nobody else is involved.
 
 1. In Settings, Connections, open Gmail and press "Open Google's setup for personal use". That is
-   [this page](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true) of the Google Cloud console.
+   [this page](https://console.cloud.google.com/auth/overview/personal) of the Google Cloud console.
    Be signed in with the account you want to connect: in this mode the client works for that account only.
-2. Create a new project, leave the application type at "Desktop app", accept the user data policy and press Continue. Google switches the APIs on by itself.
-3. Copy the client ID and the client secret into Skyfall and press Connect.
-4. Your browser opens. Choose the same account and leave every box ticked.
-5. For the calendar, open Google Calendar on the same page and press Connect. It uses the same client.
+2. Create a new project and choose the application type "Desktop app". If "Use this client for an AI-powered agent" is ticked, leave it: it only
+   [tells Google](https://support.google.com/cloud/answer/15549257) that an AI acts for you, which is true, and gives no extra access. Accept the user data policy and press Continue.
+3. Copy the client ID and the client secret into Skyfall.
+4. Press "Switch on the Gmail and Calendar APIs" ([this page](https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com,calendar-json.googleapis.com)), choose the project you just made and confirm. Then press Connect in Skyfall.
+5. Your browser opens. Choose the same account and leave every box ticked.
+6. For the calendar, open Google Calendar on the same page and press Connect. It uses the same client.
 
 **Personal mode is the right choice.** Google [says](https://support.google.com/cloud/answer/15549945) that it needs no verification, shows no "unverified app" warning and has no
 7-day limit. A project that already is "External" cannot be switched, so make a new one. If you use an External project all the same:
@@ -52,6 +54,7 @@ WhatsApp [has to be deleted there first](https://developers.facebook.com/documen
 - A free text only arrives within [24 hours](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages) after that person wrote to the number. Otherwise it must be an approved template. You need their consent.
 - Meta reports the delivery only to a web server, which Skyfall is not. So it says "Handed to WhatsApp", never "delivered".
 - [Cost](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing): each number has 1,000 free service messages a month; since 1 October 2026 the ones after that cost money, and so do templates, by country. Meta wants a payment method for that.
+  Skyfall says so in the question before it sends a template. With "Never ask" it sends one only if you ask for a template yourself.
 
 ## What protects you
 

@@ -130,7 +130,7 @@ export type ProviderStatus = {
   last_limit: [number, string] | null
 }
 export type Connecting = { provider: Provider; stage: 'install' | 'sign_in' | 'done' | 'failed'; error: string | null }
-export type Page = `${'claude' | 'openai'}_${'keys' | 'install' | 'terms'}` | 'gemini_keys' | 'google_client' | 'whatsapp_setup'
+export type Page = `${'claude' | 'openai'}_${'keys' | 'install' | 'terms'}` | 'gemini_keys' | 'google_client' | 'google_apis' | 'whatsapp_setup'
 
 export type Service = 'gmail' | 'calendar' | 'whatsapp'
 export type Connected = {

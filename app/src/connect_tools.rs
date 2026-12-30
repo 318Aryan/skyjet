@@ -259,8 +259,9 @@ impl Runtime {
         let (task, all) = self.said();
         let heard: String = all.chars().filter(|c| !" -()+.\u{a0}".contains(*c)).collect();
         let doubt = if only_write(&task) { Some("You asked to write this, not to send it".into()) } else if !asks_to_send(&task) { Some("You did not plainly ask to send a message".into()) }
-            else if !heard.contains(&digits[digits.len().saturating_sub(10)..]) { Some(format!("Skyfall did not find +{digits} in what you said")) } else { None };
-        self.agree(doubt, "Send this from your business number?", format!("From: {}\nTo: +{digits}\n\n{shown}", self.connect.account(Whatsapp)), permit)?;
+            else if !heard.contains(&digits[digits.len().saturating_sub(10)..]) { Some(format!("Skyfall did not find +{digits} in what you said")) }
+            else if !template.is_empty() && !asks_for_template(&task) { Some("You did not ask for a template".into()) } else { None };
+        self.agree(doubt, if template.is_empty() { "Send this from your business number?" } else { "Send this template from your business number? Meta may charge you for it." }, format!("From: {}\nTo: +{digits}\n\n{shown}", self.connect.account(Whatsapp)), permit)?;
         self.write(Whatsapp, &Req { method: Method::POST, path: "/{number}/messages", body: Some(body), ..Default::default() }, permit)?;
         Ok(("WhatsApp took the message. Whether it arrives cannot be seen from here: say \"handed to WhatsApp\", not \"delivered\".".into(), Some("Handed to WhatsApp. Skyfall cannot see whether it arrived.")))
     }
@@ -313,6 +314,14 @@ fn asks_to_send(text: &str) -> bool {
         let has = |list: &[&str]| w.iter().any(|x| list.contains(&x.as_str()));
         has(SEND) || w.iter().enumerate().any(|(i, x)| THING.contains(&x.as_str()) && (i == 0 || START.contains(&w[i - 1].as_str())) && !w.get(i + 1).is_none_or(|n| ["me", "us", "from", "search", "padho", "padh", "padhke", "dikhao", "kholo", "dekho", "check"].contains(&n.as_str())))
             || has(&["ko", "को"]) && has(SAY) && !has(&["mujhe", "mujhko", "mujh", "मुझे", "मुझको", "humko", "hamein", "हमें"])
+    })
+}
+/// Templates cost money, so the user has to have named one.
+fn asks_for_template(text: &str) -> bool {
+    text.lines().any(|l| {
+        let w = spoken_words(l);
+        let has = |list: &[&str]| w.iter().any(|x| list.contains(&x.as_str()));
+        has(&["template", "templates", "टेम्पलेट", "टेम्प्लेट"]) && !forbids(l) && !has(&["no", "not", "without", "bina", "बिना"])
     })
 }
 /// Deleting needs a word for that; "make" and "put" are too common to count for either.

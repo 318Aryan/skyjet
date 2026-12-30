@@ -153,7 +153,7 @@ fn whatsapp_shows_the_filled_template_and_never_claims_delivery() {
     let r = at_work(&f, "send the order ready template to +91 98765 43210 for order 12");
     let t = call(&r, "whatsapp_send", json!({"to": "+91 98765 43210", "template": "ready", "values": ["12"]}));
     let (id, reason, detail) = asked(&r);
-    assert_eq!((reason.as_str(), detail.as_str()), ("Send this from your business number?", "From: +1 555 0100 (Flipi)\nTo: +919876543210\n\nOrder 12 is ready"));
+    assert_eq!((reason.as_str(), detail.as_str()), ("Send this template from your business number? Meta may charge you for it.", "From: +1 555 0100 (Flipi)\nTo: +919876543210\n\nOrder 12 is ready"));
     r.rt.answer(id, true);
     assert!(t.join().unwrap().unwrap().contains("cannot be seen"));
     assert_eq!(status(&r).1, StepStatus::Unverified);
@@ -163,6 +163,24 @@ fn whatsapp_shows_the_filled_template_and_never_claims_delivery() {
         let e = call(&r, "whatsapp_send", a).join().unwrap().unwrap_err().to_string();
         assert!(e.contains(why), "{e}");
     }
+}
+
+#[test]
+fn a_template_costs_money_so_never_ask_needs_the_users_word_for_it() {
+    let f = world();
+    let r = at_work(&f, "send +91 98765 43210 a message that order 12 is ready");
+    trust(&r);
+    let paid = json!({"to": "+919876543210", "template": "ready", "values": ["12"]});
+    for words in ["send +91 98765 43210 a message that order 12 is ready", "message +91 98765 43210 but don't use a template", "send it to +91 98765 43210 without a template"] {
+        ask(&r, words);
+        let e = call(&r, "whatsapp_send", paid.clone()).join().unwrap().unwrap_err();
+        assert!(e.is::<Denied>() && e.to_string().contains("ask for a template"), "{words}: {e:#}");
+    }
+    assert!(f.asked("POST /v27.0").is_empty());
+    call(&r, "whatsapp_send", json!({"to": "+919876543210", "text": "Order 12 is ready"})).join().unwrap().unwrap();
+    ask(&r, "send the ready template to +91 98765 43210 for order 12");
+    call(&r, "whatsapp_send", paid).join().unwrap().unwrap();
+    assert_eq!(f.asked("POST /v27.0").len(), 2);
 }
 
 #[test]
