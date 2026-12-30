@@ -188,7 +188,10 @@ input[type='checkbox'], input[type='range'] { accent-color: var(--accent); }
 .big-orb canvas { inset: -59px; width: 250px; height: 250px; pointer-events: none; }
 /* `orb.tsx` paints the flower; this one stands in where the PC has no WebGL. */
 .orb[data-hollow='true']:not([data-live]) { opacity: 0.5; }
-.orb:not([data-live]) { background: linear-gradient(#9ee09e, #4db86e 55%, #1a7345); }
+.orb:not([data-live]) { background: linear-gradient(#dcf5dc, #63c285); }
+/* The pointer waits in the orb. While it is out on the screen, its place is empty. */
+.orb > svg { position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; fill: #14281c; transition: opacity 160ms, scale 220ms; }
+.orb[data-hollow='true'] > svg { opacity: 0; scale: 0.4; }
 
 .ms { color: var(--quiet); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 

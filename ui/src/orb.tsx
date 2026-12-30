@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { onUiEvent, type TaskState } from './ipc'
 import { swell } from './logic'
+import { Arrow } from './look'
 
 /** What the orb is asked to do in each state. It eases from one row to the next, so no state starts or ends with a jump. */
 const LOOKS = {
@@ -21,7 +22,7 @@ const LOOK: Partial<Record<TaskState, Look>> = {
 /** A push on the spring the orb's size hangs on: a hop when work begins, a jump for joy, a small sag. */
 const PUSH: Partial<Record<Look, number>> = { think: 0.6, done: 2.4, fail: -0.9 }
 
-/** Skyfall's signature: a green flower that never stands still while it listens or works, and which swells with the voice. */
+/** Skyfall's signature: a green flower that never stands still while it listens or works, and which swells with the voice. The small one is mist, with the pointer waiting in it. */
 /** `large`: the one in Home and setup, modelled in more depth and never quite still. `hollow`: the pointer has left it. */
 export function Orb({ state, listening, large = false, hollow = false }: { state: TaskState; listening: boolean; large?: boolean; hollow?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -36,7 +37,7 @@ export function Orb({ state, listening, large = false, hollow = false }: { state
     onUiEvent((e) => { if (e.type === 'level') orb.current?.hear(e.rms) }).then((un) => (dead ? un() : (off = un)))
     return () => { dead = true; off() }
   }, [listening])
-  return <span className="orb" aria-hidden="true" data-hollow={hollow}><canvas ref={canvas} /></span>
+  return <span className="orb" aria-hidden="true" data-hollow={hollow}><canvas ref={canvas} />{!large && <Arrow />}</span>
 }
 
 /** Twenty half turns: every wave in the shader is back where it was, and the numbers stay small enough to be exact. */
@@ -175,8 +176,11 @@ void main() {
   vec2 s = q * (1.15 - .3 * sqrt(max(0., 1. - d * d)));
   s += (.09 + .13 * SWAY) * vec2(sin(s.y * 3.2 + FLOW * 1.1), sin(s.x * 2.7 - FLOW * 1.4));
   float h = s.y;
-  vec3 c = mix(vec3(.10, .45, .27), GREEN, smoothstep(-1., -.1, h));
-  c = mix(c, vec3(.62, .88, .62), smoothstep(.1, 1., h));
+  // Mist: pale at the top and the rim, and a deeper cloud that drifts below. The voice and the work gather it.
+  vec2 cloud = vec2(.22 * sin(FLOW * .45), -.30 + .12 * cos(FLOW * .6));
+  float deep = exp(-1.9 * dot(s - cloud, s - cloud)) * min(1., .80 + .3 * VOICE + .15 * LIGHT);
+  vec3 c = mix(vec3(.72, .91, .77), vec3(.88, .97, .87), smoothstep(-.6, .9, h + .25 * sin(s.x * 2.2 + FLOW * .5)));
+  c = mix(c, vec3(.27, .70, .42), deep * .9);
  vec3 n = vec3(0., 0., 1.);
   if (LARGE > .5) {
     vec2 k = q * min(1., .985 / max(d, .001)), e = vec2(.012, 0.);
@@ -190,9 +194,9 @@ void main() {
     c = mix(c, vec3(.72, .98, .58), silk * silk * .62 * smoothstep(.2, .85, lit));
     c = mix(c, vec3(.0, .42, .30), (1. - silk) * (1. - silk) * .55);
   }
-  vec3 lamp = mix(vec3(.47, .29, .05), vec3(.92, .68, .30), smoothstep(-.95, -.1, h));
+  vec3 lamp = LARGE > .5 ? mix(vec3(.47, .29, .05), vec3(.92, .68, .30), smoothstep(-.95, -.1, h)) : vec3(.95, .73, .36);
   c = mix(c, mix(lamp, vec3(.99, .92, .77), smoothstep(-.1, .8, h)), AMBER);
-  c = mix(c, vec3(.30, .11, .15) + c * .35, DUSK);
+  c = mix(c, LARGE > .5 ? vec3(.30, .11, .15) + c * .35 : mix(vec3(.96, .86, .87), vec3(.80, .50, .54), deep), DUSK);
   c = mix(c, vec3(dot(c, vec3(.3, .55, .15))) * .92, MUTE);
 
   // One light inside, which the voice feeds. While it thinks there are two, circling each other.
@@ -204,12 +208,9 @@ void main() {
   // The voice deepens the colours.
   c = max(mix(vec3(dot(c, vec3(.3, .55, .15))), c, 1. + .35 * VOICE), 0.);
 
-  // Glass: a lit upper rim, a darker foot, a highlight, and every few seconds a pale gleam along the edge.
-  if (LARGE < .5) {
-  c *= 1. - .22 * d * d * d * smoothstep(.3, -1., q.y);
-  c += pow(d, 7.) * (.05 + .2 * smoothstep(-.3, 1., q.y));
-  c += .16 * exp(-26. * dot(q - vec2(-.34, .55), q - vec2(-.34, .55)));
-  } else {
+  // The small one only grows paler towards the rim; the large one is glass. Every few seconds a pale gleam runs along the edge.
+  if (LARGE < .5) c = mix(c, vec3(.95, 1., .95), .5 * pow(d, 5.) * (1. - .5 * MUTE));
+  else {
     // The window it is lit by, and the light that comes through at the rim.
     vec2 w = (q - vec2(-.30, .50)) * mat2(.86, .50, -.50, .86) * vec2(2.6, 5.2);
     c += vec3(.92, 1., .93) * (.46 * exp(-dot(w, w) * 1.6) + .15 * exp(-dot(w, w) * .28)) * (1. - MUTE);
@@ -223,10 +224,11 @@ void main() {
 
   c = mix(c, mix(c, vec3(.90, .98, .91), .72), HOLLOW);
   float skin = 1. - HOLLOW * .68 * smoothstep(1., .55, d);
-  float inside = smoothstep(.8 * seam, -.8 * seam, r - edge), out_ = smoothstep(REACH, REACH - .3, r);
+  float blur = LARGE > .5 ? .8 * seam : max(.8 * seam, .075);
+  float inside = smoothstep(blur, -blur, r - edge), out_ = smoothstep(REACH, REACH - .3, r);
   float halo = out_ * exp(-mix(8., 4.5, LARGE) * max(0., r - body * .93)) * min(.7, .5 * VOICE + .18 * LIGHT);
   // Round, not petalled: following the petals it would show rays between them.
-  float shade = .42 * smoothstep(1.4, .78, length(p + vec2(0., .07)) / SIZE);
+  float shade = .26 * smoothstep(1.4, .78, length(p + vec2(0., .07)) / SIZE);
   // Under the large one the light has gone through green glass.
   if (LARGE > .5) shade = .30 * smoothstep(1.45, .55, length((p + vec2(0., .30)) * vec2(1., 1.12)));
   vec3 back = mix(GREEN, vec3(.96, .74, .40), AMBER) * halo;
