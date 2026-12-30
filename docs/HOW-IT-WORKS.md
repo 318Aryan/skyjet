@@ -91,7 +91,7 @@ also works for pages in Chrome and Edge, and falls back to mouse and keyboard in
 
 **Pictures and recordings as files.** "Take a screenshot of this chart" or "make a three second recording of this window" saves a PNG in Pictures\Skyfall or an MP4 in
 Videos\Skyfall, named after the date and time. Recordings have no sound and no mouse pointer, last at most 60 seconds and aim at 30 pictures a second (reached in full HD, using 33 to 39 % of one processor thread); Windows encodes them, on the graphics chip
-where it can. A red dot counts down on every monitor and is not in the recording. "Stop", Esc twice or the emergency stop ends it at once and deletes the unfinished file. If OneDrive looks after your Pictures or Videos folder, it uploads what is saved there. You can go on using
+where it can. On Windows 11 the pictures come from Windows' own screen capture, which leaves more of the processor free; elsewhere Skyfall copies the screen the older way. A red dot counts down on every monitor and is not in the recording. "Stop", Esc twice or the emergency stop ends it at once and deletes the unfinished file. If OneDrive looks after your Pictures or Videos folder, it uploads what is saved there. You can go on using
 the mouse meanwhile; the AI waits until it is over. Menus and lists that open outside a window are missing from a recording of only that window.
 
 **What stays out of pictures.** Private apps are black. In a picture for the AI, and in one saved for you, so are fields for passwords, one-time codes, PINs and card numbers; the rest of

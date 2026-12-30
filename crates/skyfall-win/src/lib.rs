@@ -2,6 +2,7 @@
 mod apps;
 mod audio;
 mod camera;
+pub mod capture;
 mod files;
 pub use files::folders;
 pub mod guard;

@@ -1,5 +1,5 @@
 //! Stills and recordings kept as files. The pictures come from `shot`, so what is black there is black here.
-use crate::{guard::Guard, shot::{self, Canvas}, win};
+use crate::{capture::Live, guard::Guard, shot::{self, Canvas}, win};
 use anyhow::{Context, Result, bail, ensure};
 use skyfall_core::{Halt, Outcome, Permit, Rect, ShotTarget, guard::Sight};
 use std::{
@@ -40,6 +40,8 @@ fn keep_in(folder: &Path, target: ShotTarget, area: Option<Rect>, seconds: u32, 
         let (w, h) = (from.part.w, from.part.h);
         let stopped = || stopped.cancelled() || alone.load(SeqCst);
         if seconds > 0 {
+            // For a single picture the old way is quicker.
+            from.quicken();
             let guard = Guard::new(target, from.excluded.clone(), None);
             // Reading what is on the screen takes a moment.
             crate::poll(Duration::from_secs(3), || stopped() || guard.check(&mut guard.look()) != Sight::Wait);
@@ -61,7 +63,7 @@ fn keep_in(folder: &Path, target: ShotTarget, area: Option<Rect>, seconds: u32, 
 }
 
 /// `part` is on the desktop for a monitor, and relative to the visible window for a window, which may move.
-struct Source { target: ShotTarget, part: Rect, excluded: Vec<String>, fields: Vec<Rect>, private: Vec<(Instant, Rect)>, /** With room for a picture that is not sure to be shown. */ guard: Option<(Guard, Canvas)>, hidden: Option<&'static str> }
+struct Source { target: ShotTarget, part: Rect, excluded: Vec<String>, fields: Vec<Rect>, private: Vec<(Instant, Rect)>, /** With room for a picture that is not sure to be shown. */ guard: Option<(Guard, Canvas)>, hidden: Option<&'static str>, /** The quick way to get pictures, if there is one, and whether the first came. */ live: Option<Live>, begun: bool }
 
 impl Source {
     fn new(target: ShotTarget, area: Option<Rect>, excluded: Vec<String>, fields: Vec<Rect>) -> Result<Self> {
@@ -71,14 +73,18 @@ impl Source {
         };
         let mut part = area.map_or(Some(whole), |a| overlap(a, whole)).context("that area is not in the window or screen")?;
         if let ShotTarget::Window { .. } = target { (part.x, part.y) = (part.x - whole.x, part.y - whole.y); }
-        Ok(Self { target, part, excluded, fields, private: vec![], guard: None, hidden: None })
+        Ok(Self { target, part, excluded, fields, private: vec![], guard: None, hidden: None, live: None, begun: false })
+    }
+    fn quicken(&mut self) {
+        let black = self.excluded.clone();
+        self.live = Live::start(self.target, move || Some(black.clone())).inspect_err(|e| tracing::debug!("recording the old way: {e:#}")).ok();
     }
     /// False once the window is closed. Black while something secret is in sight, and the last picture stays while a window has not been read yet.
     /// shortcut: a page that turns into a sign-in page is in the file until it has been read, some 0.1 to 0.3 s; hold frames back if that matters.
-    fn copy(&mut self, to: &Canvas) -> Result<bool> {
-        let Some((guard, spare)) = self.guard.take() else { return self.grab(to) };
+    fn copy(&mut self, to: &mut Canvas) -> Result<bool> {
+        let Some((guard, mut spare)) = self.guard.take() else { return self.grab(to) };
         let mut look = guard.look();
-        let there = self.grab(&spare);
+        let there = self.grab(&mut spare);
         let sight = guard.check(&mut look);
         match (&there, sight) {
             (Ok(true), Sight::Pause(why)) => { self.hidden = Some(why); to.black(Rect { x: 0, y: 0, w: to.w, h: to.h }); }
@@ -89,7 +95,20 @@ impl Source {
         self.guard = Some((guard, spare));
         there
     }
-    fn grab(&mut self, to: &Canvas) -> Result<bool> {
+    fn grab(&mut self, to: &mut Canvas) -> Result<bool> {
+        if let Some(live) = &self.live {
+            let picture = live.next(if self.begun { Duration::ZERO } else { Duration::from_secs(1) });
+            let copied = picture.and_then(|f| f.map(|f| {
+                let (x, y) = if let ShotTarget::Monitor { .. } = self.target { (f.area.x, f.area.y) } else { (0, 0) };
+                f.copy(self.part.x - x, self.part.y - y, to)
+            }).transpose());
+            match copied {
+                Ok(Some(())) => { self.begun = true; return Ok(true) }
+                // Nothing changed, so the picture from before is still right.
+                Ok(None) if self.begun => return Ok(true),
+                r => { tracing::debug!("recording goes on the old way: {:?}", r.err()); self.live = None; }
+            }
+        }
         match self.target {
             ShotTarget::Monitor { .. } => {
                 shot::copy_screen(to, Rect { w: to.w, h: to.h, ..self.part }, &self.excluded, &mut self.private)?;
@@ -108,13 +127,13 @@ impl Source {
     }
 }
 
-fn overlap(a: Rect, b: Rect) -> Option<Rect> {
+pub(crate) fn overlap(a: Rect, b: Rect) -> Option<Rect> {
     let (x, y) = (a.x.max(b.x), a.y.max(b.y));
     let r = Rect { x, y, w: a.x.saturating_add(a.w).min(b.x + b.w) - x, h: a.y.saturating_add(a.h).min(b.y + b.h) - y };
     (r.w > 0 && r.h > 0).then_some(r)
 }
 
-type Copy<'a> = &'a mut dyn FnMut(&Canvas) -> Result<bool>;
+type Copy<'a> = &'a mut dyn FnMut(&mut Canvas) -> Result<bool>;
 
 /// Leaves a file only if all of it worked and nobody stopped it.
 fn make(folder: &Path, w: i32, h: i32, seconds: u32, copy: Copy, stopped: &dyn Fn() -> bool) -> Result<(PathBuf, f32)> {
@@ -122,11 +141,11 @@ fn make(folder: &Path, w: i32, h: i32, seconds: u32, copy: Copy, stopped: &dyn F
     let (w, h) = if seconds == 0 { (w, h) } else { (w & !1, h & !1) };
     ensure!(seconds == 0 || w >= 64 && h >= 64, "that is too small to record");
     ensure!(seconds == 0 || w.max(h) <= 4096 && w.min(h) <= 2304, "that is larger than the 4096 x 2304 pixels Windows can record; choose a window or an area");
-    let picture = Canvas::new(w, h)?;
-    ensure!(copy(&picture)?, "that window no longer exists");
+    let mut picture = Canvas::new(w, h)?;
+    ensure!(copy(&mut picture)?, "that window no longer exists");
     if stopped() { return Err(Halt::Cancelled.into()); }
     let path = reserve(folder, if seconds == 0 { "Screenshot" } else { "Recording" }, if seconds == 0 { "png" } else { "mp4" })?;
-    let made = if seconds == 0 { still(&path, &picture).map(|()| 0) } else { film(&path, &picture, seconds, copy, stopped) };
+    let made = if seconds == 0 { still(&path, &picture).map(|()| 0) } else { film(&path, &mut picture, seconds, copy, stopped) };
     match made {
         Ok(frames) => Ok((path, frames as f32 / FPS as f32)),
         Err(e) => {
@@ -174,7 +193,7 @@ struct MediaFoundation;
 impl Drop for MediaFoundation { fn drop(&mut self) { let _ = unsafe { MFShutdown() }; } }
 
 /// Records until the time is up or the window closes, starting with `picture`. Returns the length in frames.
-fn film(path: &Path, picture: &Canvas, seconds: u32, copy: Copy, stopped: &dyn Fn() -> bool) -> Result<u32> {
+fn film(path: &Path, picture: &mut Canvas, seconds: u32, copy: Copy, stopped: &dyn Fn() -> bool) -> Result<u32> {
     unsafe { MFStartup(MF_VERSION, MFSTARTUP_LITE) }?;
     let _started = MediaFoundation;
     let movie = Movie::new(path, picture.w, picture.h)?;
@@ -351,6 +370,48 @@ mod tests {
         assert!((25..=30).contains(&f.frames) && f.frames >= n - 1, "{} frames of {n}", f.frames);
         assert!(close(at(&f.pictures[0], 640, 320, 180), [255, 0, 0]) && close(at(&f.pictures[1], 640, 320, 180), [0, 0, 255]), "{:?} {:?}", at(&f.pictures[0], 640, 320, 180), at(&f.pictures[1], 640, 320, 180));
         assert!(path.file_name().unwrap().to_str().unwrap().starts_with("Recording 20"));
+    }
+
+    /// From a real window, which nobody sees.
+    #[test]
+    fn a_window_is_recorded_as_it_changes() {
+        use crate::capture::tests::{BLUE, Hidden, RED};
+        let (d, w) = (Dir::new("window"), Hidden::new(640, 400));
+        w.send(WM_APP, RED);
+        std::thread::sleep(Duration::from_millis(300));
+        let mut from = Source::new(w.target(), Some(Rect { x: 0, y: 0, w: 1 << 20, h: 1 << 20 }), vec!["keepass".into()], vec![]).unwrap();
+        from.quicken();
+        let mut n = 0;
+        let (path, _) = make(&d.0, 640, 400, 1, &mut |c| { n += 1; if n == 12 { w.send(WM_APP, BLUE); } from.copy(c) }, &|| false).unwrap();
+        let f = play(&path);
+        let mid = |p: &[u8]| at(p, 640, 320, 200);
+        assert!(close(mid(&f.pictures[0]), [255, 0, 0]) && close(mid(&f.pictures[1]), [0, 0, 255]), "{:?} {:?}", mid(&f.pictures[0]), mid(&f.pictures[1]));
+        // A closed window ends the recording.
+        let id = win::hwnd(w.0);
+        drop(w);
+        assert!(crate::poll(Duration::from_secs(2), || !unsafe { IsWindow(Some(id)) }.as_bool()));
+        assert!((0..50).any(|_| { std::thread::sleep(Duration::from_millis(20)); !from.copy(&mut Canvas::new(640, 400).unwrap()).unwrap() }));
+    }
+
+    #[test]
+    #[ignore = "measures the old way (OLD=1) or the new one with a window nobody sees"]
+    fn recording_load() {
+        use crate::capture::tests::{Hidden, cpu};
+        let (d, w, old) = (Dir::new("compare"), Hidden::new(1920, 1080), std::env::var_os("OLD").is_some());
+        std::thread::sleep(Duration::from_millis(300));
+        let end = Instant::now() + Duration::from_secs(8);
+        std::thread::scope(|s| {
+            let w = &w;
+            s.spawn(move || for c in 0.. { if Instant::now() > end { break; } w.send(WM_APP, c * 3 % 256); std::thread::sleep(Duration::from_millis(15)); });
+            std::thread::sleep(Duration::from_millis(500));
+            let mut from = Source::new(w.target(), None, vec!["keepass".into()], vec![]).unwrap();
+            if !old { from.quicken(); }
+            let (t, before, mut took) = (Instant::now(), cpu(), vec![]);
+            let (p, _) = make(&d.0, 1920, 1080, 6, &mut |c| { let t = Instant::now(); let r = from.copy(c); took.push(t.elapsed().as_secs_f64() * 1000.0); r }, &|| false).unwrap();
+            let used = (cpu() - before).as_secs_f64() / t.elapsed().as_secs_f64() * 100.0;
+            took.sort_by(f64::total_cmp);
+            println!("old {old}, live at the end {}: {used:.0} % of one thread, {:.1} frames a second, a picture took {:.1} ms (P50), {:.1} ms (P95)", from.live.is_some(), f64::from(play(&p).frames) / 6.0, took[took.len() / 2], took[took.len() * 95 / 100]);
+        });
     }
 
     #[test]

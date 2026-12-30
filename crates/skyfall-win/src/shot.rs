@@ -1,4 +1,4 @@
-//! Screenshots. GDI rather than Windows.Graphics.Capture: no capture border, no per-shot GPU session.
+//! Screenshots. GDI rather than Windows.Graphics.Capture, which needs five times as long to start as one picture takes; `capture` is for many.
 use crate::win;
 use anyhow::{Result, anyhow, ensure};
 use jpeg_encoder::{ColorType, Encoder};
@@ -35,7 +35,7 @@ struct ScreenDc(HDC);
 impl Drop for ScreenDc { fn drop(&mut self) { unsafe { ReleaseDC(None, self.0) }; } }
 
 /// A top-down 32-bit bitmap that GDI can draw into.
-pub(crate) struct Canvas { pub dc: HDC, bitmap: HBITMAP, old: HGDIOBJ, bits: *const u8, pub w: i32, pub h: i32 }
+pub(crate) struct Canvas { pub dc: HDC, bitmap: HBITMAP, old: HGDIOBJ, bits: *mut u8, pub w: i32, pub h: i32 }
 impl Canvas {
     pub fn new(w: i32, h: i32) -> Result<Self> {
         let info = BITMAPINFO {
@@ -53,7 +53,7 @@ impl Canvas {
     fn of(w: i32, h: i32, bgra: &[u8]) -> Result<Self> {
         ensure!(w > 0 && h > 0 && bgra.len() == w as usize * h as usize * 4, "the picture has the wrong size");
         let c = Self::new(w, h)?;
-        unsafe { std::ptr::copy_nonoverlapping(bgra.as_ptr(), c.bits.cast_mut(), bgra.len()) };
+        unsafe { std::ptr::copy_nonoverlapping(bgra.as_ptr(), c.bits, bgra.len()) };
         Ok(c)
     }
     pub fn black(&self, r: Rect) { let _ = unsafe { PatBlt(self.dc, r.x, r.y, r.w, r.h, BLACKNESS) }; }
@@ -62,6 +62,9 @@ impl Canvas {
     pub fn pixels(&self) -> &[u8] {
         unsafe { let _ = GdiFlush(); std::slice::from_raw_parts(self.bits, (self.w * self.h * 4) as usize) }
     }
+    pub fn pixels_mut(&mut self) -> &mut [u8] {
+        unsafe { let _ = GdiFlush(); std::slice::from_raw_parts_mut(self.bits, (self.w * self.h * 4) as usize) }
+    }
 }
 impl Drop for Canvas {
     fn drop(&mut self) { unsafe { SelectObject(self.dc, self.old); let _ = DeleteDC(self.dc); let _ = DeleteObject(self.bitmap.into()); } }
@@ -69,7 +72,7 @@ impl Drop for Canvas {
 
 
 /// A window whose app cannot be determined counts as private.
-fn is_private(h: HWND, excluded: &[String]) -> bool {
+pub(crate) fn is_private(h: HWND, excluded: &[String]) -> bool {
     win::owner(h).1.is_none_or(|a| skyfall_core::listed(&a, excluded))
 }
 
@@ -79,7 +82,7 @@ fn private_areas(excluded: &[String]) -> Vec<Rect> {
     win::top_level().into_iter().filter(|h| win::shown(*h) && !win::minimized(*h) && is_private(*h, excluded)).map(win::raw_rect).collect()
 }
 
-fn fit(w: i32, h: i32, max_edge: u32) -> (i32, i32) {
+pub(crate) fn fit(w: i32, h: i32, max_edge: u32) -> (i32, i32) {
     let max = max_edge.clamp(1, 32_000) as i32;
     let edge = w.max(h);
     if edge <= max { return (w, h); }
@@ -98,13 +101,18 @@ fn finish(from: &Canvas, x: i32, y: i32, area: Rect, max_edge: u32, last: u64) -
         SetStretchBltMode(small.dc, HALFTONE);
         ensure!(StretchBlt(small.dc, 0, 0, w, h, Some(from.dc), x, y, area.w, area.h, SRCCOPY).as_bool(), "could not scale the screenshot");
     }
+    compress(small.pixels(), w, h, area, last)
+}
+
+/// `pixels` are w x h and show `area`.
+pub(crate) fn compress(pixels: &[u8], w: i32, h: i32, area: Rect, last: u64) -> Result<Shot> {
     let mut hash = DefaultHasher::new();
-    (small.pixels(), w, area.x, area.y).hash(&mut hash);
+    (pixels, w, area.x, area.y).hash(&mut hash);
     // 0 is left for "no earlier picture".
     let stamp = hash.finish().max(1);
     if stamp == last { return Ok((stamp, None)); }
     let mut jpeg = Vec::with_capacity((w * h / 4) as usize);
-    Encoder::new(&mut jpeg, 80).encode(small.pixels(), w as u16, h as u16, ColorType::Bgra)?;
+    Encoder::new(&mut jpeg, 80).encode(pixels, w as u16, h as u16, ColorType::Bgra)?;
     Ok((stamp, Some(Screenshot { jpeg, width: w as u32, height: h as u32, origin: (area.x, area.y), scale: area.w as f32 / w as f32 })))
 }
 
@@ -163,7 +171,7 @@ pub(crate) fn monitor_rect(index: u32) -> Result<Rect> {
 }
 
 /// Windows fades a window out for about this long after it stopped being listed as open.
-const FADE: Duration = Duration::from_millis(500);
+pub(crate) const FADE: Duration = Duration::from_millis(500);
 
 /// Copies `area` of the desktop to `to`, private windows in black. `private` is where those were lately, for the next picture.
 pub(crate) fn copy_screen(to: &Canvas, area: Rect, excluded: &[String], private: &mut Vec<(Instant, Rect)>) -> Result<()> {
