@@ -1,5 +1,6 @@
 //! The orchestrator. Every action from every source ends up in `perform`.
 use crate::agent::{self, Agent, Event, Usage};
+use crate::routes::{self, Route};
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use serde_json::{Value, json};
@@ -14,6 +15,11 @@ const MAX_AGENT_ACTIONS: u32 = 150;
 /// Claude has gone quiet for this long while no tool of ours is running.
 /// What the user called wrong, a line of JSON each.
 pub const WRONG: &str = "wrong.jsonl";
+/// Remembered routes in the store.
+const ROUTE: &str = "route";
+const MAX_ROUTES: usize = 200;
+/// How long the place of a remembered step may take to turn up, such as a page that loads.
+const APPEARS: Duration = Duration::from_secs(5);
 const STALL: Duration = Duration::from_secs(120);
 /// After the user lets go of the mouse and keyboard, the task goes on this much later.
 /// Nobody reads a question faster than this.
@@ -184,7 +190,7 @@ struct Money { usage: Option<Usage>, cost: f64, last_limit: Option<(i64, String)
 struct Unsure { utterance: u64, text: String, confidence: f32, alternatives: Vec<String>, since: Instant }
 
 /// One Claude turn. Tool calls run under this permit, so calls from a stopped turn can never act.
-struct Turn { permit: Permit, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, /** Text that may still turn out to be just `ok`. */ held: String, retried: bool, /** It had nothing to say. */ idle: bool, /** The user said yes to the camera. */ camera: bool }
+struct Turn { permit: Permit, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, /** Text that may still turn out to be just `ok`. */ held: String, retried: bool, /** It had nothing to say. */ idle: bool, /** The user said yes to the camera. */ camera: bool, /** The steps so far that can be done again without the AI. */ route: Vec<routes::Step>, /** One of them was a matter of judgement, so the route ends there. */ judged: bool, /** A remembered route is running, and the AI knows nothing of this task yet. */ replay: bool }
 #[derive(Clone, Copy)]
 struct Shot { origin: (i32, i32), scale: f32, size: (u32, u32), /** What was in the picture, and where that was. */ of: (ShotTarget, Rect), stamp: u64 }
 
@@ -430,7 +436,7 @@ impl Runtime {
         self.halt();
         self.metrics.record("stop", t.elapsed());
         self.close_approval(false);
-        let turn = lock(&self.inner).turn.is_some();
+        let turn = lock(&self.inner).turn.as_ref().is_some_and(|t| !t.replay);
         // Taken out first: inside the condition the lock would still be held when `drop_session` wants it.
         let session = lock(&self.session).clone();
         if turn && session.is_some_and(|s| s.interrupt().is_err()) { self.drop_session(); }
@@ -917,9 +923,10 @@ impl Runtime {
             if i.turn.is_some() || i.early.is_some() || i.clarify.is_some() || i.guess.is_some() || i.guesses.1 == GUESSES || self.agent_gate.is_paused() { return; }
         }
         let Resolution::Escalate { text: request } = self.resolve(text, &[], 1.0, false) else { return };
+        if self.route(&request).is_some() { return; }
         { let mut i = lock(&self.inner); i.guess = Some(Guess { utterance, text: text.to_owned() }); i.guesses.1 += 1; }
         self.agent_gate.set_paused(true);
-        self.start_turn(&request, false, true);
+        self.start_turn(&request, false, true, self.agent_gate.permit());
     }
     /// The words turned out otherwise.
     fn drop_guess(&self) {
@@ -1485,6 +1492,7 @@ impl Runtime {
             let steps: Vec<Value> = i.steps.iter().filter(|s| s.id > m.id).map(|s| json!({"step": s.label, "status": s.status, "detail": s.detail})).collect();
             (json!({"heard": m.text, "answer": i.messages.iter().rev().find(|a| a.role == "assistant" && a.id > m.id).map(|a| &a.text)}), steps, i.local_before.clone())
         };
+        if let Some((id, _)) = request["heard"].as_str().and_then(|t| self.route(t)) { let _ = self.store.delete(id); }
         let line = json!({"at": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()), "version": env!("CARGO_PKG_VERSION"), "request": request, "heard_on_this_pc": here, "steps": steps});
         let path = self.hooks.data.join(WRONG);
         let kept = std::fs::read_to_string(&path).unwrap_or_default();
@@ -1701,6 +1709,8 @@ impl Runtime {
     pub fn ask_ai(self: &Arc<Self>, text: &str) {
         let steering = lock(&self.inner).turn.as_ref().is_some_and(|t| !t.permit.cancelled());
         if steering {
+            // A remembered route gives way: the AI goes on with both.
+            if let Some(t) = lock(&self.inner).turn.as_mut().filter(|t| t.replay) { t.request += &format!("\n(Then I said: {text})"); return; }
             // Claude reads this at its next step and adjusts, so nothing done so far is lost.
             let session = lock(&self.session).clone();
             let sent = session.context("no session").and_then(|s| s.send(&self.frame(text)));
@@ -1714,16 +1724,132 @@ impl Runtime {
             std::thread::sleep(Duration::from_millis(10));
         }
         self.begin(text);
-        self.start_turn(text, false, false);
+        let permit = self.agent_gate.permit();
+        if let Some((id, route)) = self.route(text) {
+            self.new_turn(text, false, permit.clone(), true);
+            let me = self.clone();
+            std::thread::spawn(move || me.follow(id, route, permit));
+            return;
+        }
+        self.start_turn(text, false, false, permit);
     }
 
-    fn start_turn(self: &Arc<Self>, text: &str, retried: bool, guess: bool) {
+    fn new_turn(&self, text: &str, retried: bool, permit: Permit, replay: bool) {
         let now = Instant::now();
-        {
-            let mut i = lock(&self.inner);
-            i.done.clear();
-            i.turn = Some(Turn { permit: self.agent_gate.permit(), request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, message: None, held: String::new(), retried, idle: false, camera: false });
+        let mut i = lock(&self.inner);
+        i.done.clear();
+        i.turn = Some(Turn { permit, request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, message: None, held: String::new(), retried, idle: false, camera: false, route: vec![], judged: false, replay });
+    }
+
+    // ---- remembered routes ------------------------------------------------------------------------------
+
+    /// The steps that worked for exactly these words.
+    fn route(&self, request: &str) -> Option<(i64, Route)> {
+        if !self.settings().mode.acts() { return None; }
+        let key = routes::key(request)?;
+        let item = self.store.list(ROUTE).ok()?.into_iter().find(|r| r.key == key)?;
+        Some((item.id, serde_json::from_str(&item.value).ok()?))
+    }
+    fn keep_route(&self, key: &str, route: &Route) {
+        let kept = serde_json::to_string(route).map_err(anyhow::Error::from).and_then(|v| self.store.put(ROUTE, key, &v)).and_then(|_| self.store.list(ROUTE));
+        match kept {
+            Ok(all) => if all.len() > MAX_ROUTES && let Some(old) = all.iter().map(|r| r.id).min() { let _ = self.store.delete(old); },
+            Err(e) => tracing::warn!("route: {e:#}"),
         }
+    }
+    /// A task of the AI went well: its steps are done without it the next time.
+    fn learn(&self, turn: &Turn) {
+        let Some(key) = routes::key(&turn.request).filter(|_| !turn.route.is_empty()) else { return };
+        let answered = lock(&self.inner).messages.iter().rev().take_while(|m| m.role != "user").any(|m| m.role == "assistant");
+        self.keep_route(&key, &Route { whole: !turn.judged && !answered, steps: turn.route.clone() });
+    }
+    /// This step of the AI in a form that can be done again.
+    fn repeatable(&self, a: &Action) -> Option<routes::Step> {
+        let (request, begun) = { let i = lock(&self.inner); let t = i.turn.as_ref().filter(|t| !t.judged)?; (t.request.clone(), t.route.iter().any(routes::Step::begins)) };
+        routes::key(&request)?;
+        let t = self.target(a).ok()?;
+        let (mode, perms) = self.rules();
+        // What needs a yes is never done from memory.
+        if judge(a, Origin::Agent, mode, &t, &perms) != Verdict::Allow || t.window.as_ref().is_some_and(|w| self.hidden(&w.app)) { return None; }
+        let i = lock(&self.inner);
+        let els = t.window.as_ref().and_then(|w| i.elements.as_ref().filter(|(h, _)| *h == w.hwnd)).map_or(&[][..], |(_, e)| e);
+        let address = t.window.as_ref().and_then(|w| address_bar(w, els)).and_then(|e| e.value.as_deref());
+        routes::keep(a, &t, els, address, &request, begun)
+    }
+
+    /// Does what worked the last time, through the same checks as a step of the AI. It takes over where something is not as it was then.
+    fn follow(self: &Arc<Self>, id: i64, route: Route, permit: Permit) {
+        self.set_state(TaskState::Executing);
+        let started = Instant::now();
+        let (mut done, mut trouble) = (vec![], None);
+        {
+            let _lane = lock(&self.agent_lane);
+            let _acting = Acting::new(&self.acting);
+            lock(&self.inner).tab = None;
+            for (n, step) in route.steps.iter().enumerate() {
+                if lock(&self.inner).turn.as_ref().is_none_or(|t| routes::key(&t.request).is_none()) { break; }
+                let did = self.found(step, if n == 0 { Duration::ZERO } else { APPEARS }, &permit).and_then(|a| {
+                    let Some(a) = a else { return Ok(None) };
+                    if let Some(t) = &mut lock(&self.inner).turn { t.actions += 1; }
+                    let label = lock(&self.inner).elements.as_ref().map_or_else(|| describe(&a), |(_, els)| describe_with(&a, els));
+                    let o = self.perform(&a, Origin::Agent, &permit, label.clone(), 1, None)?;
+                    if worked(&a, &o) { Ok(Some(label)) } else { bail!("{label}: {}", o.detail) }
+                });
+                match did {
+                    Ok(Some(label)) => done.push(label),
+                    r => {
+                        // Before anything was done it was only not the place for it. Later on, what did not work is left out from now on.
+                        if !permit.cancelled() && !matches!(&r, Err(e) if e.is::<Halt>()) && (n > 0 || r.is_err()) {
+                            let _ = if n == 0 { self.store.delete(id).map(drop) } else { if let Some(key) = lock(&self.inner).turn.as_ref().and_then(|t| routes::key(&t.request)) { self.keep_route(&key, &Route { whole: false, steps: route.steps[..n].to_vec() }); } Ok(()) };
+                        }
+                        trouble = r.err();
+                        break;
+                    }
+                }
+                // Long enough to see each step, and for the app to take it in.
+                std::thread::sleep(FLIGHT);
+            }
+        }
+        let Some(turn) = lock(&self.inner).turn.take() else { return };
+        if permit.cancelled() { return; }
+        self.metrics.record("route", started.elapsed());
+        { let mut i = lock(&self.inner); i.recent = Recent::default(); }
+        if route.whole && done.len() == route.steps.len() && routes::key(&turn.request).is_some() {
+            // The AI was not there, and the user may refer to it next.
+            lock(&self.inner).recap = true;
+            self.weigh(&turn);
+            let _ = self.store.add_task(&turn.request, "completed");
+            return self.set_state(TaskState::Completed);
+        }
+        let mut text = turn.request;
+        if !done.is_empty() { text += &format!("\n<done>{}</done>", done.join("; ").replace('<', "\\u003c")); }
+        if let Some(e) = trouble { text += &format!("\n(This step did not work: {})", clip(&format!("{e:#}"), 300).replace('<', "\\u003c")); }
+        self.start_turn(&text, false, false, permit);
+    }
+    /// The step with the ids of now. `None` if its place does not turn up in time.
+    fn found(&self, step: &routes::Step, wait: Duration, permit: &Permit) -> Result<Option<Action>> {
+        let until = Instant::now() + wait;
+        loop {
+            permit.check()?;
+            let mut a = step.action.clone();
+            let there = match &mut a {
+                Action::FocusWindow { hwnd, .. } | Action::Window { hwnd: Some(hwnd), .. } => step.window(&self.desktop.context().windows).map(|w| *hwnd = w.hwnd).is_some(),
+                Action::InvokeElement { hwnd, element } | Action::SetElementText { hwnd, element, .. } => self.look(0, Duration::ZERO).and_then(|c| {
+                    let w = self.desktop.context().windows.into_iter().find(|w| Some(w.hwnd) == c.front)?;
+                    (*hwnd, *element) = (w.hwnd, step.control(&w, &c.elements, address_bar(&w, &c.elements).and_then(|e| e.value.as_deref()))?);
+                    Some(())
+                }).is_some(),
+                Action::Hotkey { .. } | Action::TypeText { .. } => step.ready(&self.target(&a)?),
+                _ => true,
+            };
+            if there { return Ok(Some(a)); }
+            if Instant::now() >= until { return Ok(None); }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn start_turn(self: &Arc<Self>, text: &str, retried: bool, guess: bool, permit: Permit) {
+        self.new_turn(text, retried, permit, false);
         if !guess { self.set_state(TaskState::Preparing); }
         let sent = self.ensure_session().and_then(|s| match self.out_of_allowance(&*s) { Some(why) => bail!(why), None => { if self.settings().provider == "claude_code" { s.think(agent::pick(&self.settings().model, true, agent::big_job(text)).1); } s.send(&(self.frame(text) + &self.recap(text))) } });
         // The same request fails again, and then visibly, once the words are final.
@@ -1818,6 +1944,8 @@ impl Runtime {
             let mut i = lock(&self.inner);
             // Late output from a session we already replaced.
             if i.session_gen != generation && !matches!(e, Event::Exited(_)) { return; }
+            // Nor does it have anything to say on a task it was not given.
+            if i.turn.as_ref().is_some_and(|t| t.replay) && matches!(e, Event::TextDelta(_) | Event::Text(_) | Event::TurnDone(_)) { return; }
             if let Some(t) = &mut i.turn {
                 t.last_event = Instant::now();
                 if !t.spoke && matches!(e, Event::TextDelta(_)) {
@@ -1867,7 +1995,7 @@ impl Runtime {
                 if lock(&self.inner).pointing.is_none() { self.emit(UiEvent::Overlay { marks: vec![] }); }
                 if turn.permit.cancelled() { return; }
                 self.metrics.record("claude.turn", turn.started.elapsed());
-                if r.is_ok() { self.weigh(&turn); self.renew(); }
+                if r.is_ok() { self.weigh(&turn); self.learn(&turn); self.renew(); }
                 let _ = self.store.add_task(&turn.request, if r.is_ok() { "completed" } else { "failed" });
                 match r {
                     Ok(()) => { self.set_state(TaskState::Executing); self.set_state(TaskState::Completed) }
@@ -1888,13 +2016,13 @@ impl Runtime {
             }
             Event::Exited(err) => {
                 { let mut s = lock(&self.session); if s.as_ref().is_some_and(|s| !s.alive()) { *s = None; } }
-                let turn = { let mut i = lock(&self.inner); if i.session_gen != generation { return } i.turn.take() };
+                let turn = { let mut i = lock(&self.inner); if i.session_gen != generation || i.turn.as_ref().is_some_and(|t| t.replay) { return } i.turn.take() };
                 let Some(t) = turn.filter(|t| !t.permit.cancelled()) else { return };
                 // Repeating is only safe if nothing was done yet, and only once.
                 if t.actions == 0 && !t.retried {
                     self.set_state(TaskState::Executing);
                     self.set_state(TaskState::Recovering);
-                    self.start_turn(&t.request, true, false);
+                    self.start_turn(&t.request, true, false, t.permit);
                 } else {
                     self.fail(&format!("{} closed unexpectedly. {}", self.who(), err.lines().last().unwrap_or("")));
                 }
@@ -1914,6 +2042,8 @@ impl Runtime {
             let mut i = lock(&self.inner);
             let t = i.turn.as_mut().context("no task is running")?;
             t.tools_running += 1;
+            // Marks, pictures and rules are not among the steps that can be done again.
+            t.judged |= ["camera", "selected_text", "highlight", "rule"].contains(&name);
             t.permit.clone()
         };
         let t = Instant::now();
@@ -2144,7 +2274,16 @@ impl Runtime {
                 if t.actions > MAX_AGENT_ACTIONS { bail!("this task reached its limit of {MAX_AGENT_ACTIONS} actions; tell the user where things stand"); }
             }
             let label = lock(&self.inner).elements.as_ref().map_or_else(|| describe(a), |(_, els)| describe_with(a, els));
-            match self.perform(a, Origin::Agent, permit, label, 3, None) {
+            let step = self.repeatable(a);
+            let r = self.perform(a, Origin::Agent, permit, label, 3, None);
+            if let Some(t) = &mut lock(&self.inner).turn && !t.judged {
+                match step.filter(|_| r.as_ref().is_ok_and(|o| worked(a, o))) {
+                    // The same press twice in a row could come twice on the first page.
+                    Some(s) if !s.on_control() || t.route.last() != Some(&s) => t.route.push(s),
+                    _ => t.judged = true,
+                }
+            }
+            match r {
                 Ok(o) => results.push(json!({"ok": true, "verified": o.verified, "detail": o.detail, "data": o.data})),
                 Err(e) if e.downcast_ref() == Some(&Halt::Cancelled) => return Err(e),
                 Err(e) => { results.push(json!({"ok": false, "error": format!("{e:#}")})); break; }
@@ -2271,6 +2410,8 @@ const ENDINGS: &[&str] = &["kholo", "khol", "kholiye", "kholna", "karo", "kar", 
     "likho", "likhna", "bhejo", "bhejna", "chalao", "bajao", "batao", "batana", "bataiye", "dhundo", "dhoondo", "hatao", "banao", "band", "bandh", "lagao", "lagana", "badhao", "ghatao", "roko", "ruko", "jao", "jaiye", "chalo", "padho", "samjhao",
     "खोलो", "खोल", "खोलिए", "खोलना", "करो", "कर", "करना", "कीजिए", "दो", "दे", "देना", "दीजिए", "लो", "लेना", "लीजिए", "दिखाओ", "दिखाना", "दिखाइए", "लिखो", "लिखना", "भेजो", "भेजना", "चलाओ", "बजाओ", "बताओ", "बताना", "बताइए",
     "ढूंढो", "ढूँढो", "हटाओ", "बनाओ", "बंद", "लगाओ", "लगाना", "बढ़ाओ", "घटाओ", "रोको", "रुको", "जाओ", "जाइए", "चलो", "पढ़ो", "समझाओ"];
+/// A press, a key or typing has no end state of its own to check. Opening something has.
+fn worked(a: &Action, o: &Outcome) -> bool { o.verified || matches!(a, Action::Hotkey { .. } | Action::InvokeElement { .. } | Action::TypeText { .. }) }
 /// A question that only words can answer. "Can you open it?" is none.
 fn wants_an_answer(text: &str) -> bool {
     let w = spoken_words(text);
@@ -2310,7 +2451,7 @@ fn names_music(target: &str, heard: &str) -> bool {
     more(if target.trim().is_empty() { heard } else { target })
 }
 /// The host of an address, also of one as a browser shows it.
-fn site(address: &str) -> String {
+pub fn site(address: &str) -> String {
     let a = address.trim().to_lowercase();
     let a = a.split_once("://").map_or(a.as_str(), |(_, r)| r).split(['/', '?', '#']).next().unwrap_or_default();
     a.strip_prefix("www.").unwrap_or(a).to_owned()
@@ -2374,7 +2515,7 @@ fn on_most_sites(name: &str) -> bool {
     ["settings", "downloads", "documents", "photos", "pictures", "music", "videos", "camera", "calendar", "mail", "news", "weather", "store", "maps", "clock", "home", "history", "library"].contains(&name)
 }
 /// Words in lower case without punctuation. Split at spaces, because Hindi signs inside a word are no letters to Rust; one spelling for letters with a dot.
-fn spoken_words(text: &str) -> Vec<String> {
+pub fn spoken_words(text: &str) -> Vec<String> {
     let text = text.replace("\u{921}\u{93c}", "\u{95c}").replace("\u{922}\u{93c}", "\u{95d}").replace("\u{91c}\u{93c}", "\u{95b}");
     text.split(|c: char| c.is_whitespace() || matches!(c, ',' | '.' | '?' | '!' | ';' | ':' | '"' | '।' | '(' | ')' | '-' | '…')).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
 }

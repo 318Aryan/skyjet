@@ -137,6 +137,7 @@ const KINDS: [string, string, string, string][] = [
   ['preference', 'Preferences', 'Name', 'Value'],
   ['workflow', 'Workflows', 'Name', ''],
   ['rule', 'Rules', 'When I say', 'Do this'],
+  ['route', 'Learned tasks', 'When I say', ''],
 ]
 
 function Memory({ settings, save, run }: PageProps) {
@@ -148,6 +149,7 @@ function Memory({ settings, save, run }: PageProps) {
   const [value, setValue] = useState('')
   const [, title, keyName, valueName] = KINDS.find(([k]) => k === kind)!
   const workflow = kind === 'workflow'
+  const learned = kind === 'route'
 
   async function edit(old: MemoryItem, next: Partial<MemoryItem>) {
     await run((async () => {
@@ -169,10 +171,10 @@ function Memory({ settings, save, run }: PageProps) {
       <Field label="Show"><Choice label="Kind of memory" value={kind} options={KINDS.map(([k, n]) => [k, n])} onChange={(k) => { setKind(k); setKey(''); setValue('') }} /></Field>
         {items?.length ? (
           <table className="memory" aria-label={title}>
-            <thead><tr><th>{keyName}</th>{!workflow && <th>{valueName}</th>}<th><span className="sr">Actions</span></th></tr></thead>
+            <thead><tr><th>{keyName}</th>{valueName && <th>{valueName}</th>}<th><span className="sr">Actions</span></th></tr></thead>
             <tbody>{items.map((m) => (
               <tr key={m.id}>
-                {workflow ? <td>{m.key}</td> : <>
+                {!valueName ? <td>{m.key}</td> : <>
                   <td><Text aria-label={`${keyName}, ${m.key}`} value={m.key} onCommit={(k) => edit(m, { key: k })} /></td>
                   <td><Text aria-label={`${valueName}, ${m.key}`} value={m.value} onCommit={(v) => edit(m, { value: v })} /></td>
                 </>}
@@ -183,14 +185,14 @@ function Memory({ settings, save, run }: PageProps) {
               </tr>
             ))}</tbody>
           </table>
-        ) : <p className="hint">{!items ? 'Loading' : workflow ? 'No workflows yet.' : 'Nothing saved yet. Add the first one below.'}</p>}
+        ) : <p className="hint">{!items ? 'Loading' : workflow ? 'No workflows yet.' : learned ? 'Nothing learned yet. When a task works, Skyfall keeps its steps here and does it faster the next time.' : 'Nothing saved yet. Add the first one below.'}</p>}
         {workflow && (
           <form className="row add" onSubmit={async (e) => { e.preventDefault(); if (await run(call('save_workflow', { name: key.trim() }))) { setKey(''); reload() } }}>
             <input type="text" aria-label="Name for the last task" placeholder="Name for the last task" value={key} onChange={(e) => setKey(e.target.value)} />
             <button disabled={!key.trim()}>Save its steps</button>
           </form>
         )}
-        {!workflow && (
+        {valueName && (
           <form className="row add" onSubmit={async (e) => { e.preventDefault(); if (await run(call('memory_put', { kind, key: key.trim(), value: value.trim() }))) { setKey(''); setValue(''); reload() } }}>
             <input type="text" aria-label={keyName} placeholder={keyName} value={key} onChange={(e) => setKey(e.target.value)} />
             <input type="text" aria-label={valueName} placeholder={valueName} value={value} onChange={(e) => setValue(e.target.value)} />

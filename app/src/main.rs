@@ -9,6 +9,7 @@ mod commands;
 mod mcp;
 mod models;
 mod providers;
+mod routes;
 mod runtime;
 mod shell;
 

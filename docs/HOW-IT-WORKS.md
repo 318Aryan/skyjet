@@ -54,6 +54,15 @@ conversation to disk. The only thing Claude can use is Skyfall's own tool server
 | `rule` | Remembers "when I say this, do that", after your yes |
 | `act` | Asks Skyfall to do something. This passes the rules below |
 
+### Tasks it has learned
+
+When the AI finishes a task well, Skyfall keeps its steps on this PC. The next time you say the same words it does them itself, at once and in front of you.
+
+- It keeps the steps up to the first one that needed judgement: something the AI found, wrote or pressed by position, or anything that asks for your yes. The AI goes on from there and is told what is done. An answer never comes from memory.
+- Buttons are found again by name, app and website. If one is missing, or there are two alike, the AI takes over and that step is not repeated from memory again.
+- Every step passes the same rules as a step of the AI. Only apps and websites you name are opened this way. Requests that point at something, such as "close this" or "do the same again", are never learned.
+- Say "that was wrong" and it forgets the task. Settings, Memory, Learned tasks lists them all; it keeps the latest 200.
+
 ChatGPT works the same way through OpenAI's Codex, which Skyfall also keeps running between requests with its own tools switched off.
 
 Signing in is those programs' business; Skyfall asks them who is signed in and how much allowance is left. Settings, AI has

@@ -92,7 +92,7 @@ impl Rig {
     /// A Claude turn without Claude.
     fn turn(&self) {
         lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
-            last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false, idle: false, camera: false });
+            last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false, idle: false, camera: false, route: vec![], judged: false, replay: false });
         self.rt.begin("t");
         lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
     }
@@ -1974,4 +1974,107 @@ fn a_long_session_is_replaced_and_told_what_was_said() {
     let told = r.rt.recap("open it");
     assert!(told.contains("me: find a mouse\nyou: The HP one") && !told.contains("open it") && !told.contains("hidden") && told.matches("</earlier>").count() == 1, "{told}");
     assert!(r.rt.recap("open it").is_empty(), "told once");
+}
+
+/// The AI does these steps for the request and says that much at the end.
+fn done_by_ai(r: &Rig, request: &str, steps: &[Value], says: &str) {
+    r.rt.say("user", request);
+    r.rt.ask_ai(request);
+    for v in steps { r.act(v.clone()).join().unwrap().unwrap(); }
+    if !says.is_empty() { r.rt.on_agent(Event::Text(says.into()), 0); }
+    r.rt.on_agent(Event::TurnDone(Ok(())), 0);
+    assert!(lock(&r.rt.inner).turn.is_none());
+}
+fn again(r: &Rig, request: &str) { r.rt.say("user", request); r.rt.ask_ai(request); }
+fn done(r: &Rig) -> bool { lock(&r.rt.inner).turn.is_none() && lock(&r.rt.inner).state == TaskState::Completed }
+fn wiki(what: &str) -> Value { json!({"kind": "open_url", "url": format!("https://en.wikipedia.org/wiki/{what}")}) }
+const CATS: &str = "open two wikipedia tabs about lions and tigers";
+
+#[test]
+fn what_worked_is_done_again_without_the_ai() {
+    let r = rig();
+    let p = on_plan(&r, "claude_code");
+    done_by_ai(&r, CATS, &[wiki("Lion"), wiki("Tiger")], "ok");
+    assert_eq!(lock(&p.sent).len(), 1);
+    again(&r, "Open two Wikipedia tabs about lions and tigers!");
+    until("the same two pages", || r.acts() == 4);
+    until("done", || done(&r));
+    assert_eq!(lock(&p.sent).len(), 1, "the AI was not asked");
+    let log = lock(&r.fake.log).clone();
+    assert_eq!(log[..2], log[2..]);
+    // The user calls it wrong: from then on the AI does it again.
+    r.rt.say("user", "that was wrong");
+    r.rt.note_wrong();
+    assert!(r.rt.store.list(ROUTE).unwrap().is_empty());
+}
+#[test]
+fn the_ai_goes_on_where_its_judgement_was_needed() {
+    let r = rig();
+    let p = on_plan(&r, "claude_code");
+    done_by_ai(&r, "read about lions on wikipedia", &[wiki("Lion"), json!({"kind": "open_url", "url": "https://zoo.example/x81"})], "Lions live in Africa.");
+    again(&r, "read about lions on wikipedia");
+    until("the AI is asked", || lock(&p.sent).len() == 2);
+    assert_eq!(r.acts(), 3, "only the page the user named");
+    let asked = lock(&p.sent)[1].clone();
+    assert!(asked.starts_with("read about lions on wikipedia\n<done>") && asked.contains("wiki/Lion"), "{asked}");
+    assert!(lock(&r.rt.inner).turn.as_ref().is_some_and(|t| !t.replay));
+}
+#[test]
+fn an_answer_is_never_given_from_memory() {
+    let r = rig();
+    let p = on_plan(&r, "claude_code");
+    done_by_ai(&r, CATS, &[wiki("Lion")], "Tigers are bigger.");
+    again(&r, CATS);
+    until("the AI is asked", || lock(&p.sent).len() == 2);
+}
+#[test]
+fn a_button_that_is_gone_brings_the_ai_back() {
+    let r = rig();
+    let p = on_plan(&r, "claude_code");
+    let el = |id, name: &str| UiElement { id, role: "button".into(), name: name.into(), enabled: true, ..Default::default() };
+    *lock(&r.fake.screen) = vec![el(3, "Contents")];
+    r.rt.look(0, Duration::ZERO);
+    done_by_ai(&r, "open the wikipedia lion page and its contents", &[wiki("Lion"), json!({"kind": "invoke_element", "hwnd": 7, "element": 3})], "ok");
+    // Under another id it is still the same button.
+    *lock(&r.fake.screen) = vec![el(3, "Donate"), el(8, "Contents")];
+    again(&r, "open the wikipedia lion page and its contents");
+    until("done", || done(&r));
+    assert!(matches!(lock(&r.fake.log)[3], Action::InvokeElement { element: 8, .. }));
+    lock(&r.fake.screen).pop();
+    again(&r, "open the wikipedia lion page and its contents");
+    let t = Instant::now();
+    while lock(&p.sent).len() < 2 { assert!(t.elapsed() < APPEARS * 2); std::thread::sleep(Duration::from_millis(20)); }
+    assert_eq!(r.acts(), 5, "it opened the page and pressed nothing else");
+    let kept: Route = serde_json::from_str(&r.rt.store.list(ROUTE).unwrap()[0].value).unwrap();
+    assert!(!kept.whole && kept.steps.len() == 1);
+}
+#[test]
+fn stop_ends_a_remembered_route_and_new_words_reach_the_ai() {
+    let r = rig();
+    let p = on_plan(&r, "claude_code");
+    done_by_ai(&r, CATS, &[wiki("Lion"), wiki("Tiger")], "ok");
+    r.fake.slow.store(true, SeqCst);
+    again(&r, CATS);
+    until("under way", || r.fake.context().foreground().is_some() && lock(&r.rt.inner).turn.as_ref().is_some_and(|t| t.actions == 1));
+    r.rt.stop();
+    until("over", || lock(&r.rt.inner).turn.is_none());
+    assert_eq!((r.acts(), lock(&p.sent).len()), (2, 1));
+    r.fake.slow.store(false, SeqCst);
+    again(&r, CATS);
+    r.rt.ask_ai("and close the first one");
+    until("asked", || lock(&p.sent).len() == 2);
+    assert!(lock(&p.sent)[1].contains("(Then I said: and close the first one)"));
+    assert_eq!(r.rt.store.list(ROUTE).unwrap().len(), 1);
+}
+#[test]
+fn what_needs_a_yes_is_never_done_from_memory() {
+    let r = rig();
+    on_plan(&r, "claude_code");
+    r.rt.save_settings(Settings { allow_all: true, ..r.rt.settings() }).unwrap();
+    *lock(&r.fake.screen) = vec![UiElement { id: 3, role: "button".into(), name: "Send".into(), enabled: true, ..Default::default() }];
+    r.rt.look(0, Duration::ZERO);
+    done_by_ai(&r, "open the wikipedia lion page and press send", &[wiki("Lion"), json!({"kind": "invoke_element", "hwnd": 7, "element": 3})], "ok");
+    assert_eq!(r.acts(), 2, "it was pressed the first time");
+    let kept: Route = serde_json::from_str(&r.rt.store.list(ROUTE).unwrap()[0].value).unwrap();
+    assert!(!kept.whole && kept.steps.len() == 1);
 }
