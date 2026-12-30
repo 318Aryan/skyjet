@@ -79,7 +79,7 @@ fn site_at(url: &str) -> Option<Place> {
 fn reversible(actions: &[Action]) -> bool {
     actions.iter().all(|a| match a {
         Action::OpenUrl { .. } | Action::LaunchApp { .. } | Action::OpenPath { .. } | Action::FocusWindow { .. } | Action::PreviousWindow | Action::SearchFiles { .. }
-            | Action::Volume { .. } | Action::Media { .. } | Action::Scroll { .. } => true,
+            | Action::Volume { .. } | Action::Brightness { .. } | Action::Media { .. } | Action::Scroll { .. } => true,
         Action::Window { op, .. } => *op != WindowOp::Close,
         Action::Hotkey { keys } => has(VIEW_KEYS, &keys.join("+")) || matches!(keys.as_slice(), [c, n] if c == "ctrl" && n.parse::<u8>().is_ok()),
         _ => false,

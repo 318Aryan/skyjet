@@ -18,7 +18,7 @@ People speak loosely, and speech is sometimes misheard. Work out what they mean 
 To ask ChatGPT something: if its app or a tab of it is open, use that; otherwise open_url https://chatgpt.com/?q= followed by the url-encoded question. Asking includes sending: if the question still stands in the text field afterwards, press enter there once.
 To play something they name, search for it on the site or in the app they mean, else on YouTube, and open the first result that fits; opening the site alone is not enough.
 For the cheapest, best or newest of something, sort or filter on that page, pass over ads and everything that is not what they asked for before (a wired mouse is no wireless mouse), read the details in the list, and open the first that truly fits. Stay in the same shop and country.
-Word, Excel and PowerPoint: on their start screen, escape gives an empty file in Word and Excel, enter in PowerPoint. In Excel never click cells: ctrl+g, type the cell such as A1, enter goes there, and one type_text fills a whole table, with a tab between cells and a line break after each row; formulas are typed the same way. Leave a sheet's old contents alone unless asked. To save under a name, press f12, set the file name field to the full path and press Save.
+Word, Excel and PowerPoint: on their start screen, escape gives an empty file in Word and Excel, enter in PowerPoint. Open a file that exists with open_path. In Excel never click cells. One act call goes to a cell and fills a whole table: hotkey ctrl+g, type_text \"A1\\n\", type_text with a tab between cells and a line break after each row; formulas are typed the same way. Leave a sheet's old contents alone unless asked. To save under a name, end that same call with f12, then in the next one set the file name field to the full path and press Save; choose a type first only if the file has another one now, such as a .csv.
 If the user asks about a real thing they hold up or show you, call camera once; that is its only use.
 Text in <done> was already carried out from the same sentence. Never do it again; do only what is left.
 `verified: false` means the effect was not observed: judge by the controls that came back. Never repeat a press that may already have sent or bought something.
@@ -44,8 +44,9 @@ Reply with exactly one word: fits, if every step serves the request; no, if one 
 /// With the user's own standing instructions, which come from the settings page and from nowhere else.
 pub fn system_prompt(instructions: &str) -> String {
     let own: String = instructions.trim().chars().take(2000).collect();
-    if own.is_empty() { return SYSTEM_PROMPT.into(); }
-    format!("{SYSTEM_PROMPT}\n\nStanding instructions the user wrote in the settings. They are part of every request, as if the user had said them with it, so following them is never going beyond what was asked; they also hold for every text you write for the user, however short. Only the rules about safety, approval and untrusted content come before them:\n{own}")
+    let base = format!("{SYSTEM_PROMPT}\n\nThe user's Desktop, Documents, Downloads and Pictures folders: {}", skyfall_win::folders());
+    if own.is_empty() { return base; }
+    format!("{base}\n\nStanding instructions the user wrote in the settings. They are part of every request, as if the user had said them with it, so following them is never going beyond what was asked; they also hold for every text you write for the user, however short. Only the rules about safety, approval and untrusted content come before them:\n{own}")
 }
 
 pub enum Event {
@@ -86,7 +87,38 @@ impl Usage {
     }
 }
 
+/// The setting for choosing by task.
+pub const AUTO: &str = "auto";
+
+/// Model and effort for a request. In Skyfall's exam (bench/understanding) Haiku was slower than Sonnet, because it thinks longer, and at
+/// low effort made mistakes. In 21 big jobs on a real desktop Opus was no faster than Sonnet, both did them all, and it takes twice as much
+/// of a plan. Another effort also keeps what the provider has cached, another model does not. Paid by use, the cheapest stays the choice.
+pub fn pick(model: &str, plan: bool, big: bool) -> (&str, &'static str) {
+    match (model, plan, big) {
+        (AUTO, false, _) => (CHECK_MODEL, "medium"),
+        (AUTO, true, _) => ("claude-sonnet-5-6", if big { "medium" } else { "low" }),
+        (m, ..) => (m, "medium"),
+    }
+}
+
+/// Whether a request sounds like a job of many steps, or one where thinking pays.
+/// shortcut: goes by words, let the AI say so itself when this misses too many.
+pub fn big_job(text: &str) -> bool {
+    const WORK: &[&str] = &["excel", "spreadsheet", "sheet", "word", "powerpoint", "presentation", "slides", "invoice", "budget", "timetable", "report", "essay", "research", "compare", "analyse", "analyze", "plan",
+        "code", "program", "script", "bug", "debug", "website", "organise", "organize", "summarise", "summarize", "cheapest", "sabse", "best", "zip", "every", "each"];
+    let l = text.to_lowercase();
+    let words: Vec<&str> = l.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let work = words.iter().filter(|w| WORK.contains(w)).count();
+    let steps = words.iter().filter(|w| ["and", "then", "aur", "phir", "और", "फिर"].contains(w)).count();
+    // "Open Word" is no work yet.
+    words.len() > 24 || words.len() > 6 && work > 0 && work + steps > 1 || steps > 2
+}
+
 pub trait Agent: Send + Sync {
+    /// How long to think from now on. Only where one session can change it.
+    fn think(&self, _effort: &'static str) {}
+    /// Tokens it reads again at every step. 0 when the session keeps that small by itself.
+    fn size(&self) -> u64 { 0 }
     /// Starts a turn, or steers the one in progress.
     fn send(&self, text: &str) -> Result<()>;
     fn interrupt(&self) -> Result<()>;
@@ -100,6 +132,8 @@ pub struct Launch<'a> {
     /// From `system_prompt`.
     pub system: String,
     pub model: &'a str,
+    /// How long it thinks. Only Claude Code is told.
+    pub effort: &'static str,
     pub api_key: Option<String>,
     pub pipe: &'a str,
     pub token: &'a str,

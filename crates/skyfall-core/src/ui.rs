@@ -54,7 +54,7 @@ pub const COLORS: [&str; 7] = ["red", "orange", "yellow", "green", "blue", "whit
 pub struct Settings {
     pub theme: String,
     pub mode: Mode,
-    /// Claude model id.
+    /// Claude model id, or `auto` to choose by task.
     pub model: String,
     /// OpenAI model id. Empty means the one Codex recommends.
     pub openai_model: String,
@@ -98,7 +98,7 @@ impl Default for Settings {
     fn default() -> Self {
         let private = ["1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "protonpass"].map(String::from).to_vec();
         Self {
-            theme: "system".into(), mode: Mode::Execute, model: "claude-haiku-5-5".into(), openai_model: String::new(), provider: "api".into(), paid_extra: false,
+            theme: "system".into(), mode: Mode::Execute, model: "auto".into(), openai_model: String::new(), provider: "api".into(), paid_extra: false,
             shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),
             screen_capture: true, camera: false, second_look: true, allow_all: false, countdown: false, typing: false, instructions: String::new(), pace: "fast".into(), cloud_listening: false, cloud_limit: 0.5,
             voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private, onboarded: false,

@@ -65,7 +65,7 @@ fn plan_heldout() {
 fn single_requests_agree() {
     let rows: String = include_str!("commands.tsv").lines().chain(include_str!("speech_dev.tsv").lines()).filter(|l| !l.starts_with('#') && !l.starts_with("heldout")).map(|l| {
         let [_, want, text] = l.split('\t').collect::<Vec<_>>()[..] else { panic!("{l}") };
-        let local = want.split('|').any(|w| ["url:", "app:", "focus:", "min:", "max:", "close:", "left:", "right:", "restore:", "vol:", "media:", "key:", "type:", "files:", "path:", "scroll:", "previous"].iter().any(|k| w.starts_with(k)));
+        let local = want.split('|').any(|w| ["url:", "app:", "focus:", "min:", "max:", "close:", "left:", "right:", "restore:", "vol:", "light:", "media:", "key:", "type:", "files:", "path:", "scroll:", "previous"].iter().any(|k| w.starts_with(k)));
         // Only a search address may contain "+".
         let want = if !local { "-".into() } else if want.contains('=') || want.starts_with("key:") || want.starts_with("type:") { want.into() } else { want.replace('+', ";") };
         format!("{want}\t{text}\n")

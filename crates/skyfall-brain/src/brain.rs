@@ -486,6 +486,31 @@ fn volume_grammar(ws: &[&str]) -> Option<Found> {
     volume(if up { VolumeOp::Up(step) } else { VolumeOp::Down(step) }, 0.97, true)
 }
 
+/// Said the way the volume is, so it is read the same way.
+fn brightness_grammar(ws: &[&str]) -> Option<Found> {
+    let of_screen = ws.iter().any(|w| has(&["screen", "display"], w));
+    if !ws.contains(&"brightness") && !of_screen { return None; }
+    let like: Vec<&str> = ws.iter().filter(|w| !has(&["screen", "display", "laptop", "ki", "ka", "ko"], w)).map(|w| match *w {
+        "brightness" => "volume", "brighter" | "brighten" => "louder", "dimmer" | "darker" | "dim" => "quieter", w => w,
+    }).collect();
+    // "Turn the screen up" says neither what nor how.
+    if like[..] == ws.iter().copied().filter(|w| like.contains(w)).collect::<Vec<_>>()[..] { return None; }
+    let mut f = volume_grammar(&like)?;
+    match &mut f.res {
+        Resolution::Act { actions, label, .. } => {
+            let Some(Action::Volume { op }) = actions.first().cloned() else { return None };
+            *actions = vec![Action::Brightness { op }];
+            *label = volume_label(op).replace("Volume", "Brightness").replace("volume", "brightness");
+        }
+        Resolution::Clarify { .. } => return ask("Brightness goes from 0 to 100. Which level?", vec!["Set brightness to 50".into(), "Set brightness to 100".into()]),
+        _ => {}
+    }
+    Some(f)
+}
+fn brightness(op: VolumeOp, confidence: f32, closed: bool) -> Option<Found> {
+    act(vec![Action::Brightness { op }], confidence, if matches!(op, VolumeOp::Up(_)) { "Brightness up" } else { "Brightness down" }, closed)
+}
+
 fn scroll_grammar(ws: &[&str], ctx: &DesktopContext) -> Option<Found> {
     if !ws.contains(&"scroll") && !ws.starts_with(&["keep", "scrolling"]) { return None; }
     let (mut dx, mut dy, mut times, mut size) = (0, 0, 1, NOTCHES);
@@ -571,6 +596,8 @@ fn reverse(a: &Action, ctx: &DesktopContext) -> Option<Action> {
         Action::LaunchApp { .. } | Action::OpenPath { .. } | Action::FocusWindow { .. } | Action::PreviousWindow => Action::PreviousWindow,
         Action::Window { op: WindowOp::Minimize | WindowOp::Maximize | WindowOp::SnapLeft | WindowOp::SnapRight, hwnd: Some(h) } => Action::Window { op: WindowOp::Restore, hwnd: Some(*h) },
         Action::Scroll { dx, dy, .. } => scroll(ctx, -dx, -dy)?,
+        Action::Brightness { op: VolumeOp::Up(n) } => Action::Brightness { op: VolumeOp::Down(*n) },
+        Action::Brightness { op: VolumeOp::Down(n) } => Action::Brightness { op: VolumeOp::Up(*n) },
         Action::Media { op } => Action::Media { op: match op {
             MediaOp::Next => MediaOp::Previous, MediaOp::Previous => MediaOp::Next, MediaOp::Pause => MediaOp::Play, MediaOp::Play => MediaOp::Pause, MediaOp::PlayPause => MediaOp::PlayPause, MediaOp::Stop => MediaOp::Play,
         } },
@@ -611,6 +638,7 @@ fn perform(what: Do, confidence: f32, closed: bool, ctx: &DesktopContext, recent
         Do::Undo if matches!(last.map(|l| l.actions.as_slice()), Some([Action::Volume { .. }])) => perform(Do::UndoVolume, confidence, closed, ctx, recent),
         Do::Undo | Do::Regret if matches!(recent.fresh(), Some([Action::Volume { .. }])) => perform(Do::UndoVolume, confidence, closed, ctx, recent),
         Do::Undo | Do::Regret if let Some([a]) = recent.fresh() && let Some(back) = reverse(a, ctx) => act(vec![back], confidence, "Undo", closed),
+        Do::Undo | Do::Regret if matches!(recent.fresh(), Some([Action::Brightness { .. }])) => ask("What should the brightness be?", [30, 50, 100].map(|n| format!("Set brightness to {n}")).to_vec()),
         // Nothing to take back: a remark, or something only Claude can put right.
         Do::Regret => None,
         Do::Back => match recent.fresh() {
@@ -638,6 +666,8 @@ fn perform(what: Do, confidence: f32, closed: bool, ctx: &DesktopContext, recent
             match last?.actions.as_slice() {
                 [Action::Volume { op: VolumeOp::Up(_) }] => volume(if sign > 0 { VolumeOp::Up(5) } else { VolumeOp::Down(5) }, confidence, closed),
                 [Action::Volume { op: VolumeOp::Down(_) }] => volume(if sign > 0 { VolumeOp::Down(5) } else { VolumeOp::Up(5) }, confidence, closed),
+                [Action::Brightness { op: VolumeOp::Up(_) }] => brightness(if sign > 0 { VolumeOp::Up(10) } else { VolumeOp::Down(10) }, confidence, closed),
+                [Action::Brightness { op: VolumeOp::Down(_) }] => brightness(if sign > 0 { VolumeOp::Down(10) } else { VolumeOp::Up(10) }, confidence, closed),
                 [Action::Volume { .. }] => ask("Louder or quieter?", vec!["Volume up".into(), "Volume down".into()]),
                 [Action::Scroll { dx, dy, .. }] => {
                     let step = |d: i32| d.signum() * sign * NOTCHES;
@@ -1162,7 +1192,7 @@ impl Brain {
         if first == "press" { return press(&ws); }
         if ws.iter().any(|w| has(t::DANGER, w) || has(t::NEGATION, w) || has(t::ANYWHERE_QUESTION, w)) || has(t::DANGER_VERBS, first) && !matches!(first, "move") || has(t::QUESTION, first) { return None; }
 
-        if let Some(f) = volume_grammar(&ws).or_else(|| scroll_grammar(&ws, cx.ctx)) { return Some(f); }
+        if let Some(f) = brightness_grammar(&ws).or_else(|| volume_grammar(&ws)).or_else(|| scroll_grammar(&ws, cx.ctx)) { return Some(f); }
 
         // Browsers map ctrl+9 to the last tab, not the ninth.
         if let Some(at) = ws.iter().position(|w| *w == "tab") && (matches!(first, "go" | "switch" | "open" | "tab" | "show" | "jump") || at == 1 && ws.len() == 2) {

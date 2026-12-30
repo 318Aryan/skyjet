@@ -60,6 +60,8 @@ const GUESSES: u8 = 2;
 const HOLD: Duration = Duration::from_secs(5);
 /// The microphone stays open this long after the talk key is released.
 const TALK_TAIL: Duration = Duration::from_millis(200);
+/// Tokens. A new session starts with about 7,000 and a big job adds 10,000 to 40,000.
+const LONG_SESSION: u64 = 50_000;
 /// How long doubtful words wait for the larger speech model.
 const SECOND_OPINION: Duration = Duration::from_secs(4);
 /// Longest silent freeze on a voice that has not said anything yet.
@@ -164,6 +166,8 @@ struct Inner {
     money: HashMap<String, Money>,
     /// Cost reported so far by the current session, which counts up.
     session_cost: f64,
+    /// The next request goes to a session that knows nothing of the ones before.
+    recap: bool,
 }
 /// What was already started while the user was still talking.
 /// A request the AI already thinks about although the sentence may go on. It can neither act nor speak until the words are final.
@@ -1293,10 +1297,12 @@ impl Runtime {
         let mut looked = Some(Instant::now());
         let mut approved = false;
         let mut step = None;
+        // What a second look would have said of a step the user says yes to: only something new asks again.
+        let mut known = None;
         let ask = match judge(&judged, origin, mode, &before, &perms) {
             Verdict::Deny { reason } => return Err(Denied(reason).into()),
             // Kept apart from a yes to the second look, which allows nothing that these rules ask about.
-            Verdict::Approve { reason } => { approved = true; Some(reason) }
+            Verdict::Approve { reason } => { approved = true; if origin == Origin::Agent { known = self.unexplained(&judged, &before); } Some(reason) }
             Verdict::Allow => {
                 if origin == Origin::Agent { step = self.unexplained(&judged, &before); }
                 match &step { Some(s) => self.doubt(s, permit)?, None => None }
@@ -1307,6 +1313,7 @@ impl Runtime {
                 (Action::InvokeElement { .. } | Action::Click { .. }, Some(w)) => format!("In {} ({})", clip(&w.title, 80), w.app),
                 // All of it, so that nobody approves words they have not seen.
                 (Action::TypeText { text } | Action::SetElementText { text, .. }, _) => text.clone(),
+                (Action::CreateFile { path, text }, _) => format!("{path}\n{text}"),
                 _ => describe(a),
             });
             let at = before.element.as_ref().filter(|e| matches!(a, Action::InvokeElement { .. } | Action::Click { .. }) && sends(&e.name)).map(|e| e.rect);
@@ -1353,7 +1360,7 @@ impl Runtime {
                 _ => {}
             }
             let new = if origin == Origin::Agent { self.unexplained(&judged, &now) } else { None };
-            if new.is_some() && new != step { bail!("the target changed meanwhile; look again"); }
+            if new.is_some() && new != step.or(known) { bail!("the target changed meanwhile; look again"); }
         }
         // Drawn while the action goes ahead: nobody waits for the picture.
         if !careful && let Some((x, y, to, press)) = show { self.emit(UiEvent::Pointer { x, y, to, press }); }
@@ -1683,7 +1690,8 @@ impl Runtime {
             if v["loggedIn"] == true && !crate::claude::on_a_plan(&v) { bail!("Claude Code is signed in to an account that is billed by use, not to a plan. Connect your plan again in Settings, AI"); }
         }
         let openai = agent::is_openai(&s.provider);
-        let launch = agent::Launch { system: if tools { agent::system_prompt(&s.instructions) } else { agent::CHECK_PROMPT.into() }, model: if openai { &s.openai_model } else if tools { &s.model } else { agent::CHECK_MODEL }, api_key, tools, pipe: &self.endpoint.pipe, token: &self.endpoint.token, data: &self.hooks.data };
+        let (model, effort) = if tools { agent::pick(&s.model, s.provider == "claude_code", false) } else { (agent::CHECK_MODEL, "low") };
+        let launch = agent::Launch { effort, system: if tools { agent::system_prompt(&s.instructions) } else { agent::CHECK_PROMPT.into() }, model: if openai { &s.openai_model } else { model }, api_key, tools, pipe: &self.endpoint.pipe, token: &self.endpoint.token, data: &self.hooks.data };
         Ok(if openai { crate::codex::Session::start(launch, s.provider == "chatgpt", on)? } else if s.provider == "direct" {
             let weak = Arc::downgrade(self);
             crate::anthropic::Session::start(launch, crate::anthropic::URL, Arc::new(move |name, args| crate::mcp::call(&weak.upgrade().context("Skyfall is closing")?, name, args)), on)?
@@ -1717,11 +1725,32 @@ impl Runtime {
             i.turn = Some(Turn { permit: self.agent_gate.permit(), request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, message: None, held: String::new(), retried, idle: false, camera: false });
         }
         if !guess { self.set_state(TaskState::Preparing); }
-        let sent = self.ensure_session().and_then(|s| match self.out_of_allowance(&*s) { Some(why) => bail!(why), None => s.send(&self.frame(text)) });
+        let sent = self.ensure_session().and_then(|s| match self.out_of_allowance(&*s) { Some(why) => bail!(why), None => { if self.settings().provider == "claude_code" { s.think(agent::pick(&self.settings().model, true, agent::big_job(text)).1); } s.send(&(self.frame(text) + &self.recap(text))) } });
         // The same request fails again, and then visibly, once the words are final.
         if guess && sent.is_err() { self.drop_guess(); lock(&self.inner).turn = None; return; }
         if let Err(e) = sent { self.fail(&format!("{e:#}")); }
         else if self.settings().mode.acts() { self.prepare_checker(); }
+    }
+
+    /// Every step reads the whole session again. That does not make a step slower, but it uses up the plan, and after a break the first answer
+    /// took 4.9 s with 219,000 tokens instead of 1.9 s with 8,000. Done between tasks, nobody waits for it.
+    fn renew(self: &Arc<Self>) {
+        let old = { let mut s = lock(&self.session); if s.as_ref().is_none_or(|s| s.size() < LONG_SESSION) { return; } s.take() };
+        let Some(old) = old else { return };
+        // Its last events belong to nobody.
+        { let gone = self.id(); let mut i = lock(&self.inner); i.session_gen = gone; i.recap = true; }
+        tracing::info!("a new session after {} tokens", old.size());
+        old.kill();
+        self.prewarm();
+    }
+
+    /// What was said lately, for a session that was not there.
+    fn recap(&self, request: &str) -> String {
+        let mut i = lock(&self.inner);
+        if !std::mem::take(&mut i.recap) { return String::new(); }
+        let mut said: Vec<String> = i.messages.iter().rev().filter(|m| m.role != "notice").skip_while(|m| m.text == request).take(10).map(|m| format!("{}: {}", if m.role == "user" { "me" } else { "you" }, clip(&m.text, 300))).collect();
+        said.reverse();
+        if said.is_empty() { String::new() } else { format!("\n\n<earlier note=\"already done; only to understand what I refer to\">{}</earlier>", said.join("\n").replace('<', "\\u003c")) }
     }
 
     fn frame(self: &Arc<Self>, text: &str) -> String {
@@ -1838,7 +1867,7 @@ impl Runtime {
                 if lock(&self.inner).pointing.is_none() { self.emit(UiEvent::Overlay { marks: vec![] }); }
                 if turn.permit.cancelled() { return; }
                 self.metrics.record("claude.turn", turn.started.elapsed());
-                if r.is_ok() { self.weigh(&turn); }
+                if r.is_ok() { self.weigh(&turn); self.renew(); }
                 let _ = self.store.add_task(&turn.request, if r.is_ok() { "completed" } else { "failed" });
                 match r {
                     Ok(()) => { self.set_state(TaskState::Executing); self.set_state(TaskState::Completed) }
@@ -2515,6 +2544,7 @@ pub fn describe(a: &Action) -> String {
         PreviousWindow => "Switch to the previous window".into(),
         Window { op, .. } => format!("{op:?} window").replace("Snap", "Snap "),
         Volume { op } => format!("Volume {}", format!("{op:?}").to_lowercase()),
+        Brightness { op } => format!("Brightness {}", format!("{op:?}").to_lowercase()),
         Media { op } => format!("Media {}", format!("{op:?}").to_lowercase()),
         Hotkey { keys } => format!("Press {}", keys.join("+")),
         TypeText { text } => format!("Type {:?}", clip(text, 60)),
@@ -2526,6 +2556,7 @@ pub fn describe(a: &Action) -> String {
         Drag { .. } => "Drag".into(),
         Record { seconds: 0, .. } => "Save a picture".into(),
         Record { seconds, monitor, .. } => format!("Record the {} for {seconds} s", if monitor.is_some() { "screen" } else { "window" }),
+        CreateFile { path, .. } => format!("Create file {path}"),
         CreateFolder { path } => format!("Create folder {path}"),
         MovePath { from, to } => format!("Move {from} to {to}"),
         CopyPath { from, to } => format!("Copy {from} to {to}"),

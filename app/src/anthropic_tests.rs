@@ -95,7 +95,7 @@ fn rig(url: &str) -> Rig {
         lock(&log).push((Instant::now(), format!("{name} end")));
         Ok(vec![json!({"type": "text", "text": "fine"})])
     });
-    let launch = Launch { system: crate::agent::system_prompt(""), model: "claude-haiku-5-5", api_key: Some("test-key".into()), tools: true, pipe: "", token: "", data: std::path::Path::new("") };
+    let launch = Launch { effort: "medium", system: crate::agent::system_prompt(""), model: "claude-haiku-5-5", api_key: Some("test-key".into()), tools: true, pipe: "", token: "", data: std::path::Path::new("") };
     let s = Session::start(launch, url, tool, move |e| lock(&sink).push((Instant::now(), match e {
         Event::TextDelta(t) => format!("delta {t}"), Event::Text(t) => format!("text {t}"), Event::TurnDone(Ok(())) => "done".into(), Event::TurnDone(Err(m)) => format!("failed {m}"),
         Event::Waiting(m) => format!("waiting {m}"), Event::Usage(_) => "usage".into(), Event::Cost(c) => format!("cost {c:.7}"), Event::Exited(_) => "exited".into(),
@@ -150,7 +150,7 @@ fn a_task_runs_over_one_connection_and_keeps_the_conversation() {
 fn the_second_look_gets_no_tools() {
     let w = web(vec![reply(vec![text(0, "fits")], "end_turn")]);
     let (tx, rx) = std::sync::mpsc::channel();
-    let launch = Launch { system: crate::agent::CHECK_PROMPT.into(), model: crate::agent::CHECK_MODEL, api_key: Some("test-key".into()), tools: false, pipe: "", token: "", data: std::path::Path::new("") };
+    let launch = Launch { effort: "medium", system: crate::agent::CHECK_PROMPT.into(), model: crate::agent::CHECK_MODEL, api_key: Some("test-key".into()), tools: false, pipe: "", token: "", data: std::path::Path::new("") };
     let s = Session::start(launch, &w.url, Arc::new(|_, _| unreachable!()), move |e| { let _ = tx.send(matches!(e, Event::TurnDone(Ok(())))); }).unwrap();
     s.send("{}").unwrap();
     while !rx.recv_timeout(Duration::from_secs(8)).unwrap() {}
@@ -353,7 +353,7 @@ fn real_key_benchmark() {
         let (tx, rx) = std::sync::mpsc::channel();
         let acted = tx.clone();
         let tool: Tool = Arc::new(move |_, _| { let _ = acted.send((Instant::now(), None)); Ok(vec![json!({"type": "text", "text": "{\"results\":[{\"ok\":true,\"verified\":true}],\"not_run\":0}\nwindow \"Contacts\"\n1 text \"Contact saved\""})]) });
-        let launch = Launch { system: crate::agent::system_prompt(""), model, api_key: Some(key.clone()), tools: true, pipe: "", token: "", data: std::path::Path::new("") };
+        let launch = Launch { effort: "medium", system: crate::agent::system_prompt(""), model, api_key: Some(key.clone()), tools: true, pipe: "", token: "", data: std::path::Path::new("") };
         let s = Session::start(launch, URL, tool, move |e| if let Event::TurnDone(r) = e { let _ = tx.send((Instant::now(), Some(r))); }).unwrap();
         std::thread::sleep(Duration::from_secs(2));
         let (mut first, mut total) = (vec![], vec![]);
@@ -378,7 +378,7 @@ fn real_key_benchmark() {
 #[ignore = "needs the internet"]
 fn the_real_service_refuses_a_made_up_key() {
     let (tx, rx) = std::sync::mpsc::channel();
-    let l = Launch { system: crate::agent::system_prompt(""), model: "claude-haiku-5-5", api_key: Some("sk-ant-not-a-key".into()), tools: true, pipe: "", token: "", data: std::path::Path::new("") };
+    let l = Launch { effort: "medium", system: crate::agent::system_prompt(""), model: "claude-haiku-5-5", api_key: Some("sk-ant-not-a-key".into()), tools: true, pipe: "", token: "", data: std::path::Path::new("") };
     let s = Session::start(l, URL, Arc::new(|_, _| Ok(vec![])), move |e| { let _ = tx.send(e); }).unwrap();
     s.send("hi").unwrap();
     let end = loop { if let Event::TurnDone(r) = rx.recv_timeout(Duration::from_secs(20)).unwrap() { break r } };

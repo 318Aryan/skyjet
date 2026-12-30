@@ -75,7 +75,7 @@ export function Providers({ settings, save, run, simple }: Props & { simple?: bo
             <button aria-label={`${NAMES[used]}, details`} aria-describedby="ai-state" aria-haspopup="dialog" onClick={() => show(used)}><Icon name="next" /></button>
           </div>
         </div>
-        <Field label="Model" hint="Smaller models answer sooner. Larger ones manage harder tasks."><ModelPicker settings={settings} save={save} /></Field>
+        <Field label="Model" hint="Automatic uses the model that did best in our tests, and thinks longer about big jobs."><ModelPicker settings={settings} save={save} /></Field>
         <Switch label="Go on with paid credits when my plan runs out" hint="When off, Skyfall stops and tells you." more="This is about credits in your Claude or ChatGPT account. Skyfall never moves from a plan to an API key by itself." checked={settings.paid_extra} disabled={!isPlan(used)} onChange={(paid_extra) => save({ paid_extra })} />
       </section>
       {open && (

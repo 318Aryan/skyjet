@@ -3,8 +3,10 @@ mod apps;
 mod audio;
 mod camera;
 mod files;
+pub use files::folders;
 pub mod hotkeys;
 mod input;
+mod light;
 #[cfg(test)]
 mod live;
 mod record;
@@ -510,6 +512,7 @@ impl Desktop for WinDesktop {
                 win::operate(*op, *hwnd, permit)?
             }
             Action::Volume { op } => audio::volume(*op, permit)?,
+            Action::Brightness { op } => light::brightness(*op, permit)?,
             Action::Media { op } => {
                 let (op, permit) = (*op, permit.clone());
                 timed(Duration::from_secs(5), "the media player did not answer", move || audio::media(op, &permit))?
@@ -568,6 +571,7 @@ impl Desktop for WinDesktop {
                 (false, "Dragged".into())
             }
             Action::CreateFolder { path } => files::create_folder(path, permit)?,
+            Action::CreateFile { path, text } => files::create_file(path, text, permit)?,
             Action::MovePath { from, to } => files::transfer(from, to, false, permit)?,
             Action::CopyPath { from, to } => files::transfer(from, to, true, permit)?,
             Action::DeletePath { path, permanent } => files::delete(path, *permanent, permit)?,

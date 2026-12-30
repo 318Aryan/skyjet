@@ -74,6 +74,7 @@ fn redacted(a: &Action) -> String {
         PreviousWindow => "Previous window".into(),
         Window { op, .. } => format!("Window: {}", name_of(op)),
         Volume { op } => format!("Volume: {op:?}"),
+        Brightness { op } => format!("Brightness: {op:?}"),
         Media { op } => format!("Media: {}", name_of(op)),
         // A lone character key is typing.
         Hotkey { keys } if keys.len() == 1 && keys[0].chars().count() == 1 => "Press a key".into(),
@@ -87,6 +88,7 @@ fn redacted(a: &Action) -> String {
         Drag { .. } => "Drag".into(),
         Record { seconds: 0, .. } => "Save a picture".into(),
         Record { seconds, monitor, .. } => format!("Record the {} for {seconds} s", if monitor.is_some() { "screen" } else { "window" }),
+        CreateFile { path, .. } => format!("Create file {path}"),
         CreateFolder { path } => format!("Create folder {path}"),
         MovePath { from, to } => format!("Move {from} to {to}"),
         CopyPath { from, to } => format!("Copy {from} to {to}"),

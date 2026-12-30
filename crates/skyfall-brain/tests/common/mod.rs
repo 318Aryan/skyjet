@@ -52,6 +52,7 @@ fn action(a: &Action) -> String {
             WindowOp::Minimize => "min", WindowOp::Maximize => "max", WindowOp::Close => "close", WindowOp::SnapLeft => "left", WindowOp::SnapRight => "right", WindowOp::Restore => "restore",
         }, win(hwnd)),
         Action::Volume { op } => match op { VolumeOp::Set(n) => format!("vol:set:{n}"), VolumeOp::Up(_) => "vol:up".into(), VolumeOp::Down(_) => "vol:down".into(), o => format!("vol:{}", snake(o)) },
+        Action::Brightness { op } => match op { VolumeOp::Set(n) => format!("light:set:{n}"), VolumeOp::Up(_) => "light:up".into(), _ => "light:down".into() },
         Action::Media { op } => format!("media:{}", snake(op)),
         Action::Hotkey { keys } => format!("key:{}", keys.join("+")),
         Action::TypeText { text } => format!("type:{text}"),

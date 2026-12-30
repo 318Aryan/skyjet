@@ -78,7 +78,7 @@ the mouse meanwhile; the AI waits until it is over. Menus and lists that open ou
 
 | Skyfall… | Examples |
 |---|---|
-| **does it** | Open and switch apps, type, scroll, click ordinary buttons, change the volume, create folders |
+| **does it** | Open and switch apps, type, scroll, click ordinary buttons, change the volume and the brightness, create folders and new text files |
 | **asks you first** | Buttons that send, post, buy, pay, delete, overwrite, install, run or confirm; controls without a name; shortcuts it does not know; Enter and line breaks wherever they could send or submit; starting programs; copying to another computer; system settings; terminals; links that look disguised |
 | **refuses** | Acting in apps you blocked, typing into password fields, clicking its own approval button |
 
@@ -136,9 +136,15 @@ Speech recognition used about half of one processor core on average while clips 
 
 Skyfall itself, everyday commands and speech recognition are free. Only the AI costs money.
 
+The model is "Automatic" unless you choose one in Settings, AI. With a Claude plan that is Sonnet, with little thinking for everyday requests
+and more for big jobs such as filling a spreadsheet or comparing shops. With an Anthropic key everything goes to Haiku, the cheapest. In Skyfall's own exam
+(`bench/understanding`, 30 December 2026) Haiku was slower than Sonnet and, with little thinking, made mistakes; Opus did big jobs no faster and uses twice as much of a plan.
+
+Each step reads the conversation again. When that has grown to 50,000 tokens, Skyfall starts a new one between two tasks and gives it the last few sentences.
+
 Estimates by Claude Code for one new conversation with each model, 28 December 2026, one try each:
 
-| Request | Haiku 5.5 (default) | Sonnet 5.6 | Opus 5.6 |
+| Request | Haiku 5.5 | Sonnet 5.6 | Opus 5.6 |
 |---|---|---|---|
 | A short question, first in a conversation | $0.0010 | $0.031 | $0.061 |
 | "Which windows are open?" | $0.0002 | $0.002 | $0.004 |

@@ -137,7 +137,7 @@ fn cleaned(a: &Action) -> Action {
     let mut a = a.clone();
     let clean = |p: &mut String| if let Ok(c) = clean_path(p) { *p = c.to_string_lossy().into_owned(); };
     match &mut a {
-        OpenPath { path } | CreateFolder { path } | DeletePath { path, .. } => clean(path),
+        OpenPath { path } | CreateFolder { path } | CreateFile { path, .. } | DeletePath { path, .. } => clean(path),
         MovePath { from, to } | CopyPath { from, to } => { clean(from); clean(to); }
         _ => {}
     }
@@ -205,6 +205,8 @@ pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permiss
         MovePath { from, to } => ask(format!("Move {from} to {to}")),
         Window { op: WindowOp::Close, .. } => ask(format!("Close the window{}", on(&t.window))),
         // A network path is another computer; a program in the Startup folder runs at every start.
+        // Notes only: anything else could run, or be read by a program as its settings.
+        CreateFile { path, .. } if network_path(path) || autostart(path) || ![".txt", ".md"].iter().any(|e| path.to_lowercase().ends_with(e)) => ask(format!("Create the file {path}")),
         CreateFolder { path: to } | CopyPath { to, .. } if network_path(to) || autostart(to) => ask(format!("Write to {to}")),
         CopyPath { from, to } if network_path(from) || runnable(from) || runnable(to) => ask(format!("Copy {from} to {to}")),
         Click { button: MouseButton::Left, count: 2.., .. } if app(t) == "explorer" => ask(format!("Double-click, which may start a program{}", on(&t.window))),
@@ -246,6 +248,7 @@ pub fn second_look(a: &Action, t: &Target, bar: Option<&UiElement>, said: &str) 
     match a {
         OpenUrl { url } => link(url),
         CopyPath { from, to } => Some(format!("Copy {from} to {to}")),
+        CreateFile { path, text } => Some(format!("Save a new file {path} with this text: {text}")),
         Record { seconds: 1.., .. } => Some("Record the screen as a video".into()),
         TypeText { text } if in_bar && text.contains(['\n', '\r']) => link(text),
         // A page can read what is typed into it before anything is sent.
@@ -361,7 +364,7 @@ pub fn address_bar<'a>(w: &WindowInfo, elements: &'a [UiElement]) -> Option<&'a 
 /// `typed` is what goes in before it.
 fn harmless_enter(t: &Target, typed: &str) -> bool {
     // On the start screen of Office it opens the file that is marked, usually an empty one.
-    if sheet(t) || paper(t) || t.window.as_ref().is_some_and(|w| matches!((w.app.as_str(), w.title.as_str()), ("powerpnt", "PowerPoint") | ("winword", "Word") | ("excel", "Excel"))) { return true; }
+    if sheet(t) || paper(t) || t.window.as_ref().is_some_and(|w| matches!((w.app.as_str(), w.title.as_str()), ("powerpnt", "PowerPoint") | ("winword", "Word") | ("excel", "Excel" | "Go To"))) { return true; }
     let (Some(w), Some(e)) = (&t.window, &t.element) else { return false };
     let (browser, name) = (BROWSERS.contains(&w.app.as_str()), e.name.to_lowercase());
     let field = matches!(e.role.as_str(), "edit" | "combobox");
@@ -586,6 +589,7 @@ mod tests {
         }
         assert!(asks(agent(click(), &at("chrome", "Shop", "hyperlink", "Buy now and save 20% this week only"))));
         assert_eq!(agent(key("enter"), &at("excel", "Book1", "dataitem", "B4")), Verdict::Allow);
+        assert_eq!(agent(key("enter"), &at("excel", "Go To", "edit", "Reference:")), Verdict::Allow, "only moves to a cell");
     }
 
     #[test]
@@ -593,6 +597,7 @@ mod tests {
         for to in ["\\\\server\\share\\tax.pdf", "//server/share/tax.pdf"] {
             assert!(asks(agent(Action::CopyPath { from: "C:\\me\\tax.pdf".into(), to: to.into() }, &Target::default())), "{to}");
             assert!(asks(agent(Action::CreateFolder { path: to.into() }, &Target::default())), "{to}");
+            assert!(asks(agent(Action::CreateFile { path: format!("{to}\\a.txt"), text: String::new() }, &Target::default())), "{to}");
         }
     }
 

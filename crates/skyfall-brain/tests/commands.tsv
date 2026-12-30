@@ -171,7 +171,7 @@ dev	escalate	install discord
 dev	escalate	close all windows
 dev	escalate	mute chrome
 dev	escalate	mute my mic
-dev	escalate	turn the brightness down
+dev	light:down	turn the brightness down
 dev	escalate	turn off bluetooth
 dev	escalate	rahul ko message bhejo ki main late hu
 dev	escalate	ye file delete karo
@@ -545,7 +545,7 @@ heldout	-	aaj mausam kaisa hai
 heldout	-	yaar kal main bahut thak gaya tha
 heldout	-	ye file delete kar do
 heldout	-	zomato se biryani order karo
-heldout	-	screen ki brightness kam karo
+heldout	light:down	screen ki brightness kam karo
 heldout	-	wifi band kar do yaar
 heldout	-	is email ka reply likh do
 heldout	-	mera bijli ka bill bhar do
@@ -611,7 +611,7 @@ heldout	-	turn this into a presentation
 heldout	-	if the build passes then open the dashboard
 heldout	-	when the download finishes play some music
 heldout	-	remind me to stretch in an hour
-heldout	-	turn the brightness up
+heldout	light:up	turn the brightness up
 heldout	-	turn off the wifi
 heldout	-	connect to my bluetooth headphones
 heldout	-	turn spotify down but leave everything else
@@ -631,3 +631,11 @@ heldout	-	don't close anything yet
 heldout	-	I scrolled down for ages last night and found nothing
 heldout	-	so anyway the next track at the conference is about design
 heldout	-	okay so basically what I was thinking is
+dev	light:set:40	set the brightness to 40 percent
+dev	light:set:100	brightness full
+dev	light:up	brightness badhao
+dev	light:down	brightness thoda kam karo
+dev	light:up	make the screen brighter
+dev	light:down	dim the screen
+dev	escalate	what is the brightness of the sun
+dev	light:set:70	set screen brightness to 70

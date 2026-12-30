@@ -39,6 +39,13 @@ fn ensure_expendable(p: &Path) -> Result<()> {
 
 fn item(p: &Path) -> Result<IShellItem> { Ok(unsafe { SHCreateItemFromParsingName(&HSTRING::from(p), None) }?) }
 
+pub fn known(id: &windows::core::GUID) -> Result<PathBuf> { Ok(take(unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None) }?).into()) }
+
+/// Where the user's own folders really are; OneDrive moves some of them.
+pub fn folders() -> String {
+    [&FOLDERID_Desktop, &FOLDERID_Documents, &FOLDERID_Downloads, &FOLDERID_Pictures].iter().filter_map(|id| known(id).ok()).map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")
+}
+
 #[derive(Default)]
 struct Report { created: Vec<PathBuf>, recycled: bool, no_bin: bool }
 
@@ -131,6 +138,17 @@ pub fn create_folder(path: &str, permit: &Permit) -> Result<(bool, String)> {
     let (parent, name) = split(&p)?;
     let r = perform(permit, false, move |op| Ok(unsafe { op.NewItem(&item(&parent)?, FILE_ATTRIBUTE_DIRECTORY.0, &name, None, None) }?))?;
     Ok(done(r, &p, "Created"))
+}
+
+pub fn create_file(path: &str, text: &str, permit: &Permit) -> Result<(bool, String)> {
+    let p = clean(path)?;
+    // A colon would write into a hidden part of another file.
+    ensure!(p.file_name().is_some_and(|n| !n.to_string_lossy().contains(':')), "{} is not a file name", p.display());
+    ensure!(p.parent().is_some_and(Path::is_dir), "the folder for {} does not exist", p.display());
+    ensure!(!exists(&p), "{} already exists", p.display());
+    permit.check()?;
+    std::io::Write::write_all(&mut std::fs::File::create_new(&p)?, text.as_bytes())?;
+    Ok((std::fs::read(&p)? == text.as_bytes(), format!("Saved {}", p.display())))
 }
 
 pub fn transfer(from: &str, to: &str, copy: bool, permit: &Permit) -> Result<(bool, String)> {
@@ -303,6 +321,11 @@ mod tests {
         let (dir, a, b) = (d.join("new folder"), d.join("a.txt"), d.join("b.txt"));
         assert!(create_folder(s(&dir), &p).unwrap().0 && dir.is_dir());
         assert!(create_folder(s(&dir), &p).is_err());
+        let note = dir.join("note.txt");
+        assert!(create_file(s(&note), "one\ntwo", &p).unwrap().0);
+        assert!(create_file(s(&note), "other", &p).is_err() && std::fs::read_to_string(&note).unwrap() == "one\ntwo", "never replaces a file");
+        assert!(create_file(s(&dir.join("a.txt:b.txt")), "x", &p).is_err() && create_file(s(&dir.join("no\\a.txt")), "x", &p).is_err());
+        std::fs::remove_file(&note).unwrap();
         std::fs::write(&a, "a").unwrap();
         std::fs::write(&b, "b").unwrap();
         assert!(transfer(s(&a), s(&b), true, &p).is_err() && transfer(s(&a), s(&b), false, &p).is_err());

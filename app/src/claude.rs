@@ -5,11 +5,14 @@ use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, atomic::{AtomicU64, Ordering::Relaxed}};
 
 pub struct Session {
     stdin: Mutex<ChildStdin>,
     child: Mutex<Child>,
+    /// Of the last turn.
+    effort: Mutex<&'static str>,
+    size: Arc<AtomicU64>,
 }
 
 pub fn find_cli() -> Option<std::path::PathBuf> {
@@ -53,8 +56,8 @@ impl Session {
             .env("MAX_MCP_OUTPUT_TOKENS", "50000")
             // Gives up after about half a minute instead of several: nobody expects an old request to be carried out much later.
             .env("CLAUDE_CODE_MAX_RETRIES", "6")
-            // Low was not faster at tasks and made more mistakes. As a variable it also beats a level inherited from the user.
-            .env("CLAUDE_CODE_EFFORT_LEVEL", if l.tools { "medium" } else { "low" })
+            // An inherited level would beat this one and every later change.
+            .args(["--effort", l.effort]).env_remove("CLAUDE_CODE_EFFORT_LEVEL")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if l.tools {
             let mcp = json!({"mcpServers": {"skyfall": {"type": "stdio", "command": agent::me()?, "args": ["--mcp"]}}});
@@ -65,15 +68,18 @@ impl Session {
         agent::leash(&mut child)?;
         let (stdin, stdout, stderr) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), child.stderr.take().unwrap());
         let errors = agent::first_errors(stderr);
+        let size = Arc::new(AtomicU64::new(0));
+        let seen = size.clone();
         std::thread::Builder::new().name("claude-out".into()).spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
                 if v["type"] == "result" { let u = &v["usage"]; tracing::info!("claude turn: estimated ${} since it started; this turn: input {}, cache read {}, cache write {}, output {}", v["total_cost_usd"], u["input_tokens"], u["cache_read_input_tokens"], u["cache_creation_input_tokens"], u["output_tokens"]); if let Some(c) = v["total_cost_usd"].as_f64() { on(Event::Cost(c)); } }
+                if let Some(n) = context_size(&v) { seen.store(n, Relaxed); }
                 if let Some(e) = parse(&v) { on(e); }
             }
             on(Event::Exited(errors.join().unwrap_or_default()));
         })?;
-        Ok(Arc::new(Self { stdin: Mutex::new(stdin), child: Mutex::new(child) }))
+        Ok(Arc::new(Self { stdin: Mutex::new(stdin), child: Mutex::new(child), effort: Mutex::new(l.effort), size }))
     }
 
     fn write(&self, v: Value) -> Result<()> {
@@ -87,6 +93,15 @@ impl Agent for Session {
     fn send(&self, text: &str) -> Result<()> {
         self.write(json!({"type": "user", "message": {"role": "user", "content": text}}))
     }
+    fn think(&self, effort: &'static str) {
+        let mut now = self.effort.lock().unwrap_or_else(|e| e.into_inner());
+        if *now == effort { return; }
+        tracing::info!("claude: effort {effort}");
+        // A program that is gone fails at the request itself, where the user hears of it.
+        let _ = self.write(json!({"type": "control_request", "request_id": "effort", "request": {"subtype": "apply_flag_settings", "settings": {"effortLevel": effort}}}));
+        *now = effort;
+    }
+    fn size(&self) -> u64 { self.size.load(Relaxed) }
     fn interrupt(&self) -> Result<()> {
         self.write(json!({"type": "control_request", "request_id": "stop", "request": {"subtype": "interrupt"}}))
     }
@@ -95,6 +110,12 @@ impl Agent for Session {
         matches!(self.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait(), Ok(None))
     }
     fn kill(&self) { let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).kill(); }
+}
+
+/// What the model read for this one answer. The sums at the end of a turn count every step.
+fn context_size(v: &Value) -> Option<u64> {
+    let u = (v["type"] == "assistant").then(|| &v["message"]["usage"])?;
+    Some(["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].iter().filter_map(|k| u[k].as_u64()).sum()).filter(|n| *n > 0)
 }
 
 fn parse(v: &Value) -> Option<Event> {
@@ -143,6 +164,14 @@ mod tests {
         assert!(matches!(p(r#"{"type":"result","subtype":"success","is_error":false,"result":"ok"}"#), Some(Event::TurnDone(Ok(())))));
         assert!(matches!(p(r#"{"type":"result","subtype":"error_during_execution"}"#), Some(Event::TurnDone(Err(_)))));
         assert!(matches!(p(r#"{"type":"result","subtype":"success","is_error":true,"result":"Not logged in"}"#), Some(Event::TurnDone(Err(m))) if m == "Not logged in"));
+    }
+
+    #[test]
+    fn knows_how_much_is_read_again() {
+        let s = |s: &str| context_size(&serde_json::from_str(s).unwrap());
+        assert_eq!(s(r#"{"type":"assistant","message":{"content":[],"usage":{"input_tokens":2,"cache_read_input_tokens":7000,"cache_creation_input_tokens":500}}}"#), Some(7502));
+        assert_eq!(s(r#"{"type":"assistant","message":{"content":[]}}"#), None);
+        assert_eq!(s(r#"{"type":"result","usage":{"cache_read_input_tokens":900000}}"#), None, "that is the sum of all steps");
     }
 
     #[test]

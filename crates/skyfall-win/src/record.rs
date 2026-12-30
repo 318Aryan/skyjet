@@ -1,5 +1,5 @@
 //! Stills and recordings kept as files. The pictures come from `shot`, so what is black there is black here.
-use crate::{apps::take, shot::{self, Canvas}, win};
+use crate::{shot::{self, Canvas}, win};
 use anyhow::{Context, Result, bail, ensure};
 use skyfall_core::{Halt, Outcome, Permit, Rect, ShotTarget};
 use std::{
@@ -13,7 +13,7 @@ use windows::Win32::{
     Graphics::{Gdi::{BitBlt, SRCCOPY}, Imaging::*},
     Media::MediaFoundation::*,
     System::{Com::{CLSCTX_INPROC_SERVER, CoCreateInstance}, SystemInformation::GetLocalTime},
-    UI::{Shell::{FOLDERID_Pictures, FOLDERID_Videos, KF_FLAG_DEFAULT, SHGetKnownFolderPath}, WindowsAndMessaging::IsWindow},
+    UI::{Shell::{FOLDERID_Pictures, FOLDERID_Videos}, WindowsAndMessaging::IsWindow},
 };
 use windows::core::HSTRING;
 
@@ -22,8 +22,7 @@ const FPS: u32 = 30;
 const SECOND: i64 = 10_000_000;
 
 pub fn keep(target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], permit: &Permit) -> Result<Outcome> {
-    let folder = if seconds == 0 { FOLDERID_Pictures } else { FOLDERID_Videos };
-    let folder = PathBuf::from(take(unsafe { SHGetKnownFolderPath(&folder, KF_FLAG_DEFAULT, None) }?)).join("Skyfall");
+    let folder = crate::files::known(if seconds == 0 { &FOLDERID_Pictures } else { &FOLDERID_Videos })?.join("Skyfall");
     let (path, length) = keep_in(&folder, target, area, seconds, excluded, permit)?;
     let path = path.display();
     Ok(Outcome { verified: true, detail: if seconds == 0 { format!("Saved the picture as {path}") } else { format!("Saved a recording of {length:.1} s as {path}") }, data: serde_json::json!({"path": path.to_string()}) })

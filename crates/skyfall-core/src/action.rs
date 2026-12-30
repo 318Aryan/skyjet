@@ -19,6 +19,8 @@ pub enum Action {
     /// `hwnd: None` means the foreground window.
     Window { op: WindowOp, hwnd: Option<i64> },
     Volume { op: VolumeOp },
+    /// Of the built-in screen. Mute and the like mean nothing here.
+    Brightness { op: VolumeOp },
     Media { op: MediaOp },
     /// Key names, modifiers first: `["ctrl", "shift", "t"]`.
     Hotkey { keys: Vec<String> },
@@ -32,6 +34,8 @@ pub enum Action {
     Scroll { x: i32, y: i32, dx: i32, dy: i32 },
     Drag { from: (i32, i32), to: (i32, i32) },
     CreateFolder { path: String },
+    /// A new text file. Never replaces one.
+    CreateFile { path: String, text: String },
     MovePath { from: String, to: String },
     CopyPath { from: String, to: String },
     /// `permanent: false` sends to the Recycle Bin.

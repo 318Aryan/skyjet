@@ -78,21 +78,21 @@ export function Text({ value, onCommit, ...rest }: { value: string; onCommit: (v
   return <input type="text" spellCheck={false} {...rest} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />
 }
 
-const MODELS = [['claude-opus-5-6', 'Opus 5.6'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']]
+const MODELS = [['auto', 'Automatic'], ['claude-opus-5-6', 'Opus 5.6'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']]
 
 export function ModelPicker({ settings, save }: { settings: Settings; save: (p: Partial<Settings>) => void }) {
   const openai = settings.provider === 'chatgpt' || settings.provider === 'openai_api'
   const [codex, setCodex] = useState<string[][]>([])
   useEffect(() => { if (openai) call('openai_models').then(setCodex, () => {}) }, [openai])
   const value = openai ? settings.openai_model : settings.model
-  const onChange = (v: string) => save(openai ? { openai_model: v } : { model: v })
+  const onChange = (v: string) => save(openai ? { openai_model: v === 'auto' ? '' : v } : { model: v })
   const models = openai ? [['auto', 'Recommended'], ...codex] : MODELS
   const [editing, setEditing] = useState(false)
   const known = value || 'auto'
   const custom = editing || !models.some(([id]) => id === known)
   return (
     <span className="row">
-      <select aria-label="Model" value={custom ? '' : known} onChange={(e) => { setEditing(!e.target.value); if (e.target.value) onChange(e.target.value === 'auto' ? '' : e.target.value) }}>
+      <select aria-label="Model" value={custom ? '' : known} onChange={(e) => { setEditing(!e.target.value); if (e.target.value) onChange(e.target.value) }}>
         {models.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         <option value="">Custom</option>
       </select>

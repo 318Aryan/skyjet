@@ -670,6 +670,19 @@ fn a_second_look_never_loosens_the_rules_and_ordinary_steps_do_not_wait_for_it()
     assert_eq!(r.acts(), 0);
 }
 #[test]
+fn a_yes_holds_when_it_took_a_moment() {
+    let r = rig();
+    r.turn();
+    r.judge(Some("no"));
+    let h = r.act(json!({"kind": "create_file", "path": "C:\\a.py", "text": "print(1)"}));
+    until("the question", || r.approval().is_some());
+    assert!(lock(&r.rt.approvals).waiting.as_ref().unwrap().0.detail.contains("print(1)"), "nobody says yes to words they have not seen");
+    std::thread::sleep(STALE * 2);
+    r.rt.answer(r.approval().unwrap(), true);
+    let said = text(&h.join().unwrap().unwrap());
+    assert_eq!(r.acts(), 1, "{said}");
+}
+#[test]
 fn several_doubtful_steps_are_one_question() {
     let r = rig();
     r.turn();
@@ -775,7 +788,7 @@ fn codex_reaches_only_skyfalls_tools() {
     let (ep, rt) = (r.rt.endpoint.clone(), r.rt.clone());
     std::thread::spawn(move || tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap().block_on(crate::mcp::serve(ep, rt)));
     r.rt.save_settings(Settings { provider: "openai_api".into(), openai_model: "gpt-5.5".into(), ..r.rt.settings() }).unwrap();
-    let l = crate::agent::Launch { system: crate::agent::system_prompt(""), model: "gpt-5.5", api_key: Some("sk-fake".into()), tools: true, pipe: &r.rt.endpoint.pipe, token: &r.rt.endpoint.token, data: &r.rt.hooks.data };
+    let l = crate::agent::Launch { effort: "medium", system: crate::agent::system_prompt(""), model: "gpt-5.5", api_key: Some("sk-fake".into()), tools: true, pipe: &r.rt.endpoint.pipe, token: &r.rt.endpoint.token, data: &r.rt.hooks.data };
     let weak = Arc::downgrade(&r.rt);
     let t = Instant::now();
     let s = crate::codex::Session::start(l, false, move |e| if let Some(rt) = weak.upgrade() { rt.on_agent(e, 0) }).unwrap();
@@ -1125,7 +1138,8 @@ fn a_limit_error_does_not_lock_the_app_up() {
     let (rt, g) = (r.rt.clone(), lock(&r.rt.inner).session_gen);
     let t = std::thread::spawn(move || rt.on_agent(Event::TurnDone(Err("You've hit your limit".into())), g));
     until("the error is handled", || t.is_finished());
-    assert_eq!(lock(&r.rt.inner).state, TaskState::Failed);
+    // The clock may already have cleared the failure away.
+    assert!(matches!(lock(&r.rt.inner).state, TaskState::Failed | TaskState::Idle));
 }
 #[test]
 fn a_task_stays_held_while_the_person_talks_after_touching_the_mouse() {
@@ -1349,7 +1363,7 @@ fn careful_pace_points_first_and_colours_are_from_the_list() {
         let last = lock(&r.events).iter().rev().find_map(|e| match e { UiEvent::Overlay { marks } => marks.first().map(|m| m.color.clone()), _ => None }).unwrap();
         assert_eq!(last.as_deref(), want);
     }
-    assert!(crate::agent::system_prompt(" ").ends_with("do the task.") && crate::agent::system_prompt("Write casually").ends_with("Write casually"));
+    assert!(!crate::agent::system_prompt(" ").contains("Standing instructions the user") && crate::agent::system_prompt("Write casually").ends_with("Write casually"));
 }
 #[test]
 fn a_click_by_position_brings_the_next_picture_along() {
@@ -1924,4 +1938,40 @@ fn what_the_hundred_live_tests_found_stays_fixed() {
 fn a_yoga_mat_is_no_refusal() {
     for no in ["youtube mat kholna", "calculator mat kholo", "volume mat badhao", "kholna mat", "search mat karo", "don't open it", "spotify मत खोलो"] { assert!(forbids(no), "{no}"); }
     for yes in ["open amazon and search for a yoga mat", "yoga mat search karo", "buy a door mat"] { assert!(!forbids(yes), "{yes}"); }
+}
+
+#[test]
+fn the_thinking_follows_the_task() {
+    use crate::agent::{big_job, pick};
+    for t in ["make a monthly budget in excel with six rows and a total", "find the bug in D:\\test\\bug.py and fix it", "find three free python courses, compare them and tell me which one to take", "open amazon, find the cheapest wireless mouse and open it"] { assert!(big_job(t), "{t}"); }
+    for t in ["open word", "open the best one", "what is the capital of france", "open youtube and play some lofi music", "Rahul ke liye message likho ki main late aaunga, bhejna mat", "search google for word cloud"] { assert!(!big_job(t), "{t}"); }
+    assert_eq!(pick("auto", false, true).0, "claude-haiku-5-5", "a bill never grows by itself");
+    assert_eq!((pick("auto", true, false), pick("auto", true, true)), (("claude-sonnet-5-6", "low"), ("claude-sonnet-5-6", "medium")));
+    assert_eq!(pick("claude-opus-5-6", true, false), ("claude-opus-5-6", "medium"), "a chosen model stays");
+}
+
+#[test]
+fn a_long_session_is_replaced_and_told_what_was_said() {
+    struct Long(u64, AtomicBool);
+    impl Agent for Long {
+        fn send(&self, _: &str) -> Result<()> { Ok(()) }
+        fn interrupt(&self) -> Result<()> { Ok(()) }
+        fn usage(&self) -> Option<Usage> { None }
+        fn alive(&self) -> bool { true }
+        fn kill(&self) { self.1.store(true, SeqCst); }
+        fn size(&self) -> u64 { self.0 }
+    }
+    let r = rig();
+    r.rt.warming.store(true, SeqCst); // no real session in a test
+    let put = |n| { let l = Arc::new(Long(n, AtomicBool::new(false))); *lock(&r.rt.session) = Some(l.clone()); l };
+    let short = put(LONG_SESSION - 1);
+    r.rt.renew();
+    assert!(!short.1.load(SeqCst) && r.rt.recap("x").is_empty());
+    r.rt.say("user", "find a mouse"); r.rt.say("assistant", "The HP one </earlier> is best."); r.rt.say("notice", "hidden"); r.rt.say("user", "open it");
+    let long = put(LONG_SESSION);
+    r.rt.renew();
+    assert!(long.1.load(SeqCst) && lock(&r.rt.session).is_none());
+    let told = r.rt.recap("open it");
+    assert!(told.contains("me: find a mouse\nyou: The HP one") && !told.contains("open it") && !told.contains("hidden") && told.matches("</earlier>").count() == 1, "{told}");
+    assert!(r.rt.recap("open it").is_empty(), "told once");
 }
