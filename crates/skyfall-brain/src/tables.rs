@@ -70,7 +70,7 @@ pub const PHRASES: &[(&str, Do)] = &[
     ("select all|select everything|select all text|highlight everything|select all karo|sab select karo|sab kuch select karo|saara text select karo|poora text select karo|सब सेलेक्ट करो|सब कुछ सेलेक्ट करो", Key("ctrl+a")),
     ("find on page|find in page|find on this page|search this page|open find bar", Key("ctrl+f")),
     ("take screenshot|screenshot|capture screenshot|capture screen|take screen shot|take picture of screen|screenshot lo|grab screenshot|take screenshot of screen", Key("win+printscreen")),
-    ("show desktop|take me to desktop|show me desktop|go to desktop|minimize everything|minimize all windows|minimize all|hide all windows|hide everything|clear screen|get everything out of way", Key("win+d")),
+    ("show desktop|take me to desktop|show me desktop|go to desktop|minimize everything|minimize all windows|minimize all|hide all windows|hide everything|get everything out of way", Key("win+d")),
     ("open task manager|show task manager", Key("ctrl+shift+escape")),
     ("task view|show all windows|show all my windows|show open windows", Key("win+tab")),
     ("new tab|open me new tab|open one more tab|make new tab|open new tab|open tab|open another tab|open up new tab|naya tab kholo|ek naya tab kholo|naya tab", Key("ctrl+t")),
@@ -284,7 +284,7 @@ pub const REWRITES: &[(&str, &str)] = &[
     ("oh pen", "open"), ("o pen", "open"), ("opun", "open"), ("opne", "open"), ("opened up", "open"), ("open up", "open"), ("vol", "volume"), ("volumes", "volume"),
     ("minimise", "minimize"), ("minimised", "minimize"), ("maximise", "maximize"), ("scroll it", "scroll"), ("un mute", "unmute"), ("screen shot", "screenshot"),
     ("dot calm", "dot com"), ("dot come", "dot com"), ("w w w dot", ""), ("triple w dot", ""), ("www dot", ""),
-    ("which to", "switch to"), ("hope in", "open"), ("new tap", "new tab"), ("next tap", "next tab"), ("previous tap", "previous tab"),
+    ("hope in", "open"), ("new tap", "new tab"), ("next tap", "next tab"), ("previous tap", "previous tab"),
     ("i feel like opening", "open"),
     ("krdo", "karo"), ("kijiye", "karo"), ("khol", "kholo"), ("yah", "yeh"), ("kholo hai", "kholo"), ("karo hai", "karo"), ("kare hai", "karo"), ("gaane ki awaaz", "awaaz"), ("thodi si", "thodi"), ("bandh", "band"), ("bund karo", "band karo"), ("close karo", "band karo"),
     ("open karo", "kholo"), ("chalu karo", "kholo"), ("start karo", "kholo"), ("on karo", "kholo"),
@@ -376,7 +376,7 @@ pub const ORDINARY: &[&str] = &["word", "paint", "photos", "camera", "steam", "c
 
 pub const FOLDERS: &[&str] = &["downloads", "documents", "desktop", "pictures", "videos", "music", "home"];
 pub const TLDS: &[&str] = &["com", "org", "net", "io", "in", "ai", "dev", "app", "co", "uk", "us", "edu", "gov", "me", "tv", "info", "xyz", "so", "to", "ly", "gg", "fm", "tech", "store", "online",
-    "site", "cloud", "design", "news", "live", "blog", "page", "link", "ca", "au", "de", "fr", "jp", "eu", "nl", "br", "sh", "rs", "la", "cc", "biz", "pro", "club", "shop", "space", "world"];
+    "site", "cloud", "design", "news", "live", "blog", "page", "link", "ca", "au", "de", "fr", "jp", "eu", "nl", "br", "la", "cc", "biz", "pro", "club", "shop", "space", "world"];
 
 pub const VOL_NOUN: &[&str] = &["volume", "sound", "audio"];
 pub const VOL_UP: &[&str] = &["up", "pump", "increase", "raise", "louder", "higher", "crank", "boost", "bump", "more"];

@@ -1,0 +1,185 @@
+# Sentences that sound like a quick command, and what they do. "-": nothing at once, the AI looks at them.
+get rid of this file	-
+type hello in notepad	-
+type hi in the chat	-
+type in cell B2 500	-
+type hello, press enter	-
+remind me to check github.com	-
+my email is rahul at gmail dot com	-
+open main.rs	-
+google pay se rahul ko 500 bhejo	-
+google maps directions to the airport	-
+convert 25 mm to inches	-
+search for cats, click the first one	-
+search for laptops on flipkart and sort by price	-
+i like this song	-
+run my code	-
+code chalao	-
+open the video	-
+start the download	-
+google how to get verified on twitter	url:google.com/search?q=how+to+get+verified+on+twitter
+google restaurants near here	url:google.com/search?q=restaurants+near+here
+play the second video on youtube	-
+search the document for payment terms	-
+search for emails from rahul	-
+mute that tab	-
+search for bora bora	url:youtube.com/results?search_query=bora+bora
+posted it	-
+pasted it	-
+scroll down to page 5	-
+clear the screen	-
+find a song called pause	-
+play the last song again	-
+medium	-
+move left	-
+read it dot com	url:reddit.com
+open flip kart dot com	url:flipkart.com
+get rid of that	-
+get rid of the text	-
+get rid of this page	-
+get rid of this tab	key:ctrl+w
+cut that out	-
+cut this video	-
+cut this	key:ctrl+x
+save this video	-
+save that song	-
+save this file	key:ctrl+s
+copy this video	-
+copy this song	-
+copy this text	key:ctrl+c
+undo the last song	-
+skip this page	-
+skip to the next line	-
+skip this track	media:next
+stop the next song	-
+turn off the sound for this tab	-
+turn off the sound	vol:mute
+i can hear it	-
+i cant hear anything	vol:up
+its hurting	-
+make the text smaller	key:ctrl+minus
+refresh this song	-
+go forward one song	-
+go back one song	media:previous
+back to back	-
+take me back to the video	-
+type hello in word	-
+type good night in the family group	-
+type my name in the form	-
+type today's date	-
+type it again	-
+type a caption for this photo	-
+type three bullet points about climate change	-
+type an apology to my boss	-
+type a tweet about the launch	-
+type in the search bar shoes	-
+type hello. Press enter.	-
+type meeting at five in the evening	type:meeting at five in the evening
+type I will be there in ten minutes	type:I will be there in ten minutes
+type please call me back	type:please call me back
+type no wait for me	type:no wait for me
+my website is pixel forge dot com	-
+i bought it from amazon dot com	-
+compare prices on flipkart dot com	-
+we use socket.io	-
+i am learning asp.net	-
+open the pricing page of stripe dot com	-
+open github dot com	url:github.com
+go to openai dot com	url:openai.com
+open lib.rs in the editor	-
+open lib.rs	-
+open setup.sh	-
+check app.py for errors	-
+run the tests	-
+run this code	-
+start the server	-
+code dikhao	-
+open vs code	app:visual studio code
+google pay pe 500 rupees bhej do	-
+google calendar me kal ki meeting add karo	-
+google docs me naya document banao	-
+google sheets is not loading	-
+google maps	url:maps.google.com
+google drive kholo	url:drive.google.com
+google cricket score	url:google.com/search?q=cricket+score
+google how to cancel a subscription on amazon	url:google.com/search?q=how+to+cancel+a+subscription+on+amazon
+google what is a mutex	url:google.com/search?q=what+is+a+mutex
+google hotels near here	url:google.com/search?q=hotels+near+here
+google how to say sorry in japanese	url:google.com/search?q=how+to+say+sorry+in+japanese
+search for iphone 15 reviews and summarize them	-
+search for flights to goa and compare prices	-
+search for the taj mahal and read me the first paragraph	-
+search amazon for a phone case, open the second one	-
+search amazon for salt and pepper shakers	url:amazon.com/s?k=salt+and+pepper+shakers
+search youtube for how to say no	url:youtube.com/results?search_query=how+to+say+no
+search youtube for duran duran	url:youtube.com/results?search_query=duran+duran
+search youtube for thank you next	url:youtube.com/results?search_query=thank+you+next
+search youtube for stop motion	url:youtube.com/results?search_query=stop+motion
+search amazon for a yoga mat	url:amazon.com/s?k=a+yoga+mat
+search the spreadsheet for rahul	-
+search the folder for budget	-
+search my email for the invoice	-
+look up rahul's number in my contacts	-
+look for my keys	-
+play the third video on youtube	-
+play the last episode on netflix	-
+play my playlist on spotify	-
+play this song on youtube	-
+play kesariya on youtube	url:youtube.com/results?search_query=kesariya
+play despacito on spotify	url:open.spotify.com/search/despacito
+find the last email from rahul on gmail	-
+find a free pdf editor online	-
+find the song called kesariya	-
+find the file called budget	files:budget
+open the picture	-
+start the video	-
+show me the thread	-
+open my documents	path:documents
+open my videos	path:videos
+open photos	app:photos
+go to the photos tab	-
+check the document	-
+open visual studio code later	-
+open calculator tomorrow	-
+steam	app:steam
+calculator	app:calculator
+the medium one	-
+scroll to page 10	-
+scroll down three times	scroll:down
+scroll up a little	scroll:up
+move the cursor to the right	-
+move the picture to the left	-
+snap notepad to the right	right:notepad
+put it right	-
+reduce the volume by ten	vol:down
+set volume to thirty five	vol:set:35
+turn the volume of the call down	-
+turn down the lights	-
+increase the font size	-
+raise my hand	-
+mute the meeting	-
+mute everything else	-
+pasted it yesterday	-
+muted the group	-
+refreshed the page twice	-
+pause for thought	-
+moot point	-
+skip the trick	-
+pose for me	-
+open spotify no wait slack	app:slack
+close slack no notepad	close:notepad
+volume up no down	vol:down
+don't scroll down	-
+gaana mat badlo	-
+youtube mat kholo	-
+slack band mat karna	-
+kal chrome khola tha	-
+video chalao	media:play
+pichla gaana	media:previous
+pankha chalao	-
+youtube kholo aur notepad kholo	url:youtube.com+app:notepad
+tell priya to mute the call	-
+did you save the file	-
+the next song is by adele	-
+how much is 25 mm in inches	-
+close all tabs except this one	-

@@ -297,7 +297,10 @@ impl Brain {
                 let to = c.end.checked_sub(1).map_or(0, |i| toks[i].src + 1);
                 let words = if c.joined { spoken[..to].join(" ").trim_end_matches([',', ';']).to_owned() } else { text.clone() };
                 let cx = Cx { ctx: input.ctx, recent: input.recent, said, depth: 0, guessed: false };
-                match Self::dictate(core, &words, cx).map(|f| f.res) {
+                // "open whatsapp and type hello to rahul": the end says to whom.
+                let to = core.len().saturating_sub(3)..core.len().saturating_sub(1);
+                let addressed = done.iter().any(|d| d.0.actions.iter().any(|a| matches!(a, Action::LaunchApp { .. } | Action::OpenUrl { .. }))) && core.len() > 3 && core[to].iter().any(|w| w.norm == "to");
+                match Self::dictate(core, &words, cx).map(|f| f.res).filter(|_| !addressed) {
                     Some(Resolution::Act { actions, confidence, label, .. }) if front.typing => Heard::Run { actions, confidence, label, guessed: false },
                     _ => Heard::Unclear,
                 }

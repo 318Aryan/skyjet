@@ -95,7 +95,7 @@ fn without<'a>(q: &'a [Tok], first: &[&str], last: &[&str]) -> (&'a [Tok], bool)
     if q.first().is_some_and(|w| has(&["how", "what", "why", "when", "where", "who", "which"], &w.norm)) { return (q, false); }
     let start = after(q, first).unwrap_or(q);
     // "wish you were here"
-    let part_of_text = |at: usize| start[at].norm == "here" && at > 0 && has(&["were", "was", "is", "are", "am", "im", "be", "been", "got", "get", "come", "comes", "of"], &start[at - 1].norm);
+    let part_of_text = |at: usize| start[at].norm == "here" && at > 0 && has(&["were", "was", "is", "are", "am", "im", "be", "been", "got", "get", "come", "comes", "of", "near", "around", "from", "to"], &start[at - 1].norm);
     let end = last.iter().find_map(|p| ends(start, p)).filter(|at| !part_of_text(*at)).unwrap_or(start.len());
     (&start[..end], start.len() < q.len() || end < start.len())
 }
@@ -194,6 +194,10 @@ impl Phrases {
         let best = (0..score.len()).max_by(|a, b| score[*a].total_cmp(&score[*b]))?;
         let what = self.all[best].1;
         let rival = self.all.iter().zip(&score).filter(|((_, d), _)| *d != what).map(|(_, s)| *s).fold(0.0, f32::max);
+        // "save this video" is not "save this file": what it is about has to be in some example of that command.
+        const ABOUT: &[&str] = &["video", "movie", "song", "track", "page", "line", "tab", "text", "file", "window", "undo", "skip", "stop", "refresh", "copy", "forward"];
+        let about = |w: &str| self.all.iter().any(|(p, d)| *d == what && p.split(' ').any(|x| x == w));
+        if phrase.split(' ').any(|w| has(ABOUT, w) && !about(w)) { return None; }
         (score[best] >= TIER2 && score[best] - rival >= TIER2_MARGIN).then_some((what, score[best]))
     }
 
@@ -231,7 +235,9 @@ fn drop_repeats(toks: &mut Vec<Tok>) {
     let mut i = 0;
     while i + 1 < toks.len() {
         let (a, b) = (&toks[i].norm, &toks[i + 1].norm);
-        let same = a == b && a.parse::<u32>().is_err() && a != "plus";
+        // "search for bora bora"
+        let name = i > 1 && has(&["search", "google", "play", "find", "watch", "look"], &toks[0].norm);
+        let same = !name && a == b && a.parse::<u32>().is_err() && a != "plus";
         // Only before a verb, so that "usb c cable" survives.
         let stutter = a.len() <= 2 && b.len() > a.len() && b.starts_with(a.as_str()) && has(t::VERBS, b);
         if same || stutter { toks.remove(i); continue; }
@@ -264,6 +270,25 @@ fn is_verb(toks: &[Tok]) -> bool {
         // "… and use the calculator to …": with only a word behind it, it may belong to the search ("read and write hindi").
         || toks.len() > 2 && after(toks, &["use", "tell me", "write", "calculate", "work out", "compare"]).is_some()
         || toks.last().is_some_and(|w| has(&["kholo", "chalao", "karo", "dhoondo", "ruko", "dikhao", "badhao"], &w.norm))
+}
+
+/// Sounds like a quick command, but another thing is meant. The AI sees what.
+fn doubtful(toks: &[Tok]) -> bool {
+    let ws = words(toks);
+    let any = |list: &[&str]| ws.iter().any(|w| has(list, w));
+    let begins = |list: &[&str]| after(toks, list).is_some();
+    begins(&["get rid of"]) && !any(&["tab", "tabs", "window"])
+        || begins(&["i like", "i love"])
+        || any(&["tab", "tabs"]) && any(&["mute", "unmute", "sound", "volume", "audio"])
+        || any(&["code"]) && any(&["run", "check", "chalao", "dikhao"]) && !any(&["vs", "visual", "studio"])
+        || any(&["scroll"]) && any(&["page"]) && ws.iter().any(|w| number(&[w]).is_some())
+        || any(&["scroll"]) && any(&["where"])
+        || any(&["mute"]) && any(&["next", "previous", "meeting"])
+        || any(&["last", "previous"]) && ws.last() == Some(&"again")
+        || matches!(ws[..], ["move", "left" | "right"] | ["take", "a", "picture"] | ["take", "picture"])
+        || matches!(ws[..], ["cut", _, "video" | "out"] | ["back", "to", "back"] | ["its", "hurting"] | ["put", "it", "right"] | ["skip", _, "trick" | "truck"])
+        || ws.windows(2).any(|p| p == ["can", "hear"]) && !any(&["barely", "hardly"])
+        || begins(&["open", "launch", "start"]) && matches!(ws.last(), Some(&("later" | "tomorrow" | "tonight")))
 }
 
 enum Repair { Same, To(Vec<Tok>), Nothing, Unclear }
@@ -407,6 +432,9 @@ fn domain(toks: &[Tok]) -> Option<(String, bool)> {
     }
     let mut s = String::new();
     let (mut dots, mut spoken) = (0, false);
+    // "remind me to check github.com" is a sentence, not a name.
+    let name = toks.iter().position(|w| w.norm.contains('.') || w.norm == "dot").unwrap_or(toks.len());
+    if name > 3 || toks[..name.min(toks.len())].iter().any(|w| toks.len() > 1 && has(&["to", "me", "my", "is", "the", "at", "for", "from", "on", "in", "of", "we", "i", "am", "use", "check", "explain", "learning", "page", "prices"], &w.norm) && !has(&["it", "me"], &toks[name - 1].norm)) { return None; }
     for w in toks {
         match w.norm.as_str() {
             "dot" => { s.push('.'); dots += 1; spoken = true; }
@@ -901,8 +929,8 @@ impl Brain {
         if target.is_empty() { return found(Resolution::Nothing, false); }
         if target.len() > 6 { return None; }
         let text = join(target);
-        // Not File Explorer.
-        if text == "file" { return None; }
+        // Not File Explorer. "Open the video" means one on the screen, not the folder or the app for all of them.
+        if text == "file" || has(&["video", "photo", "picture", "document", "thread", "download"], &text) { return None; }
 
         let apps = if web { Vec::new() } else { self.lookup(&self.app_names, &text) };
         let sites = if app { Vec::new() } else { self.lookup(&self.names, &text) };
@@ -963,6 +991,8 @@ impl Brain {
         }
         // A lone short word ("mood") is more likely talk than a command.
         if toks.iter().filter(|w| !has(&["the", "a", "my", "it", "this", "that"], &w.norm)).map(|w| w.norm.len()).sum::<usize>() < 5 { return None; }
+        // "posted it" tells of something; it is no "paste it".
+        if doubtful(said) || toks[0].norm.len() > 4 && toks[0].norm.ends_with("ed") { return None; }
         for (from, to) in t::GARBLED { replace_all(&mut toks, from, to); }
         static HINDI_SOUNDS: LazyLock<Vec<Key>> = LazyLock::new(|| t::HINDI_SOUNDS.iter().map(|w| Key::new(w)).collect());
         // "Chrome Colo", not "chrome color".
@@ -1084,6 +1114,7 @@ impl Brain {
         if let Some(rest) = after(toks, &["show me", "pull up", "bring up"]) {
             let at = rest.iter().rposition(|w| w.norm == "on").filter(|at| *at > 0)?;
             let place = join(&rest[at + 1..]);
+            if rest[0].norm == "how" { return None; }
             if rest[..at].iter().any(|w| has(t::POINTING, &w.norm)) || !t::SITES.iter().any(|s| !s.2.is_empty() && s.0.split('|').any(|n| norm(n) == place)) { return None; }
             return self.search(&[&[Tok::new("find")], rest].concat(), cx);
         }
@@ -1097,6 +1128,8 @@ impl Brain {
         let q = if play { &toks[1..] } else { after(toks, VERBS)? };
         let play_only = play && toks[0].norm != "find";
         let google = toks[0].norm == "google";
+        // Google Pay, Google Maps and so on are names.
+        if google && toks.get(1).is_some_and(|w| has(&["pay", "drive", "maps", "map", "docs", "doc", "sheets", "slides", "calendar", "chrome", "meet", "photos", "keep", "forms", "classroom"], &w.norm)) { return None; }
         if q.is_empty() { return if play { None } else { found(Resolution::Nothing, false) }; }
         let give_up = || found(escalate(cx.said), false);
         let verb = &toks[..toks.len() - q.len()];
@@ -1104,7 +1137,10 @@ impl Brain {
         let (q, here) = without(q, t::HERE_FIRST, t::HERE_LAST);
         if q.is_empty() { return give_up(); }
         // A second instruction after the query.
-        if (1..q.len()).any(|i| matches!(q[i - 1].norm.as_str(), "and" | "then" | "phir") && is_verb(&q[i..])) { return give_up(); }
+        if (1..q.len()).any(|i| matches!(q[i - 1].norm.as_str(), "and" | "then" | "phir") && (is_verb(&q[i..]) || has(&["sort", "filter", "summarize", "summarise", "pick", "explain", "click", "compare"], &q[i].norm) || starts(&q[i..], "read me").is_some())) { return give_up(); }
+        // Only one thing of what is there, and which one the AI has to see.
+        if play && q.iter().any(|w| has(&["first", "second", "third", "last", "latest", "next", "previous", "this", "that", "my"], &w.norm)) && q.iter().any(|w| w.norm == "on") && q.last().is_some_and(|w| w.norm != "page") { return give_up(); }
+        if after(q, &["emails", "email", "messages", "my email", "my emails"]).is_some() { return give_up(); }
 
         let mut site: Option<(&'static str, &'static str)> = None;
         let mut query = q;
@@ -1113,20 +1149,22 @@ impl Brain {
             let key = Key::new(&text);
             t::SITES.iter().filter(|s| !s.2.is_empty()).find(|s| s.0.split('|').any(|n| key.similarity(&Key::new(n)) >= 0.85)).map(|s| (s.0.split('|').next().unwrap_or(s.0), s.2))
         };
-        if let Some(at) = q.iter().rposition(|w| matches!(w.norm.as_str(), "on" | "in" | "at")) && at > 0 && at + 1 < q.len() {
+        // "google how to sell on amazon"
+        let question = google && has(&["how", "what", "why", "when", "where", "who", "which"], &q[0].norm);
+        if !question && let Some(at) = q.iter().rposition(|w| matches!(w.norm.as_str(), "on" | "in" | "at")) && at > 0 && at + 1 < q.len() {
             let place = &q[at + 1..];
             let p = join(after(place, &["my", "the", "this"]).unwrap_or(place));
             if let Some(s) = site_of(place) { site = Some(s); query = &q[..at]; }
             else if matches!(p.as_str(), "files" | "computer" | "pc" | "laptop" | "documents" | "folders" | "downloads") { return self.files(&q[..at], cx); }
             else if p == "page" && !play_only { return find_on_page(&q[..at], cx).or_else(give_up); }
-            else if matches!(p.as_str(), "page" | "document" | "file" | "code" | "email" | "inbox" | "tab" | "window") || self.known_app(&p) { return give_up(); }
+            else if matches!(p.as_str(), "page" | "document" | "file" | "code" | "email" | "inbox" | "tab" | "window" | "contacts" | "calendar" | "notes") || self.known_app(&p) { return give_up(); }
         }
         if site.is_none() && !play && !google && let Some(at) = q.iter().position(|w| w.norm == "for") && at > 0 && at + 1 < q.len() {
             let place = join(after(&q[..at], &["my", "the"]).unwrap_or(&q[..at]));
             if let Some(s) = site_of(&q[..at]) { site = Some(s); query = &q[at + 1..]; }
             else if matches!(place.as_str(), "this page" | "page") { return find_on_page(&q[at + 1..], cx).or_else(give_up); }
             else if matches!(place.as_str(), "files" | "computer" | "documents" | "pc" | "laptop" | "folders") { return self.files(&q[at + 1..], cx); }
-            else if matches!(place.as_str(), "email" | "emails" | "inbox" | "messages" | "calendar") || self.known_app(&place) { return give_up(); }
+            else if matches!(place.as_str(), "email" | "emails" | "inbox" | "messages" | "calendar" | "document" | "sheet" | "spreadsheet" | "chat" | "folder" | "pdf" | "notes" | "contacts") || self.known_app(&place) { return give_up(); }
         }
         // Without a named place the search belongs to the site the user is on.
         let named_web = verb.iter().any(|w| has(&["web", "internet", "online", "google"], &w.norm));
@@ -1156,7 +1194,9 @@ impl Brain {
         let named = q.iter().any(|w| matches!(w.norm.as_str(), "file" | "files" | "document" | "pdf" | "spreadsheet" | "called" | "named"));
         let vague = q.iter().any(|w| matches!(w.norm.as_str(), "i" | "we" | "yesterday" | "today" | "last" | "latest" | "recent" | "newest" | "oldest" | "from" | "that" | "which" | "about" | "all" | "every" | "and" | "with" | "largest" | "biggest" | "this" | "in" | "on"));
         let asked_for_files = cx.said.iter().any(|w| matches!(w.norm.as_str(), "files" | "computer" | "documents" | "pc" | "laptop" | "folders"));
-        if vague || !(named || asked_for_files) { return found(escalate(cx.said), false); }
+        // "a song called pause"
+        let other = q.iter().any(|w| has(&["song", "songs", "video", "movie", "film", "album", "artist", "restaurant", "place", "game", "app", "website", "person", "book", "online"], &w.norm));
+        if vague || other || !(named || asked_for_files) { return found(escalate(cx.said), false); }
         let query: Vec<Tok> = q.iter().filter(|w| !matches!(w.norm.as_str(), "file" | "files" | "called" | "named" | "my" | "the" | "a" | "document" | "for")).cloned().collect();
         if query.is_empty() || query.len() > 5 { return found(escalate(cx.said), false); }
         let query = join_raw(&query);
@@ -1173,17 +1213,24 @@ impl Brain {
             return if has(t::SET_TEXT, &join(body)) { act(vec![Action::TypeText { text: join_raw(body) }], 0.95, "Type text", false) } else { None };
         }
         let mut body = &toks[verb..];
+        // "type in the search box shoes", "type in cell B2 500"
+        if starts(body, "in").is_some() && body.iter().skip(1).take(4).any(|w| has(&["box", "bar", "cell", "field", "chat"], &w.norm)) { return found(escalate(cx.said), false); }
         if toks[0].norm == "type" && let Some(rest) = after(body, &["out", "in"]) && !rest.is_empty() { body = rest; }
         let Some(first) = body.first() else { return found(Resolution::Nothing, false) };
         let give_up = || found(escalate(cx.said), false);
         // "type a reply to…" asks for writing, not for those words.
         let compose = body.iter().take(4).any(|w| has(&["email", "mail", "message", "reply", "letter", "summary", "paragraph", "essay", "password", "poem", "note", "response", "report", "list", "answer",
-            "address", "story", "comment", "otp", "pin", "number", "name", "signature"], &w.norm)) && has(&["a", "an", "my", "the", "up", "his", "her", "their", "some"], &first.norm);
+            "address", "story", "comment", "otp", "pin", "number", "name", "signature", "caption", "tweet", "apology", "post", "bio"], &w.norm)) && has(&["a", "an", "my", "the", "up", "his", "her", "their", "some"], &first.norm)
+            || (1..body.len()).any(|i| body[i].norm == "points" && body[i - 1].norm == "bullet") || matches!(words(body)[..], ["it", "again"] | ["todays" | "today's" | "today", "date"] | ["the", "date"]);
+        // "type hello, press enter"
+        let spoken: Vec<&str> = text.split_whitespace().collect();
+        let pressed = spoken.windows(2).any(|p| p[0].ends_with([',', '.', ';', '!']) && has(&["press", "send", "hit", "click", "enter"], &norm(p[1])));
         let second = (1..body.len()).any(|i| matches!(body[i - 1].norm.as_str(), "and" | "then") && is_verb(&body[i..]));
         // "type Name in the first cell", "type My Holiday as the title": the end says where, and is not to be typed.
         let placed = (1..body.len()).any(|i| has(&["in", "into", "as", "on", "at", "under"], &body[i].norm)
-            && body[i + 1..].iter().take(4).any(|w| has(&["cell", "cells", "column", "row", "title", "heading", "header", "subtitle", "field", "box", "subject", "slide", "note", "bar"], &w.norm)));
-        if compose || second || placed || matches!(first.norm.as_str(), "this" | "what") && body.len() < 3 { return give_up(); }
+            && body[i + 1..].iter().take(4).any(|w| has(&["cell", "cells", "column", "row", "title", "heading", "header", "subtitle", "field", "box", "subject", "slide", "note", "bar", "chat", "channel", "group", "form", "document", "window"], &w.norm)))
+            || body.len() > 2 && has(&["in", "into", "on"], &body[body.len() - 2].norm) && has(&["notepad", "word", "excel", "chrome", "whatsapp", "slack", "discord", "telegram", "teams", "gmail", "notion"], &body[body.len() - 1].norm);
+        if compose || second || placed || pressed || matches!(first.norm.as_str(), "this" | "what") && body.len() < 3 { return give_up(); }
         let at = body[0].src;
         let mut words: Vec<&str> = text.split_whitespace().skip(at).filter(|w| !has(t::FILLERS, &norm(w))).collect();
         // "type 500 here", but "type I am here".
@@ -1225,6 +1272,7 @@ impl Brain {
     /// Splits compounds. Half a request is never run: either every part is a simple command or Claude gets it all.
     fn whole(&self, toks: Vec<Tok>, cx: Cx) -> Option<Found> {
         if let Some(f) = steer(&toks, cx.recent) { return Some(f); }
+        if doubtful(strip_wrapping(&toks)) { return None; }
         let toks = strip_wrapping(&toks).to_vec();
         if toks.is_empty() { return found(Resolution::Nothing, false); }
         // An editor has a terminal and lines of its own, and a folder opens a terminal in its place.
@@ -1325,6 +1373,8 @@ impl Brain {
 
         // One guess is enough: repaired words must fit a phrase exactly.
         if !cx.guessed && ws.len() <= 9 && let Some((d, s)) = PHRASES.nearest(&phrase) && !matches!(d, Do::Ctl(_) | Do::Again | Do::Noise) {
+            // Nor is a tab, or what was cut or pasted over.
+            if matches!(d, Do::Key("ctrl+w" | "ctrl+x" | "ctrl+v")) { return None; }
             // Losing a window over a loose match is not worth it.
             if d == Do::Win(WindowOp::Close) { let w = cx.ctx.foreground()?; return ask("Close this window?", vec![format!("Close {}", w.title)]); }
             return perform(d, s, false, cx.ctx, cx.recent);
@@ -1338,13 +1388,16 @@ impl Brain {
                 return self.clause(&fixed, cx);
             }
         }
-        // A bare name, e.g. the answer to "Which one?".
+        // A bare name, e.g. the answer to "Which one?". "Medium" may be a size.
+        if ws == ["medium"] || ws == ["code"] { return None; }
         self.open(toks, 0.98, cx).filter(|f| matches!(f.res, Resolution::Act { .. })).map(|f| Found { closed: false, ..f })
     }
 
     fn prepare(&self, text: &str) -> Vec<Tok> {
         let mut toks = tokenize(text);
-        toks.retain(|w| !has(t::FILLERS, &w.norm));
+        // "25 mm"
+        let size: Vec<usize> = toks.windows(2).filter(|p| p[1].norm == "mm" && p[0].norm.starts_with(|c: char| c.is_ascii_digit())).map(|p| p[1].src).collect();
+        toks.retain(|w| !has(t::FILLERS, &w.norm) || size.contains(&w.src));
         toks
     }
 
@@ -1412,6 +1465,13 @@ impl Brain {
         // Before any repair: dictated words are the user's, stutters included. TAIL words are part of the text.
         let head = body.first().map_or(0, |b| toks.iter().position(|w| w.src == b.src).unwrap_or(0));
         if let Some(f) = Self::dictate(&toks[head..], text, Cx { said: &toks, ..base }) { return f; }
+
+        // "search for cats, click the first one"
+        let spoken: Vec<&str> = text.split_whitespace().collect();
+        if body.first().is_some_and(|w| has(&["search", "google", "look", "find"], &w.norm))
+            && spoken.windows(2).any(|p| p[0].ends_with([',', '.', ';']) && has(&["click", "open", "press", "sort", "filter", "compare", "summarize", "summarise", "read", "tell", "pick", "select", "play"], &norm(p[1]))) {
+            return Found { res: escalate(&toks), closed: false };
+        }
 
         self.repair(&mut toks);
         drop_repeats(&mut toks);

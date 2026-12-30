@@ -362,3 +362,14 @@ fn amazon_opens_in_the_users_country() {
     b.set_country("LK");
     assert_eq!(url(&b, "search amazon for hair dryer"), "https://www.amazon.com/s?k=hair+dryer");
 }
+
+#[test]
+fn what_only_sounds_like_a_command_is_left_to_the_ai() {
+    let b = brain();
+    let wrong: Vec<_> = include_str!("meant_otherwise.tsv").lines().filter(|l| !l.starts_with('#')).filter_map(|l| {
+        let (said, want) = l.split_once('\t')?;
+        let got = signature(&say(&b, said));
+        (if want == "-" { acts(&got) } else { got != want }).then(|| format!("{said}: want {want}, got {got}"))
+    }).collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
