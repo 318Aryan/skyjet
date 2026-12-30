@@ -35,6 +35,7 @@ impl Session {
             .pool_idle_timeout(None).http2_keep_alive_interval(Duration::from_secs(30)).http2_keep_alive_while_idle(true)
             .build()?;
         let mut tools = if l.tools { crate::mcp::tools()["tools"].take() } else { json!([]) };
+        if l.tools { tools.as_array_mut().unwrap().extend(l.more); }
         for t in tools.as_array_mut().into_iter().flatten() {
             t["input_schema"] = t["inputSchema"].take();
             t.as_object_mut().unwrap().remove("inputSchema");
@@ -283,7 +284,7 @@ fn event(v: &Value, r: &mut Reply, on: &On, tool: &Tool, stop: &Arc<AtomicBool>,
                 let (name, tool, stop, order) = (b["name"].as_str().unwrap_or_default().to_owned(), tool.clone(), stop.clone(), order.clone());
                 let run = tokio::spawn(async move {
                     let args = args.context("the input was not complete, valid JSON, so nothing was run")?;
-                    let alone = matches!(name.as_str(), "act" | "highlight" | "wait" | "camera");
+                    let alone = matches!(name.as_str(), "act" | "highlight" | "wait" | "camera" | "mail_write" | "calendar_write" | "whatsapp_send");
                     // The lock is first come, first served, and tasks of one thread start in the order they were made.
                     let (_all, _one) = if alone { (Some(order.write().await), None) } else { (None, Some(order.read().await)) };
                     tokio::task::spawn_blocking(move || {

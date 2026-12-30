@@ -56,7 +56,11 @@ out, Skyfall stops and tells you. It goes on with paid credits, which cost extra
   recommends its newer "Sign in with ChatGPT", which Skyfall does not use yet. It has never allowed the Codex way in commercial or hosted
   services: if you build one from Skyfall, remove that option.
 
-Skyfall never sees your passwords or sign-in tokens. It is an independent project, not made or endorsed by Anthropic or OpenAI.
+Skyfall never sees your passwords, or the sign-in tokens of Claude and ChatGPT. It is an independent project, not made or endorsed by Anthropic or OpenAI.
+
+### Gmail, Google Calendar and WhatsApp Business
+
+**Settings, Connections** links these directly, so that Skyfall need not click through their pages. It is optional and takes a few minutes: [setup, limits and cost](docs/CONNECTIONS.md).
 
 ## Use
 

@@ -174,9 +174,11 @@ impl Store {
     }
 
     /// Takes the action, not a description, so callers cannot leak private text into the log.
-    pub fn log_action(&self, action: &Action, origin: Origin, status: StepStatus) -> Result<()> {
+    pub fn log_action(&self, action: &Action, origin: Origin, status: StepStatus) -> Result<()> { self.log_step(&redacted(action), origin, status) }
+    /// For a step that is no action on this PC. The label must not contain what was written or to whom.
+    pub fn log_step(&self, label: &str, origin: Origin, status: StepStatus) -> Result<()> {
         let db = self.db();
-        db.execute("INSERT INTO actions(at, label, status, origin) VALUES(?, ?, ?, ?)", params![now_ms(), redacted(action), name_of(status), name_of(origin)])?;
+        db.execute("INSERT INTO actions(at, label, status, origin) VALUES(?, ?, ?, ?)", params![now_ms(), label, name_of(status), name_of(origin)])?;
         db.execute("DELETE FROM actions WHERE id <= ?", [db.last_insert_rowid() - KEEP_ACTIONS])?;
         Ok(())
     }

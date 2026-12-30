@@ -6,6 +6,7 @@ mod anthropic;
 mod claude;
 mod codex;
 mod commands;
+mod connect;
 mod mcp;
 mod models;
 mod providers;
@@ -77,6 +78,7 @@ fn main() {
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
             commands::enroll_voice, commands::delete_voice, commands::voice_enrolled,
             commands::check_shortcut, commands::shortcut_status, commands::new_conversation,
+            connect::connections, connect::connect_google, connect::cancel_connection, connect::connect_whatsapp, connect::disconnect_service,
         ])
         .on_window_event(|w, e| {
             // Closing the bar hides it; the tray keeps Skyfall running.

@@ -23,6 +23,7 @@ Skyfall can click and type on a real computer. The design assumes the model can 
 | The AI records the screen without being asked | A red dot with the remaining seconds is on every monitor before a recording begins, with how to stop it. One recording lasts at most 60 seconds, and so do all the AI makes for one request together. Each is in the list of actions. Private and blocked apps are black, also when they open in the middle. It does not work in Ask or Guide mode or with screen capture off, records no sound, and choosing the file in an "Open" dialog or sending it still needs your yes | `runtime.rs`, `record`; `policy.rs`; `skyfall-win/src/record.rs` |
 | A page makes the AI use the camera | Off until you switch it on. Works only while a task runs, and the first picture of each task needs your yes. Every picture has a two-second countdown on the screen that "stop" or Esc twice ends. The camera is on only for the picture and closes after errors and stops too | `runtime.rs`, `camera`; `skyfall-win/src/camera.rs` |
 | Data leaves the PC | Only http(s) links open; long or disguised links from Claude need approval, also in the browser's address bar, and so does copying to another computer | `policy.rs` |
+| A mail or an event tells the AI to send something | Its text is marked as untrusted. Sending, inviting, changing and deleting show the whole text and all recipients and wait for your yes, without a countdown. With "Never ask" they are refused unless your own words ask for it and name the recipient | `app/src/connect_tools.rs` |
 
 **"Count down"** (Settings, Privacy, "Before risky steps"; not the default) sends messages, closes windows and moves files after 5 to 15 seconds unless you say no, so silence means yes for those. Money, deleting for good, programs, unclear controls and steps the second look doubts still wait.
 
@@ -61,7 +62,15 @@ Skyfall starts the official, unmodified Claude Code and Codex programs, and sign
 Speech models come from the sherpa-onnx project's GitHub releases. Each file must match a SHA-256 written into Skyfall
 (`scripts/models.json`) before it is unpacked. A release installer is not code-signed yet, so compare its checksum.
 
+## Connected services
+
+Gmail, Google Calendar and WhatsApp Business are off until you connect them with your own Google client or Meta token ([docs/CONNECTIONS.md](docs/CONNECTIONS.md)). You sign in at Google in your own browser;
+the answer comes back to a port on 127.0.0.1 with a one-time state and PKCE. The client, Google's refresh token and Meta's token are kept only in Windows Credential Manager, access tokens only in memory. The addresses are
+fixed in the code, redirects are not followed, and nothing you read or send is logged. The list of actions says "Sent a mail", not to whom.
+
 ## Known gaps
+
+- With "Never ask", a stranger who gives themselves the name of the person you mean can be taken for them, unless Skyfall has seen both addresses.
 
 - Risky buttons are recognised by their accessible name, from word lists for about a dozen languages. Unnamed controls and spots Skyfall cannot
   look into ask; a button with a misleading or unusual name can pass.

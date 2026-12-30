@@ -130,7 +130,14 @@ export type ProviderStatus = {
   last_limit: [number, string] | null
 }
 export type Connecting = { provider: Provider; stage: 'install' | 'sign_in' | 'done' | 'failed'; error: string | null }
-export type Page = `${'claude' | 'openai'}_${'keys' | 'install' | 'terms'}` | 'gemini_keys'
+export type Page = `${'claude' | 'openai'}_${'keys' | 'install' | 'terms'}` | 'gemini_keys' | 'google_client' | 'whatsapp_setup'
+
+export type Service = 'gmail' | 'calendar' | 'whatsapp'
+export type Connected = {
+  /** The user's own Google client is saved. */
+  client: boolean
+  signing: { service: Service; stage: 'sign_in' | 'done' | 'failed'; error: string | null } | null
+} & Record<Service, { connected: boolean; account: string; problem: string | null }>
 
 export type Which = 'open' | 'listen' | 'stop'
 
@@ -178,6 +185,13 @@ export type Commands = {
   cancel_connect(): void
   disconnect(a: { provider: Provider | 'listening' }): void
   set_api_key(a: { provider: Provider | 'listening'; key: string }): void
+  connections(): Connected
+  /** `id` and `secret` only for a new client. Goes on in the browser; follow it with `connections`. */
+  connect_google(a: { service: 'gmail' | 'calendar'; id: string | null; secret: string | null }): void
+  cancel_connection(): void
+  connect_whatsapp(a: { token: string; number: string; business: string }): void
+  /** Google ends both of its services together. */
+  disconnect_service(a: { service: Service }): void
   /** Id and name. */
   openai_models(): [string, string][]
   open_page(a: { page: Page }): void

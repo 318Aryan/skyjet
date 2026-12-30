@@ -55,7 +55,7 @@ export type Run = ReturnType<typeof useSkyfall>['run']
 
 /** Glyphs from Segoe Fluent Icons, which ships with Windows 11. */
 const GLYPHS = {
-  mic: '\ue720', pause: '\ue769', play: '\ue768', stop: '\ue71a', down: '\ue70d', check: '\ue73e', history: '\ue81c', fresh: '\ue710', info: '\ue946', keyboard: '\ue765', lock: '\ue72e', memory: '\ue8f1', pulse: '\ue9d9', warning: '\ue7ba', settings: '\ue713', close: '\ue711', hide: '\ue921', power: '\ue7e8', remove: '\ue74d', ai: '\ue99a', home: '\ue80f', usage: '\ue9d2', next: '\ue76c',
+  mic: '\ue720', pause: '\ue769', play: '\ue768', stop: '\ue71a', down: '\ue70d', check: '\ue73e', history: '\ue81c', fresh: '\ue710', info: '\ue946', keyboard: '\ue765', lock: '\ue72e', memory: '\ue8f1', pulse: '\ue9d9', warning: '\ue7ba', settings: '\ue713', close: '\ue711', hide: '\ue921', power: '\ue7e8', remove: '\ue74d', ai: '\ue99a', home: '\ue80f', usage: '\ue9d2', next: '\ue76c', link: '\ue71b',
 }
 export const Icon = ({ name }: { name: keyof typeof GLYPHS }) => <span className="icon" aria-hidden="true">{GLYPHS[name]}</span>
 

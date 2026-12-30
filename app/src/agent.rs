@@ -140,6 +140,8 @@ pub struct Launch<'a> {
     pub token: &'a str,
     /// Without them it can only answer.
     pub tools: bool,
+    /// Tools of the services the user connected.
+    pub more: Vec<serde_json::Value>,
     /// Skyfall's data folder.
     pub data: &'a std::path::Path,
 }

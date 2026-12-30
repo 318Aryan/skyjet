@@ -78,7 +78,7 @@ async fn handle(req: &Value, rt: Arc<Runtime>) -> Result<Value> {
             "serverInfo": {"name": "skyfall", "version": env!("CARGO_PKG_VERSION")}
         }),
         "ping" => json!({}),
-        "tools/list" => tools(),
+        "tools/list" => { let mut t = tools(); t["tools"].as_array_mut().unwrap().extend(rt.connect.tools()); t }
         "tools/call" => {
             let (name, args) = (req["params"]["name"].as_str().unwrap_or_default().to_owned(), req["params"]["arguments"].clone());
             match tokio::task::spawn_blocking(move || call(&rt, &name, args)).await? {
@@ -115,6 +115,9 @@ fn name_apps(args: &mut Value, apps: &[AppEntry]) -> Result<()> {
     }
     Ok(())
 }
+
+/// Tools that go to a connected service instead of the screen. Listed only while it is connected.
+pub fn connected(name: &str) -> bool { ["mail_", "calendar_", "whatsapp_"].iter().any(|p| name.starts_with(p)) }
 
 pub fn tools() -> Value {
     let hwnd = json!({"type": "integer", "description": "Window handle from `windows`"});

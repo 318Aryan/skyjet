@@ -254,6 +254,10 @@ option::checkmark { content: '\e73e'; order: 1; margin-left: auto; font: 12px/1 
 .page h1 { padding-bottom: 14px; font: 600 26px/1.35 'Segoe UI Variable Display', 'Segoe UI', sans-serif; }
 :is(.page, .pane) h2 { margin-bottom: 4px; font: 600 15px/1.4 'Segoe UI Variable Text', 'Segoe UI', sans-serif; }
 .lead { padding-top: 14px; color: var(--quiet); }
+.how { margin: 0 0 12px; padding-left: 20px; }
+.how li { margin: 4px 0; }
+.how + form { flex-wrap: wrap; }
+.how + form input { flex: 1 1 200px; min-width: 0; }
 :is(.page, .pane) section:has(> h2) { padding-top: 32px; }
 textarea { display: block; width: 100%; margin-top: 10px; padding: 12px 14px; font: inherit; color: inherit; background: none; border: 1px solid var(--edge); border-radius: 14px; resize: vertical; }
 :is(textarea, input):focus-visible { border-color: var(--accent); outline-offset: -1px; }

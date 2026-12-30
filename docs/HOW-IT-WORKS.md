@@ -72,6 +72,11 @@ ChatGPT works the same way through OpenAI's Codex, which Skyfall also keeps runn
 Signing in is those programs' business; Skyfall asks them who is signed in and how much allowance is left. Settings, AI has
 four choices: a Claude plan, a ChatGPT plan, an Anthropic key and an OpenAI key. Bedrock, Google Cloud and other providers are not supported.
 
+## Connections
+
+With Gmail, Google Calendar or WhatsApp Business connected in Settings, the AI gets a few more tools and uses the service directly instead of its page. Setup, limits, cost and safety: [CONNECTIONS.md](CONNECTIONS.md).
+It has been tested against a stand-in for Google and Meta on the same PC, **not yet with a real account**.
+
 ## Camera
 
 With "Let the AI use the camera" switched on, you can hold something up and say "read this recipe and make a list". Skyfall asks for your yes once per task, counts down two seconds on

@@ -1,5 +1,5 @@
 // Development only: stands in for the Rust side in a plain browser; `emit(event)` in its console plays any event. `?s=running|approval|clarify|done|guide&theme=dark`, `&long` for a long text to approve, `&fail` for errors, `&room=left,right,top,bottom` for the orb near an edge
-import type { Commands, Connecting, Provider, ProviderStatus, Settings, Snapshot, Step, UiEvent } from './ipc'
+import type { Commands, Connected, Connecting, Provider, ProviderStatus, Settings, Snapshot, Step, UiEvent } from './ipc'
 
 const q = new URLSearchParams(location.search)
 const scene = q.get('s')
@@ -50,6 +50,8 @@ const providers: Record<Provider, ProviderStatus> = {
   api: status(q.has('key') ? { connected: true, cost: 0.42 } : {}), openai_api: status({}),
 }
 let signing: Connecting | null = null
+const off = { connected: false, account: '', problem: null }
+const links: Connected = { client: q.has('linked'), signing: null, gmail: q.has('linked') ? { ...off, connected: true, account: 'sam@flipi.example' } : off, calendar: off, whatsapp: off }
 const m = (name: string, p50_ms: number, p95_ms: number, p99_ms: number) => ({ name, count: 412, p50_ms, p95_ms, p99_ms, max_ms: p99_ms * 1.4 })
 const wait = (t: number) => new Promise((r) => setTimeout(r, t))
 const state = (s: Snapshot['state'], t: string | null) => emit({ type: 'state', state: s, task: t, listening: false })
@@ -102,6 +104,11 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   disconnect: ({ provider }) => { providers[provider as Provider] = status({}) },
   set_api_key: ({ provider }) => { providers[provider as Provider] = status({ connected: true }); emit({ type: 'settings', settings: { ...settings, provider } }) },
   view: async () => { await wait(+(q.get('slow') ?? 60)); if (!q.has('bg')) throw 'no picture'; return (await fetch(q.get('bg')!)).arrayBuffer() },
+  connections: () => structuredClone(links),
+  connect_google: ({ service }) => { links.client = true; links.signing = { service, stage: 'sign_in', error: null }; setTimeout(() => { if (links.signing) { links[service as 'gmail'] = { ...off, connected: true, account: 'sam@flipi.example' }; links.signing = { service, stage: 'done', error: null } } }, 2500) },
+  cancel_connection: () => { links.signing = null },
+  connect_whatsapp: () => { if (q.has('fail')) throw 'Meta no longer accepts the access token.'; links.whatsapp = { ...off, connected: true, account: '+1 555 0100 (Flipi)' } },
+  disconnect_service: ({ service }) => { if (service === 'whatsapp') links.whatsapp = off; else { links.gmail = links.calendar = off; links.client = false } },
   openai_models: () => [['gpt-6.3-astra', 'GPT-6.3-Astra'], ['gpt-6-luna', 'GPT-6-Luna']],
 }
 

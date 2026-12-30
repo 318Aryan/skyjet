@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import { call, type Diagnostics as Diag, type Settings, type Which } from './ipc'
 import { accelerator, ms, plain, target } from './logic'
+import { Connections } from './connections'
 import { Providers } from './providers'
 import { Models } from './setup'
 import { Choice, Confirm, Dialog, Icon, Keys, MODES, type Run } from './shared'
 
 export type Props = { settings: Settings; save: (p: Partial<Settings>) => void; run: Run }
 
-const TABS = [['General', General, 'settings'], ['Voice', Voice, 'mic'], ['AI', Providers, 'ai'], ['Shortcuts', Shortcuts, 'keyboard'], ['Privacy', Privacy, 'lock'], ['Advanced', Diagnostics, 'pulse']] as const
+const TABS = [['General', General, 'settings'], ['Voice', Voice, 'mic'], ['AI', Providers, 'ai'], ['Connections', Connections, 'link'], ['Shortcuts', Shortcuts, 'keyboard'], ['Privacy', Privacy, 'lock'], ['Advanced', Diagnostics, 'pulse']] as const
 export const SUBS: string[] = TABS.map(([n]) => n)
 
 /** Settings, over whatever page was open. `error` is shown here because the page is behind it. */

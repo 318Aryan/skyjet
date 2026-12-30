@@ -49,11 +49,11 @@ impl Desktop for Fake {
     }
 }
 
-struct Rig { own_focused: Arc<AtomicBool>, rt: Arc<Runtime>, fake: Arc<Fake>, events: Arc<Mutex<Vec<UiEvent>>>, _dir: Dir }
+pub(super) struct Rig { own_focused: Arc<AtomicBool>, pub(super) rt: Arc<Runtime>, fake: Arc<Fake>, events: Arc<Mutex<Vec<UiEvent>>>, _dir: Dir }
 struct Dir(std::path::PathBuf);
 impl Drop for Dir { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
 
-fn rig() -> Rig { rig_on(None) }
+pub(super) fn rig() -> Rig { rig_on(None) }
 fn rig_on(real: Option<Arc<dyn Desktop>>) -> Rig {
     static N: AtomicU64 = AtomicU64::new(0);
     let dir = std::env::temp_dir().join(format!("skyfall-test-{}-{}", std::process::id(), N.fetch_add(1, SeqCst)));
@@ -78,7 +78,7 @@ fn rig_on(real: Option<Arc<dyn Desktop>>) -> Rig {
     let rt = Runtime::new(real.unwrap_or_else(|| fake.clone()), store, Arc::new(crate::mcp::Endpoint::random().unwrap()), hooks).unwrap();
     Rig { own_focused, rt, fake, events, _dir: Dir(dir) }
 }
-fn until(what: &str, f: impl Fn() -> bool) {
+pub(super) fn until(what: &str, f: impl Fn() -> bool) {
     let t = Instant::now();
     while !f() { assert!(t.elapsed() < Duration::from_secs(5), "timed out: {what}"); std::thread::sleep(Duration::from_millis(2)); }
 }
@@ -90,14 +90,14 @@ fn button(name: &str) -> Option<UiElement> { Some(UiElement { role: "button".int
 fn click(x: i32) -> Action { Action::Click { x, y: x, button: MouseButton::Left, count: 1 } }
 impl Rig {
     /// A Claude turn without Claude.
-    fn turn(&self) {
+    pub(super) fn turn(&self) {
         lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
             last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false, idle: false, camera: false, route: vec![], judged: false, replay: false });
         self.rt.begin("t");
         lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
     }
     fn acts(&self) -> usize { lock(&self.fake.log).len() }
-    fn approval(&self) -> Option<u64> { lock(&self.rt.approvals).waiting.as_ref().map(|w| w.0.id) }
+    pub(super) fn approval(&self) -> Option<u64> { lock(&self.rt.approvals).waiting.as_ref().map(|w| w.0.id) }
     fn act(&self, v: Value) -> std::thread::JoinHandle<Result<Vec<Value>>> {
         let rt = self.rt.clone();
         std::thread::spawn(move || rt.tool("act", json!({"actions": [v]})))
@@ -788,7 +788,7 @@ fn codex_reaches_only_skyfalls_tools() {
     let (ep, rt) = (r.rt.endpoint.clone(), r.rt.clone());
     std::thread::spawn(move || tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap().block_on(crate::mcp::serve(ep, rt)));
     r.rt.save_settings(Settings { provider: "openai_api".into(), openai_model: "gpt-5.5".into(), ..r.rt.settings() }).unwrap();
-    let l = crate::agent::Launch { effort: "medium", system: crate::agent::system_prompt(""), model: "gpt-5.5", api_key: Some("sk-fake".into()), tools: true, pipe: &r.rt.endpoint.pipe, token: &r.rt.endpoint.token, data: &r.rt.hooks.data };
+    let l = crate::agent::Launch { effort: "medium", system: crate::agent::system_prompt(""), model: "gpt-5.5", api_key: Some("sk-fake".into()), tools: true, more: vec![], pipe: &r.rt.endpoint.pipe, token: &r.rt.endpoint.token, data: &r.rt.hooks.data };
     let weak = Arc::downgrade(&r.rt);
     let t = Instant::now();
     let s = crate::codex::Session::start(l, false, move |e| if let Some(rt) = weak.upgrade() { rt.on_agent(e, 0) }).unwrap();
