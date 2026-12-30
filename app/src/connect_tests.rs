@@ -153,6 +153,21 @@ fn errors_are_said_in_plain_words() {
 }
 
 #[test]
+fn the_page_can_connect_and_disconnect_from_the_runtimes_own_thread() {
+    let f = Fake::start(|_, _| (200, json!({"display_phone_number": "+1 555 0100", "verified_name": "Flipi"})));
+    let c = Connections::default();
+    c.pretend(&f);
+    // As Tauri runs a command.
+    tauri::async_runtime::block_on(tauri::async_runtime::spawn(async move {
+        c.connect_whatsapp("token", "111", "222", &permit()).unwrap();
+        assert_eq!(c.account(Whatsapp), "+1 555 0100 (Flipi)");
+        c.sign_out(Calendar).unwrap();
+        assert!(!c.ready(Gmail) && c.ready(Whatsapp), "Google ends both of its services");
+    })).unwrap();
+    assert_eq!(f.asked("POST /revoke").len(), 1);
+}
+
+#[test]
 fn the_production_client_goes_to_fixed_hosts_only() {
     let c = Connections::default();
     for (s, host) in [(Gmail, "gmail.googleapis.com"), (Calendar, "www.googleapis.com"), (Whatsapp, "graph.facebook.com")] {
