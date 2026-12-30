@@ -139,6 +139,9 @@ pub const NEW_TAB_FIRST: &[&str] = &["ek naye tab me", "ek naye tab mein", "ek n
 pub const NEW_TAB_LAST: &[&str] = &["in a new tab", "in new tab", "on a new tab", "in another tab", "new tab me", "new tab mein", "naye tab me", "naye tab mein", "nayi tab me", "nayi tab mein"];
 pub const WEB_SEARCH: &str = "https://www.google.com/search?q=";
 /// name|aliases, address, address prefix for a search on that site ("" = none).
+/// Where Amazon has a shop of its own, by the country code Windows gives. Elsewhere it is the American one.
+pub const AMAZON: &[(&str, &str)] = &[("IN", "in"), ("GB", "co.uk"), ("DE", "de"), ("FR", "fr"), ("IT", "it"), ("ES", "es"), ("NL", "nl"), ("SE", "se"), ("PL", "pl"), ("BE", "com.be"), ("IE", "ie"), ("CA", "ca"), ("MX", "com.mx"),
+    ("BR", "com.br"), ("AU", "com.au"), ("JP", "co.jp"), ("SG", "sg"), ("AE", "ae"), ("SA", "sa"), ("EG", "eg"), ("TR", "com.tr"), ("ZA", "co.za")];
 pub const SITES: &[(&str, &str, &str)] = &[
     ("Google", "https://www.google.com", WEB_SEARCH),
     ("Gmail|Google mail", "https://mail.google.com", "https://mail.google.com/mail/u/0/#search/"),

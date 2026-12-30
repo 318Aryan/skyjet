@@ -80,6 +80,20 @@ pub fn set_dpi_aware() {
 
 pub use shot::view;
 
+/// The two letters of the user's country, such as "IN". The format of money and dates tells it best; the region in Windows' settings is
+/// often left wrong, so that counts only where the format is American, as it is by default.
+pub fn country() -> String {
+    use windows::Win32::Globalization::{GetUserDefaultGeoName, GetUserDefaultLocaleName};
+    let text = |b: &[u16], n: i32| String::from_utf16_lossy(&b[..n.max(1) as usize - 1]);
+    let (mut locale, mut region) = ([0; 85], [0; 16]);
+    let (l, r) = unsafe { (GetUserDefaultLocaleName(&mut locale), GetUserDefaultGeoName(&mut region)) };
+    country_of(&text(&locale, l), &text(&region, r))
+}
+fn country_of(locale: &str, region: &str) -> String {
+    let two = |s: &&str| s.len() == 2 && s.bytes().all(|b| b.is_ascii_uppercase());
+    locale.split('-').skip(1).find(two).filter(|c| *c != "US").or(Some(region).filter(two)).unwrap_or_default().into()
+}
+
 pub struct WinDesktop {
     apps: Arc<apps::Registry>,
     uia: uia::Uia,
@@ -657,6 +671,12 @@ mod tests {
     use super::*;
 
     fn w(hwnd: i64, foreground: bool) -> WindowInfo { WindowInfo { hwnd, foreground, ..Default::default() } }
+
+    #[test]
+    fn the_country_is_that_of_the_money_unless_it_is_the_default() {
+        for (locale, region, is) in [("en-IN", "GB", "IN"), ("hi-Deva-IN", "", "IN"), ("en-US", "DE", "DE"), ("en-US", "US", "US"), ("en", "150", ""), ("", "", "")] { assert_eq!(country_of(locale, region), is, "{locale} {region}"); }
+        assert!(matches!(country().len(), 0 | 2));
+    }
 
     #[test]
     fn previous_window_skips_current_and_closed_ones() {

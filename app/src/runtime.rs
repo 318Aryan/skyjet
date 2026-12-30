@@ -362,6 +362,7 @@ impl Runtime {
         };
         let mut b = Brain::new(&snap);
         b.set_apps(&apps);
+        b.set_country(&skyfall_win::country());
         *self.brain.write().unwrap_or_else(|e| e.into_inner()) = b;
         if let Some(v) = self.voice() {
             let mut words: Vec<String> = snap.vocabulary_words();

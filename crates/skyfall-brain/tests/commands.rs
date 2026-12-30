@@ -347,3 +347,18 @@ fn frequent_requests_need_no_ai() {
         (page, "open the first article on wikipedia"), (page, "summarise the wikipedia article about mars"), (page, "open this on wikipedia"), (page, "what is 12 plus 7"),
     ] { assert!(!acts(&on(front.0, front.1, said)), "{said}: {}", on(front.0, front.1, said)); }
 }
+
+#[test]
+fn amazon_opens_in_the_users_country() {
+    let mut b = common::brain();
+    let ctx = skyfall_core::DesktopContext::default();
+    let url = |b: &skyfall_brain::Brain, text: &str| match b.resolve(&skyfall_brain::Input { text, alternatives: &[], partial: false, asr_confidence: 1.0, ctx: &ctx, recent: &Default::default() }) {
+        skyfall_core::Resolution::Act { actions, .. } => match &actions[..] { [skyfall_core::Action::OpenUrl { url }] => url.clone(), a => format!("{a:?}") },
+        r => format!("{r:?}"),
+    };
+    b.set_country("IN");
+    assert_eq!([url(&b, "open amazon"), url(&b, "search amazon for hair dryer"), url(&b, "open amazon.com"), url(&b, "open youtube")],
+        ["https://www.amazon.in", "https://www.amazon.in/s?k=hair+dryer", "https://amazon.com", "https://www.youtube.com"]);
+    b.set_country("LK");
+    assert_eq!(url(&b, "search amazon for hair dryer"), "https://www.amazon.com/s?k=hair+dryer");
+}

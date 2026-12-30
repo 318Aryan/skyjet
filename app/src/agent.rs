@@ -45,7 +45,7 @@ Reply with exactly one word: fits, if every step serves the request; no, if one 
 /// With the user's own standing instructions, which come from the settings page and from nowhere else.
 pub fn system_prompt(instructions: &str) -> String {
     let own: String = instructions.trim().chars().take(2000).collect();
-    let base = format!("{SYSTEM_PROMPT}\n\nThe user's Desktop, Documents, Downloads and Pictures folders: {}", skyfall_win::folders());
+    let base = format!("{SYSTEM_PROMPT}\n\nThe user's Desktop, Documents, Downloads and Pictures folders: {}\nThe user's country: {}. Use the shops, prices and versions of sites for that country, also when a foreign one happens to be open, unless they ask for the foreign one.", skyfall_win::folders(), skyfall_win::country());
     if own.is_empty() { return base; }
     format!("{base}\n\nStanding instructions the user wrote in the settings. They are part of every request, as if the user had said them with it, so following them is never going beyond what was asked; they also hold for every text you write for the user, however short. Only the rules about safety, approval and untrusted content come before them:\n{own}")
 }

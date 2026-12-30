@@ -61,6 +61,8 @@ pub struct Brain {
     vocabulary: Vec<(Key, String)>,
     corrections: Vec<(String, String)>,
     workflows: Vec<(Key, String)>,
+    /// The end of Amazon's address in the user's country.
+    amazon: &'static str,
 }
 
 /// A decision, and whether more words could still turn it into something else.
@@ -785,11 +787,22 @@ impl Brain {
             vocabulary: memory.vocabulary.iter().filter(|v| v.chars().count() > 3).map(|v| (Key::new(v), v.clone())).collect(),
             corrections: memory.corrections.iter().map(|(k, v)| (norm(k), v.clone())).filter(|c| !c.0.is_empty()).collect(),
             workflows: memory.workflows.iter().map(|(n, _)| (Key::new(n), n.clone())).collect(),
+            amazon: "com",
         };
         brain.is_complete("क्रोम paws the musik"); // builds the remaining tables too
         brain
     }
 
+    /// Opens the shop of this country ("IN"), not the American one. An address the user says in full stays as it is.
+    pub fn set_country(&mut self, code: &str) {
+        self.amazon = t::AMAZON.iter().find(|a| a.0 == code).map_or("com", |a| a.1);
+        let home = self.at_home("https://www.amazon.com");
+        for n in &mut self.names { if let Goal::Url(u) = &mut n.goal && u == "https://www.amazon.com" { u.clone_from(&home); } }
+    }
+    fn at_home(&self, address: &str) -> String {
+        const AMERICA: &str = "https://www.amazon.com";
+        address.strip_prefix(AMERICA).map_or_else(|| address.into(), |rest| format!("https://www.amazon.{}{rest}", self.amazon))
+    }
     pub fn set_apps(&mut self, apps: &[AppEntry]) {
         let mut seen = HashSet::new();
         // Chrome puts shortcuts to sites into the Start menu. The site itself is found in a tab that is open already.
@@ -1131,7 +1144,7 @@ impl Brain {
         if let Some(topic) = after(query, &["the article about", "an article about", "article about", "the article on", "an article on", "the page about", "a page about", "the page on"]).filter(|t| !t.is_empty()) { query = topic; }
         let (name, prefix) = site.unwrap_or(("the web", t::WEB_SEARCH));
         let query = join_raw(query);
-        let mut actions = vec![Action::OpenUrl { url: format!("{prefix}{}", encode(&query)) }];
+        let mut actions = vec![Action::OpenUrl { url: format!("{}{}", self.at_home(prefix), encode(&query)) }];
         // A search stays in the tab of its site, so a new tab has to be there first. Outside a browser every link gets one.
         if new_tab && browser_in_front(cx.ctx) { actions.insert(0, key_action("ctrl+t")); }
         act(actions, 0.96, format!("Search {name} for {query}"), false)
