@@ -30,7 +30,7 @@ export function SettingsWindow({ sub, error, onClose, ...props }: Props & { sub:
       <div className="nav" role="tablist" aria-label="Settings" aria-orientation="vertical" onKeyDown={keys}>
         {TABS.map(([n, , icon], i) => <button key={n} id={`tab-${i}`} role="tab" title={n} aria-selected={i === tab} aria-controls="panel" tabIndex={i === tab ? 0 : -1} onClick={() => setTab(i)}><Icon name={icon} />{n}</button>)}
       </div>
-      <div id="panel" className="pane" role="tabpanel" aria-labelledby={`tab-${tab}`} key={name}>{error}<Page {...props} /></div>
+      <div id="panel" className="pane" role="tabpanel" aria-labelledby={`tab-${tab}`} key={name}><h2 className="pane-title">{name}</h2>{error}<Page {...props} /></div>
     </Dialog>
   )
 }
