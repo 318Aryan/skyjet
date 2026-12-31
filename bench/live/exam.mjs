@@ -18,7 +18,7 @@ const evaluate = (url, expression) => new Promise((done, fail) => {
   const ws = new WebSocket(url), stop = setTimeout(() => { ws.close(); fail(new Error('no answer from the app')) }, 8000)
   ws.onerror = () => fail(new Error('the app is gone'))
   ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }))
-  ws.onmessage = ({ data }) => { clearTimeout(stop); ws.close(); const m = JSON.parse(data).result; m?.exceptionDetails ? fail(new Error('app error')) : done(m?.result?.value) }
+  ws.onmessage = ({ data }) => { clearTimeout(stop); ws.close(); const m = JSON.parse(data).result; m?.exceptionDetails ? fail(new Error('the app said: ' + (m.exceptionDetails.exception?.description ?? JSON.stringify(m.exceptionDetails.exception?.value)) + ' to ' + expression.slice(0, 120))) : done(m?.result?.value) }
 })
 const bar = (await pages()).find((p) => p.url.endsWith('w=bar')).webSocketDebuggerUrl
 const call = (cmd, a = {}) => evaluate(bar, `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(a)})`)
@@ -32,6 +32,8 @@ const tidy = async () => { for (let i = 0; i < 5 && (await ask('tidy ' + theirs)
 const files = () => { rmSync(DIR, { recursive: true, force: true }); mkdirSync(DIR); for (const [n, t] of Object.entries(FILES)) writeFileSync(join(DIR, n), t) }
 const file = (n) => existsSync(join(DIR, n)) ? readFileSync(join(DIR, n), 'utf8') : null
 const office = (n) => existsSync(join(DIR, n)) ? execFileSync('python', ['-I', '-c', 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);sys.stdout.reconfigure(encoding="utf8");print("\\n".join(z.read(n).decode("utf8","replace") for n in z.namelist() if n.endswith(".xml")))', join(DIR, n)], { encoding: 'utf8', maxBuffer: 1e8 }) : ''
+for (let i = 0; !(await call('snapshot').catch(() => null)); i++) { if (i > 30) throw new Error('the app did not get ready'); await wait(500) }
+const rules = await call('snapshot'); if (rules.settings?.allow_all !== false) throw new Error('"Never ask" is not off')
 const c = await call('connections'); if (c.gmail.connected || c.calendar.connected || c.whatsapp.connected) throw new Error('a real account is connected to Skyjet')
 const busy = (s) => !['idle', 'listening', 'completed', 'failed', 'cancelled'].includes(s)
 const REAL = /gmail|mail\.google|whatsapp|outlook|slack|telegram|messenger|messages\.google|docs\.google|sheets\.google|linkedin\.com\/messaging/i
