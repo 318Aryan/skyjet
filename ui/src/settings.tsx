@@ -114,17 +114,17 @@ export function Shortcut({ label, hint, which, value, active, onChange }: { labe
   )
 }
 
-export function Shortcuts({ settings, save, run }: Props) {
+export function Shortcuts({ settings, save, run, simple }: Props & { simple?: boolean }) {
   const { shortcut, listen_shortcut, stop_shortcut, listen_mode } = settings
   const [active] = useLoad(run, () => call('shortcut_status'), [shortcut, listen_shortcut, stop_shortcut].join())
   const hold = listen_mode === 'hold'
   return (
     <>
-      <p className="lead">These work in every app. Select one to change it.</p>
+      {!simple && <p className="lead">These work in every app. Select one to change it.</p>}
       <section>
         <Shortcut which="listen" label="Talk to Skyjet" hint={hold ? 'Hold while you speak.' : 'Press to start listening, press again to stop.'} value={listen_shortcut} active={active?.listen} onChange={(v) => save({ listen_shortcut: v })} />
-        <Field label="How it works"><Choice label="How it works" value={listen_mode} options={[['toggle', 'Press on, press off'], ['hold', 'Hold to talk']]} onChange={(v) => save({ listen_mode: v })} /></Field>
-        <Shortcut which="open" label="Show or hide Skyjet" hint="Shows the orb, or hides it." value={shortcut} active={active?.open} onChange={(v) => save({ shortcut: v })} />
+        {!simple && <Field label="How it works"><Choice label="How it works" value={listen_mode} options={[['toggle', 'Press on, press off'], ['hold', 'Hold to talk']]} onChange={(v) => save({ listen_mode: v })} /></Field>}
+        {!simple && <Shortcut which="open" label="Show or hide Skyjet" hint="Shows the orb, or hides it." value={shortcut} active={active?.open} onChange={(v) => save({ shortcut: v })} />}
         <Shortcut which="stop" label="Emergency stop" hint="Stops everything at once, even if Skyjet is stuck." value={stop_shortcut} active={active?.stop} onChange={(v) => save({ stop_shortcut: v })} />
       </section>
     </>

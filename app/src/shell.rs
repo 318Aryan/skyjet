@@ -2,7 +2,7 @@
 use crate::App;
 use anyhow::{Context, Result, bail};
 use skyfall_core::{Rect, TaskState, ui::{Settings, UiEvent}, lock};
-use std::{sync::{Mutex, atomic::Ordering::Relaxed}, time::{Duration, Instant}};
+use std::{sync::{Mutex, atomic::{AtomicBool, Ordering::Relaxed}}, time::{Duration, Instant}};
 use tauri::{image::Image, webview::PageLoadEvent, Theme, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri::{menu::{Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -13,6 +13,8 @@ use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, WS
 /// Until the page reports its real size. Mirrors `ui/src/bar.tsx`.
 const WIDTH: f64 = 640.0;
 const HEIGHT: f64 = 1200.0;
+/// How long the orb takes to leave. Mirrors `vanish` in `ui/src/style.css`.
+const VANISH: Duration = Duration::from_millis(260);
 /// From the middle of the orb to where the screen may end.
 const ORB: f64 = 31.0;
 const SPARE: [&str; 4] = ["Ctrl+Alt+K", "Ctrl+Alt+J", "Ctrl+Shift+Space", "Ctrl+Alt+F9"];
@@ -83,7 +85,7 @@ pub fn build(app: &AppHandle) -> Result<()> {
         prepare(app);
         // The orb's page is still loading and would not hear the first one.
         let app = app.clone();
-        std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(1200)); if bar_visible(&app) { chime(&app, "open"); } });
+        std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(1200)); if bar_visible(&app) { chime(&app, "appear"); } });
         Ok(())
     } else { open_setup(app) }
 }
@@ -107,7 +109,7 @@ pub fn quit(app: &AppHandle) {
     app.state::<App>().rt.halt();
     crate::agent::kill_all();
     crate::models::cancel();
-    chime(app, "close");
+    chime(app, if bar_visible(app) { "vanish" } else { "close" });
     let app = app.clone();
     std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(450)); app.exit(0); });
 }
@@ -192,7 +194,9 @@ pub fn apply_shortcuts(app: &AppHandle, old: &Settings, new: &Settings) -> Resul
 
 fn bar(app: &AppHandle) -> Option<WebviewWindow> { app.get_webview_window("bar") }
 
-fn bar_visible(app: &AppHandle) -> bool { bar(app).is_some_and(|b| b.is_visible().unwrap_or(false)) }
+/// The orb is on its way out: still there, but as good as gone.
+static GOING: AtomicBool = AtomicBool::new(false);
+fn bar_visible(app: &AppHandle) -> bool { !GOING.load(Relaxed) && bar(app).is_some_and(|b| b.is_visible().unwrap_or(false)) }
 
 fn toggle_bar(app: &AppHandle) {
     // A bar the talk key brought up does not have the keyboard yet: give it that before hiding it.
@@ -210,7 +214,8 @@ fn reveal(b: &WebviewWindow, how: SHOW_WINDOW_CMD) {
 pub fn show_bar(app: &AppHandle) {
     let Some(b) = bar(app) else { return };
     app.state::<App>().summoned.store(false, Relaxed);
-    if !bar_visible(app) { place(app, &b); chime(app, "open"); }
+    if !bar_visible(app) { place(app, &b); chime(app, "appear"); }
+    GOING.store(false, Relaxed);
     // The first time Tauri has to do it, or it never lets the window have the keyboard.
     if app.state::<App>().shown.swap(true, Relaxed) { reveal(&b, SW_SHOW); } else { let _ = b.show(); }
     let _ = b.set_focus();
@@ -221,16 +226,23 @@ fn peek(app: &AppHandle) -> bool {
     let Some(b) = bar(app) else { return false };
     if bar_visible(app) { return false; }
     place(app, &b);
+    chime(app, "appear");
+    GOING.store(false, Relaxed);
     reveal(&b, SW_SHOWNOACTIVATE);
-    chime(app, "open");
     true
 }
 fn summon(app: &AppHandle) { if peek(app) { app.state::<App>().summoned.store(true, Relaxed); } }
 
 pub fn hide_bar(app: &AppHandle) {
     app.state::<App>().summoned.store(false, Relaxed);
-    if bar_visible(app) { chime(app, "close"); }
-    if let Some(b) = bar(app) { reveal(&b, SW_HIDE); }
+    if bar_visible(app) && let Some(b) = bar(app) {
+        GOING.store(true, Relaxed);
+        chime(app, "vanish");
+        std::thread::spawn(move || {
+            std::thread::sleep(VANISH);
+            if GOING.swap(false, Relaxed) { reveal(&b, SW_HIDE); }
+        });
+    }
     let rt = app.state::<App>().rt.clone();
     std::thread::spawn(move || rt.set_listening(false));
 }

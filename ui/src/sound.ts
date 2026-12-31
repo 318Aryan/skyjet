@@ -4,6 +4,14 @@ const run = (hz: number[], gap: number, len: number, loud: number): Note[] => hz
 const SOUNDS = {
   open: run([523, 784], 0.07, 0.32, 0.05),
   close: run([784, 523], 0.07, 0.26, 0.045),
+  // The orb: a bubble that comes up and one that goes down.
+  appear: [[196, 0, 0.3, 0.07, 784], [1047, 0.13, 0.4, 0.03]] as Note[],
+  vanish: [[784, 0, 0.26, 0.06, 147]] as Note[],
+  listen: run([659, 988], 0.06, 0.2, 0.03),
+  hush: run([988, 659], 0.06, 0.18, 0.025),
+  ask: run([587, 587, 880], 0.12, 0.3, 0.04),
+  good: run([523, 659, 784, 1047], 0.055, 0.45, 0.035),
+  bad: run([311, 233], 0.14, 0.4, 0.05),
   // The first page: the orb comes up out of the deep.
   rise: [[65, 0, 1.6, 0.12, 131], ...run([262, 392, 523, 659, 784], 0.13, 1.3, 0.035)] as Note[],
   next: [[392, 0, 0.22, 0.05, 784], [1175, 0.1, 0.35, 0.025]] as Note[],

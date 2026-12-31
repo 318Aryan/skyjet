@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { onUiEvent, type TaskState } from './ipc'
 import { swell } from './logic'
 import { Arrow } from './look'
@@ -38,6 +38,15 @@ export function Orb({ state, listening, large = false, hollow = false }: { state
     return () => { dead = true; off() }
   }, [listening])
   return <span className="orb" aria-hidden="true" data-hollow={hollow}><canvas ref={canvas} />{!large && <Arrow />}</span>
+}
+
+/** Petals thrown out of the orb. Their paths are fixed when it appears. */
+export function Burst() {
+  const [petals] = useState(() => Array.from({ length: 44 }, (_, i) => {
+    const a = (i / 44) * 2 * Math.PI + Math.random() * 0.3, far = 170 + Math.random() * 330
+    return { '--dx': `${Math.cos(a) * far}px`, '--dy': `${Math.sin(a) * far * 0.8 - 90}px`, '--r': `${Math.random() * 900 - 450}deg`, '--s': 0.5 + Math.random() * 1.1, '--t': `${1100 + Math.random() * 900}ms`, '--g': `${120 + Math.random() * 45} ${45 + Math.random() * 35}% ${40 + Math.random() * 38}%` } as React.CSSProperties
+  }))
+  return <span className="burst" aria-hidden="true">{petals.map((p, i) => <i key={i} style={p} />)}</span>
 }
 
 /** Twenty half turns: every wave in the shader is back where it was, and the numbers stay small enough to be exact. */

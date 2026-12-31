@@ -6,7 +6,7 @@ import { Confirm, Icon } from './shared'
 const NAMES: Record<string, string> = { chrome: 'Chrome', msedge: 'Edge', brave: 'Brave', vivaldi: 'Vivaldi', opera: 'Opera' }
 
 /** The extension is the user's own step: nothing is written for browsers before the button is pressed. */
-export function Extensions({ run }: Pick<Props, 'run'>) {
+export function Extensions({ run, simple }: Pick<Props, 'run'> & { simple?: boolean }) {
   const [st, reload] = useLoad(run, () => call('browser_status'))
   const linked = [...new Set(st?.connected.map((b) => NAMES[b] ?? b))].join(' and ')
   // It connects while the user is in the browser.
@@ -17,7 +17,7 @@ export function Extensions({ run }: Pick<Props, 'run'>) {
   const allow = (on: boolean) => run(call('browser_allow', { on })).then(reload)
   return (
     <>
-      <p className="lead">Lets Skyjet see a page change at once, not half a second later. Optional.</p>
+      {!simple && <p className="lead">Lets Skyjet see a page change at once, not half a second later. Optional.</p>}
       <section className="ext">
         {['chrome', 'msedge'].map((b) => { const on = st?.connected.includes(b); return (
           <div key={b} data-on={on}><strong>{NAMES[b]}</strong><span className={on ? 'ok' : 'quiet-text'}>{on && <Icon name="check" />}{!st ? 'Checking' : on ? 'Connected' : 'Not connected'}</span></div>
@@ -39,7 +39,7 @@ export function Extensions({ run }: Pick<Props, 'run'>) {
           </div>
         </section>
       )}
-      <p className="hint">Works only while Skyjet looks at that window. It leaves out private windows and password fields.</p>
+      {!simple && <p className="hint">Works only while Skyjet looks at that window. It leaves out private windows and password fields.</p>}
     </>
   )
 }

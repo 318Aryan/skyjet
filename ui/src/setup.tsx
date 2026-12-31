@@ -3,14 +3,15 @@ import { flushSync } from 'react-dom'
 import { play } from './sound'
 import { call, onUiEvent, type SetupStatus } from './ipc'
 import { RESTING, turns } from './logic'
-import { Orb } from './orb'
+import { Burst, Orb } from './orb'
 import { Providers } from './providers'
-import { Microphone, useLoad, type Props } from './settings'
+import { Extensions } from './browser'
+import { Microphone, Shortcuts, useLoad, type Props } from './settings'
 import { Icon, Keys, STATUS, useSkyjet, type State } from './shared'
 import { Training } from './train'
 
 type StepProps = Props & { live: State; next: () => void }
-const STEPS = [['Welcome', Welcome], ['Voice', Voice], ['AI', AI], ['Try', Try]] as const
+const STEPS = [['Welcome', Welcome], ['Voice', Voice], ['AI', AI], ['Extension', Extension], ['Shortcut', Shortcut], ['Try', Try]] as const
 const wanted = new URLSearchParams(location.search).get('step')
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -38,16 +39,6 @@ function Fly({ text, by = 'letter' }: { text: string; by?: 'letter' | 'word' }) 
 function Flood() {
   useEffect(() => play('done'), [])
   return <span className="flood" aria-hidden="true" />
-}
-
-/** Petals thrown out of the orb. Their paths are fixed when it appears. */
-function Burst() {
-  useEffect(() => play('heard'), [])
-  const [petals] = useState(() => Array.from({ length: 44 }, (_, i) => {
-    const a = (i / 44) * 2 * Math.PI + Math.random() * 0.3, far = 170 + Math.random() * 330
-    return { '--dx': `${Math.cos(a) * far}px`, '--dy': `${Math.sin(a) * far * 0.8 - 90}px`, '--r': `${Math.random() * 900 - 450}deg`, '--s': 0.5 + Math.random() * 1.1, '--t': `${1100 + Math.random() * 900}ms`, '--g': `${120 + Math.random() * 45} ${45 + Math.random() * 35}% ${40 + Math.random() * 38}%` } as React.CSSProperties
-  }))
-  return <span className="burst" aria-hidden="true">{petals.map((p, i) => <i key={i} style={p} />)}</span>
 }
 
 export function Setup() {
@@ -163,13 +154,16 @@ export function Models() {
 }
 
 /** The orb that listens, and the words under it. */
-const Hero = ({ on, live, label, disabled, onClick, title, spoken = false, party = false, children }: { spoken?: boolean; party?: boolean; on: boolean; live: State; label: string; disabled: boolean; onClick: () => void; title: string; children: React.ReactNode }) => (
+const Hero = ({ on, live, label, disabled, onClick, title, spoken = false, party = false, children }: { spoken?: boolean; party?: boolean; on: boolean; live: State; label: string; disabled: boolean; onClick: () => void; title: string; children: React.ReactNode }) => {
+  useEffect(() => { if (party) play('heard') }, [party])
+  return (
   <>
     <button className="big-orb" aria-label={label} aria-pressed={on} disabled={disabled} onClick={onClick}><Orb large state={live.state === 'listening' ? 'idle' : live.state} listening={on} />{party && <Burst />}</button>
     <h1 tabIndex={-1}><Fly text={title} by={spoken ? 'word' : 'letter'} /></h1>
     <p className="under" role="status">{children}</p>
   </>
-)
+  )
+}
 
 /** A practice run: what is heard is only shown here. */
 function Voice({ settings, save, run, live, next }: StepProps) {
@@ -220,8 +214,37 @@ function AI(props: StepProps) {
   )
 }
 
+function Extension({ run, next }: StepProps) {
+  return (
+    <>
+      <span className="big-orb"><Orb large state="executing" listening={false} /></span>
+      <h1 tabIndex={-1}><Fly text="Faster in your browser" /></h1>
+      <p className="under">Skyjet works without this too. With it, web pages go quicker.</p>
+      <div className="card"><Extensions run={run} simple /></div>
+      <div className="go"><button className="primary" onClick={next}>Continue</button></div>
+    </>
+  )
+}
+
+/** The keys are tried for real, and the orb comes up as it will every day. */
+function Shortcut(props: StepProps) {
+  const { settings, run, live, next } = props
+  const [done, setDone] = useState(false)
+  // Only the keys are tried here: nothing that is said may be carried out.
+  useEffect(() => { if (live.listening) { setDone(true); run(call('set_listening', { on: false })) } }, [live.listening])
+  return (
+    <>
+      <span className="big-orb"><Orb large state={done ? 'completed' : 'idle'} listening={false} />{done && <Burst />}</span>
+      <h1 tabIndex={-1}><Fly text={done ? 'That is how you call it' : 'Press these keys'} /></h1>
+      <div className="caps" data-done={done}><Keys keys={settings.listen_shortcut} /></div>
+      <div className="card"><Shortcuts {...props} simple /></div>
+      <div className="go"><button className="primary" onClick={next}>Continue</button></div>
+    </>
+  )
+}
+
 /** The real thing: this command is carried out. */
-function Try({ settings, run, live, next }: StepProps) {
+function Try({ run, live, next }: StepProps) {
   const st = useStatus()
   const [on, setOn] = useState(false)
   // Only what happens from here on counts.
@@ -248,10 +271,6 @@ function Try({ settings, run, live, next }: StepProps) {
       {done ? (
         <>
           <Flood />
-          <dl className="keys-recap">
-            <div><dt>Talk, from any app</dt><dd><Keys keys={settings.listen_shortcut} /></dd></div>
-            <div><dt>Stop everything</dt><dd><Keys keys={settings.stop_shortcut} /></dd></div>
-          </dl>
           <div className="go"><button className="primary" onClick={next}>Start using Skyjet</button></div>
         </>
       ) : !busy && (
