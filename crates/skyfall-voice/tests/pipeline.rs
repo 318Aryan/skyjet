@@ -1,6 +1,6 @@
 //! The whole engine on WAV audio. Needs the models from scripts/get-models.ps1; the microphone stays closed.
 use skyfall_core::{VoiceConfig, VoiceEvent as E};
-use skyfall_voice::{VoiceEngine, asr::read_wav};
+use skyfall_voice::{News, Order, VoiceEngine, asr::read_wav};
 use std::{path::Path, sync::{Arc, atomic::{AtomicUsize, Ordering::SeqCst}, mpsc::{Receiver, channel}}, time::Duration};
 
 fn root() -> &'static Path { Path::new(env!("CARGO_MANIFEST_DIR")) }
@@ -154,6 +154,19 @@ fn the_cloud_replaces_the_words_but_nobody_waits_long_for_it() {
     assert!(after < 3_500.0, "{after} ms: it waited for the answer");
     std::thread::sleep(Duration::from_secs(4));
     assert!(!rx.try_iter().any(|e| matches!(e, E::Final { .. } | E::Request { .. })), "the late answer is dropped");
+
+    // A listener of the app instead, which only gives words.
+    let (orders, inbox) = channel();
+    v.set_ear(Some(Box::new(move |o| { let _ = orders.send(o); })));
+    v.set_cloud(None);
+    std::thread::scope(|s| {
+        s.spawn(|| while let Ok(o) = inbox.recv_timeout(Duration::from_secs(20)) { if let Order::Ask(u) = o { v.ear_heard(u, News::Said("Chrome kholo".into())); break } });
+        let (e, _) = hear(None);
+        assert_eq!(text(&e), "Chrome kholo");
+        assert!(!e.iter().any(|e| matches!(e, E::Request { .. })), "{e:?}");
+    });
+    v.set_ear(None);
+    assert_eq!(text(&hear(None).0), local);
 }
 
 #[test]
