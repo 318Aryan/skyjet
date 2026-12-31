@@ -493,6 +493,9 @@ impl Runtime {
         self.drop_session();
         self.say("notice", "Emergency stop. Everything was halted.");
     }
+    pub fn acting(&self) -> bool { self.acting.load(SeqCst) > 0 }
+    /// The user is asked something, or has taken over.
+    pub fn users_turn(&self) -> bool { self.agent_gate.is_paused() || lock(&self.approvals).waiting.is_some() }
     /// The overlay lets go of what it moved in on: someone is about to use the screen.
     fn settle(&self) { if self.looking.swap(false, SeqCst) { self.emit(UiEvent::Settle); } }
     /// What to keep out of the overlay's picture of the screen, or `None` if there must be no picture at all.
@@ -983,7 +986,12 @@ impl Runtime {
         // Whether the page has it is looked up once the words are final.
         if self.page_name(text, false).is_some_and(|(name, _)| on_most_sites(&name)) { return; }
         let plan = self.plan(text, 1.0, true);
-        if plan.commands.is_empty() { self.guess(utterance, text, paused); }
+        if plan.commands.is_empty() {
+            // "Do this and then ..." is enough for the first part. Heard twice, as a reading can still change.
+            let part = first_part(text).filter(|p| first_part(&lock(&self.inner).local.1).is_some_and(|b| same_words(b, p)));
+            self.guess(utterance, part.unwrap_or(text), paused || part.is_some());
+            if part.is_some() && self.begin_guess(utterance) { return; }
+        }
         let ctx = self.view();
         let mut i = lock(&self.inner);
         let before = i.last_partial.replace(plan.clone()).unwrap_or_default();
@@ -1096,13 +1104,18 @@ impl Runtime {
         started.is_some()
     }
     /// Lets the AI act on words that have stood for a while, although the utterance has not ended: a fan or a voice in the room can keep it open.
+    /// Words only get here from a voice that was accepted, also when only the user's own is.
     fn go_ahead(self: &Arc<Self>) {
-        // Whose voice it is, is only known at the end.
-        if self.voice().is_some_and(|v| v.verifies_speaker()) { return; }
-        let steady = { let i = lock(&self.inner); i.guess.as_ref().filter(|g| i.unsure.is_none() && g.since.elapsed() > STEADY).map(|g| (g.utterance, g.text.clone())) };
-        let Some((utterance, text)) = steady else { return };
+        let steady = { let i = lock(&self.inner); i.guess.as_ref().filter(|g| i.unsure.is_none() && g.since.elapsed() > STEADY).map(|g| g.utterance) };
+        if let Some(utterance) = steady { self.begin_guess(utterance); }
+    }
+    /// The words of the guess stand, whatever follows them.
+    fn begin_guess(self: &Arc<Self>, utterance: u64) -> bool {
+        let Some(text) = lock(&self.inner).guess.as_ref().filter(|g| g.utterance == utterance).map(|g| g.text.clone()) else { return false };
         lock(&self.inner).begun = Some((utterance, text.clone()));
-        if self.confirm_guess(Some(utterance), &text, &[], 1.0) { self.attend(); } else { lock(&self.inner).begun = None; }
+        let right = self.confirm_guess(Some(utterance), &text, &[], 1.0);
+        if right { self.attend(); } else { lock(&self.inner).begun = None; }
+        right
     }
     /// The end of an utterance that is being worked on already. What came after the first words is added to the same task.
     fn went_on(self: &Arc<Self>, utterance: u64, text: &str) -> bool {
@@ -1371,6 +1384,7 @@ impl Runtime {
                 let since = Instant::now();
                 while covered() && since.elapsed() < Duration::from_millis(600) { std::thread::sleep(Duration::from_millis(20)); }
                 if covered() {
+                    tracing::warn!("a step was refused: its spot is under Skyjet's own window");
                     bail!("that spot is on Skyjet's own window, which tasks may not operate");
                 }
                 let at = |x, y| Target { window: ctx.windows.iter().find(|w| !w.minimized && w.rect.contains(x, y)).cloned(), element: self.desktop.element_at(x, y).unwrap_or(None), drop: None };
@@ -2875,6 +2889,15 @@ fn wants_an_answer(text: &str) -> bool {
 fn objects(text: &str) -> bool {
     forbids(text) || spoken_words(text).iter().any(|w| ["stop", "wait", "no", "not", "cancel", "undo", "wrong", "actually", "instead", "sorry", "hold", "ruko", "ruk", "nahi", "nahin", "mat", "galat", "bas",
         "रुको", "रुक", "नहीं", "मत", "गलत", "बस"].contains(&w.as_str()))
+}
+/// What comes before "and then": a task of its own that can begin while the rest is said. Not a condition, and nothing that
+/// carries a text, which may have a "then" of its own.
+fn first_part(text: &str) -> Option<&str> {
+    let low = text.to_ascii_lowercase();
+    let at = [" and then ", " then ", " and after that ", " after that ", " aur phir ", " phir ", " uske baad "].iter().filter_map(|j| low.find(j)).min()?;
+    let part = text[..at].trim_end_matches([',', '.', ' ']);
+    let holds = ["if", "when", "once", "until", "unless", "before", "after", "agar", "jab", "write", "type", "say", "saying", "says", "tell", "ask", "reply", "send", "message", "mail", "email", "text", "note", "dictate", "likho", "likh", "bolo", "bol"];
+    (part.split_whitespace().count() >= 3 && !objects(text) && !spoken_words(part).iter().any(|w| holds.contains(&w.as_str()))).then_some(part)
 }
 /// Enough words to know that they object to nothing.
 fn adds(text: &str) -> bool { spoken_words(text).len() > 1 && !objects(text) }

@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react'
 import { Browser } from './browser'
 import { call, type Diagnostics as Diag, type Settings, type Which } from './ipc'
 import { accelerator, ms, plain, target } from './logic'
-import { Connections } from './connections'
 import { Providers } from './providers'
 import { Models } from './setup'
 import { Choice, Confirm, Dialog, Icon, Keys, MODES, type Run } from './shared'
+import { Training } from './train'
 
 export type Props = { settings: Settings; save: (p: Partial<Settings>) => void; run: Run }
 
-const TABS = [['General', General, 'settings'], ['Voice', Voice, 'mic'], ['AI', Providers, 'ai'], ['Connections', Connections, 'link'], ['Shortcuts', Shortcuts, 'keyboard'], ['Privacy', Privacy, 'lock'], ['Advanced', Diagnostics, 'pulse']] as const
+const TABS = [['General', General, 'settings'], ['Voice', Voice, 'mic'], ['AI', Providers, 'ai'], ['Shortcuts', Shortcuts, 'keyboard'], ['Privacy', Privacy, 'lock'], ['Advanced', Diagnostics, 'pulse']] as const
 export const SUBS: string[] = TABS.map(([n]) => n)
 
 /** Settings, over whatever page was open. `error` is shown here because the page is behind it. */
@@ -30,7 +30,7 @@ export function SettingsWindow({ sub, error, onClose, ...props }: Props & { sub:
       <div className="nav" role="tablist" aria-label="Settings" aria-orientation="vertical" onKeyDown={keys}>
         {TABS.map(([n, , icon], i) => <button key={n} id={`tab-${i}`} role="tab" title={n} aria-selected={i === tab} aria-controls="panel" tabIndex={i === tab ? 0 : -1} onClick={() => setTab(i)}><Icon name={icon} />{n}</button>)}
       </div>
-      <div id="panel" className="pane" role="tabpanel" aria-labelledby={`tab-${tab}`} key={name}>{error}<Page {...props} /></div>
+      <div id="panel" className="pane" role="tabpanel" aria-labelledby={`tab-${tab}`} key={name}><h2 className="pane-title">{name}</h2>{error}<Page {...props} /></div>
     </Dialog>
   )
 }
@@ -163,15 +163,7 @@ function Voice({ settings, save, run }: Props) {
   const v = settings.voice
   const voice = (p: Partial<Settings['voice']>) => save({ voice: { ...v, ...p } })
   const [enrolled, reload] = useLoad(run, () => call('voice_enrolled'))
-  const [agreed, setAgreed] = useState(false)
-  const [recording, setRecording] = useState(false)
-  async function enroll() {
-    setRecording(true)
-    await run(call('enroll_voice'))
-    setRecording(false)
-    setAgreed(false)
-    reload()
-  }
+  const [training, setTraining] = useState(false)
   return (
     <>
       <section>
@@ -180,29 +172,21 @@ function Voice({ settings, save, run }: Props) {
         <Microphone settings={settings} save={save} run={run} />
         <Slider label="Interruption sensitivity" min={0} max={1} low="Harder" high="Easier" value={v.sensitivity} onCommit={(sensitivity) => voice({ sensitivity })} />
         <Switch label="Second recognition pass" hint="Checks unclear speech with a larger model." more="Uses about 700 MB more memory until five minutes after it was last needed." checked={v.secondary_enabled} onChange={(secondary_enabled) => voice({ secondary_enabled })} />
-        <CloudListening settings={settings} save={save} run={run} />
-        <Fold label="Voice profile" hint={enrolled ? (v.verify_speaker ? 'Only your voice is accepted.' : 'Saved on this PC.') : 'Lets Skyjet ignore other people.'}>
-        {enrolled ? (
-          <Field label="Voice profile saved" hint="Stored on this PC."><Confirm label="Delete profile" ask="Delete your voice profile?" action="Delete" onConfirm={async () => {
+        <Field label="Your voice" hint={enrolled ? 'Skyjet knows your voice and ignores clearly different ones.' : 'Read a few lines so Skyjet can ignore other people.'}>
+          {enrolled && <Confirm label="Delete" ask="Delete your voice profile?" action="Delete" onConfirm={async () => {
             if (await run(call('delete_voice'))) { if (v.verify_speaker) voice({ verify_speaker: false }); reload() }
-          }} /></Field>
-        ) : (
-          <div className="consent">
-            <p>Skyjet can learn to recognise your voice so that other people cannot give it commands. It records you speaking for a few seconds and makes a voice profile, which is biometric data about you. The profile stays on this PC, is used only to check who is speaking, and you can delete it here at any time. Everything else works without it.</p>
-            <label className="tick"><input type="checkbox" checked={agreed} disabled={recording} onChange={(e) => setAgreed(e.target.checked)} /> I agree to Skyjet making and storing a profile of my voice</label>
-            <button className="primary" disabled={!agreed || recording || enrolled === null} onClick={enroll}>Record my voice</button>
-            <span role="status">{recording && 'Recording. Speak normally until this finishes.'}</span>
-          </div>
-        )}
+          }} />}
+          <button onClick={() => setTraining(true)}>{enrolled ? 'Teach again' : 'Teach my voice'}</button>
+        </Field>
         <Switch label="Only accept my voice" hint="Ignores other voices, except for “stop”." more="With this on you can also approve steps by voice. It is strict, and may sometimes not know you either." checked={v.verify_speaker && !!enrolled} disabled={!enrolled} onChange={(verify_speaker) => voice({ verify_speaker })} />
-        </Fold>
       </section>
+      {training && <Training onClose={() => { setTraining(false); reload() }} />}
     </>
   )
 }
 
 /** Off by default: the only part of Skyjet that sends a voice away. */
-function CloudListening({ settings, save, run }: Props) {
+export function CloudListening({ settings, save, run }: Props) {
   const [st, reload] = useLoad(run, () => call('listening_status'))
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)

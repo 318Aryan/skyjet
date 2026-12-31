@@ -173,7 +173,10 @@ export type Commands = {
   clear_log(): void
   diagnostics(): Diagnostics
   input_devices(): { id: string; name: string }[]
-  enroll_voice(): void
+  /** While on, nothing that is said is acted on. `keep_voice_line`: what was just said is a line. */
+  train_voice(a: { on: boolean }): void
+  keep_voice_line(): void
+  finish_voice(): void
   delete_voice(): void
   voice_enrolled(): boolean
   /** `used`: dollars today, estimated. */

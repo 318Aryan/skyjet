@@ -45,6 +45,8 @@ pub struct App {
     /// Counts what the AI's pointer sets off for, and says whether it is out of the orb.
     pub trip: AtomicU64,
     pub out: AtomicBool,
+    /// When a step last needed a spot under the bar.
+    pub aside: Mutex<Option<std::time::Instant>>,
 }
 
 impl Voice for VoiceEngine {
@@ -80,13 +82,14 @@ fn main() {
             commands::snapshot, commands::submit, commands::set_listening, commands::control, commands::approve, commands::set_bar_parts, commands::drag_bar, commands::landed, commands::hide_bar, commands::view, commands::open_settings, commands::setup_status, commands::download_models, commands::cancel_download, providers::provider_status, providers::connect, providers::connecting, providers::cancel_connect, providers::disconnect, providers::set_api_key, providers::listening_status, providers::openai_models,
             commands::open_page, commands::rehearse, commands::finish_setup, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
-            commands::enroll_voice, commands::delete_voice, commands::voice_enrolled,
+            commands::train_voice, commands::keep_voice_line, commands::finish_voice, commands::delete_voice, commands::voice_enrolled,
             commands::check_shortcut, commands::shortcut_status, commands::new_conversation, commands::browser_status, commands::browser_allow, commands::browser_folder,
             connect::connections, connect::connect_google, connect::cancel_connection, connect::connect_whatsapp, connect::disconnect_service,
         ])
         .on_window_event(|w, e| {
             // Closing the bar hides it; the tray keeps Skyjet running.
             if w.label() == "setup" && matches!(e, tauri::WindowEvent::Destroyed) { shell::setup_closed(w.app_handle()); }
+            if w.label() == "settings" && matches!(e, tauri::WindowEvent::Destroyed) { shell::settings_closed(w.app_handle()); }
             if w.label() != "bar" { return; }
             match e {
                 tauri::WindowEvent::CloseRequested { api, .. } => { api.prevent_close(); shell::hide_bar(w.app_handle()); }
@@ -103,7 +106,8 @@ use skyjet_win::watch::Touch;
 
 fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     // The override keeps a test or portable copy away from the installed one.
-    let data = std::env::var_os("SKYJET_DATA_DIR").map_or_else(|| app.path().app_local_data_dir(), |d| Ok(d.into()))?;
+    // Also under its old name, or an older test script would run on the user's real data.
+    let data = std::env::var_os("SKYJET_DATA_DIR").or_else(|| std::env::var_os("SKYFALL_DATA_DIR")).map_or_else(|| app.path().app_local_data_dir(), |d| Ok(d.into()))?;
     let brought = moved::alone(&data).and_then(|()| moved::bring(&data)).unwrap_or_else(|e| moved::give_up(&e));
     std::fs::create_dir_all(&data)?;
     // After a crash it is started again at once, and the log says what went before.
@@ -153,7 +157,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     let r2 = rt.clone();
     desktop.on_apps_changed(move || r2.refresh_brain());
 
-    let state = App { rt: rt.clone(), data, voice: Default::default(), voice_status: Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null})), stop: Mutex::new(None), voice_started: Default::default(), hits: Default::default(), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default(), trip: Default::default(), out: Default::default() };
+    let state = App { rt: rt.clone(), data, voice: Default::default(), voice_status: Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null})), stop: Mutex::new(None), voice_started: Default::default(), hits: Default::default(), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default(), trip: Default::default(), out: Default::default(), aside: Default::default() };
     app.manage(state);
     if let Some(n) = rt.store.notice() { rt.say("notice", n); }
     shell::build(app)?;

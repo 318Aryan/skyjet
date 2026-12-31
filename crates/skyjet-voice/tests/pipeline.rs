@@ -57,7 +57,7 @@ fn listens_interrupts_and_ignores_playback() {
     assert!(matches!(e.last(), Some(E::Rejected { reason, .. }) if reason == "playback"), "{e:?}");
     assert_eq!(e.len(), 2, "{e:?}");
 
-    assert!(v.enroll_speaker(5.0).is_err(), "the microphone is off");
+    assert!(v.finish_training().is_err(), "nothing was read aloud");
     assert!(!skyjet_voice::input_devices().unwrap().iter().any(|d| d.id.is_empty()));
 }
 

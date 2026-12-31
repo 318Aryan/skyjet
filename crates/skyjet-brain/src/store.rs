@@ -128,7 +128,11 @@ impl Store {
             Ok(_) => {}
             // `open` then puts it aside and says so.
             Err(e) if corrupt(&e) => { std::fs::copy(from, &part)?; }
-            Err(e) => return Err(e).with_context(|| format!("cannot copy {}", from.display())),
+            Err(e) => {
+                // On a full disk the unfinished copy would take the last room.
+                let _ = std::fs::remove_file(&part);
+                return Err(e).with_context(|| format!("cannot copy {}", from.display()));
+            }
         }
         // Otherwise a power cut could leave a finished name on an unfinished file.
         std::fs::File::options().write(true).open(&part)?.sync_all()?;

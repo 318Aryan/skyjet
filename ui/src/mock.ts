@@ -100,7 +100,7 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   browser_status: () => ({ allowed: browser, connected: q.has('linked') ? ['chrome'] : [], folder: 'C:\\Users\\sam\\AppData\\Local\\app.skyjet.desktop\\browser-extension' }),
   browser_allow: ({ on }) => { browser = on }, browser_folder: () => {},
   input_devices: () => [{ id: 'a', name: 'Headset (Jabra Evolve2)' }, { id: 'b', name: 'Microphone Array' }],
-  enroll_voice: async () => { await wait(1500); enrolled = true }, delete_voice: () => { enrolled = false }, voice_enrolled: () => enrolled,
+  train_voice: ({ on: go }) => { if (go) setTimeout(() => emit({ type: 'partial', text: 'open you tube and play some music' }), 600) }, keep_voice_line: () => {}, finish_voice: async () => { await wait(500); enrolled = true }, delete_voice: () => { enrolled = false }, voice_enrolled: () => enrolled,
   listening_status: () => ({ key: q.has('cloud'), used: 0.03, problem: null }),
   provider_status: async ({ provider }) => { await wait(120); return providers[provider as Provider] },
   connect: ({ provider }) => { signing = { provider, stage: 'sign_in', error: null }; setTimeout(() => { if (signing) { providers[provider as Provider] = status({ connected: true, account: 'sam@flipi.example', plan: 'plus' }); signing = { provider, stage: 'done', error: null }; settings.provider = provider; emit({ type: 'settings', settings: { ...settings } }) } }, 2500) },

@@ -1356,6 +1356,27 @@ fn work_begins_while_the_microphone_still_hears_something_and_talk_does_not_halt
     assert!(frozen());
 }
 #[test]
+fn the_ai_begins_on_the_first_part_while_the_rest_is_still_said() {
+    let begins = |words: &[&str]| {
+        let r = rig();
+        let ai = Arc::new(Notes::default());
+        *lock(&r.rt.session) = Some(ai.clone());
+        r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 1 });
+        for w in words { r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: (*w).into(), audio_lag_ms: 0.0, paused: false }); }
+        (r, ai)
+    };
+    let (r, ai) = begins(&["summarise this page in three points", "summarise this page in three points and then", "summarise this page in three points and then make", "summarise this page in three points and then make it short"]);
+    assert_eq!(lock(&ai.sent).len(), 1);
+    r.act(json!({"kind": "launch_app", "app_id": "Notepad", "name": "Notepad"})).join().unwrap().unwrap();
+    assert_eq!(r.acts(), 1, "it acts while the user still talks");
+    r.rt.on_voice(VoiceEvent::Final { utterance: 1, text: "Summarise this page in three points and then make it short.".into(), confidence: 0.95, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
+    until("the rest is added", || lock(&ai.sent).len() == 2);
+    assert!(lock(&ai.sent)[1].contains("nothing twice"));
+    for not in ["when this page has loaded and then make it", "write that we met and then went home", "summarise this page and then no wait"] {
+        assert!(lock(&begins(&[not, not, not]).1.sent).is_empty(), "{not}");
+    }
+}
+#[test]
 fn tab_sends_only_what_is_offered_and_only_from_a_quiet_keyboard() {
     let r = rig();
     r.turn();

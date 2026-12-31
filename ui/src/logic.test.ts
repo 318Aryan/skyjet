@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { entering, fitting, outline, seating, closed, cut, pace, stroke, accelerator, armed, ending, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets, sides, taken, frame, visits, resting, spring, type Body, days } from './logic'
+import { entering, fitting, outline, seating, closed, cut, pace, stroke, accelerator, armed, ending, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets, sides, taken, frame, visits, resting, spring, type Body, days, said } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null } as const
@@ -177,4 +177,10 @@ test('joined scripts are never cut inside a word', () => {
   expect(cut('hello', 2)).toBe(2)
   expect(cut('\u0928\u092e\u0938\u094d\u0924\u0947 ji', 2)).toBe(6)
   expect(cut('ok \u{1f468}\u200d\u{1f469}', 4)).toBe(8)
+})
+
+test('a line of the voice training counts once most of it was heard', () => {
+  const line = 'Open YouTube and play some music'
+  expect([said(line, 'open you tube and play some music.'), said(line, 'Um, open YouTube and play music')]).toEqual([true, true])
+  expect([said(line, ''), said(line, 'open YouTube'), said(line, 'Search for a good restaurant near me')]).toEqual([false, false, false])
 })

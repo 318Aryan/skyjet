@@ -1,10 +1,10 @@
 //! Brings along what was saved while Skyjet was called Skyfall. The old copies stay where they are.
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use keyring::Error::NoEntry;
 use skyjet_brain::Store;
 use skyjet_core::{lock, old_data};
 use std::{path::Path, sync::Mutex};
-use windows::{Win32::{Foundation::CloseHandle, System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE}, UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW}}, core::{HSTRING, w}};
+use windows::{Win32::{Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE}, System::Threading::CreateMutexW, UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW}}, core::{HSTRING, PCWSTR, w}};
 
 /// Runs before anything opens the new folder. True if something was brought. The database comes last: once it is there, all is.
 pub fn bring(data: &Path) -> Result<bool> {
@@ -31,12 +31,18 @@ fn link(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// What an older version still writes would be left behind, and both would act on the same shortcuts.
+/// Held until Skyjet ends, so an older one that is opened meanwhile takes itself for a second start and closes.
 pub fn alone(data: &Path) -> Result<()> {
     if old_data(data).is_none() { return Ok(()); }
-    let other = unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, w!("app.skyfall.desktop-sim")) };
-    if let Ok(h) = other { let _ = unsafe { CloseHandle(h) }; }
-    ensure!(other.is_err(), "An older version is still running. Quit it from its icon beside the clock, then open Skyjet again.");
-    Ok(())
+    hold(w!("app.skyfall.desktop-sim")).context("An older version is still running. Quit it from its icon beside the clock, then open Skyjet again.").map(|_| ())
+}
+/// None if another program has it, also one that runs as administrator.
+fn hold(name: PCWSTR) -> Option<HANDLE> {
+    unsafe {
+        let h = CreateMutexW(None, false, name).ok()?;
+        if GetLastError() == ERROR_ALREADY_EXISTS { let _ = CloseHandle(h); return None; }
+        Some(h)
+    }
 }
 
 /// There is no window yet, and going on would look as if everything was lost.
@@ -114,6 +120,46 @@ mod tests {
         fs::write(old.join("skyfall.db"), "not a database, but longer than its header would have to be".repeat(20)).unwrap();
         assert!(bring(&new).unwrap() && Store::open(new.join("skyjet.db")).unwrap().notice().is_some() && old.join("skyfall.db").exists());
         fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[test]
+    fn a_move_that_fails_or_stops_anywhere_loses_nothing_and_is_done_again() {
+        let top = std::env::temp_dir().join(format!("skyjet-cut-{}", std::process::id()));
+        let (old, new) = (top.join("app.skyfall.desktop"), top.join("app.skyjet.desktop"));
+        fs::create_dir_all(old.join("models")).unwrap();
+        fs::write(old.join("models/m.onnx"), "model").unwrap();
+        fs::write(old.join("browser-host.json"), "{}").unwrap();
+        let before = Store::open(old.join("skyfall.db")).unwrap();
+        before.put("alias", "my editor", "notepad").unwrap();
+        let value = |s: &Store| s.list("alias").unwrap()[0].value.clone();
+        // Nothing can be written where the copy goes, as on a full disk: no new database, so the next start tries again.
+        fs::create_dir_all(new.join("skyjet.db.part")).unwrap();
+        assert!(bring(&new).is_err() && !new.join("skyjet.db").exists());
+        assert_eq!(value(&before), "notepad");
+        fs::remove_dir(new.join("skyjet.db.part")).unwrap();
+        assert!(bring(&new).unwrap() && !new.join("skyjet.db.part").exists());
+        // The old version is opened again: it finds its own data, and what it adds stays there.
+        before.put("alias", "my editor", "word").unwrap();
+        assert!(!bring(&new).unwrap());
+        assert_eq!((value(&before), value(&Store::open(new.join("skyjet.db")).unwrap())), ("word".into(), "notepad".into()));
+        // After going back (scripts put the new folder aside) the next move starts from the old data again.
+        fs::rename(&new, top.join("aside")).unwrap();
+        assert!(bring(&new).unwrap());
+        assert_eq!(value(&Store::open(new.join("skyjet.db")).unwrap()), "word");
+        // Deleting the old folder later leaves the models: they are second names, not links to a place.
+        drop(before);
+        fs::remove_dir_all(&old).unwrap();
+        assert_eq!(fs::read(new.join("models/m.onnx")).unwrap(), b"model");
+        fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[test]
+    fn an_older_version_and_this_one_never_run_together() {
+        let name = HSTRING::from(format!("skyjet-test-{}", std::process::id()));
+        let first = hold(PCWSTR(name.as_ptr())).unwrap();
+        assert!(hold(PCWSTR(name.as_ptr())).is_none());
+        unsafe { CloseHandle(first) }.unwrap();
+        unsafe { CloseHandle(hold(PCWSTR(name.as_ptr())).unwrap()) }.unwrap();
     }
 
     #[test]

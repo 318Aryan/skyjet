@@ -1,6 +1,6 @@
 # Gmail, Google Calendar and WhatsApp Business
 
-Skyjet can talk to these services directly instead of clicking through their pages. You connect them in Settings, Connections.
+Skyjet can talk to these services directly instead of clicking through their pages. The page for this, Settings, Connections, is left out of the app for now.
 Whatever is not connected works by clicking, as before. Facts about Google and Meta were read in their documentation on 30 December 2026.
 
 | Connected | Skyjet can | It cannot (it clicks instead) |
