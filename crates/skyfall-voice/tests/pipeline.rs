@@ -159,8 +159,9 @@ fn the_cloud_replaces_the_words_but_nobody_waits_long_for_it() {
     let (orders, inbox) = channel();
     v.set_ear(Some(Box::new(move |o| { let _ = orders.send(o); })));
     v.set_cloud(None);
+    let voice = &v;
     std::thread::scope(|s| {
-        s.spawn(|| while let Ok(o) = inbox.recv_timeout(Duration::from_secs(20)) { if let Order::Ask(u) = o { v.ear_heard(u, News::Said("Chrome kholo".into())); break } });
+        s.spawn(move || while let Ok(o) = inbox.recv_timeout(Duration::from_secs(20)) { if let Order::Ask(u) = o { voice.ear_heard(u, News::Said("Chrome kholo".into())); break } });
         let (e, _) = hear(None);
         assert_eq!(text(&e), "Chrome kholo");
         assert!(!e.iter().any(|e| matches!(e, E::Request { .. })), "{e:?}");
