@@ -70,12 +70,12 @@ if (bare.length) { console.error('Add the licence text to scripts/licences: ' + 
 const models = JSON.parse(readFileSync(join(root, 'scripts/models.json')))
 const line = '='.repeat(78)
 writeFileSync(join(root, 'THIRD-PARTY-NOTICES.txt'), [
-  'Skyfall is MIT licensed. It includes the open-source software listed here, each under its own licence.',
+  'Skyjet is MIT licensed. It includes the open-source software listed here, each under its own licence.',
   'Source code of every component, including those under MPL-2.0, is available at the address shown.', '',
   ...list.map((p) => `${p.name} ${p.version}  [${p.licence}]  ${p.url}`), '',
   'Inside the sherpa-onnx speech library:', ...inside.map(([n, l, u]) => `${n}  [${l}]  ${u}`), '',
   'Also compiled in:', ...also.map(([n, l, u]) => `${n}  [${l}]  ${u}`), '',
-  'Speech models, downloaded by the user during setup and not part of Skyfall:', ...models.map((m) => `${m.name}  [${m.licence}]  ${m.url}`), '',
+  'Speech models, downloaded by the user during setup and not part of Skyjet:', ...models.map((m) => `${m.name}  [${m.licence}]  ${m.url}`), '',
   ...[...texts].flatMap(([t, who]) => [line, who.join(', '), line, t, '']),
 ].join('\n'))
 console.log(`${list.length} packages, ${texts.size} licence texts`)

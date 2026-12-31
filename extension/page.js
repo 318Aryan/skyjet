@@ -1,4 +1,4 @@
-// Runs in every page and frame, and does nothing until Skyfall asks about the page in front.
+// Runs in every page and frame, and does nothing until Skyjet asks about the page in front.
 // Values of password fields never leave this file.
 (() => {
   const MAX = 400
@@ -66,7 +66,7 @@
   }
 
   /** Text as it reads. Parts of one word stay together, or "D" and "elete" would hide what a button does.
-      shortcut: words that only the style sheet adds are not seen; a control with nothing else has no name, and Skyfall asks about those. */
+      shortcut: words that only the style sheet adds are not seen; a control with nothing else has no name, and Skyjet asks about those. */
   function words(n, depth = 0) {
     let out = ''
     for (const c of kids(n)) {
@@ -214,7 +214,7 @@
       more: !!s && s.scrollHeight > s.clientHeight && s.scrollTop < 0.99 * (s.scrollHeight - s.clientHeight), items }
   }
 
-  // ---- Telling Skyfall at once, but not more than a tenth of the time
+  // ---- Telling Skyjet at once, but not more than a tenth of the time
 
   let following = false, last = '', timer = 0, sent = 0, cost = 0, count = 0
   const visible = () => window === top || innerWidth >= 30 && innerHeight >= 30
@@ -264,7 +264,7 @@
 
   // ---- Doing something with exactly one element
 
-  /** The element as Skyfall was told of it, only if it is still the same one. */
+  /** The element as Skyjet was told of it, only if it is still the same one. */
   function find(m) {
     const n = nodes.get(m.el)?.deref()
     if (m.doc !== doc || !n?.isConnected) throw 'it is gone'

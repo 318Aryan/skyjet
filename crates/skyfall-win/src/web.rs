@@ -1,7 +1,7 @@
 //! The page in front, as the browser extension in `extension/` tells it: at once, where Windows says it 0.6 s later.
 //!
 //! The browser starts this same program once more (`host`), which passes messages between the extension and a pipe of the running
-//! Skyfall. Only this Windows account may open the pipe, and both ends make sure that the other one is this very program; the
+//! Skyjet. Only this Windows account may open the pipe, and both ends make sure that the other one is this very program; the
 //! browser lets nothing but the extension talk to the host. No port is open, so no web page can reach it.
 use crate::{uia::{MAX_ELEMENTS, Row, Seen, Thing}, win};
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -341,9 +341,9 @@ async fn client(pipe: NamedPipeServer, web: &'static Web) -> Result<()> {
 /// Whether the browser started this program to talk to the extension.
 pub fn is_host() -> bool { std::env::args().nth(1).is_some_and(|a| a.starts_with("chrome-extension://")) }
 
-/// Passes messages on between the browser and Skyfall, once that runs. The browser ends it with the connection.
+/// Passes messages on between the browser and Skyjet, once that runs. The browser ends it with the connection.
 pub fn host() -> Result<()> {
-    ensure!(std::env::args().nth(1).as_deref() == Some(ORIGIN), "only Skyfall's own extension may use this");
+    ensure!(std::env::args().nth(1).as_deref() == Some(ORIGIN), "only Skyjet's own extension may use this");
     let name = pipe_name()?;
     runtime()?.block_on(async {
         let (mut stdin, mut stdout) = (tokio::io::stdin(), tokio::io::stdout());
@@ -353,7 +353,7 @@ pub fn host() -> Result<()> {
                 unsafe { GetNamedPipeServerProcessId(HANDLE(p.as_raw_handle()), &mut pid) }?;
                 if ours(pid) { break p; }
             }
-            // Nothing is sent before Skyfall asks, so whatever comes here is the end.
+            // Nothing is sent before Skyjet asks, so whatever comes here is the end.
             tokio::select! { _ = stdin.read_u8() => std::process::exit(0), () = tokio::time::sleep(Duration::from_secs(1)) => {} }
         };
         let (mut r, mut w) = tokio::io::split(pipe);
@@ -366,17 +366,17 @@ pub fn host() -> Result<()> {
 /// Where the extension lies for the browser to load.
 pub fn folder(data: &Path) -> PathBuf { data.join("browser-extension") }
 fn host_file(data: &Path) -> PathBuf { data.join("browser-host.json") }
-/// Whether browsers were allowed to start Skyfall.
+/// Whether browsers were allowed to start Skyjet.
 pub fn allowed(data: &Path) -> bool { host_file(data).exists() }
 
 fn write(data: &Path) -> Result<()> {
     std::fs::create_dir_all(folder(data))?;
     for (name, text) in FILES { std::fs::write(folder(data).join(name), text)?; }
-    let host = json!({"name": HOST, "description": "Skyfall", "path": std::env::current_exe()?, "type": "stdio", "allowed_origins": [ORIGIN]});
+    let host = json!({"name": HOST, "description": "Skyjet", "path": std::env::current_exe()?, "type": "stdio", "allowed_origins": [ORIGIN]});
     Ok(std::fs::write(host_file(data), serde_json::to_vec_pretty(&host)?)?)
 }
 
-/// Lets browsers of this Windows account start Skyfall for the extension.
+/// Lets browsers of this Windows account start Skyjet for the extension.
 pub fn allow(data: &Path) -> Result<()> {
     write(data)?;
     let path = HSTRING::from(host_file(data).as_os_str());

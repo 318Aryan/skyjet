@@ -38,4 +38,4 @@ jobs:
         run: |
           $f = Get-Item *-setup.exe
           "$((Get-FileHash $f -Algorithm SHA256).Hash.ToLower())  $($f.Name)" | Set-Content SHA256SUMS.txt
-          gh release create $env:GITHUB_REF_NAME $f.Name SHA256SUMS.txt --draft --generate-notes --title "Skyfall $env:GITHUB_REF_NAME"
+          gh release create $env:GITHUB_REF_NAME $f.Name SHA256SUMS.txt --draft --generate-notes --title "Skyjet $env:GITHUB_REF_NAME"

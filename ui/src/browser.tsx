@@ -16,8 +16,8 @@ export function Browser({ run }: Pick<Props, 'run'>) {
   }, [])
   const allow = (on: boolean) => run(call('browser_allow', { on })).then(reload)
   return (
-    <Fold label="Browser" hint={!st ? 'Checking' : linked ? `Connected to ${linked}.` : 'Not connected. An extension lets Skyfall see changes in a page sooner.'}>
-      <p className="hint">Skyfall reads and presses things in Chrome and Edge without this too, but hears of new parts of a page about half a second late. The extension tells it at once, only while Skyfall looks at that window. It leaves out private windows and what is in password fields, and talks to nothing but Skyfall on this PC.</p>
+    <Fold label="Browser" hint={!st ? 'Checking' : linked ? `Connected to ${linked}.` : 'Not connected. An extension lets Skyjet see changes in a page sooner.'}>
+      <p className="hint">Skyjet reads and presses things in Chrome and Edge without this too, but hears of new parts of a page about half a second late. The extension tells it at once, only while Skyjet looks at that window. It leaves out private windows and what is in password fields, and talks to nothing but Skyjet on this PC.</p>
       {!st?.allowed ? <button className="primary" disabled={!st} onClick={() => allow(true)}>Set up the extension</button> : (
         <>
           {!linked && <ol>

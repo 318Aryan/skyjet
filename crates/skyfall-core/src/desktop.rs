@@ -35,7 +35,7 @@ pub struct AppEntry {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct DesktopContext {
-    /// Z-order, front first. Skyfall's own windows are excluded.
+    /// Z-order, front first. Skyjet's own windows are excluded.
     pub windows: Vec<WindowInfo>,
 }
 
@@ -139,6 +139,6 @@ pub trait Desktop: Send + Sync {
         let _ = (since, private, wait);
         anyhow::bail!("this desktop does not track changes")
     }
-    /// Release every mouse button and key Skyfall is holding. Must never block.
+    /// Release every mouse button and key Skyjet is holding. Must never block.
     fn release_inputs(&self);
 }

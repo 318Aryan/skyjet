@@ -87,7 +87,7 @@ struct State {
     dirty: Option<(Instant, Instant)>,
     /// The page has said that it changed since the reading began. It says so once for many changes, so there is no quiet to wait for.
     news: bool,
-    /// When Skyfall last did something itself; what was read before that is out of date.
+    /// When Skyjet last did something itself; what was read before that is out of date.
     touched: Option<Instant>,
 }
 
@@ -108,7 +108,7 @@ impl Shared {
 
 fn is_private(app: &str, private: &[String]) -> bool { app.is_empty() || skyfall_core::listed(app, private) }
 
-/// The window the user means by "this one": the topmost if Skyfall's own bar or the taskbar has the keyboard.
+/// The window the user means by "this one": the topmost if Skyjet's own bar or the taskbar has the keyboard.
 pub(crate) fn front_of(all: &[WindowInfo]) -> Option<&WindowInfo> {
     all.iter().find(|w| w.foreground).or_else(|| all.iter().find(|w| !w.minimized))
 }

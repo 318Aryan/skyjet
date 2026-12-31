@@ -139,7 +139,7 @@ pub fn minimized(h: HWND) -> bool { unsafe { IsIconic(h) }.as_bool() }
 pub fn foreground() -> HWND { unsafe { GetForegroundWindow() } }
 pub fn root(h: HWND) -> HWND { unsafe { GetAncestor(h, GA_ROOT) } }
 
-/// The user's windows, front first. Skyfall's own are left out.
+/// The user's windows, front first. Skyjet's own are left out.
 pub fn list() -> Vec<WindowInfo> {
     let fg = foreground();
     let mut names: HashMap<u32, String> = HashMap::new();
@@ -195,17 +195,17 @@ fn integrity(pid: u32) -> Option<u32> {
 }
 
 /// Windows silently drops input aimed at a more privileged window, so refuse up front.
-/// Also refuses Skyfall's own windows: injected input must never press "Approve".
+/// Also refuses Skyjet's own windows: injected input must never press "Approve".
 pub fn ensure_controllable(h: HWND) -> Result<()> {
     static OURS: OnceLock<Option<u32>> = OnceLock::new();
     let pid = pid_of(h);
     ensure!(pid != 0, "that window no longer exists");
-    ensure!(pid != std::process::id(), "Skyfall does not operate its own windows; focus the target window first");
+    ensure!(pid != std::process::id(), "Skyjet does not operate its own windows; focus the target window first");
     let ours = *OURS.get_or_init(|| integrity(std::process::id()));
     match (integrity(pid), ours) {
         (Some(theirs), Some(ours)) if theirs <= ours => Ok(()),
-        (Some(_), Some(_)) => bail!("\"{}\" runs as administrator and Skyfall does not, so Windows blocks control of it", title(h)),
-        _ => bail!("could not read the access rights of \"{}\", so Skyfall will not control it", title(h)),
+        (Some(_), Some(_)) => bail!("\"{}\" runs as administrator and Skyjet does not, so Windows blocks control of it", title(h)),
+        _ => bail!("could not read the access rights of \"{}\", so Skyjet will not control it", title(h)),
     }
 }
 

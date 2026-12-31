@@ -22,7 +22,7 @@ pub fn memory() -> MemorySnapshot {
     MemorySnapshot {
         aliases: vec![("my editor".into(), "visual studio code".into())],
         websites: vec![("flipi dashboard".into(), "https://flipi.example/dashboard".into())],
-        vocabulary: ["Flipi", "Skyfall", "Rahul"].map(String::from).to_vec(),
+        vocabulary: ["Flipi", "Skyjet", "Rahul"].map(String::from).to_vec(),
         workflows: vec![("Morning routine".into(), vec![Action::PreviousWindow])],
         ..Default::default()
     }

@@ -1,5 +1,6 @@
 {
-  "productName": "Skyfall",
+  "productName": "Skyjet",
+  "mainBinaryName": "skyjet",
   "identifier": "app.skyfall.desktop",
   "build": {
     "beforeBuildCommand": { "script": "pnpm build", "cwd": "../ui" },
@@ -17,7 +18,7 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico", "icons/icon.png"],
-    "publisher": "Skyfall contributors",
+    "publisher": "Skyjet contributors",
     "copyright": "MIT License",
     "shortDescription": "Tell your PC what to do, by voice or text",
     "category": "Productivity",

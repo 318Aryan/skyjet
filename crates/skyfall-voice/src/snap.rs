@@ -80,7 +80,7 @@ mod tests {
         ] { assert_eq!(times(&sound(2600, at, fade, dull)), 0, "{what}"); }
     }
 
-    /// Needs the downloaded recordings. Prints which ones would wake Skyfall.
+    /// Needs the downloaded recordings. Prints which ones would wake Skyjet.
     #[test]
     #[ignore]
     fn on_real_recordings() {

@@ -13,7 +13,7 @@ use windows::core::HSTRING;
 /// Marks our events in `dwExtraInfo` so that takeover detection can ignore them.
 pub const TAG: usize = 0x534B_5946;
 
-/// Keys and mouse buttons (by virtual key) that Skyfall holds down.
+/// Keys and mouse buttons (by virtual key) that Skyjet holds down.
 static HELD: [AtomicBool; 256] = [const { AtomicBool::new(false) }; 256];
 
 fn send(events: &[INPUT]) -> Result<()> {
@@ -258,9 +258,9 @@ pub fn type_text(target: HWND, text: &str, permit: &Permit) -> Result<()> {
 /// Key by key, `batch` characters at once; `hands` is the takeover count when the caller looked at the target.
 pub fn type_keys(target: HWND, text: &str, batch: usize, hands: u64, permit: &Permit) -> Result<()> {
     for part in parts(&text.replace("\r\n", "\n"), batch) {
-        ensure!(win::foreground() == target, "the focus moved to another window while typing, so Skyfall stopped");
+        ensure!(win::foreground() == target, "the focus moved to another window while typing, so Skyjet stopped");
         permit.check()?;
-        ensure!(permit.takeovers() == hands, "the person took over while Skyfall was typing, so it stopped; look at the text before going on");
+        ensure!(permit.takeovers() == hands, "the person took over while Skyjet was typing, so it stopped; look at the text before going on");
         send(&typed(part))?;
         std::thread::sleep(Duration::from_millis(1));
         settle(target)?;

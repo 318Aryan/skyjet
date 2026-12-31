@@ -1,4 +1,4 @@
-//! The computer: Skyfall's Windows implementation of `Desktop`.
+//! The computer: Skyjet's Windows implementation of `Desktop`.
 mod apps;
 mod audio;
 mod camera;
@@ -119,7 +119,7 @@ impl WinDesktop {
     }
 
     /// Calls `f` when the person steers the mouse, clicks, scrolls or presses a key, within milliseconds and then at most
-    /// every 100 ms while it goes on. Skyfall's own input and shortcuts and a knocked mouse do not count.
+    /// every 100 ms while it goes on. Skyjet's own input and shortcuts and a knocked mouse do not count.
     /// `f` runs on the watching thread, so it must not block. Only the first `f` is kept.
     pub fn on_user_input(&self, f: impl Fn(watch::Touch) + Send + Sync + 'static) { self.person.listen(f); }
 
@@ -511,8 +511,8 @@ fn arrived(old: Option<&uia::Browser>, now: &uia::Browser, new_window: bool, url
     (shown == host(url) || redirected).then_some(how)
 }
 
-/// The window used before the current one. Skyfall's own windows are in neither list, so with
-/// Skyfall in front the "current" window is the one the user came from.
+/// The window used before the current one. Skyjet's own windows are in neither list, so with
+/// Skyjet in front the "current" window is the one the user came from.
 fn pick_previous<'a>(history: &[i64], open: &'a [WindowInfo]) -> Option<&'a WindowInfo> {
     let find = |h: &i64| open.iter().find(|w| w.hwnd == *h);
     let mut recent = history.iter().filter_map(find);
@@ -688,7 +688,7 @@ mod tests {
         let open = [w(1, true), w(2, false), w(3, false)];
         assert_eq!(pick_previous(&[1, 9, 3, 2], &open).unwrap().hwnd, 3);
         assert_eq!(pick_previous(&[], &open).unwrap().hwnd, 2);
-        // Skyfall in front: 1 is where the user came from, so 3 is the previous one.
+        // Skyjet in front: 1 is where the user came from, so 3 is the previous one.
         assert_eq!(pick_previous(&[1, 3], &[w(1, false), w(2, false), w(3, false)]).unwrap().hwnd, 3);
         assert!(pick_previous(&[1], &[w(1, true)]).is_none());
     }

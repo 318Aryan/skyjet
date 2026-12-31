@@ -4,14 +4,14 @@ import { RESTING, turns } from './logic'
 import { Orb } from './orb'
 import { Providers } from './providers'
 import { Microphone, Risky, type Props } from './settings'
-import { Icon, Keys, STATUS, useSkyfall, type State } from './shared'
+import { Icon, Keys, STATUS, useSkyjet, type State } from './shared'
 
 type StepProps = Props & { live: State }
 const STEPS = [['Voice', Voice], ['AI', AI], ['Try', Try]] as const
 const wanted = new URLSearchParams(location.search).get('step')
 
 export function Setup() {
-  const { s, save, run, error, setError } = useSkyfall()
+  const { s, save, run, error, setError } = useSkyjet()
   const [at, setAt] = useState(Math.max(0, STEPS.findIndex(([n]) => n === wanted)))
   const [name, Page] = STEPS[at]!
   const last = at === STEPS.length - 1
@@ -29,7 +29,7 @@ export function Setup() {
       <footer className="steps-foot">
         {at > 0 ? <button onClick={() => go(at - 1)}>Back</button> : <button className="quiet" onClick={() => run(call('finish_setup'))}>Skip setup</button>}
         <span className="spacer" />
-        <button className="primary" onClick={() => (last ? run(call('finish_setup')) : go(at + 1))}>{last ? 'Start using Skyfall' : 'Continue'}</button>
+        <button className="primary" onClick={() => (last ? run(call('finish_setup')) : go(at + 1))}>{last ? 'Start using Skyjet' : 'Continue'}</button>
       </footer>
     </div>
   )
@@ -94,8 +94,8 @@ function Voice({ settings, save, run, live }: StepProps) {
   useEffect(() => { if (on && live.partial) setHeard(live.partial) }, [on, live.partial])
   return (
     <>
-      <Hero on={on} live={live} label={on ? 'Stop the microphone' : 'Try the microphone'} disabled={!ready} title={heard ? `“${heard}”` : st?.required_bytes || st?.download.active ? 'Let Skyfall hear you' : 'Say “open YouTube”'} onClick={() => { setHeard(''); setOn(!on) }}>
-        <p className="quiet-text" role="status">{heard ? <><Icon name="check" /> Skyfall can hear you</> : on ? 'Listening. This is practice, so nothing opens yet.' : ready ? 'Click the orb, then speak. This is practice, so nothing opens yet.' : st?.required_bytes || st?.download.active ? 'This needs one download. Then your voice works without the internet.' : st?.voice.error ?? 'Getting ready to listen'}</p>
+      <Hero on={on} live={live} label={on ? 'Stop the microphone' : 'Try the microphone'} disabled={!ready} title={heard ? `“${heard}”` : st?.required_bytes || st?.download.active ? 'Let Skyjet hear you' : 'Say “open YouTube”'} onClick={() => { setHeard(''); setOn(!on) }}>
+        <p className="quiet-text" role="status">{heard ? <><Icon name="check" /> Skyjet can hear you</> : on ? 'Listening. This is practice, so nothing opens yet.' : ready ? 'Click the orb, then speak. This is practice, so nothing opens yet.' : st?.required_bytes || st?.download.active ? 'This needs one download. Then your voice works without the internet.' : st?.voice.error ?? 'Getting ready to listen'}</p>
       </Hero>
       <section>
         <Models />
@@ -140,7 +140,7 @@ function Try({ settings, run, live }: StepProps) {
   return (
     <>
       <Hero on={on} live={live} label={on ? 'Stop listening' : 'Start listening'} disabled={!ready} title={done ? 'That is all there is to it' : busy ? 'Working' : failed && !on ? 'That did not work' : on && live.partial ? `“${live.partial}”` : 'Now for real: “open YouTube”'} onClick={() => listen(!on)}>
-        <p className="quiet-text" role="status">{done ? 'Say it, and Skyfall does it.' : on ? 'Listening' : ready ? failed ? 'Click the orb to try again, or go on and try later.' : 'Click the orb and say it. This time it opens.' : 'Voice is not ready yet, so use the button.'}</p>
+        <p className="quiet-text" role="status">{done ? 'Say it, and Skyjet does it.' : on ? 'Listening' : ready ? failed ? 'Click the orb to try again, or go on and try later.' : 'Click the orb and say it. This time it opens.' : 'Voice is not ready yet, so use the button.'}</p>
       </Hero>
       {!done && !on && !busy && <p className="center"><button className={ready ? undefined : 'primary'} onClick={() => run(call('submit', { text: 'open youtube' }))}>Do it without speaking</button></p>}
       {turn && <ul className="actions">{steps.map((x) => <li key={x.id}>{x.status === 'done' && <Icon name="check" />}<span>{x.label}</span><span className={x.status === 'failed' ? 'bad' : 'quiet-text'}>{x.status === 'done' ? '' : STATUS[x.status]}</span></li>)}</ul>}
@@ -148,7 +148,7 @@ function Try({ settings, run, live }: StepProps) {
       <section className="keys-recap">
         <p>Talk from any app <Keys keys={settings.listen_shortcut} /></p>
         <p>Stop everything at once <Keys keys={settings.stop_shortcut} /></p>
-        <p className="hint">Skyfall stays next to the clock. Right-click its icon for Home, Settings or to quit.</p>
+        <p className="hint">Skyjet stays next to the clock. Right-click its icon for Home, Settings or to quit.</p>
       </section>
     </>
   )

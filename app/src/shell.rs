@@ -24,7 +24,7 @@ const LINGER: Duration = Duration::from_secs(4);
 
 pub fn build(app: &AppHandle) -> Result<()> {
     WebviewWindowBuilder::new(app, "bar", WebviewUrl::App("index.html?w=bar".into()))
-        .title("Skyfall").inner_size(WIDTH, HEIGHT)
+        .title("Skyjet").inner_size(WIDTH, HEIGHT)
         // Windows would otherwise make it no higher than the screen.
         .max_inner_size(3000.0, 4000.0).decorations(false).transparent(true).shadow(false)
         .always_on_top(true).skip_taskbar(true).resizable(false).maximizable(false).visible(false).build()?;
@@ -32,12 +32,12 @@ pub fn build(app: &AppHandle) -> Result<()> {
     follow_pointer(app);
 
     let menu = Menu::with_items(app, &[
-        &MenuItem::with_id(app, "show", "Open Skyfall", true, None::<&str>)?,
+        &MenuItem::with_id(app, "show", "Open Skyjet", true, None::<&str>)?,
         &MenuItem::with_id(app, "stop", "Stop everything", true, None::<&str>)?,
         &MenuItem::with_id(app, "settings", "Home and settings", true, None::<&str>)?,
         &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
     ])?;
-    TrayIconBuilder::with_id("skyfall").icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?).tooltip("Skyfall").menu(&menu).show_menu_on_left_click(false)
+    TrayIconBuilder::with_id("skyfall").icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?).tooltip("Skyjet").menu(&menu).show_menu_on_left_click(false)
         .on_tray_icon_event(|t, e| if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e { show_bar(t.app_handle()) })
         .on_menu_event(|app, e| match e.id().as_ref() {
             "show" => show_bar(app),
@@ -51,7 +51,7 @@ pub fn build(app: &AppHandle) -> Result<()> {
     set_theme(app, &s.theme);
     let warn = |what: &str, keys: &str, e: anyhow::Error| { st.rt.say("notice", &format!("The {what} shortcut {keys} is not active: {e:#}. Choose another in Settings, Shortcuts.")); };
     if let Err(e) = register_listen(app, &s.listen_shortcut) {
-        // The keys Skyfall chose are taken on this PC, so choose others. Keys the user chose are never changed.
+        // The keys Skyjet chose are taken on this PC, so choose others. Keys the user chose are never changed.
         let other = (s.listen_shortcut == Settings::default().listen_shortcut).then(|| SPARE.into_iter().find(|k| register_listen(app, k).is_ok())).flatten();
         match other {
             Some(k) => {
@@ -66,7 +66,7 @@ pub fn build(app: &AppHandle) -> Result<()> {
         match (s.shortcut == Settings::default().shortcut).then(|| SPARE.into_iter().find(|k| register_open(app, k).is_ok())).flatten() {
             Some(k) => {
                 st.rt.save_settings(Settings { shortcut: k.into(), ..st.rt.settings() })?;
-                st.rt.say("notice", &format!("Another app uses {}, so press {k} to open Skyfall. You can change it in Settings, Shortcuts.", s.shortcut));
+                st.rt.say("notice", &format!("Another app uses {}, so press {k} to open Skyjet. You can change it in Settings, Shortcuts.", s.shortcut));
             }
             None => warn("open", &s.shortcut, e),
         }
@@ -136,7 +136,7 @@ fn taken(e: tauri_plugin_global_shortcut::Error) -> anyhow::Error {
 pub fn check_shortcut(app: &AppHandle, s: &Settings, which: &str, keys: &str) -> Result<()> {
     use skyfall_win::hotkeys::{same_keys, unsuitable};
     if let Some(why) = unsuitable(keys) { bail!("{why}."); }
-    for (name, what, used) in [("open", "opening Skyfall", &s.shortcut), ("listen", "listening", &s.listen_shortcut), ("stop", "the emergency stop", &s.stop_shortcut)] {
+    for (name, what, used) in [("open", "opening Skyjet", &s.shortcut), ("listen", "listening", &s.listen_shortcut), ("stop", "the emergency stop", &s.stop_shortcut)] {
         if name != which && same_keys(keys, used) { bail!("{keys} is already used for {what}."); }
         if name == which && same_keys(keys, used) && shortcut_status(app)[which] == true { return Ok(()); }
     }
@@ -378,8 +378,8 @@ fn hide_overlays(app: &AppHandle) {
     });
 }
 
-pub fn open_settings(app: &AppHandle) -> Result<()> { page(app, "settings", "Skyfall Home") }
-pub fn open_setup(app: &AppHandle) -> Result<()> { hide_bar(app); page(app, "setup", "Set up Skyfall") }
+pub fn open_settings(app: &AppHandle) -> Result<()> { page(app, "settings", "Skyjet Home") }
+pub fn open_setup(app: &AppHandle) -> Result<()> { hide_bar(app); page(app, "setup", "Set up Skyjet") }
 /// Also runs when the user closes the setup window themselves.
 pub fn setup_closed(app: &AppHandle) {
     let app = app.clone();
@@ -410,7 +410,7 @@ pub fn on_event(app: &AppHandle, e: &UiEvent) {
         if *state == TaskState::Idle && !listening && st.summoned.load(Relaxed) { dismiss_later(app); }
         if st.lit.swap(*listening, Relaxed) != *listening && let Some(t) = app.tray_by_id("skyfall") {
             let _ = t.set_icon(Image::from_bytes(if *listening { include_bytes!("../icons/tray-on.png") } else { include_bytes!("../icons/tray.png") }).ok());
-            let _ = t.set_tooltip(Some(if *listening { "Skyfall is listening" } else { "Skyfall" }));
+            let _ = t.set_tooltip(Some(if *listening { "Skyjet is listening" } else { "Skyjet" }));
         }
     }
     let goes = match e { UiEvent::Pointer { .. } => true, UiEvent::Overlay { marks } => marks.iter().any(|m| m.shape == "box"), _ => false };
@@ -462,9 +462,9 @@ fn overlays(app: &AppHandle, show: bool) -> Result<()> {
             Some(w) => w,
             None => {
                 let w = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html?w=overlay".into()))
-                    .title("Skyfall Overlay").decorations(false).transparent(true).shadow(false).always_on_top(true).skip_taskbar(true)
+                    .title("Skyjet Overlay").decorations(false).transparent(true).shadow(false).always_on_top(true).skip_taskbar(true)
                     .focused(false).focusable(false).resizable(false).visible(false)
-                    // Keeps Skyfall's own marks out of the screenshots Claude sees.
+                    // Keeps Skyjet's own marks out of the screenshots Claude sees.
                     .content_protected(true).build()?;
                 w.set_ignore_cursor_events(true)?;
                 w

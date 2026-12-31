@@ -23,7 +23,7 @@ const SECOND: i64 = 10_000_000;
 
 /// `fields` are places on the desktop that are black in a still picture. A recording looks for them itself.
 pub fn keep(target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], fields: Vec<Rect>, permit: &Permit) -> Result<Outcome> {
-    let folder = crate::files::known(if seconds == 0 { &FOLDERID_Pictures } else { &FOLDERID_Videos })?.join("Skyfall");
+    let folder = crate::files::known(if seconds == 0 { &FOLDERID_Pictures } else { &FOLDERID_Videos })?.join("Skyjet");
     let (path, length, hidden) = keep_in(&folder, target, area, seconds, excluded, fields, permit)?;
     let path = path.display();
     let hidden = hidden.map_or(String::new(), |why| format!(". It is black while {why} was in sight"));

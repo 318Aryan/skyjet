@@ -84,7 +84,7 @@ fn main() {
             connect::connections, connect::connect_google, connect::cancel_connection, connect::connect_whatsapp, connect::disconnect_service,
         ])
         .on_window_event(|w, e| {
-            // Closing the bar hides it; the tray keeps Skyfall running.
+            // Closing the bar hides it; the tray keeps Skyjet running.
             if w.label() == "setup" && matches!(e, tauri::WindowEvent::Destroyed) { shell::setup_closed(w.app_handle()); }
             if w.label() != "bar" { return; }
             match e {
@@ -200,7 +200,7 @@ fn start_voice(app: tauri::AppHandle) {
             for e in rx {
                 match &e {
                     VoiceEvent::Ready => { ready = true; set(serde_json::json!({"ready": true, "model": skyfall_voice::MODEL_NAME, "error": null})); }
-                    VoiceEvent::Error { message } if !ready && message.contains("could not start") => set(serde_json::json!({"ready": false, "model": null, "error": format!("{message}. Download the voice models again, then restart Skyfall.")})),
+                    VoiceEvent::Error { message } if !ready && message.contains("could not start") => set(serde_json::json!({"ready": false, "model": null, "error": format!("{message}. Download the voice models again, then restart Skyjet.")})),
                     _ => {}
                 }
                 // One bad event must not end listening until the next start.

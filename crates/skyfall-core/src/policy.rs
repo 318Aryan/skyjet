@@ -196,10 +196,10 @@ pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permiss
     let touches_ui = matches!(a, Hotkey { .. } | TypeText { .. } | InvokeElement { .. } | SetElementText { .. } | Click { .. } | Drag { .. });
     if touches_ui {
         // Without knowing the target we cannot tell a harmless click from a purchase.
-        let Some(w) = &t.window else { return ask("Act on a window Skyfall could not identify".into()) };
+        let Some(w) = &t.window else { return ask("Act on a window Skyjet could not identify".into()) };
         if SHELL_APPS.contains(&w.app.as_str()) { return ask(format!("Use the terminal \"{}\"", w.title)); }
         if SETTINGS_APPS.contains(&w.app.as_str()) { return ask(format!("Change system settings in {}", w.title)); }
-        if t.element.as_ref().is_some_and(|e| e.is_password) { return deny("Skyfall never types into or operates password fields"); }
+        if t.element.as_ref().is_some_and(|e| e.is_password) { return deny("Skyjet never types into or operates password fields"); }
     }
     match a {
         // A hijacked model could leak what it read by putting it in a link.
@@ -289,7 +289,7 @@ fn app(t: &Target) -> &str { t.window.as_ref().map_or("", |w| &w.app) }
 
 /// Why pressing this needs a yes. `click` goes by position, so it also lands on things that are no controls.
 fn presses(t: &Target, click: bool) -> Option<String> {
-    let Some(e) = &t.element else { return Some("a spot Skyfall could not identify".into()) };
+    let Some(e) = &t.element else { return Some("a spot Skyjet could not identify".into()) };
     let editor = e.role == "document" && EDITORS.contains(&app(t));
     let named = Some(format!("\"{}\"", e.name));
     if editor || FIELDS.contains(&e.role.as_str()) && !commits(&e.name) { return None; }
@@ -298,7 +298,7 @@ fn presses(t: &Target, click: bool) -> Option<String> {
     if STARTERS.contains(&app(t)) || commits_as(e) || names_program(&e.name) || app(t) == "explorer" && words(&e.name).any(|w| w == "open") { return named; }
     if !e.name.contains(char::is_alphanumeric) { return Some(format!("an unlabelled {}", e.role)); }
     // An app that draws its own buttons shows only this, whatever is under the pointer.
-    (click && matches!(e.role.as_str(), "document" | "pane" | "window")).then(|| format!("a spot in \"{}\" where Skyfall cannot see what is there", e.name))
+    (click && matches!(e.role.as_str(), "document" | "pane" | "window")).then(|| format!("a spot in \"{}\" where Skyjet cannot see what is there", e.name))
 }
 /// Only plain sending is offered by Tab. Paying, deleting and everything else needs the Allow button.
 pub fn sends(name: &str) -> bool {
@@ -328,7 +328,7 @@ const STARTERS: &[&str] = &["searchhost", "searchapp", "startmenuexperiencehost"
 
 /// Why this drag needs a yes: it may move files, or drop something into another app.
 fn drags(t: &Target) -> Option<String> {
-    let (Some(e), Some(to)) = (&t.element, t.drop.as_deref()) else { return Some("something Skyfall could not identify".into()) };
+    let (Some(e), Some(to)) = (&t.element, t.drop.as_deref()) else { return Some("something Skyjet could not identify".into()) };
     let id = |t: &Target| t.window.as_ref().map(|w| (w.hwnd, w.app.clone()));
     if id(t) != id(to) { return Some(format!("\"{}\" to {}", e.name, to.window.as_ref().map_or("an unknown place", |w| &w.title))); }
     let Some(end) = &to.element else { return Some(format!("\"{}\" to an unknown place", e.name)) };

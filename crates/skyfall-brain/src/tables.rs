@@ -38,7 +38,7 @@ pub const PHRASES: &[(&str, Do)] = &[
     ("ask mode|switch to ask mode|go to ask mode|go into ask mode|enter ask mode", Ctl(Control::Mode(Mode::Ask))),
     ("guide mode|switch to guide mode|go to guide mode|go into guide mode|enter guide mode", Ctl(Control::Mode(Mode::Guide))),
     ("execute mode|switch to execute mode|go to execute mode|go into execute mode|enter execute mode", Ctl(Control::Mode(Mode::Execute))),
-    ("thanks|thank you|thank you so much|thanks lot|bye|ok|okay|hello|hi|hey|you|so|and|nothing|nothing else|its nothing|kuch nahi|theek hai|haan theek hai|accha|shukriya|hey skyfall|skyfall", Noise),
+    ("thanks|thank you|thank you so much|thanks lot|bye|ok|okay|hello|hi|hey|you|so|and|nothing|nothing else|its nothing|kuch nahi|theek hai|haan theek hai|accha|shukriya|hey skyjet|hey sky jet|skyjet|sky jet|hey skyfall|skyfall", Noise),
 
     ("again|do that again|do it again|repeat|repeat that|once more|one more time|same again|phir se|phir se karo", Again),
     ("little more|bit more|more|some more|even more|aur|aur thoda|thoda aur|aur karo", More),
@@ -338,7 +338,7 @@ pub const HINDI: &[(&str, &str)] = &[
 pub const FILLERS: &[&str] = &["um", "umm", "uh", "uhh", "uhm", "er", "erm", "hm", "hmm", "mm", "mmm", "ah", "eh"];
 
 /// Removed from the front, repeatedly.
-pub const LEAD: &[&str] = &["hey skyfall", "ok skyfall", "okay skyfall", "skyfall", "can you maybe", "could you maybe", "would you mind", "do you mind", "can you", "can we", "could you", "could we", "would you", "will you", "i want you to", "i would like you to",
+pub const LEAD: &[&str] = &["hey skyjet", "ok skyjet", "okay skyjet", "skyjet", "hey sky jet", "ok sky jet", "okay sky jet", "sky jet", "hey skyfall", "ok skyfall", "okay skyfall", "skyfall", "can you maybe", "could you maybe", "would you mind", "do you mind", "can you", "can we", "could you", "could we", "would you", "will you", "i want you to", "i would like you to",
     "i want to", "i wanna", "i need you to", "i need to", "id like to", "id like you to", "go ahead and", "lets", "let us", "please", "kindly", "just", "now", "ok", "okay", "hey", "so",
     "well", "alright", "right", "and", "then", "also", "quickly", "actually", "yes", "yeah", "zara", "bhai", "yaar", "arre", "accha", "mujhe", "ek baar", "ek bar", "i was wondering if you could", "help me", "you know what", "i think", "i guess", "you know", "basically"];
 pub const TAIL: &[&str] = &["for me", "jaldi", "jaldi se", "please", "right now", "now", "thanks", "thank you", "yaar", "bhai", "na", "plz", "quickly", "will you", "would you", "if you can", "ji", "real quick", "quick", "once", "instead", "for a second", "for a sec", "for a minute", "for a moment", "for a bit"];

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 /// The longest recording in seconds, and the most the AI may record for one request.
 pub const MAX_RECORDING: u32 = 60;
 
-/// Everything Skyfall can do to the computer. There is deliberately no "run a shell command" variant.
+/// Everything Skyjet can do to the computer. There is deliberately no "run a shell command" variant.
 /// Coordinates are physical pixels on the virtual desktop, so they may be negative.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]

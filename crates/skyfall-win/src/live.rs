@@ -654,7 +654,7 @@ fn edge_behind(dir: &std::path::Path, page: &str) -> Option<(Mine, Cover)> {
     Some((e, cover))
 }
 
-/// As if somebody other than Skyfall did it.
+/// As if somebody other than Skyjet did it.
 fn bring_forward(h: i64) {
     input::nudge();
     let _ = unsafe { SetForegroundWindow(win::hwnd(h)) };
@@ -709,7 +709,7 @@ fn a_scroll_goes_beside_a_popup_over_the_middle() {
     assert!(poll(S, || input::beside_popup(x, y) == (x, y)), "the middle is free again");
 }
 
-/// Windows once ended Skyfall over an event of a window that was no longer followed. Touches nothing on the screen.
+/// Windows once ended Skyjet over an event of a window that was no longer followed. Touches nothing on the screen.
 #[test]
 #[ignore = "watches the windows that are open for 50 seconds"]
 fn following_many_windows_quickly_is_survived() {

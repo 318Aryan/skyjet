@@ -126,7 +126,7 @@ export type ProviderStatus = {
   problem: string | null
   /** `resets_at` is Unix seconds. */
   usage: { windows: { label: string; used_percent: number | null; resets_at: number | null }[]; exhausted: boolean; paid: boolean } | null
-  /** Estimated dollars since Skyfall started; only for keys. */
+  /** Estimated dollars since Skyjet started; only for keys. */
   cost: number | null
   last_limit: [number, string] | null
 }
@@ -200,7 +200,7 @@ export type Commands = {
   cancel_download(): void
   rehearse(a: { on: boolean }): void
   finish_setup(): void
-  /** `allowed`: browsers may start Skyfall for its extension. `connected`: program names. */
+  /** `allowed`: browsers may start Skyjet for its extension. `connected`: program names. */
   browser_status(): { allowed: boolean; connected: string[]; folder: string }
   browser_allow(a: { on: boolean }): void
   browser_folder(): void

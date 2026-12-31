@@ -609,7 +609,7 @@ fn second(split: &str) -> Result<()> {
     write(&all)
 }
 
-/// Sound far below normal speech, which nobody means for Skyfall: what does it set off, per minute? `level` is the loudness
+/// Sound far below normal speech, which nobody means for Skyjet: what does it set off, per minute? `level` is the loudness
 /// of the whole clip in dBFS. Idle for commands and loads of the second model, then with a task running for interruptions.
 fn faint(split: &str, label: &str, levels: &[String]) -> Result<()> {
     let rig = Rig::new()?;

@@ -75,7 +75,7 @@ fn signs_in_with_pkce_and_state_and_signs_out_for_good() {
             // Somebody else's page or program cannot put its own code in.
             assert!(visit(&back, "?code=evil&state=guess").starts_with("HTTP/1.1 404"));
             assert!(visit(&back, "favicon.ico").starts_with("HTTP/1.1 404"));
-            assert!(visit(&back, &format!("?state={state}&code=4%2Fgood")).contains("Back to Skyfall"));
+            assert!(visit(&back, &format!("?state={state}&code=4%2Fgood")).contains("Back to Skyjet"));
         });
         Ok(())
     }).unwrap();

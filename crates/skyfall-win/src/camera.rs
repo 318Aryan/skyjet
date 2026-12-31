@@ -107,7 +107,7 @@ fn open(slot: &Mutex<Slot>) -> Result<Reader> {
     }
 }
 
-/// Media Foundation stays started until Skyfall ends; that alone does not touch the camera.
+/// Media Foundation stays started until Skyjet ends; that alone does not touch the camera.
 fn ready() -> Result<()> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);

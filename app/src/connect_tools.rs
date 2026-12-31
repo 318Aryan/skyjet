@@ -119,7 +119,7 @@ impl Runtime {
         to.iter().find(|a| {
             let answered = replying_to == Some(a.as_str()) && spoken_words(&task).iter().any(|w| ["reply", "respond", "answer", "jawab", "जवाब", "रिप्लाई"].contains(&w.as_str()));
             !(answered || **a == own.to_lowercase() || named(a, &known, &all))
-        }).map(|a| format!("Skyfall did not find {a} in what you said"))
+        }).map(|a| format!("Skyjet did not find {a} in what you said"))
     }
 
     // ---- Gmail -----------------------------------------------------------------------------------------------
@@ -251,11 +251,11 @@ impl Runtime {
         let (task, all) = self.said();
         let heard: String = all.chars().filter(|c| !" -()+.\u{a0}".contains(*c)).collect();
         let doubt = if only_write(&task) { Some("You asked to write this, not to send it".into()) } else if !asks_to_send(&task) { Some("You did not plainly ask to send a message".into()) }
-            else if !heard.contains(&digits[digits.len().saturating_sub(10)..]) { Some(format!("Skyfall did not find +{digits} in what you said")) }
+            else if !heard.contains(&digits[digits.len().saturating_sub(10)..]) { Some(format!("Skyjet did not find +{digits} in what you said")) }
             else if !template.is_empty() && !asks_for_template(&task) { Some("You did not ask for a template".into()) } else { None };
         self.agree(doubt, if template.is_empty() { "Send this from your business number?" } else { "Send this template from your business number? Meta may charge you for it." }, format!("From: {}\nTo: +{digits}\n\n{shown}", self.connect.account(Whatsapp)), permit)?;
         self.write(Whatsapp, &Req { method: Method::POST, path: "/{number}/messages", body: Some(body), ..Default::default() }, permit)?;
-        Ok(("WhatsApp took the message. Whether it arrives cannot be seen from here: say \"handed to WhatsApp\", not \"delivered\".".into(), Some("Handed to WhatsApp. Skyfall cannot see whether it arrived.")))
+        Ok(("WhatsApp took the message. Whether it arrives cannot be seen from here: say \"handed to WhatsApp\", not \"delivered\".".into(), Some("Handed to WhatsApp. Skyjet cannot see whether it arrived.")))
     }
 }
 
@@ -297,7 +297,7 @@ fn asks_to_send(text: &str) -> bool {
     const SEND: &[&str] = &["send", "sending", "reply", "respond", "forward", "bhejo", "bhej", "bhejna", "bhejdo", "भेजो", "भेज", "भेजना", "भेजें", "सेंड", "रिप्लाई"];
     // Things that are also verbs, but only where a sentence begins.
     const THING: &[&str] = &["mail", "email", "message", "msg", "text", "whatsapp", "answer", "tell", "inform"];
-    const START: &[&str] = &["and", "then", "please", "you", "just", "now", "skyfall", "aur", "phir"];
+    const START: &[&str] = &["and", "then", "please", "you", "just", "now", "skyjet", "skyfall", "aur", "phir"];
     const SAY: &[&str] = &["bol", "bolo", "bata", "batao", "बोल", "बोलो", "बता", "बताओ", "मेल", "मैसेज", "mail", "message", "email", "reply"];
     let not = [SEND, THING].concat();
     text.lines().any(|l| {

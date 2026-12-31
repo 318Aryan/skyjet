@@ -67,11 +67,11 @@ const SPOKE: Duration = Duration::from_millis(1800);
 const COUNTDOWN: u32 = 2;
 /// How long the offer to send must have been visible, and the keyboard quiet, before Tab counts.
 const TAB_AFTER: Duration = Duration::from_secs(1);
-/// How long after a request that led to something Skyfall takes whatever is said as meant for it.
+/// How long after a request that led to something Skyjet takes whatever is said as meant for it.
 const ATTENTION: Duration = Duration::from_secs(45);
 /// After this many overheard sentences in a row it wants to hear its name, or a click on the orb.
 const OVERHEARD: u8 = 2;
-/// After this many utterances in a row that were not for Skyfall, no more sound is sent to the listening service.
+/// After this many utterances in a row that were not for Skyjet, no more sound is sent to the listening service.
 const STRANGERS: u8 = 6;
 /// Guesses per utterance, because each one that turns out wrong costs a little allowance.
 const GUESSES: u8 = 2;
@@ -85,7 +85,7 @@ const LONG_SESSION: u64 = 50_000;
 const SECOND_OPINION: Duration = Duration::from_secs(4);
 /// Longest silent freeze on a voice that has not said anything yet.
 const FLINCH: Duration = Duration::from_millis(1500);
-/// After this many needless freezes close together (a television, a crowded room) Skyfall waits for words first.
+/// After this many needless freezes close together (a television, a crowded room) Skyjet waits for words first.
 const JUMPY: u8 = 3;
 /// Whoever goes on with a long request does so within 0.2 s of the last piece, measured on a real one.
 const BREATH: Duration = Duration::from_millis(1000);
@@ -143,7 +143,7 @@ struct Inner {
     begun: Option<(u64, String)>,
     /// Dollars of the listening service that are already counted, and whether today's limit was announced.
     counted: (f64, bool),
-    /// Until when speech counts as meant for Skyfall without sounding like a request.
+    /// Until when speech counts as meant for Skyjet without sounding like a request.
     attentive: Option<Instant>,
     /// Requests in a row that were none.
     overheard: u8,
@@ -191,7 +191,7 @@ struct Inner {
     /// The version of the desktop the AI knows.
     seen: u64,
     held_by: Option<(u64, Instant)>,
-    /// The task froze when a voice started, before it was known whether anyone is talking to Skyfall. Not shown.
+    /// The task froze when a voice started, before it was known whether anyone is talking to Skyjet. Not shown.
     flinch: Option<(u64, Instant)>,
     needless: Option<(u8, Instant)>,
     clarify: Option<(String, Vec<String>)>,
@@ -199,7 +199,7 @@ struct Inner {
     unsure: Option<Unsure>,
     /// Latest utterance that was dealt with; a second opinion about it comes too late.
     dealt_with: Option<u64>,
-    /// Per provider, since Skyfall started.
+    /// Per provider, since Skyjet started.
     money: HashMap<String, Money>,
     /// Cost reported so far by the current session, which counts up.
     session_cost: f64,
@@ -240,9 +240,9 @@ impl Drop for Checker { fn drop(&mut self) { self.ai.kill() } }
 
 pub struct Hooks {
     pub emit: Box<dyn Fn(UiEvent) + Send + Sync>,
-    /// Skyfall's own visible windows, in physical pixels.
+    /// Skyjet's own visible windows, in physical pixels.
     pub own_rects: Box<dyn Fn() -> Vec<Rect> + Send + Sync>,
-    /// True while one of Skyfall's own windows has the keyboard.
+    /// True while one of Skyjet's own windows has the keyboard.
     pub own_focused: Box<dyn Fn() -> bool + Send + Sync>,
     /// Time since the user last touched the mouse or keyboard.
     pub since_user_input: Box<dyn Fn() -> Option<Duration> + Send + Sync>,
@@ -556,7 +556,7 @@ impl Runtime {
         v.set_cloud(self.settings().cloud_listening.then(|| (self.hooks.api_key)(crate::providers::LISTENING)).flatten());
         self.mind_listening();
     }
-    /// Counts what was sent and stops sending at the daily limit, and while the microphone hears only talk that is not for Skyfall.
+    /// Counts what was sent and stops sending at the daily limit, and while the microphone hears only talk that is not for Skyjet.
     fn mind_listening(&self) {
         let Some(v) = self.voice() else { return };
         let s = self.settings();
@@ -755,7 +755,7 @@ impl Runtime {
         self.handle(text, alternatives, confidence, Some(utterance));
         self.release_hold(utterance);
     }
-    /// Words the listening service does not judge: yes and no, stop, the user's own rules, an answer to a question, and Skyfall's name.
+    /// Words the listening service does not judge: yes and no, stop, the user's own rules, an answer to a question, and Skyjet's name.
     fn answers_us(&self, text: &str) -> bool {
         names_us(text) || self.rule_for(text).is_some() || lock(&self.inner).clarify.is_some() || lock(&self.approvals).waiting.is_some()
             || matches!(self.resolve(text, &[], 1.0, false), Resolution::Control { .. })
@@ -856,7 +856,7 @@ impl Runtime {
             let words = if wishes.len() == 1 && unsaid(w) || part() || named { None } else if w.action == "web_search" { self.search_words(&w.target, heard, opened) } else { in_plain_words(w).map(|p| if fresh { p + " in a new tab" } else { p }) };
             match words.map(|p| self.resolve(&p, &[], 1.0, false)) {
                 Some(Resolution::Act { actions, label, .. }) if !self.repeats(heard, &[&label]) => commands.push(Command { actions, label, early: false, settled: true }),
-                // Not something Skyfall knows by itself, so the AI gets the whole sentence.
+                // Not something Skyjet knows by itself, so the AI gets the whole sentence.
                 _ => rest = Some(heard.to_owned()),
             }
         }
@@ -1065,7 +1065,7 @@ impl Runtime {
         if !turn.idle { return; }
         let n = { let mut i = lock(&self.inner); i.attentive = None; i.overheard = i.overheard.saturating_add(1); i.overheard };
         if tried { self.say("notice", "I heard you, but did not find anything to do in it. Please say it another way."); }
-        else if n == OVERHEARD { self.say("notice", "I hear talk that is not for me. Say \"Skyfall\" first, or click the orb."); }
+        else if n == OVERHEARD { self.say("notice", "I hear talk that is not for me. Say \"Skyjet\" first, or click the orb."); }
     }
     /// "Spotify mat kholna": says that it stays undone, if that is all there is to it.
     fn declined(&self, text: &str) -> bool {
@@ -1122,7 +1122,7 @@ impl Runtime {
 
     // ---- understanding ----------------------------------------------------------------------------
 
-    /// The desktop as the user means it: while Skyfall's bar or the taskbar has the keyboard, "this window" is the topmost one.
+    /// The desktop as the user means it: while Skyjet's bar or the taskbar has the keyboard, "this window" is the topmost one.
     fn view(&self) -> DesktopContext {
         let mut ctx = self.desktop.context();
         if ctx.foreground().is_none() && let Some(w) = ctx.windows.iter_mut().find(|w| !w.minimized) { w.foreground = true; }
@@ -1371,7 +1371,7 @@ impl Runtime {
                 let since = Instant::now();
                 while covered() && since.elapsed() < Duration::from_millis(600) { std::thread::sleep(Duration::from_millis(20)); }
                 if covered() {
-                    bail!("that spot is on Skyfall's own window, which tasks may not operate");
+                    bail!("that spot is on Skyjet's own window, which tasks may not operate");
                 }
                 let at = |x, y| Target { window: ctx.windows.iter().find(|w| !w.minimized && w.rect.contains(x, y)).cloned(), element: self.desktop.element_at(x, y).unwrap_or(None), drop: None };
                 Target { drop: if let Drag { to, .. } = a { Some(Box::new(at(to.0, to.1))) } else { None }, ..at(*x, *y) }
@@ -1408,7 +1408,7 @@ impl Runtime {
         r
     }
 
-    /// Skyfall's own bar may cover the middle of the window to scroll; any other spot in that window does as well.
+    /// Skyjet's own bar may cover the middle of the window to scroll; any other spot in that window does as well.
     fn beside_the_bar(&self, a: &Action) -> Action {
         let mut a = a.clone();
         let Action::Scroll { x, y, .. } = &mut a else { return a };
@@ -1466,7 +1466,7 @@ impl Runtime {
             looked = None;
             if origin == Origin::Agent { self.wait_for_user_hands(permit)?; }
             permit.check()?;
-            // Pressing Allow moved the keyboard to Skyfall.
+            // Pressing Allow moved the keyboard to Skyjet.
             self.give_focus_back(a, permit)?;
             seen = permit.takeovers();
         }
@@ -1598,7 +1598,7 @@ impl Runtime {
         }
         let fits = l.known.flatten();
         *slot = Some(l);
-        Ok(match fits { Some(true) => None, Some(false) => Some("This may not be what you asked for".into()), None => Some("Skyfall could not make sure that you asked for this".into()) })
+        Ok(match fits { Some(true) => None, Some(false) => Some("This may not be what you asked for".into()), None => Some("Skyjet could not make sure that you asked for this".into()) })
     }
 
     fn record(&self, seconds: u32, monitor: Option<u32>, area: Option<Rect>, window: Option<&WindowInfo>, origin: Origin, permit: &Permit) -> Result<Outcome> {
@@ -1620,7 +1620,7 @@ impl Runtime {
         Ok(o)
     }
 
-    /// The user may have typed into Skyfall's bar; "copy" or "minimize this" means the app behind it.
+    /// The user may have typed into Skyjet's bar; "copy" or "minimize this" means the app behind it.
     fn give_focus_back(&self, a: &Action, permit: &Permit) -> Result<()> {
         if !uses_front(a) || !(self.hooks.own_focused)() { return Ok(()); }
         let ctx = self.desktop.context();
@@ -1875,7 +1875,7 @@ impl Runtime {
         Ok(started)
     }
 
-    /// With Skyfall's tools for the tasks, without any for the second look.
+    /// With Skyjet's tools for the tasks, without any for the second look.
     fn start_ai(self: &Arc<Self>, tools: bool, on: impl Fn(Event) + Send + 'static) -> Result<Arc<dyn Agent>> {
         let s = self.settings();
         let api_key = if agent::is_plan(&s.provider) { None } else { Some((self.hooks.api_key)(&s.provider).context("No AI provider is connected. Open Settings, AI")?) };
@@ -2802,7 +2802,7 @@ fn only_write(text: &str) -> bool {
 fn asks_our_senses(words: &[String]) -> bool {
     words.windows(3).take(4).any(|w| ["can", "could", "do", "did"].contains(&w[0].as_str()) && w[1] == "you" && ["see", "hear"].contains(&w[2].as_str()))
 }
-/// Whether words overheard in a room sound like a request to a computer: they begin like one, or name Skyfall.
+/// Whether words overheard in a room sound like a request to a computer: they begin like one, or name Skyjet.
 fn sounds_like_a_request(text: &str) -> bool {
     let words = spoken_words(text);
     if names_us(text) || asks_our_senses(&words) { return true; }
@@ -2843,7 +2843,7 @@ fn objects(text: &str) -> bool {
 }
 /// Enough words to know that they object to nothing.
 fn adds(text: &str) -> bool { spoken_words(text).len() > 1 && !objects(text) }
-/// "Don't", in any of the languages Skyfall hears. Whatever comes with it is not to be done.
+/// "Don't", in any of the languages Skyjet hears. Whatever comes with it is not to be done.
 fn forbids(heard: &str) -> bool {
     let w = spoken_words(heard);
     // "youtube mat kholna" refuses; a yoga mat is something to buy.
@@ -3003,7 +3003,9 @@ pub fn spoken_words(text: &str) -> Vec<String> {
 fn same_letters(listed: &str, word: &str) -> bool { spoken_words(listed).first().is_some_and(|l| l == word) }
 fn names_us(text: &str) -> bool {
     let t: String = text.chars().filter(|c| !c.is_whitespace() && !c.is_ascii_punctuation()).flat_map(char::to_lowercase).collect();
-    ["skyfal", "स्काईफॉल", "स्काइफॉल", "स्काईफ़ॉल", "स्काइफ़ॉल", "स्काईफाल"].iter().any(|n| t.contains(n))
+    // The second row is the name it had before.
+    ["skyjet", "स्काईजेट", "स्काइजेट", "स्काईजैट", "स्काइजैट",
+        "skyfal", "स्काईफॉल", "स्काइफॉल", "स्काईफ़ॉल", "स्काइफ़ॉल", "स्काईफाल"].iter().any(|n| t.contains(n))
 }
 
 #[derive(Debug)]
@@ -3011,7 +3013,7 @@ pub struct Denied(pub String);
 impl std::fmt::Display for Denied { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "Not allowed: {}", self.0) } }
 impl std::error::Error for Denied {}
 
-/// shortcut: English, Hindi and Hinglish, which is what Skyfall hears; add words with each new language.
+/// shortcut: English, Hindi and Hinglish, which is what Skyjet hears; add words with each new language.
 fn names_a_colour(text: &str) -> bool {
     const MORE: [&str; 30] = ["colour", "color", "colours", "colors", "coloured", "colored", "reddish", "greenish", "bluish", "pink", "purple", "grey", "gray", "rang", "laal", "lal", "hara", "hare", "neela", "nila", "peela", "pila", "safed", "kaala", "लाल", "हरा", "नीला", "पीला", "रंग", "सफेद"];
     spoken_words(text).iter().any(|w| skyfall_core::ui::COLORS.contains(&w.as_str()) || MORE.contains(&w.as_str()))

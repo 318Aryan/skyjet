@@ -2,7 +2,7 @@
 
 ## Shape
 
-One process, `skyfall.exe`, plus a Claude Code or Codex child process while the AI is needed. Which one depends on the
+One process, `skyjet.exe`, plus a Claude Code or Codex child process while the AI is needed. Which one depends on the
 provider chosen in Settings.
 
 ```
@@ -11,7 +11,7 @@ provider chosen in Settings.
  text ──────────────────────────► runtime ──► skyfall-brain (Tier 1 + 2, local)
                                      │              │ Escalate
                                      │              ▼
-                                     │         Claude Code / Codex ─stdio MCP─► skyfall.exe --mcp
+                                     │         Claude Code / Codex ─stdio MCP─► skyjet.exe --mcp
                                      │                                             │ named pipe
                                      ▼                                             ▼
                               policy::judge ◄───────────────── every tool call ────┘
@@ -37,7 +37,7 @@ provider chosen in Settings.
   event. Cancelling bumps one atomic counter, which invalidates all outstanding work, so a late result cannot act.
 - **Policy is code, not a prompt.** Text on a page can fool a model; it cannot change `judge`. Target lookup happens
   just before the action and is repeated after an approval.
-- **No shell action exists.** Claude Code runs with its built-in tools switched off and only Skyfall's MCP server.
+- **No shell action exists.** Claude Code runs with its built-in tools switched off and only Skyjet's MCP server.
 - **UI Automation first, pixels last.** UI Automation also exposes page content in Chromium browsers, so web pages are
   controlled as elements through the same gate. A separate Playwright server would bypass the gate.
 - **Accurate recogniser, run early and often.** The primary model re-decodes the growing sentence about every 100 ms.
@@ -46,7 +46,7 @@ provider chosen in Settings.
   a local command, and acts on an utterance once.
 - **Freeze first, decide after.** The start of any voice silently freezes the running task. Words turn that into an
   interruption; a cough or a rejected sound lets the task continue. After three needless freezes within 20 s
-  (a television, a crowded room) Skyfall waits for words before it freezes again.
+  (a television, a crowded room) Skyjet waits for words before it freezes again.
 - **The AI sees the front window without asking.** `skyfall-win` follows the front window through UI Automation events and
   keeps its controls under lasting ids. The first message to the AI carries them, and each result carries only what
   changed, which saves a round trip on most steps. It stops 30 s after the last question. Private apps are never read.
@@ -58,9 +58,9 @@ provider chosen in Settings.
   target is looked up and judged once more right before the input. If it is something else now, the step is refused.
 - **Enter is a decision.** A line break or Enter sends, submits or starts programs in most places, so the AI may press it
   without a question only where it is known to be harmless.
-- **The hand on the mouse wins.** Raw input tells real input from Skyfall's own. Touching the mouse or keyboard pauses the AI
+- **The hand on the mouse wins.** Raw input tells real input from Skyjet's own. Touching the mouse or keyboard pauses the AI
   at once, and it goes on from the current screen a second after the last touch.
-- **Text only.** Skyfall never speaks. A finished task shows a tick; words appear only for answers, questions and problems.
+- **Text only.** Skyjet never speaks. A finished task shows a tick; words appear only for answers, questions and problems.
 - **Synchronous desktop trait.** Windows calls block, so they run on worker threads and never on audio or UI threads.
 
 ## Known limits

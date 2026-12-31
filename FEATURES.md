@@ -6,7 +6,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
 ## Getting started
 
 - **Guided setup** has three steps: practise with your microphone (it downloads and verifies the voice models first), connect a Claude or ChatGPT plan or an
-  API key and choose how careful Skyfall is, then say your first real command. It can be skipped.
+  API key and choose how careful Skyjet is, then say your first real command. It can be skipped.
 
 ## Talking to it
 
@@ -15,7 +15,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
 - **An orb, not a window.** It moves with your voice and says in a few words what it is doing. Point at it for the buttons, or switch on "Text box" to type. Answers appear in a box beside it and leave once you had time to read them. Drag it to any place on the screen.
 - **Commands run at once.** A short pause after "open YouTube" is enough. Say "open YouTube and then…" and YouTube opens while you are still talking, because it is
   clear and easily undone. The rest of the sentence goes on from there, to the AI if it needs one.
-- **Actions, not chat:** a finished task shows a tick. Answers, questions and problems appear as text. Skyfall never speaks.
+- **Actions, not chat:** a finished task shows a tick. Answers, questions and problems appear as text. Skyjet never speaks.
 - **No silent refusals:** right after you switch the microphone on, words it cannot make out or use get an answer. "Don't open Spotify" is confirmed, and "write to Rahul, but don't send it" is written and left there.
 - **Everyday speech:** filler words, restarts ("open Chrome, no, Edge"), common mishearings, Hinglish and Devanagari.
 - **A second model** checks unclear speech and can correct the first one; a command never runs twice because of it.
@@ -29,27 +29,27 @@ What works today. Anything planned or known to be weak is listed at the end, and
 - **Where you are:** a site that is open in a tab is used again, searches go into the site's own search field, and "go back" presses the browser's Back button. A pointer leaves the orb, goes to what is pressed and returns.
 - **With Claude or ChatGPT:** anything longer. The AI reads windows through Windows accessibility, takes a screenshot when it must, and acts
   through the same checked actions.
-- **Pictures and recordings to keep or send:** "make a three second recording of this window", "take a screenshot of this chart". Up to a minute, without sound, with a red dot while it runs. They are saved in Pictures\Skyfall and Videos\Skyfall, which OneDrive may upload.
+- **Pictures and recordings to keep or send:** "make a three second recording of this window", "take a screenshot of this chart". Up to a minute, without sound, with a red dot while it runs. They are saved in Pictures\Skyjet and Videos\Skyjet, which OneDrive may upload.
 - **Drawing on top of any app:** shapes, arrows, text at any size, routes, notes and checklists, in the colour you ask for. It stays until you ask to change or remove it, say stop or press Esc twice.
 - **Show it something (off by default, not yet tried with a real camera):** hold it up and ask. After your yes and a short countdown the AI gets one still picture.
 - **Three modes:** Ask answers, Guide points at the screen, Execute acts.
 - **Memory you can edit:** aliases, websites, vocabulary, corrections, preferences, workflows and rules.
-- **Your own rules:** "when I say *good night*, mute the sound". Skyfall asks before it keeps one. It listens for the exact words, and "stop" always means stop.
+- **Your own rules:** "when I say *good night*, mute the sound". Skyjet asks before it keeps one. It listens for the exact words, and "stop" always means stop.
 - **Your own instructions:** a text in Settings, General that goes with every task, such as "write in British English".
 
 ## Staying in control
 
-- **Take over any time:** touch the mouse or keyboard and Skyfall lets go; it carries on a second after you stop.
-- **Emergency stop** (`Ctrl+Alt+Backspace`) runs on its own thread and works when the rest of Skyfall is stuck.
-- **Careful speed:** Skyfall points at each button for a moment before it presses it, so that you can stop it.
+- **Take over any time:** touch the mouse or keyboard and Skyjet lets go; it carries on a second after you stop.
+- **Emergency stop** (`Ctrl+Alt+Backspace`) runs on its own thread and works when the rest of Skyjet is stuck.
+- **Careful speed:** Skyjet points at each button for a moment before it presses it, so that you can stop it.
 - Pause, resume and stop by button or voice, or `Esc` twice to stop. Approval before sending, buying, deleting for good and similar actions, with
   the full text shown before it is typed anywhere it could be sent. A plain send can also be approved with `Tab`; without your yes nothing is sent.
 - **A second look at risky steps:** before the AI opens an address you did not name, puts words that are not yours into a web page, copies files or records the screen, a second, small AI compares the step
-  with what you said. If it does not fit, Skyfall asks you. It takes about a second and can be wrong; the switch is in Settings, Privacy.
+  with what you said. If it does not fit, Skyjet asks you. It takes about a second and can be wrong; the switch is in Settings, Privacy.
 - **Before risky steps** (Settings, Privacy) you choose: **Ask me** (the default) waits for your yes. **Count down** shows a message to be sent, a window to be closed or a file to be moved and goes ahead after 5 to 15 seconds unless you say no;
   buying, deleting for good, installing and anything unclear still wait. **Never ask** does everything at once, also buying and deleting for good, without a second look; a red dot on the orb reminds you.
-- **"That was wrong"** keeps what you asked, what Skyfall did and what you wanted instead on your PC, so that it does not happen again. You see and delete these under Settings, Memory, Mistakes. Your AI gets the note only with the same or a similar request, or while you correct it.
-- Asked where something is, Skyfall moves the view in on it for about two seconds and comes back; its pointer and a label stay there. Any
+- **"That was wrong"** keeps what you asked, what Skyjet did and what you wanted instead on your PC, so that it does not happen again. You see and delete these under Settings, Memory, Mistakes. Your AI gets the note only with the same or a similar request, or while you correct it.
+- Asked where something is, Skyjet moves the view in on it for about two seconds and comes back; its pointer and a label stay there. Any
   mouse or key press of yours ends the movement. With "Animation effects" off in Windows, or a private app in sight, it only dims the rest.
 - Marks that show you where to click stay until the window changes, at most two minutes.
 - Private apps are blacked out of screenshots; blocked apps are never touched. A log lists every action.
@@ -58,7 +58,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
 ## The app
 
 - Light and dark, multiple monitors and scaling, keyboard use throughout, reduced motion, high contrast.
-- Tray icon that shows when the microphone is on. A Home window that shows what is ready and what Skyfall did last, with pages for usage, history, memory and settings.
+- Tray icon that shows when the microphone is on. A Home window that shows what is ready and what Skyjet did last, with pages for usage, history, memory and settings.
 
 ## Not there yet
 
@@ -68,4 +68,4 @@ What works today. Anything planned or known to be weak is listed at the end, and
 - Echo cancellation depends on the PC's audio driver. Without it, talking over loud speakers is often missed.
 - Risky buttons are recognised by their names, in about a dozen languages. An unusual name can slip through.
 - The second look does not cover presses and clicks, so a misleading button or link is still up to you.
-- Elevated windows cannot be controlled, because Skyfall does not run as administrator.
+- Elevated windows cannot be controlled, because Skyjet does not run as administrator.
