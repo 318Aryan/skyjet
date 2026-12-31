@@ -72,10 +72,12 @@ impl Session {
         let size = Arc::new(AtomicU64::new(0));
         let seen = size.clone();
         std::thread::Builder::new().name("claude-out".into()).spawn(move || {
+            let mut call = None;
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
                 if v["type"] == "result" { let u = &v["usage"]; tracing::info!("claude turn: estimated ${} since it started; this turn: input {}, cache read {}, cache write {}, output {}", v["total_cost_usd"], u["input_tokens"], u["cache_read_input_tokens"], u["cache_creation_input_tokens"], u["output_tokens"]); if let Some(c) = v["total_cost_usd"].as_f64() { on(Event::Cost(c)); } }
                 if let Some(n) = context_size(&v) { seen.store(n, Relaxed); }
+                if let Some(a) = coming(&v, &mut call) { on(Event::Coming(a)); }
                 if let Some(e) = parse(&v) { on(e); }
             }
             on(Event::Exited(errors.join().unwrap_or_default()));
@@ -116,6 +118,19 @@ impl Agent for Session {
 fn context_size(v: &Value) -> Option<u64> {
     let u = (v["type"] == "assistant").then(|| &v["message"]["usage"])?;
     Some(["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].iter().filter_map(|k| u[k].as_u64()).sum()).filter(|n| *n > 0)
+}
+
+/// The first action of a call, once it is complete. `call` is what was written of the call so far, `None` when no more is needed.
+fn coming(v: &Value, call: &mut Option<String>) -> Option<Value> {
+    if v["event"]["type"] == "content_block_start" { *call = Some(String::new()); }
+    let part = v["event"]["delta"]["partial_json"].as_str()?;
+    let all = call.as_mut()?;
+    all.push_str(part);
+    if !part.contains('}') { return None; }
+    let actions = all.split_once("\"actions\"")?.1.trim_start_matches(|c: char| c == ':' || c == '[' || c.is_whitespace());
+    let first = serde_json::Deserializer::from_str(actions).into_iter().next()?.ok()?;
+    *call = None;
+    Some(first)
 }
 
 fn parse(v: &Value) -> Option<Event> {
@@ -164,6 +179,18 @@ mod tests {
         assert!(matches!(p(r#"{"type":"result","subtype":"success","is_error":false,"result":"ok"}"#), Some(Event::TurnDone(Ok(())))));
         assert!(matches!(p(r#"{"type":"result","subtype":"error_during_execution"}"#), Some(Event::TurnDone(Err(_)))));
         assert!(matches!(p(r#"{"type":"result","subtype":"success","is_error":true,"result":"Not logged in"}"#), Some(Event::TurnDone(Err(m))) if m == "Not logged in"));
+    }
+
+    #[test]
+    fn the_first_action_is_known_before_the_call_is_complete() {
+        let mut call = None;
+        let mut line = |event: Value| coming(&json!({"type": "stream_event", "event": event}), &mut call);
+        let part = |s: &str| json!({"type": "content_block_delta", "delta": {"type": "input_json_delta", "partial_json": s}});
+        assert!(line(part("}")).is_none(), "no call has begun");
+        assert!(line(json!({"type": "content_block_start"})).is_none());
+        for p in ["{\"goal\": \"a {b}\", \"act", "ions\": [{\"kind\":\"open_url\",", "\"url\":\"https://a.example/{x}"] { assert!(line(part(p)).is_none()); }
+        assert_eq!(line(part("y\"}, {\"kind\":")), Some(json!({"kind": "open_url", "url": "https://a.example/{x}y"})));
+        assert!(line(part("\"scroll\"}]}")).is_none(), "told once");
     }
 
     #[test]

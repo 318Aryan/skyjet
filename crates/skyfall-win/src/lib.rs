@@ -650,7 +650,7 @@ impl Desktop for WinDesktop {
 
     fn inspect(&self, hwnd: i64) -> Result<Vec<UiElement>> {
         win::ensure_user_window(win::hwnd(hwnd))?;
-        self.scene.person_touched(self.person.last());
+        self.scene.person_touched(self.person.outside());
         if let Some(known) = self.scene.inspect(hwnd) { return Ok(known); }
         Ok(self.uia.book.tell(hwnd, &self.uia.inspect(hwnd)?))
     }
@@ -667,7 +667,7 @@ impl Desktop for WinDesktop {
     fn page_text(&self, hwnd: i64) -> Result<String> { win::ensure_user_window(win::hwnd(hwnd))?; self.uia.page_text(hwnd) }
     fn links(&self, hwnd: i64) -> Result<Vec<(String, String)>> { win::ensure_user_window(win::hwnd(hwnd))?; self.uia.links(hwnd) }
     fn photo(&self, max_edge: u32, permit: &Permit) -> Result<Screenshot> { camera::take(max_edge, permit) }
-    fn changes(&self, since: u64, private: &[String], wait: Duration) -> Result<Changes> { self.scene.person_touched(self.person.last()); Ok(self.scene.changes(since, private, wait)) }
+    fn changes(&self, since: u64, private: &[String], wait: Duration) -> Result<Changes> { self.scene.person_touched(self.person.outside()); Ok(self.scene.changes(since, private, wait)) }
     fn release_inputs(&self) { input::release_all(); }
 }
 
