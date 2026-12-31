@@ -1,18 +1,17 @@
 import { useEffect, useState } from 'react'
-import { call, type LogEntry, type MemoryItem, type TaskState } from './ipc'
+import { call, type LogEntry, type MemoryItem } from './ipc'
 import { RESTING, days } from './logic'
+import { Extensions } from './browser'
 import { Orb } from './orb'
-import { AiUsage, NAMES, useStatus } from './providers'
-import { Field, SettingsWindow, SUBS, useLoad, type Props } from './settings'
+import { AiUsage, NAMES, planName, useStatus } from './providers'
+import { Field, SettingsWindow, Shortcuts, SUBS, useLoad, type Props } from './settings'
 import { Choice, Confirm, Icon, Keys, STATUS, Text, useSkyjet, type State } from './shared'
 
 /** A page, or a tab of the settings, which open over the page. */
 type Place = { page: string } | { sub: string }
 type PageProps = Props & { live: State; go: (p: Place) => void }
 
-const PAGES = [['Usage', Usage, 'usage'], ['History', History, 'history'], ['Memory', Memory, 'memory']] as const
-/** The list is read again when a task has ended. */
-const live = (state: TaskState) => (RESTING.includes(state) ? 'done' : 'busy')
+const PAGES = [['Extensions', Extensions, 'extension'], ['Shortcuts', Shortcuts, 'keyboard'], ['Usage', Usage, 'usage'], ['History', History, 'history'], ['Memory', Memory, 'memory']] as const
 const wanted = new URLSearchParams(location.search).get('tab') ?? 'Home'
 
 export function HomeWindow() {
@@ -20,25 +19,14 @@ export function HomeWindow() {
   const [at, setAt] = useState(wanted)
   const [sub, setSub] = useState(SUBS.includes(wanted) ? wanted : '')
   const [name, Page] = PAGES.find(([n]) => n === at) ?? (['Home', Home] as const)
-  const [log] = useLoad<LogEntry[]>(run, () => call('actions_log', { limit: 12 }), live(s.state))
-  const [fresh, setFresh] = useState(false)
-  async function anew() {
-    go({ page: 'Home' })
-    if (!(await run(call('new_conversation')))) return
-    setFresh(true)
-    setTimeout(() => setFresh(false), 2000)
-  }
   const go = (p: Place) => { setError(''); 'sub' in p ? setSub(p.sub) : setAt(p.page) }
   const alert = error && <p className="error" role="alert"><span>{error}</span><button className="quiet" aria-label="Dismiss" onClick={() => setError('')}><Icon name="close" /></button></p>
   return (
     <div className="settings">
       <nav className="tabs nav" aria-label="Skyjet">
-        <button title="New conversation" onClick={anew}><Icon name={fresh ? 'check' : 'compose'} /><span role="status">{fresh ? 'Started a new one' : 'New conversation'}</span></button>
         <button aria-current={name === 'Home' ? 'page' : undefined} title="Home" onClick={() => go({ page: 'Home' })}><Icon name="home" />Home</button>
         {PAGES.map(([n, , icon]) => <button key={n} aria-current={n === name ? 'page' : undefined} title={n} onClick={() => go({ page: n })}><Icon name={icon} />{n}</button>)}
-        <div className="recent">
-          {!!log?.length && <><h2>Recent</h2>{log.map((l, i) => <button key={i} title={l.label} onClick={() => go({ page: 'History' })}>{l.label}</button>)}</>}
-        </div>
+        <span className="spacer" />
         <button title="Settings" aria-haspopup="dialog" onClick={() => go({ sub: 'General' })}><Icon name="settings" />Settings</button>
       </nav>
       <main className="page" data-home={name === 'Home'} key={name}>
@@ -95,30 +83,21 @@ const Actions = ({ log }: { log: LogEntry[] }) => (
 
 function Usage({ settings, run, go }: PageProps) {
   const [ai] = useStatus(run, settings.provider, null)
-  const [ear] = useLoad(run, () => call('listening_status'))
+  const claude = settings.provider === 'claude_code'
+  // Slower than the rest, so the page does not wait for it.
+  const [plan] = useLoad(run, async () => ({ windows: claude ? await call('claude_allowance') : null }), settings.provider)
   const [log] = useLoad<LogEntry[]>(run, () => call('actions_log', { limit: 10_000 }))
-  const since = (n: number) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return log?.filter((l) => l.at >= d.getTime()).length }
+  const since = (n: number) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return log?.filter((l) => l.at >= d.getTime()).length ?? '' }
+  const st = ai && plan?.windows ? { ...ai, usage: { exhausted: false, paid: false, ...ai.usage, windows: plan.windows } } : ai
   return (
     <>
-      <section className="first">
-        <div className="row"><h2>{NAMES[settings.provider]}</h2><span className="spacer" /><button onClick={() => go({ sub: 'AI' })}>Change</button></div>
-        {!ai ? <p className="hint">Checking</p> : ai.connected ? <AiUsage st={ai} /> : <p className="hint">Not connected. Everyday commands work without it.</p>}
+      <section className="plan">
+        <div className="row"><h2>{NAMES[settings.provider]}</h2>{ai && planName(ai) && <span className="quiet-text">{planName(ai)}</span>}<span className="spacer" /><button onClick={() => go({ sub: 'AI' })}>Change</button></div>
+        {!st || (claude && st.connected && !st.usage && !plan) ? <p className="hint">Checking</p> : st.connected ? <AiUsage st={st} /> : <p className="hint">Not connected. Everyday commands work without it.</p>}
       </section>
-      {ear?.key && (
-        <section>
-          <h2>Listening with Google Gemini</h2>
-          <div className="allow">
-            <span>Today</span>
-            {settings.cloud_limit > 0 && <progress max={settings.cloud_limit} value={ear.used} aria-label="Of the daily limit, used" />}
-            <small>{`About $${ear.used.toFixed(2)}${settings.cloud_limit ? ` of $${settings.cloud_limit.toFixed(2)}` : ''}`}</small>
-          </div>
-          <p className="hint">An estimate at paid prices. With a free key it costs nothing.</p>
-        </section>
-      )}
-      <section>
-        <h2>What Skyjet did</h2>
-        <Field label="Today"><span>{log ? `${since(0)} actions` : 'Loading'}</span></Field>
-        <Field label="Last 7 days"><span>{log ? `${since(6)} actions` : 'Loading'}</span></Field>
+      <section className="counts">
+        <div><strong>{since(0)}</strong><span className="quiet-text">things done today</span></div>
+        <div><strong>{since(6)}</strong><span className="quiet-text">in the last 7 days</span></div>
       </section>
     </>
   )
@@ -168,6 +147,7 @@ function Mistake({ value }: { value: string }) {
 
 function Memory({ settings, save, run }: PageProps) {
   const [wiped, setWiped] = useState(false)
+  const [fresh, setFresh] = useState(false)
   const [kind, setKind] = useState('alias')
   const [items, reload] = useLoad<MemoryItem[]>(run, () => call('memory_list', { kind }), kind)
   const [key, setKey] = useState('')
@@ -221,6 +201,9 @@ function Memory({ settings, save, run }: PageProps) {
         )}
       </section>
       <section>
+        <Field label="Start fresh" hint="Skyjet forgets what you just talked about. Everything above stays.">
+          {fresh ? <span role="status">Started fresh</span> : <button onClick={async () => setFresh(await run(call('new_conversation')))}>Start fresh</button>}
+        </Field>
         <Field label="Wipe memory" hint="Deletes everything Skyjet remembers, your past requests and the history.">
           {wiped ? <span role="status">Memory wiped</span> : <Confirm label="Wipe memory" ask="Delete all of it? This cannot be undone." action="Wipe" onConfirm={() => run(call('memory_wipe')).then((ok) => { setWiped(ok); reload() })} />}
         </Field>

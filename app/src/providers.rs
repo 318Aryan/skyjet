@@ -63,6 +63,8 @@ pub fn provider_status(a: State<App>, provider: String) -> R<Value> {
     for k in ["usage", "cost", "last_limit"] { v[k] = spent[k].clone(); }
     Ok(v)
 }
+/// Takes a few seconds, so only the page that shows it asks.
+#[tauri::command(async)] pub fn claude_allowance() -> Option<Vec<Value>> { claude::allowance() }
 #[tauri::command] pub fn connecting() -> Option<Connecting> { now().clone() }
 #[tauri::command] pub fn cancel_connect() { CANCEL.store(true, SeqCst) }
 

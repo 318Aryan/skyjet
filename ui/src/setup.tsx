@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { play } from './sound'
 import { call, onUiEvent, type SetupStatus } from './ipc'
 import { RESTING, turns } from './logic'
 import { Orb } from './orb'
@@ -34,8 +35,14 @@ function Fly({ text, by = 'letter' }: { text: string; by?: 'letter' | 'word' }) 
   )
 }
 
+function Flood() {
+  useEffect(() => play('done'), [])
+  return <span className="flood" aria-hidden="true" />
+}
+
 /** Petals thrown out of the orb. Their paths are fixed when it appears. */
 function Burst() {
+  useEffect(() => play('heard'), [])
   const [petals] = useState(() => Array.from({ length: 44 }, (_, i) => {
     const a = (i / 44) * 2 * Math.PI + Math.random() * 0.3, far = 170 + Math.random() * 330
     return { '--dx': `${Math.cos(a) * far}px`, '--dy': `${Math.sin(a) * far * 0.8 - 90}px`, '--r': `${Math.random() * 900 - 450}deg`, '--s': 0.5 + Math.random() * 1.1, '--t': `${1100 + Math.random() * 900}ms`, '--g': `${120 + Math.random() * 45} ${45 + Math.random() * 35}% ${40 + Math.random() * 38}%` } as React.CSSProperties
@@ -50,7 +57,7 @@ export function Setup() {
   const page = useRef<HTMLElement>(null)
   const [leaving, setLeaving] = useState(false)
   // Everything falls into the orb, and the real one takes over.
-  const finish = () => { setLeaving(true); setTimeout(() => run(call('finish_setup')).then((ok) => { if (!ok) setLeaving(false) }), calm() ? 0 : 620) }
+  const finish = () => { play('leave'); setLeaving(true); setTimeout(() => run(call('finish_setup')).then((ok) => { if (!ok) setLeaving(false) }), calm() ? 0 : 620) }
   // The rings round the orb follow the voice.
   useEffect(() => {
     let off = () => {}, dead = false
@@ -59,6 +66,7 @@ export function Setup() {
   }, [])
   // The orb of one step glides to its place in the next.
   const go = (i: number) => {
+    if (i) play('next')
     const turn = () => { setError(''); setAt(i) }
     if (calm()) turn()
     else document.startViewTransition(() => flushSync(turn))
@@ -88,6 +96,7 @@ function Wishes() {
   const line = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
     const el = line.current!, page = el.closest('main')!
+    play('rise')
     if (calm()) { el.textContent = WISHES[0]!; return }
     let i = 0, n = 0, back = false, t = 0
     const step = () => {
@@ -238,7 +247,7 @@ function Try({ settings, run, live, next }: StepProps) {
       </Hero>
       {done ? (
         <>
-          <span className="flood" aria-hidden="true" />
+          <Flood />
           <dl className="keys-recap">
             <div><dt>Talk, from any app</dt><dd><Keys keys={settings.listen_shortcut} /></dd></div>
             <div><dt>Stop everything</dt><dd><Keys keys={settings.stop_shortcut} /></dd></div>

@@ -150,7 +150,7 @@ export function useStatus(run: Run, provider: Provider, now: Connecting | null) 
 type Status = ReturnType<typeof useStatus>
 type PartProps = Props & { g: Group; status: Status; now: Connecting | null; connect: () => void }
 
-const planName = (st: ProviderStatus | null) => st?.plan && `${st.plan[0]!.toUpperCase()}${st.plan.slice(1)} plan`
+export const planName = (st: ProviderStatus | null) => st?.plan && `${st.plan[0]!.toUpperCase()}${st.plan.slice(1)} plan`
 const waitText = (g: Group, stage: Connecting['stage']) => (stage === 'install' ? `Installing ${g.program}. Follow the window that opened.` : `Finish the sign-in ${g.plan === 'chatgpt' ? 'in your browser' : 'in the window that opened'}.`)
 
 /** How the one in use stands, in a few words. */
@@ -292,7 +292,7 @@ export function AiUsage({ st }: { st: ProviderStatus }) {
         <div className="allow" key={w.label}>
           <span>{w.label}</span>
           {w.used_percent !== null && <progress max={100} value={w.used_percent} aria-label={`${w.label}, used`} />}
-          <small>{[w.used_percent !== null && `${Math.round(w.used_percent)}% used`, w.resets_at && resets(w.resets_at)].filter(Boolean).join(', ')}</small>
+          <small>{[w.used_percent !== null && `${Math.round(w.used_percent)}% used`, w.resets_at ? resets(w.resets_at) : w.resets && `resets ${w.resets}`].filter(Boolean).join(', ')}</small>
         </div>
       ))}
       {u?.exhausted && <p className="why"><Icon name="warning" />{u.paid ? 'Your allowance is used up. Your account has paid credits, which Skyjet uses only if you allow it in Settings, AI.' : 'Your allowance is used up.'}</p>}

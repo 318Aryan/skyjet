@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { call, onNative, type Approval, type Room, type TaskState } from './ipc'
 import { RESTING, armed, cut, ending, lengthy, pace, plain, reading, seating, taken, turns } from './logic'
 import { Orb } from './orb'
+import { play } from './sound'
 import { Icon, useSkyjet, type Run } from './shared'
 
 const LABEL: Record<TaskState, string> = {
@@ -29,6 +30,7 @@ export function Bar() {
   const ended = useBriefly(s.state)
   const mute = useMute()
   const out = useOut()
+  useEffect(() => onNative('chime', play), [])
   const drag = useDrag(run)
   const typing = !!settings && (settings.typing || mute)
   const open = hovered || !!text

@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { Browser } from './browser'
 import { call, type Diagnostics as Diag, type Settings, type Which } from './ipc'
 import { accelerator, ms, plain, target } from './logic'
 import { Providers } from './providers'
@@ -9,7 +8,7 @@ import { Training } from './train'
 
 export type Props = { settings: Settings; save: (p: Partial<Settings>) => void; run: Run }
 
-const TABS = [['General', General, 'settings'], ['Voice', Voice, 'mic'], ['AI', Providers, 'ai'], ['Shortcuts', Shortcuts, 'keyboard'], ['Privacy', Privacy, 'lock'], ['Advanced', Diagnostics, 'pulse']] as const
+const TABS = [['General', General, 'settings'], ['Voice', Voice, 'mic'], ['AI', Providers, 'ai'], ['Privacy', Privacy, 'lock'], ['Advanced', Diagnostics, 'pulse']] as const
 export const SUBS: string[] = TABS.map(([n]) => n)
 
 /** Settings, over whatever page was open. `error` is shown here because the page is behind it. */
@@ -115,7 +114,7 @@ export function Shortcut({ label, hint, which, value, active, onChange }: { labe
   )
 }
 
-function Shortcuts({ settings, save, run }: Props) {
+export function Shortcuts({ settings, save, run }: Props) {
   const { shortcut, listen_shortcut, stop_shortcut, listen_mode } = settings
   const [active] = useLoad(run, () => call('shortcut_status'), [shortcut, listen_shortcut, stop_shortcut].join())
   const hold = listen_mode === 'hold'
@@ -132,7 +131,7 @@ function Shortcuts({ settings, save, run }: Props) {
   )
 }
 
-function General({ settings, save, run }: Props) {
+function General({ settings, save }: Props) {
   return (
     <>
       <section>
@@ -140,7 +139,6 @@ function General({ settings, save, run }: Props) {
         <Field label="Mode" hint={{ ask: 'Only answers you.', guide: 'Points at the screen, you do the clicking.', execute: 'Does it for you.' }[settings.mode]}><Choice label="Mode" value={settings.mode} options={MODES} onChange={(mode) => save({ mode })} /></Field>
         <Field label="Speed" hint={settings.pace === 'careful' ? 'Points at each button for a moment first, so you can stop it.' : undefined}><Choice label="Speed" value={settings.pace} options={[['fast', 'Fast'], ['careful', 'Careful']]} onChange={(pace) => save({ pace })} /></Field>
         <Switch label="Text box" hint="Type to Skyjet as well as talk." checked={settings.typing} onChange={(typing) => save({ typing })} />
-        <Browser run={run} />
       </section>
     </>
   )
