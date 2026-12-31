@@ -115,6 +115,8 @@ pub struct ApprovalInfo { pub id: u64, pub reason: String, pub detail: String, p
 struct Inner {
     state: TaskState,
     task: Option<String>,
+    /// Which of the user's jobs is under way, and what the tool that runs has counted.
+    job: Option<String>, count: Option<String>,
     listening: bool,
     settings: Settings,
     messages: VecDeque<Msg>,
@@ -183,6 +185,7 @@ struct Inner {
 /// A request the AI already thinks about although the sentence may go on. It can neither act nor speak until the words are final.
 struct Guess { utterance: u64, text: String }
 impl Inner {
+    fn progress(&self) -> Option<String> { self.count.clone().or_else(|| self.job.clone()) }
     fn heard_here(&mut self, utterance: u64, text: &str) {
         if self.local.0 != utterance { self.local_before = std::mem::take(&mut self.local.1); }
         self.local = (utterance, text.to_owned());
@@ -307,7 +310,12 @@ impl Runtime {
     fn state_event(i: &Inner) -> UiEvent {
         UiEvent::State { state: i.state, task: i.task.clone(), listening: i.listening }
     }
+    fn progress(&self, set: impl FnOnce(&mut Inner)) {
+        let text = { let mut i = lock(&self.inner); let before = i.progress(); set(&mut i); let now = i.progress(); if now == before { return; } now };
+        self.emit(UiEvent::Progress { text });
+    }
     fn begin(&self, task: &str) {
+        self.progress(|i| (i.job, i.count) = (None, None));
         lock(&self.inner).task = Some(task.to_owned());
         self.set_state(TaskState::Interpreting);
     }
@@ -344,7 +352,7 @@ impl Runtime {
         let approval = lock(&self.approvals).waiting.as_ref().map(|w| w.0.clone());
         let i = lock(&self.inner);
         let recording = i.recording.map_or(0, |t| t.saturating_duration_since(Instant::now()).as_secs() + 1);
-        json!({"recording": recording, "state": i.state, "task": i.task, "listening": i.listening, "settings": i.settings,
+        json!({"recording": recording, "state": i.state, "task": i.task, "progress": i.progress(), "listening": i.listening, "settings": i.settings,
                "messages": i.messages, "steps": i.steps, "approval": approval})
     }
 
@@ -2079,6 +2087,7 @@ impl Runtime {
         let r = if looks { Ok(()) } else { permit.check().map_err(anyhow::Error::from) }.and_then(|()| self.tool_inner(name, args, &permit));
         tracing::trace!(name, answer = ?r.as_ref().map(|v| v.iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>()), "tool");
         self.metrics.record(&format!("tool.{name}"), t.elapsed());
+        if ["act", "shop"].contains(&name) { self.progress(|i| i.count = None); }
         if let Some(t) = &mut lock(&self.inner).turn { t.tools_running = t.tools_running.saturating_sub(1); t.last_event = Instant::now(); }
         r.map_err(|e| if e.downcast_ref() == Some(&Halt::Cancelled) { anyhow!("The user stopped this task. Do nothing further.") } else { e })
     }
@@ -2301,6 +2310,7 @@ impl Runtime {
             let found = read();
             let settled = !found.is_empty() && found.len() == rows.len() && (found != old || start.elapsed() > Duration::from_secs(3));
             rows = found;
+            if !rows.is_empty() { self.progress(|i| i.count = Some(format!("{} products", rows.len()))); }
             if settled { break; }
             std::thread::sleep(Duration::from_millis(250));
         }
@@ -2373,6 +2383,8 @@ impl Runtime {
         if let Some(goal) = args["goal"].as_str().map(str::trim).filter(|g| !g.is_empty()) {
             let e = { let mut i = lock(&self.inner); i.task = Some(clip(goal, 32)); Self::state_event(&i) };
             self.emit(e);
+            let job = match (args["job"][0].as_u64(), args["job"][1].as_u64()) { (Some(n @ 1..), Some(of @ 2..=20)) if n <= of => Some(format!("job {n} of {of}")), _ => None };
+            self.progress(|i| i.job = job);
         }
         let middle = self.view().foreground().map(|w| w.rect.center());
         // Without a position a scroll goes to the middle of the front window, which is no place in a screenshot.
@@ -2407,7 +2419,11 @@ impl Runtime {
             if !steps.is_empty() { *lock(&self.look) = Some(self.look_at(steps)); }
         }
         let (mut results, mut enough) = (vec![], String::new());
-        for a in &actions {
+        let entries = args["each"].as_u64().unwrap_or(0) as usize;
+        for (n, a) in actions.iter().enumerate() {
+            if entries > 1 { self.progress(|i| i.count = Some(format!("{} of {entries}", n * entries / actions.len() + 1))); }
+            // The steps of one call are not the whole task, so they say less than the number of the job.
+            else if actions.len() > 3 { self.progress(|i| if i.job.is_none() { i.count = Some(format!("step {} of {}", n + 1, actions.len())) }); }
             {
                 let mut i = lock(&self.inner);
                 let t = count(&mut i)?;

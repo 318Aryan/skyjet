@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum UiEvent {
     State { state: TaskState, task: Option<String>, listening: bool },
+    /// How far the task is, such as `3 of 8`: only what was counted. `None` when there is nothing to count.
+    Progress { text: Option<String> },
     Partial { text: String },
     /// `role` is `user`, `assistant` or `notice`. `delta` appends to the message with the same id.
     Message { id: u64, role: &'static str, text: String, delta: bool },

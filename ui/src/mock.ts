@@ -27,7 +27,7 @@ const live = scene === 'running' || scene === 'approval'
 const snapshot: Snapshot = {
   recording: scene === 'recording' ? 12 : 0,
   state: scene === 'running' ? 'executing' : scene === 'approval' ? 'awaiting_approval' : scene === 'done' ? 'completed' : scene === 'listening' ? 'listening' : 'idle',
-  task: live || scene === 'done' ? goal : null, listening: scene === 'listening', settings,
+  task: live || scene === 'done' ? goal : null, progress: scene === 'running' ? '3 of 14' : null, listening: scene === 'listening', settings,
   messages: live || scene === 'done' ? [
     { id: 1, role: 'user', text: 'Open Notepad' },
     { id: 11, role: 'user', text: task },

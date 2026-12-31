@@ -69,6 +69,8 @@ export type Clarify = { question: string; options: string[] }
 
 export type UiEvent =
   | { type: 'state'; state: TaskState; task: string | null; listening: boolean }
+  /** How far the task is, such as `3 of 8`. */
+  | { type: 'progress'; text: string | null }
   | { type: 'partial'; text: string }
   | ({ type: 'message'; delta: boolean } & Message)
   | ({ type: 'step' } & Step)
@@ -86,6 +88,7 @@ export type UiEvent =
 export type Snapshot = {
   state: TaskState
   task: string | null
+  progress: string | null
   listening: boolean
   settings: Settings
   messages: Message[]
