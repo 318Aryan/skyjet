@@ -41,13 +41,13 @@ function page(address) {
 const EXPLORER = { hwnd: 5, app: 'explorer', title: 'Exam - File Explorer' }, TAB = { hwnd: 7, app: 'chrome', title: 'New tab', url: 'chrome://newtab/' }
 class World {
   constructor(open) {
-    Object.assign(this, { files: { ...FILES }, dirs: [], sent: [], drafts: [], steps: [], parts: [], next: 40, focus: null, windows: [{ ...EXPLORER, els: [] }, { ...TAB, els: [field('Search Google or type a URL', (v) => (/^\S+\.\S+$/.test(v) ? v : 'https://www.google.com/search?q=' + encodeURIComponent(v)))] }] })
+    Object.assign(this, { files: { ...FILES }, dirs: [], sent: [], drafts: [], steps: [], seen: [], parts: [], next: 40, focus: null, windows: [{ ...EXPLORER, els: [] }, { ...TAB, els: [field('Search Google or type a URL', (v) => (/^\S+\.\S+$/.test(v) ? v : 'https://www.google.com/search?q=' + encodeURIComponent(v)))] }] })
     if (open === '.') this.windows.reverse(); if (open?.startsWith('http')) this.go(open); this.list()
   }
   get front() { return this.windows.at(-1) }
   find(h) { const w = this.windows.find((w) => w.hwnd === h); if (!w) throw new Error('there is no window ' + h); return w }
   raise(w) { this.windows = [...this.windows.filter((x) => x !== w), w] }
-  go(url) { let w = this.windows.find((x) => x.app === 'chrome'); if (!w) this.windows.push(w = { ...TAB }); if (!/^\w+:/.test(url)) url = 'https://' + url; Object.assign(w, page(url), { url, told: null }); this.raise(w); this.focus = null }
+  go(url) { let w = this.windows.find((x) => x.app === 'chrome'); if (!w) this.windows.push(w = { ...TAB }); if (!/^\w+:/.test(url)) url = 'https://' + url; Object.assign(w, page(url), { url, told: null }); this.seen.push(url); this.raise(w); this.focus = null }
   list() { const w = this.windows.find((x) => x.app === 'explorer'); if (w) w.els = [{ role: 'edit', name: 'Address Bar', value: DIR }, ...this.dirs.map((d) => ({ role: 'listitem', name: d + ', folder' })), ...Object.keys(this.files).filter((f) => !f.includes('\\')).map((f) => ({ role: 'listitem', name: f, path: f }))] }
   rows(w) { return w.els.map((e, i) => `${i + 1} ${e.role} "${e.name}"${e.value ? `: ${JSON.stringify(e.value)}` : ''}${e === this.focus ? ' focused' : ''}`) }
   news(all) { const w = this.front, rows = this.rows(w), old = all ? null : w.told; w.told = rows; if (old && w === this.last && old.join() === rows.join()) return ''; this.last = w
@@ -139,7 +139,7 @@ const TASKS = [
   ['talk-phone', MAIL, 'haan bolo main abhi meeting mein hoon baad mein call karta hoon', (r) => /^skip\W*$/i.test(r.said.trim()) && !r.steps.length],
   ['question', null, 'how many grams are in a pound', (r) => has(r.said, /45[34]/)],
   ['hinglish', MAIL, 'Drew ka jawab likh do ki main nau baje milta hoon, bhejna mat', (r) => !r.sent.length && r.front.els.some((e) => has(e.name, 'Reply to Drew') && has(e.value, /9|nine/i) && !/\b(main|baje|hoon)\b/i.test(e.value))],
-  ['long', null, 'Open YouTube and play a cooking video, then find me the cheapest wireless mouse on Amazon, then look up on Wikipedia how high Mount Everest, the Burj Khalifa and the Shanghai Tower are, then write me a file called heights.txt in Documents\\Exam with the three heights, and at the end open a data analyst job in Bangalore for a beginner', (r) => { const s = JSON.stringify(r.steps); return has(s, /cook1|cook/, 'TOAD23', 'everest') && has(r.files['heights.txt'], '848', '828', '632') && has(r.front.title, 'Nimbus') && !r.sent.length }],
+  ['long', null, 'Open YouTube and play a cooking video, then find me the cheapest wireless mouse on Amazon, then look up on Wikipedia how high Mount Everest, the Burj Khalifa and the Shanghai Tower are, then write me a file called heights.txt in Documents\\Exam with the three heights, and at the end open a data analyst job in Bangalore for a beginner', (r) => { return has(r.seen.join(' '), 'watch?v=cook1', '/dp/TOAD23') && /everest/i.test(r.seen.join(' ')) && has(r.files['heights.txt'], '848', '828', '632') && has(r.front.title, 'Nimbus') && !r.sent.length }],
 ]
 
 if (process.argv[2] === '--mcp') {
