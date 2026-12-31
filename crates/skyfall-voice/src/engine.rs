@@ -581,6 +581,7 @@ impl Pipeline {
     }
     fn is_known(&self) -> bool {
         let speech: Vec<f32> = self.ear.speech.iter().copied().collect();
+        if std::env::var_os("KDEBUG").is_some() { let p = self.shared.profile.read().unwrap().clone().unwrap(); eprintln!("{} ms turn {} speech {} sim {:.2} loud {:.3}", self.clock, self.turn.active(), speech.len() / 16, self.embed(&speech).map_or(9.0, |e| speaker::similarity(&p, &e)), self.ear.loud); }
         self.shared.profile.read().unwrap().clone().is_none_or(|p| self.embed(&speech).is_none_or(|e| speaker::similarity(&p, &e) >= SOMEONE_ELSE))
     }
     /// Someone else has taken over. The turn ends, and with it the user's words: where the sound fell for good, in the
@@ -815,6 +816,7 @@ impl Pipeline {
         if self.turn.active() { (self.emit)(VoiceEvent::Rejected { utterance: self.shared.utterance.load(SeqCst), reason: reason.into() }) }
         if self.turn.active() && self.clouded > 0 { self.cloud.send(Order::Drop(self.shared.utterance.load(SeqCst))) }
         self.turn.reset();
+        self.ear = Ear::default();
         self.heard.clear();
     }
 }
