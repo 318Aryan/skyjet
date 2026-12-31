@@ -7,7 +7,7 @@ Voice was measured with **recorded clips**, never with a person at a microphone.
 
 ## Everyday tasks in the real app
 
-A release build of 29 December 2026, before the last changes of that day. The AI was the default, Claude Haiku 5.5 on a Claude plan through Claude Code. Requests were typed, and
+A release build of 29 December 2026, before the last changes of that day. The AI was Claude Haiku 5.5, the default then, on a Claude plan through Claude Code. "Automatic" now uses Sonnet 5.6 with a Claude plan, which these tables do not cover. Requests were typed, and
 the AI worked on a practice page in Edge. Times count from sending the request.
 
 | Task | Time |
@@ -127,5 +127,5 @@ Browsers describe a new place on a page only 0.5–0.65 s after scrolling, so re
 
 ## Not measured
 
-A person speaking into a microphone, a real camera, other laptops, more than one monitor, ChatGPT, and any AI model but the default one
+A person speaking into a microphone, a real camera, other laptops, more than one monitor, ChatGPT, and any AI model but Haiku 5.5
 on everyday tasks.

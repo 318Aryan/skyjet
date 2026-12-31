@@ -10,7 +10,7 @@ Skyjet can click and type on a real computer. The design assumes the model can b
 | A step passes the rules but is not what you asked for | A second look by a small AI, on by default (Settings, Privacy). Before the AI opens an address you did not name, puts words that are not yours into a web page (typed or pasted), copies files or records the screen, another AI without any tools compares the step with your own words. It is not given the screen; the step itself may hold words copied from it, marked as data. "Fits" changes nothing; "no", an unclear answer, an error or more than 2.5 seconds makes Skyjet ask you. It cannot turn a question or a refusal into a yes | `policy.rs`, `second_look`; `runtime.rs`, `doubt` |
 | The screen changes while you decide | The target is looked up again after approval; a different target cancels the step | `app/src/runtime.rs`, `perform_inner` |
 | A task approves itself | Tasks cannot click Skyjet's own windows, and agent actions are serial, so nothing runs while a question is open | `runtime.rs`, `target`, `act` |
-| A video says "yes" | Spoken approval works only with an enrolled voice; otherwise you must press Allow | `runtime.rs`, `control` |
+| A video says "yes" | Spoken approval works only with a voice profile and "Only accept my voice" on; otherwise you must press Allow | `runtime.rs`, `control` |
 | A task starts a program or script | Double-clicks in File Explorer, "Run" and "Open", Start menu results, program files and the Startup folder need your approval | `policy.rs` |
 | You take the mouse in the middle of a step | A step aimed at something on the screen ends there; the AI has to look again | `gate.rs`, `until_takeover` |
 | A stopped task keeps going | Stop bumps one counter. Every permit issued before it is dead, checked before each input event | `gate.rs` |
@@ -32,19 +32,19 @@ Skyjet can click and type on a real computer. The design assumes the model can b
 
 ## What leaves your computer
 
-Speech recognition and local commands stay on this machine, with one exception that is off until you switch it on: "Listen with Gemini" in Settings, Voice sends the audio of what you say to Google under your own key (with a free key Google may use it to improve its products). It sends only while Skyjet hears a voice, not what your speakers play, and stops at the daily limit you set or when the microphone hears only talk that is not for Skyjet. When a request needs the AI, your words, the titles of
+Speech recognition and local commands stay on this machine, with one exception that is off until you switch it on: "Listen with Google Gemini" in Settings, AI sends the audio of what you say to Google under your own key (with a free key Google may use it to improve its products). It sends only while Skyjet hears a voice, not what your speakers play, and stops at the daily limit you set or when the microphone hears only talk that is not for Skyjet. When a request needs the AI, your words, the titles of
 open windows, the controls and text of the window in front (never of private apps), and what the AI reads or photographs after that go to Anthropic or OpenAI, whichever you selected, under your own account. The second look sends
 your last few requests, your standing instructions and the step in question to the same company. Turn screen capture off in
-Settings to stop screenshots and recordings. A picture or recording saved as a file stays on this PC until you send it, unless OneDrive or another program copies your Pictures or Videos folder to the internet. "Let the AI use the camera" in Settings, Privacy is off until you switch it on; then a still picture goes to the same company when you ask about something you hold up and say yes.
+Settings to stop screenshots and recordings. A picture or recording saved as a file stays on this PC until you send it, unless OneDrive or another program copies your Pictures or Videos folder to the internet. "Camera" in Settings, Privacy is off until you switch it on; then a still picture goes to the same company when you ask about something you hold up and say yes.
 When Skyjet shows you where something is, it enlarges a picture of your screen for about two seconds; that
 picture stays in memory on this PC, goes to no AI, and is not taken with screen capture off or while a private app is in sight.
 
 ## What is stored
 
-In `%LOCALAPPDATA%\app.skyfall.desktop`: settings, the memory you can see and edit in Settings, your last 1000 requests as you gave them, up to 200 cases of what you called wrong (shown with the memory; your AI gets a case with a similar request; earlier versions wrote them to "wrong.jsonl"), a list of actions without typed
-text or link parameters, and an error log. "Set up the extension" in Settings also puts the browser extension there and one entry for Chrome and Edge into your part of the registry; "Remove" takes both away. "Wipe memory" in Settings deletes the memory, the requests, those notes and the list of actions. No microphone audio, no camera pictures
+In `%LOCALAPPDATA%\app.skyfall.desktop`: settings, the memory you can see and edit in the Home window, your last 1000 requests as you gave them, up to 200 cases of what you called wrong (shown with the memory; your AI gets a case with a similar request; earlier versions wrote them to "wrong.jsonl"), a list of actions without typed
+text or link parameters, and an error log. "Set up the extension" in Settings also puts the browser extension there and one entry for Chrome and Edge into your part of the registry; "Remove" takes both away. "Wipe memory" on the Memory page deletes the memory, the requests, those notes and the list of actions. No microphone audio, no camera pictures
 and no screenshots, except the pictures and recordings you ask for: they are kept in a folder "Skyjet" inside your Pictures and Videos folders until you delete them.
- A voice profile, if you make one, is a numeric fingerprint in `%LOCALAPPDATA%\Skyjet\voice_profile.json`; Settings, Voice deletes it. An API key, if you use one, is in Windows Credential Manager.
+ A voice profile, if you make one, is a numeric fingerprint in `%LOCALAPPDATA%\Skyfall\voice_profile.json` (the app's earlier name); Settings, Voice deletes it. An API key, if you use one, is in Windows Credential Manager.
 
 ## AI accounts and keys
 
@@ -65,7 +65,7 @@ Speech models come from the sherpa-onnx project's GitHub releases. Each file mus
 
 ## Connected services
 
-Gmail, Google Calendar and WhatsApp Business are off until you connect them with your own Google client or Meta token ([docs/CONNECTIONS.md](docs/CONNECTIONS.md)). You sign in at Google in your own browser;
+The page for connecting Gmail, Google Calendar and WhatsApp Business is left out of the app for now. They are off until connected with your own Google client or Meta token ([docs/CONNECTIONS.md](docs/CONNECTIONS.md)). You sign in at Google in your own browser;
 the answer comes back to a port on 127.0.0.1 with a one-time state and PKCE. The client, Google's refresh token and Meta's token are kept only in Windows Credential Manager, access tokens only in memory. The addresses are
 fixed in the code, redirects are not followed, and nothing you read or send is logged. The list of actions says "Sent a mail", not to whom.
 
