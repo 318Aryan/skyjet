@@ -94,7 +94,7 @@ impl Rig {
     /// A Claude turn without Claude.
     pub(super) fn turn(&self) {
         lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
-            circles: Default::default(), unmet: None, last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay: false, coming: None });
+            circles: Default::default(), unmet: None, last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay: false, coming: None, added: (0, 0) });
         self.rt.begin("t");
         lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
     }
@@ -2317,4 +2317,29 @@ fn it_may_look_but_not_act_while_the_user_still_speaks() {
     r.rt.agent_gate.set_paused(false);
     h.join().unwrap().unwrap();
     assert_eq!(r.acts(), 1);
+}
+
+#[test]
+fn a_long_spoken_list_is_written_once_when_it_is_complete() {
+    let r = rig();
+    let p = on_plan(&r, "claude_code");
+    r.turn();
+    let file = || r.act(json!({"kind": "create_file", "path": "C:\\x\\list.txt", "text": "one"}));
+    r.rt.ask_ai("um and release in January");
+    assert_eq!(lock(&p.sent).len(), 1);
+    assert!(text(&file().join().unwrap().unwrap()).contains("said more"), "the AI wrote it before it knew the rest");
+    assert_eq!(r.acts(), 0);
+    // Now it knows, but the next piece is on its way.
+    lock(&r.rt.inner).talk = Some((true, Instant::now()));
+    let waits = file();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(r.acts(), 0);
+    lock(&r.rt.inner).talk = Some((false, Instant::now()));
+    waits.join().unwrap().unwrap();
+    assert_eq!(r.acts(), 1);
+    // One short sentence waits for nothing.
+    r.turn();
+    lock(&r.rt.inner).talk = Some((true, Instant::now()));
+    file().join().unwrap().unwrap();
+    assert_eq!(r.acts(), 2);
 }

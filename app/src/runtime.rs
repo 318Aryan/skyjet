@@ -85,6 +85,10 @@ const SECOND_OPINION: Duration = Duration::from_secs(4);
 const FLINCH: Duration = Duration::from_millis(1500);
 /// After this many needless freezes close together (a television, a crowded room) Skyfall waits for words first.
 const JUMPY: u8 = 3;
+/// Whoever goes on with a long request does so within 0.2 s of the last piece, measured on a real one.
+const BREATH: Duration = Duration::from_millis(1000);
+/// A file waits no longer than this for the end of the talking.
+const LISTS: Duration = Duration::from_secs(20);
 const CALM: Duration = Duration::from_secs(20);
 /// The longest a step waits for the second look before the user is asked instead.
 const SECOND_LOOK: Duration = Duration::from_millis(2500);
@@ -145,6 +149,8 @@ struct Inner {
     fresh: bool, tried: bool,
     /// When the voice that is heard now began.
     voice_since: Option<Instant>,
+    /// Whether somebody is talking, and since when that is so.
+    talk: Option<(bool, Instant)>,
     /// The utterance that the listening service has dealt with, and whether it was a request.
     served: Option<(u64, bool)>,
     /// What this PC's own recogniser made of the utterance.
@@ -210,7 +216,7 @@ struct Money { usage: Option<Usage>, cost: f64, last_limit: Option<(i64, String)
 struct Unsure { utterance: u64, text: String, confidence: f32, alternatives: Vec<String>, since: Instant }
 
 /// One Claude turn. Tool calls run under this permit, so calls from a stopped turn can never act.
-struct Turn { permit: Permit, circles: crate::circles::Circles, /** What was not yet so when the AI last said it would be finished. */ unmet: Option<(Value, String)>, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, /** Text that may still turn out to be just `ok`. */ held: String, retried: bool, /** It had nothing to say. */ idle: bool, /** The user said yes to the camera. */ camera: bool, /** The steps so far that can be done again without the AI. */ searched: std::collections::HashMap<String, Vec<Vec<String>>>, route: Vec<routes::Step>, /** One of them was a matter of judgement, so the route ends there. */ judged: bool, /** A remembered route is running, and the AI knows nothing of this task yet. */ replay: bool, /** The second look at the call that is being written. */ coming: Option<Look> }
+struct Turn { permit: Permit, circles: crate::circles::Circles, /** What was not yet so when the AI last said it would be finished. */ unmet: Option<(Value, String)>, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, /** Text that may still turn out to be just `ok`. */ held: String, retried: bool, /** It had nothing to say. */ idle: bool, /** The user said yes to the camera. */ camera: bool, /** The steps so far that can be done again without the AI. */ searched: std::collections::HashMap<String, Vec<Vec<String>>>, route: Vec<routes::Step>, /** One of them was a matter of judgement, so the route ends there. */ judged: bool, /** A remembered route is running, and the AI knows nothing of this task yet. */ replay: bool, /** The second look at the call that is being written. */ coming: Option<Look>, /** What the user added to the request, and how much of that the AI had when it wrote its latest call. */ added: (u32, u32) }
 #[derive(Clone, Copy)]
 struct Shot { origin: (i32, i32), scale: f32, size: (u32, u32), /** What was in the picture, and where that was. */ of: (ShotTarget, Rect), stamp: u64 }
 
@@ -626,7 +632,7 @@ impl Runtime {
             VoiceEvent::Level { rms } => self.emit(UiEvent::Level { rms }),
             VoiceEvent::Ready | VoiceEvent::Snap => {}
             // The second opinion is dropped once the user talks again, so the first reading has to do.
-            VoiceEvent::SpeechStart { utterance } => { self.settle_unsure(); lock(&self.inner).voice_since = Some(Instant::now()); self.flinch(utterance); self.warm(); }
+            VoiceEvent::SpeechStart { utterance } => { self.settle_unsure(); { let mut i = lock(&self.inner); i.voice_since = Some(Instant::now()); i.talk = Some((true, Instant::now())); } self.flinch(utterance); self.warm(); }
             VoiceEvent::Error { message } => { self.say("notice", &format!("Voice: {message}")); }
             VoiceEvent::Partial { utterance, text, audio_lag_ms, paused } => {
                 self.metrics.record("partial.lag", Duration::from_secs_f32(audio_lag_ms.max(0.0) / 1e3));
@@ -640,11 +646,13 @@ impl Runtime {
                 self.metrics.record("interruption.suspend", t.elapsed());
             }
             VoiceEvent::Request { utterance, actions, ask, heard, since_speech_end_ms } => {
+                lock(&self.inner).talk = Some((false, Instant::now()));
                 self.metrics.record("request.after_speech", Duration::from_secs_f32(since_speech_end_ms.max(0.0) / 1e3));
                 self.requested(utterance, &actions, ask, &heard);
             }
             VoiceEvent::Rejected { utterance, reason } => {
                 tracing::debug!(utterance, reason, "speech rejected");
+                lock(&self.inner).talk = Some((false, Instant::now()));
                 self.emit(UiEvent::Partial { text: String::new() });
                 self.drop_guess();
                 self.unflinch(Some(utterance));
@@ -656,7 +664,7 @@ impl Runtime {
             VoiceEvent::Final { utterance, text, confidence, alternatives, since_speech_end_ms, secondary } => {
                 self.metrics.record(if secondary { "final.second_opinion" } else { "final.after_speech" }, Duration::from_secs_f32(since_speech_end_ms.max(0.0) / 1e3));
                 self.unflinch(Some(utterance));
-                lock(&self.inner).heard_here(utterance, &text);
+                { let mut i = lock(&self.inner); i.talk = Some((false, Instant::now())); i.heard_here(utterance, &text); }
                 if secondary && lock(&self.inner).dealt_with == Some(utterance) { return; }
                 let served = lock(&self.inner).served.filter(|(u, _)| *u == utterance);
                 if let Some((_, ours)) = served && (ours || !self.answers_us(&text)) {
@@ -1799,6 +1807,7 @@ impl Runtime {
             // Claude reads this at its next step and adjusts, so nothing done so far is lost.
             let session = lock(&self.session).clone();
             let sent = session.context("no session").and_then(|s| s.send(&self.frame(text)));
+            if let Some(t) = &mut lock(&self.inner).turn { t.added.0 += 1; }
             match sent { Ok(()) => self.let_go(), Err(e) => self.fail(&format!("Could not reach {}: {e:#}", self.who())) }
             return;
         }
@@ -1824,7 +1833,7 @@ impl Runtime {
         let mut i = lock(&self.inner);
         i.done.clear();
         i.asked = text.to_owned();
-        i.turn = Some(Turn { permit, circles: Default::default(), unmet: None, request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, message: None, held: String::new(), retried, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay, coming: None });
+        i.turn = Some(Turn { permit, circles: Default::default(), unmet: None, request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, message: None, held: String::new(), retried, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay, coming: None, added: (0, 0) });
     }
 
     // ---- remembered routes ------------------------------------------------------------------------------
@@ -2162,7 +2171,7 @@ impl Runtime {
         tracing::trace!(name, answer = ?r.as_ref().map(|v| v.iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>()), "tool");
         self.metrics.record(&format!("tool.{name}"), t.elapsed());
         if ["act", "shop"].contains(&name) { self.progress(|i| i.count = None); }
-        if let Some(t) = &mut lock(&self.inner).turn { t.tools_running = t.tools_running.saturating_sub(1); t.last_event = Instant::now(); }
+        if let Some(t) = &mut lock(&self.inner).turn { t.tools_running = t.tools_running.saturating_sub(1); t.last_event = Instant::now(); t.added.1 = t.added.0; }
         r.map_err(|e| if e.downcast_ref() == Some(&Halt::Cancelled) { anyhow!("The user stopped this task. Do nothing further.") } else { e })
     }
 
@@ -2458,6 +2467,23 @@ impl Runtime {
         self.emit(UiEvent::Overlay { marks: vec![Mark { rect, shape: "note".into(), label: Some(text.into()), ..Default::default() }] });
     }
 
+    /// Whoever lists many things pauses in between, and each piece reaches the AI on its own. A file written before the last one would be out of date at once.
+    fn more_to_come(&self, permit: &Permit) -> Result<bool> {
+        let since = Instant::now();
+        loop {
+            permit.check()?;
+            {
+                let i = lock(&self.inner);
+                let Some(t) = &i.turn else { return Ok(false) };
+                if t.added.0 > t.added.1 { return Ok(true); }
+                // A short request is over when its sentence is.
+                let long = t.added.0 > 0 || t.request.split_whitespace().count() > 25;
+                if !long || since.elapsed() > LISTS || i.talk.is_none_or(|(talking, t)| !talking && t.elapsed() > BREATH) { return Ok(false); }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     fn act(self: &Arc<Self>, args: Value, permit: &Permit) -> Result<Vec<Value>> {
         if let Some(goal) = args["goal"].as_str().map(str::trim).filter(|g| !g.is_empty()) {
             let e = { let mut i = lock(&self.inner); i.task = Some(clip(goal, 32)); Self::state_event(&i) };
@@ -2518,7 +2544,7 @@ impl Runtime {
             }
             let label = lock(&self.inner).elements.as_ref().map_or_else(|| describe(a), |(_, els)| describe_with(a, els));
             let step = self.repeatable(a);
-            let r = self.perform(a, Origin::Agent, permit, label, None);
+            let r = if matches!(a, Action::CreateFile { .. }) && self.more_to_come(permit)? { Err(anyhow!("not written yet: the user said more while you wrote this, and you get it with this answer. Then write the file once, with all of it")) } else { self.perform(a, Origin::Agent, permit, label, None) };
             if let Some(t) = &mut lock(&self.inner).turn && !t.judged {
                 match step.filter(|_| r.as_ref().is_ok_and(|o| worked(a, o))) {
                     // The same press twice in a row could come twice on the first page.
