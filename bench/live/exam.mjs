@@ -1,11 +1,12 @@
 // The live exam: 40 everyday requests, as they were heard from a voice, done by a real Skyjet on the real screen. Nothing is sent: messages go to practice pages on this PC.
 // It takes the mouse and keyboard, so it stops as soon as somebody touches them. Run it through run.ps1. node exam.mjs <results.jsonl> <heard.json> [rounds] [numbers, such as 0,4]
 import { spawn, execFileSync } from 'node:child_process'; import { createServer } from 'node:http'; import { tmpdir } from 'node:os'; import { join } from 'node:path'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { TASKS, FILES } from './tasks.mjs'
 const [OUT, HEARD, rounds = '1', only] = process.argv.slice(2), heard = JSON.parse(readFileSync(HEARD, 'utf8')), wait = (t) => new Promise((r) => setTimeout(r, t))
 const lost = TASKS.filter((t) => !heard[t[0]]?.trim()).map((t) => t[0]); if (lost.length) throw new Error('nothing was heard for: ' + lost)
-const DIR = join(tmpdir(), 'Skyjet exam'), LIMIT = 120_000
+// Every task gets a folder of its own, because programs hold on to their files for a while.
+let DIR; const LIMIT = 120_000
 let web = ''
 createServer((q, r) => {
   if (/^\/(sent|draft)/.test(q.url)) web += decodeURIComponent(q.url) + '\n'
@@ -30,7 +31,7 @@ ps.stdout.setEncoding('utf8'); ps.stdout.on('data', (d) => { buf += d; let i; wh
 const ask = (l) => new Promise((r) => { waiting.push(r); ps.stdin.write(l + '\n') }), look = () => ask('x')
 const theirs = (await look()).all
 const tidy = async () => { for (let i = 0; i < 5 && (await ask('tidy ' + theirs)).n; i++) await wait(500 + i * 300) }
-const files = () => { rmSync(DIR, { recursive: true, force: true, maxRetries: 15, retryDelay: 400 }); mkdirSync(DIR); for (const [n, t] of Object.entries(FILES)) writeFileSync(join(DIR, n), t) }
+const files = () => { DIR = mkdtempSync(join(tmpdir(), 'Skyjet exam ')); for (const [n, t] of Object.entries(FILES)) writeFileSync(join(DIR, n), t) }
 const file = (n) => existsSync(join(DIR, n)) ? readFileSync(join(DIR, n), 'utf8') : null
 const office = (n) => existsSync(join(DIR, n)) ? execFileSync('python', ['-I', '-c', 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);sys.stdout.reconfigure(encoding="utf8");print("\\n".join(z.read(n).decode("utf8","replace") for n in z.namelist() if n.endswith(".xml")))', join(DIR, n)], { encoding: 'utf8', maxBuffer: 1e8 }) : ''
 for (let i = 0; !(await call('snapshot').catch(() => null)); i++) { if (i > 30) throw new Error('the app did not get ready'); await wait(500) }
