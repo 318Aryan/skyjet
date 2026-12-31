@@ -40,6 +40,7 @@ export function Bar() {
   // The AI names its task in a few words; a whole sentence of the user's does not fit.
   const goal = s.task && s.task.length <= 32 ? s.task : LABEL.executing
   const label = busy ? (LABEL[s.state] === LABEL.executing ? goal : LABEL[s.state]) : ended ? good?.text ?? LABEL[ended] : s.listening ? LABEL.listening : typing ? 'Click to type' : 'Click to talk'
+  const count = busy && LABEL[s.state] === LABEL.executing ? s.progress : null
   const reply = said && shown
   useParts(run)
 
@@ -82,7 +83,7 @@ export function Bar() {
         <button type="button" className="close hide" data-part data-on={open} tabIndex={open ? 0 : -1} aria-label="Hide Skyfall" title="Hide" onClick={() => run(call('hide_bar'))}><Icon name="close" /></button>
         <div className="pill glass" data-open={open} data-uneven={open && !writing && busy} data-part>
           <Slide on={open && !writing}>{mic}</Slide>
-          <Words text={writing ? (text ? '' : hint) : label} hint={writing} busy={busy && !paused && s.state !== 'awaiting_approval'} icon={!writing && good && <Icon name={good.sure ? 'check' : 'info'} />} letters={writing ? text.length : null}>
+          <Words text={writing ? (text ? '' : hint) : label} count={writing && text ? null : count} hint={writing} busy={busy && !paused && s.state !== 'awaiting_approval'} icon={!writing && good && <Icon name={good.sure ? 'check' : 'info'} />} letters={writing ? text.length : null}>
             {writing && <input ref={input} type="text" value={text} aria-label="Tell Skyfall what to do" autoComplete="off" maxLength={8000} onChange={(e) => setText(e.target.value)} />}
             {!!sent.id && <span key={sent.id} className="sent" aria-hidden="true">{sent.text}</span>}
           </Words>
@@ -99,6 +100,8 @@ export function Bar() {
         </div>
       </form>
       <span className="sr" role="status">{label}</span>
+      {/* Not in the status: there to be read, without being announced at every tick. */}
+      {count && <span className="sr">{count}</span>}
       {/* Finished replies only: the visible capsule also changes with every streamed word. */}
       <div className="sr" aria-live="polite">
         {turn?.items.map((x) => 'message' in x && (!busy || x.message.role === 'notice') && <p key={x.id}>{x.message.text}</p>)}
@@ -145,16 +148,16 @@ function Stack({ id, children }: { id: string; children: ReactNode }) {
 const Slide = ({ on, children }: { on: boolean; children: ReactNode }) => <span className="slide" data-on={on} inert={!on}>{children}</span>
 
 /** The words in the pill or the hint in the text bar. Old ones blur away as new ones come, while the field takes the new width. */
-function Words({ text, hint, busy, icon, letters, children }: { text: string; hint: boolean; busy: boolean; icon: ReactNode; letters: number | null; children: ReactNode }) {
+function Words({ text, count, hint, busy, icon, letters, children }: { text: string; count: string | null; hint: boolean; busy: boolean; icon: ReactNode; letters: number | null; children: ReactNode }) {
   const field = useRef<HTMLSpanElement>(null)
-  const rows = useKept(`${hint} ${text}`, { text, hint, busy, icon })
+  const rows = useKept(`${hint} ${text}`, { text, count, hint, busy, icon })
   useLayoutEffect(() => {
     const live = field.current!.querySelector<HTMLElement>('.label:not([data-out="true"])')!
     field.current!.style.setProperty('--fit', `${live.offsetWidth + 1}px`)
-  }, [text, hint, !!icon])
+  }, [text, count, hint, !!icon])
   return (
     <span ref={field} className="words" style={{ width: letters === null ? undefined : `clamp(150px, ${letters + 1}ch, 300px)` }} data-typed={!!letters}>
-      {rows.map(({ id, out, value }) => <span key={id} className="label" aria-hidden="true" data-out={out} data-hint={value.hint} data-busy={value.busy && !value.hint}>{value.icon}{value.text}</span>)}
+      {rows.map(({ id, out, value }) => <span key={id} className="label" aria-hidden="true" data-out={out} data-hint={value.hint} data-busy={value.busy && !value.hint}>{value.icon}{value.count ? <><span>{value.text}</span><b>{value.count}</b></> : value.text}</span>)}
       {children}
     </span>
   )

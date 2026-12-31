@@ -6,6 +6,7 @@ export const RESTING: TaskState[] = ['idle', 'listening', 'completed', 'failed',
 export type State = {
   state: TaskState
   task: string | null
+  progress: string | null
   listening: boolean
   settings: Settings | null
   messages: Message[]
@@ -18,7 +19,7 @@ export type State = {
   recording: number
 }
 export const initial: State = {
-  state: 'idle', task: null, listening: false, settings: null,
+  state: 'idle', task: null, progress: null, listening: false, settings: null,
   messages: [], steps: [], approval: null, clarify: null, partial: '', marks: [], recording: 0,
 }
 
@@ -44,6 +45,8 @@ export function reduce(s: State, e: UiEvent | { type: 'snapshot'; snapshot: Snap
       const { type: _, ...rest } = e
       return { ...s, ...rest, partial: e.listening ? s.partial : '', clarify: e.state === 'cancelled' ? null : s.clarify }
     }
+    case 'progress':
+      return { ...s, progress: e.text }
     case 'partial':
       return { ...s, partial: e.text }
     case 'message': {

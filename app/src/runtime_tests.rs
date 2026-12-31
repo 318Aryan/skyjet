@@ -2177,6 +2177,26 @@ fn one_decision_does_the_same_for_many() {
     assert!(r.rt.tool("act", json!({"each": many, "actions": [{"kind": "open_url", "url": "https://x.com/{1}"}]})).unwrap_err().to_string().contains("at most 60"));
 }
 #[test]
+fn progress_shows_only_what_was_counted() {
+    let r = rig();
+    r.turn();
+    let act = |v: Value| crate::mcp::call(&r.rt, "act", v).unwrap();
+    let shown = || lock(&r.events).drain(..).filter_map(|e| if let UiEvent::Progress { text } = e { Some(text.unwrap_or_default()) } else { None }).collect::<Vec<_>>();
+    let (down, open) = (json!({"kind": "scroll", "dy": 1, "x": 5, "y": 5}), json!({"kind": "open_url", "url": "https://x.com/{1}"}));
+    // Two actions for each entry count once, and what the AI claims to be the number does not count.
+    act(json!({"goal": "Open pages", "each": [["a"], ["b"], ["c"]], "actions": [open, down]}));
+    assert_eq!(shown(), ["1 of 3", "2 of 3", "3 of 3", ""]);
+    act(json!({"each": 40, "actions": [down]}));
+    assert!(shown().is_empty());
+    act(json!({"actions": [down, down, down, down]}));
+    assert_eq!(shown(), ["step 1 of 4", "step 2 of 4", "step 3 of 4", "step 4 of 4", ""]);
+    act(json!({"goal": "Write plan", "job": [2, 3], "actions": [down, down, down, down]}));
+    act(json!({"each": [["a"], ["b"]], "actions": [open]}));
+    assert_eq!(shown(), ["job 2 of 3", "1 of 2", "2 of 2", "job 2 of 3"]);
+    act(json!({"goal": "Write plan", "job": [4, 3], "actions": [down]}));
+    assert_eq!(shown(), [""]);
+}
+#[test]
 fn what_was_not_for_us_leaves_nothing_waiting() {
     let r = rig();
     r.turn();
