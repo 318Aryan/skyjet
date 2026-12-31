@@ -30,7 +30,7 @@ ps.stdout.setEncoding('utf8'); ps.stdout.on('data', (d) => { buf += d; let i; wh
 const ask = (l) => new Promise((r) => { waiting.push(r); ps.stdin.write(l + '\n') }), look = () => ask('x')
 const theirs = (await look()).all
 const tidy = async () => { for (let i = 0; i < 5 && (await ask('tidy ' + theirs)).n; i++) await wait(500 + i * 300) }
-const files = () => { rmSync(DIR, { recursive: true, force: true }); mkdirSync(DIR); for (const [n, t] of Object.entries(FILES)) writeFileSync(join(DIR, n), t) }
+const files = () => { rmSync(DIR, { recursive: true, force: true, maxRetries: 15, retryDelay: 400 }); mkdirSync(DIR); for (const [n, t] of Object.entries(FILES)) writeFileSync(join(DIR, n), t) }
 const file = (n) => existsSync(join(DIR, n)) ? readFileSync(join(DIR, n), 'utf8') : null
 const office = (n) => existsSync(join(DIR, n)) ? execFileSync('python', ['-I', '-c', 'import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);sys.stdout.reconfigure(encoding="utf8");print("\\n".join(z.read(n).decode("utf8","replace") for n in z.namelist() if n.endswith(".xml")))', join(DIR, n)], { encoding: 'utf8', maxBuffer: 1e8 }) : ''
 for (let i = 0; !(await call('snapshot').catch(() => null)); i++) { if (i > 30) throw new Error('the app did not get ready'); await wait(500) }

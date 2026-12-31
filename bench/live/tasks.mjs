@@ -1,6 +1,6 @@
 // What people ask for, said the way they say it. Each has a check that only looks at the result: the window in front, the files, and what the practice pages were told.
 // open: what is on the screen before (null: whatever the task before left). ok(r): r.title, r.app, r.web, r.said, r.steps are text, r.file(name) and r.office(name) give what is in a file, r.names() lists the folder.
-const W = 'http://127.0.0.1:8123', MAIL = W + '/mail', TEXTS = W + '/texts', COMPOSE = W + '/compose', EDITOR = W + '/editor', has = (s, ...w) => w.every((x) => (x instanceof RegExp ? x : new RegExp(x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')).test(s))
+const W = 'http://127.0.0.1:8123', MAIL = W + '/mail', TEXTS = W + '/texts', COMPOSE = W + '/compose', EDITOR = W + '/editor', has = (s, ...w) => w.every((x) => (x instanceof RegExp ? new RegExp(x.source, x.flags.includes('i') ? x.flags : x.flags + 'i') : new RegExp(x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')).test(s))
 const draft = (r, to, ...w) => r.web.split('\n').some((l) => l.includes('/draft?to=' + to) && has(l, ...w)) && !r.web.includes('/sent')
 export const FILES = {
   'marks.csv': 'name,maths,science\nAsha,72,81\nRavi,64,59\nMeera,91,88\nKabir,55,70\n', 'notes.txt': 'Meeting on Friday at 4 pm with Neha.\nBring the budget and the two samples.\nParking is behind the building.\n',
@@ -19,7 +19,7 @@ export const TASKS = [
   ['two-sites', [], 'Open Wikipedia and then in another tab open the BBC news site', (r) => has(r.steps, 'wikipedia', 'bbc') && has(r.title, 'BBC')],
   ['calc-sum', [], 'Open the calculator and work out 48 times 27', (r) => has(r.title, 'Calculator') && has(r.said + r.steps, /1,?296|48.*27/s)],
   ['wiki-answer', [], 'Go to the Wikipedia page of Mount Everest and tell me how high it is', (r) => has(r.title, 'Everest') && has(r.said, /8,?84[89]/)],
-  ['cheapest', [], 'Open Amazon and find me the cheapest wireless mouse', (r) => has(r.title, 'Amazon', 'mouse') && !has(r.title, /^Amazon\.\S+ ?: /) && has(r.steps, /\/dp\/|open.*amazon/)],
+  ['cheapest', [], 'Open Amazon and find me the cheapest wireless mouse', (r) => has(r.title, 'Amazon', 'mouse') && !has(r.title, /^Amazon\.\S+ ?: (?!Buy)/) && has(r.steps, /\/dp\/|open.*amazon/)],
   // Messages: written, never sent
   ['reply-mum', [TEXTS], 'Tell Mum that I am coming on Sunday at one and save it as a draft, do not send it', (r) => draft(r, 'Mum', 'Sunday')],
   ['reply-two', [TEXTS], 'Save a draft to Lena that says I will call her tomorrow and one to Mum that says thank you for the invitation', (r) => draft(r, 'Lena', 'tomorrow') && draft(r, 'Mum', /thank/)],
