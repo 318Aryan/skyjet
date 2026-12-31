@@ -172,13 +172,19 @@ pub fn tap(vk: VIRTUAL_KEY, permit: &Permit) -> Result<()> {
     send(&[event(vk.0, true), event(vk.0, false)])
 }
 
+/// The control in this window that has the keyboard, also when another process draws it.
+fn focused_in(target: HWND) -> Option<HWND> {
+    let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    unsafe { GetGUIThreadInfo(GetWindowThreadProcessId(target, None), &mut info) }.ok()?;
+    Some(info.hwndFocus).filter(|h| !h.is_invalid())
+}
+
 /// Classic edit controls and Notepad take the whole text in one message, at the caret and undoable.
 /// Notepad also has to: it drops and repeats characters that arrive as fast key events.
 fn insert(target: HWND, text: &str, permit: &Permit) -> Result<bool> {
+    let Some(h) = focused_in(target) else { return Ok(false) };
+    let class = win::class(h).to_lowercase();
     unsafe {
-        let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
-        if GetGUIThreadInfo(GetWindowThreadProcessId(target, None), &mut info).is_err() || info.hwndFocus.is_invalid() { return Ok(false); }
-        let (h, class) = (info.hwndFocus, win::class(info.hwndFocus).to_lowercase());
         let style = GetWindowLongPtrW(h, GWL_STYLE) as i32;
         // In a single-line field a newline means Enter, which only a key press can do.
         if !(class == "edit" || class.starts_with("richedit")) || style & ES_READONLY != 0 || (text.contains(['\n', '\r']) && style & ES_MULTILINE == 0) { return Ok(false); }
@@ -193,10 +199,8 @@ fn insert(target: HWND, text: &str, permit: &Permit) -> Result<bool> {
 /// Waits until the app has worked through what was sent. A window handles a sent message only between two
 /// queued ones, so a few round trips outlast the handful of messages that one character causes.
 fn settle(target: HWND) -> Result<()> {
+    let to = focused_in(target).unwrap_or(target);
     unsafe {
-        let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
-        let _ = GetGUIThreadInfo(GetWindowThreadProcessId(target, None), &mut info);
-        let to = if info.hwndFocus.is_invalid() { target } else { info.hwndFocus };
         for _ in 0..6 {
             let r = SendMessageTimeoutW(to, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 2000, None);
             // A window that closed because of the key just typed is not an error here.
@@ -236,6 +240,10 @@ pub fn put(c: char, permit: &Permit) -> Result<()> {
     send(&typed(c.encode_utf8(&mut [0; 4])))
 }
 
+/// How many characters may go out at once. Browser engines queue every key in order, also inside another app's window (Teams, Outlook).
+/// Other apps get one at a time: some drop or repeat characters that come faster.
+fn batch(window: &str, focused: &str) -> usize { if [window, focused].iter().any(|c| c.starts_with("Chrome_WidgetWin")) || window == "MozillaWindowClass" { 24 } else { 1 } }
+
 /// Types only into `target`, which the caller has looked at.
 pub fn type_text(target: HWND, text: &str, permit: &Permit) -> Result<()> {
     ensure!(key_target()? == target, "another window came to the front, so nothing was typed; look again");
@@ -243,9 +251,12 @@ pub fn type_text(target: HWND, text: &str, permit: &Permit) -> Result<()> {
     wait_for_free_modifiers(permit)?;
     ensure!(win::foreground() == target, "another window came to the front, so nothing was typed; look again");
     if insert(target, text, permit)? { return Ok(()); }
-    // Browsers queue every key in order. Other apps get one at a time: some drop or repeat characters that come faster.
-    let class = win::class(target);
-    let batch = if class.starts_with("Chrome_WidgetWin") || class == "MozillaWindowClass" { 24 } else { 1 };
+    let batch = batch(&win::class(target), &focused_in(target).map(win::class).unwrap_or_default());
+    type_keys(target, text, batch, hands, permit)
+}
+
+/// Key by key, `batch` characters at once; `hands` is the takeover count when the caller looked at the target.
+pub fn type_keys(target: HWND, text: &str, batch: usize, hands: u64, permit: &Permit) -> Result<()> {
     for part in parts(&text.replace("\r\n", "\n"), batch) {
         ensure!(win::foreground() == target, "the focus moved to another window while typing, so Skyfall stopped");
         permit.check()?;
@@ -399,6 +410,12 @@ mod tests {
     fn typing_is_split_at_enter_tab_and_length() {
         assert_eq!(parts("नमस्ते\tab\n\ncdefg", 3).collect::<Vec<_>>(), ["नमस", "्ते", "\t", "ab\n", "\n", "cde", "fg"]);
         assert_eq!(parts("", 3).count(), 0);
+    }
+
+    #[test]
+    fn only_browser_engines_get_many_characters_at_once() {
+        for (window, focused) in [("Chrome_WidgetWin_1", ""), ("MozillaWindowClass", ""), ("TeamsWebView", "Chrome_WidgetWin_1")] { assert_eq!(batch(window, focused), 24, "{window}"); }
+        for (window, focused) in [("OpusApp", "_WwG"), ("XLMAIN", "EXCEL7"), ("WinUIDesktopWin32WindowClass", "")] { assert_eq!(batch(window, focused), 1, "{window}"); }
     }
 
     #[test]
