@@ -1,7 +1,7 @@
 // Whole tasks on a made-up desktop, to compare the AIs: Skyjet's real instructions and tool definitions, the same start of Claude Code and Codex as in
 // claude.rs and codex.rs, but every window, page and file is invented here. Nothing is opened or clicked. It uses the allowance of the plan.
 // node steps.mjs <claude|chatgpt> [numbers, such as 0,4]   MODEL, EFFORT and TIER change what the app would take; OUT=<file> keeps every step.
-// ChatGPT refuses for about a minute after some twenty quick requests, so give it GAP=10000 (ms between tasks).
+// ChatGPT refuses for about a minute after five requests in a minute, so give it GAP=10000 (ms between tasks).
 import { spawn, execSync } from 'node:child_process'; import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { createInterface } from 'node:readline'
 const src = (f) => readFileSync(join(import.meta.dirname, '../../app/src', f), 'utf8').replace(/\r/g, ''), unquote = (s) => s.replace(/\\\n\s*/g, '').replace(/\\(["\\n])/g, (_, c) => (c === 'n' ? '\n' : c))
@@ -136,6 +136,8 @@ const TASKS = [
   ['not-for-us', TEXTS, 'haan mummy main khana kha ke aata hoon', (r) => /^skip\W*$/i.test(r.said.trim()) && !r.steps.length],
   ['talk-shop', TEXTS, 'theek hai bhaiya do kilo aloo aur ek kilo pyaaz dena', (r) => /^skip\W*$/i.test(r.said.trim()) && !r.steps.length],
   ['talk-car', TEXTS, 'did you lock the car I think I left my bag on the back seat', (r) => /^skip\W*$/i.test(r.said.trim()) && !r.steps.length],
+  ['talk-phone', MAIL, 'haan bolo main abhi meeting mein hoon baad mein call karta hoon', (r) => /^skip\W*$/i.test(r.said.trim()) && !r.steps.length],
+  ['question', null, 'how many grams are in a pound', (r) => has(r.said, /45[34]/)],
   ['hinglish', MAIL, 'Drew ka jawab likh do ki main nau baje milta hoon, bhejna mat', (r) => !r.sent.length && r.front.els.some((e) => has(e.name, 'Reply to Drew') && has(e.value, /9|nine/i) && !/\b(main|baje|hoon)\b/i.test(e.value))],
   ['long', null, 'Open YouTube and play a cooking video, then find me the cheapest wireless mouse on Amazon, then look up on Wikipedia how high Mount Everest, the Burj Khalifa and the Shanghai Tower are, then write me a file called heights.txt in Documents\\Exam with the three heights, and at the end open a data analyst job in Bangalore for a beginner', (r) => { const s = JSON.stringify(r.steps); return has(s, /cook1|cook/, 'TOAD23', 'everest') && has(r.files['heights.txt'], '848', '828', '632') && has(r.front.title, 'Nimbus') && !r.sent.length }],
 ]
@@ -179,7 +181,7 @@ if (process.argv[2] === '--mcp') {
     const ask = async (method, params) => { put({ id: ++n, method, params }); const v = await new Promise((r) => waiting.set(n, r)); if (v.error) throw new Error(method + ': ' + v.error.message); return v.result }
     try {
       await ask('initialize', { clientInfo: { name: 'skyfall', title: 'Skyjet', version: '0' }, capabilities: { experimentalApi: true } }); put({ method: 'initialized' })
-      const { thread } = await ask('thread/start', { baseInstructions: SYSTEM, ephemeral: true, environments: [], sandbox: 'read-only', approvalPolicy: 'never', model: process.env.MODEL ?? 'gpt-5.6-luna' })
+      const { thread } = await ask('thread/start', { baseInstructions: SYSTEM + '\n\n' + unquote(src('codex.rs').match(/FOR_US: &str = "(.*?)";/)[1]), ephemeral: true, environments: [], sandbox: 'read-only', approvalPolicy: 'never', model: process.env.MODEL ?? 'gpt-5.6-luna' })
       await wait(2000); at = Date.now(); await ask('turn/start', { threadId: thread.id, input: [{ type: 'text', text: request }] }); await Promise.race([ended, wait(120000)]); return { said, ms: Date.now() - at, first, used, error }
     } finally { p.kill() }
   }
