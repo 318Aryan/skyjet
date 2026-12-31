@@ -392,21 +392,22 @@ fn hide_overlays(app: &AppHandle) {
 
 pub fn open_settings(app: &AppHandle) -> Result<()> { page(app, "settings", "Skyjet Home") }
 pub fn open_setup(app: &AppHandle) -> Result<()> { hide_bar(app); page(app, "setup", "Set up Skyjet") }
-/// The window may be closed in the middle of the voice training, which would leave Skyjet deaf to requests.
+/// The window may be closed in the middle of the voice training, which would leave Skyjet deaf to requests, and then open to every voice.
+fn end_training(app: &AppHandle) {
+    let a = app.state::<App>();
+    if let Some(v) = a.voice.get() { v.train(false) }
+    a.rt.rehearse(false);
+}
 pub fn settings_closed(app: &AppHandle) {
     let app = app.clone();
-    std::thread::spawn(move || {
-        let a = app.state::<App>();
-        if let Some(v) = a.voice.get() { v.train(false) }
-        a.rt.rehearse(false);
-    });
+    std::thread::spawn(move || end_training(&app));
 }
 /// Also runs when the user closes the setup window themselves.
 pub fn setup_closed(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
+        end_training(&app);
         let rt = &app.state::<App>().rt;
-        rt.rehearse(false);
         // The last step really listens.
         rt.set_listening(false);
         show_bar(&app);
