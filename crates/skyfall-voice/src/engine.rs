@@ -494,7 +494,8 @@ impl Pipeline {
                     self.confirmed = true;
                     if self.hypothesis(&self.decode(true, 0)).text == self.turn.text() { self.turn.settle() }
                 }
-                if paused && self.heard.len() - self.fixed.settled.1 > SETTLE { self.fixed.settle(&self.reading, self.heard.len()) }
+                // A pause that was not read must not be settled: its last words are not in the reading yet.
+                if paused && !behind && self.heard.len() - self.fixed.settled.1 > SETTLE { self.fixed.settle(&self.reading, self.heard.len()) }
             }
             None => { let extra = self.mic.len().saturating_sub(64); self.mic.drain(..extra); }
         }
