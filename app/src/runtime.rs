@@ -210,6 +210,8 @@ struct Inner {
 struct Guess { utterance: u64, text: String, since: Instant }
 impl Inner {
     fn progress(&self) -> Option<String> { self.count.clone().or_else(|| self.part.clone()) }
+    /// Somebody talks, or it is not certain yet what they said.
+    fn talking(&self) -> bool { self.unsure.is_some() || self.talk.is_some_and(|(talking, _)| talking) }
     fn heard_here(&mut self, utterance: u64, text: &str) {
         if self.local.0 != utterance { self.local_before = std::mem::take(&mut self.local.1); }
         self.local = (utterance, text.to_owned());
@@ -284,6 +286,8 @@ pub struct Runtime {
     screen: Mutex<()>,
     /// Setup is trying the microphone: speech is shown and never acted on.
     pub rehearsal: AtomicBool,
+    /// The microphone was on before the rehearsal.
+    listened: AtomicBool,
 }
 
 impl Runtime {
@@ -296,7 +300,7 @@ impl Runtime {
             user_gate: Gate::new(), agent_gate: Gate::new(), hooks,
             inner: Mutex::new(Inner { settings, ..Default::default() }),
             agent_lane: Mutex::new(()), approvals: Mutex::default(), answered: Condvar::new(),
-            session: Mutex::new(None), checker: Mutex::default(), look: Mutex::default(), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1), talks: AtomicU64::new(0), switching: Mutex::default(), warming: AtomicBool::new(false), rehearsal: AtomicBool::new(false), acting: AtomicU32::new(0), looking: AtomicBool::new(false), screen: Mutex::default(),
+            session: Mutex::new(None), checker: Mutex::default(), look: Mutex::default(), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1), talks: AtomicU64::new(0), switching: Mutex::default(), warming: AtomicBool::new(false), rehearsal: AtomicBool::new(false), listened: AtomicBool::new(false), acting: AtomicU32::new(0), looking: AtomicBool::new(false), screen: Mutex::default(),
         });
         let weak = Arc::downgrade(&rt);
         std::thread::Builder::new().name("commands".into()).spawn(move || {
@@ -448,9 +452,11 @@ impl Runtime {
     pub fn listening(&self) -> bool { lock(&self.inner).listening }
 
     pub fn rehearse(self: &Arc<Self>, on: bool) {
-        if self.rehearsal.swap(on, SeqCst) == on && !on { return; }
+        let before = self.rehearsal.swap(on, SeqCst);
+        if !before && !on { return; }
+        if !before { self.listened.store(self.listening(), SeqCst); }
         self.emit(UiEvent::Partial { text: String::new() });
-        self.set_listening(on);
+        if on || !self.listened.load(SeqCst) { self.set_listening(on); }
     }
 
     /// Push-to-talk: listens while the key is down.
@@ -672,6 +678,12 @@ impl Runtime {
             }
             return;
         }
+        // Said only after the words have reached the AI, because steps wait for it.
+        let over = matches!(e, VoiceEvent::Request { .. } | VoiceEvent::Rejected { .. } | VoiceEvent::Final { .. });
+        self.heard(e);
+        if over { lock(&self.inner).talk = Some((false, Instant::now())); }
+    }
+    fn heard(self: &Arc<Self>, e: VoiceEvent) {
         match e {
             VoiceEvent::Level { rms } => self.emit(UiEvent::Level { rms }),
             VoiceEvent::Ready | VoiceEvent::Snap => {}
@@ -679,6 +691,8 @@ impl Runtime {
             VoiceEvent::SpeechStart { utterance } => { self.settle_unsure(); { let mut i = lock(&self.inner); i.voice_since = Some(Instant::now()); i.talk = Some((true, Instant::now())); } self.flinch(utterance); self.warm(); }
             VoiceEvent::Error { message } => { self.say("notice", &format!("Voice: {message}")); }
             VoiceEvent::Partial { utterance, text, audio_lag_ms, paused } => {
+                // Going on after a pause in which the listening service has answered already.
+                if !paused && !lock(&self.inner).talking() { lock(&self.inner).talk = Some((true, Instant::now())); }
                 self.metrics.record("partial.lag", Duration::from_secs_f32(audio_lag_ms.max(0.0) / 1e3));
                 self.partial(utterance, &text, paused);
             }
@@ -690,13 +704,11 @@ impl Runtime {
                 self.metrics.record("interruption.suspend", t.elapsed());
             }
             VoiceEvent::Request { utterance, actions, ask, heard, since_speech_end_ms } => {
-                lock(&self.inner).talk = Some((false, Instant::now()));
                 self.metrics.record("request.after_speech", Duration::from_secs_f32(since_speech_end_ms.max(0.0) / 1e3));
                 self.requested(utterance, &actions, ask, &heard);
             }
             VoiceEvent::Rejected { utterance, reason } => {
                 tracing::debug!(utterance, reason, "speech rejected");
-                lock(&self.inner).talk = Some((false, Instant::now()));
                 self.emit(UiEvent::Partial { text: String::new() });
                 self.drop_guess();
                 // Begun on a voice that was not the user's.
@@ -710,7 +722,7 @@ impl Runtime {
             VoiceEvent::Final { utterance, text, confidence, alternatives, since_speech_end_ms, secondary } => {
                 self.metrics.record(if secondary { "final.second_opinion" } else { "final.after_speech" }, Duration::from_secs_f32(since_speech_end_ms.max(0.0) / 1e3));
                 self.unflinch(Some(utterance));
-                { let mut i = lock(&self.inner); i.talk = Some((false, Instant::now())); i.heard_here(utterance, &text); }
+                lock(&self.inner).heard_here(utterance, &text);
                 if secondary && lock(&self.inner).dealt_with == Some(utterance) { return; }
                 let served = lock(&self.inner).served.filter(|(u, _)| *u == utterance);
                 if let Some((_, ours)) = served && (ours || !self.answers_us(&text)) {
@@ -754,7 +766,7 @@ impl Runtime {
     }
 
     fn finished(self: &Arc<Self>, utterance: u64, text: &str, alternatives: &[String], confidence: f32) {
-        { let mut i = lock(&self.inner); i.unsure = None; i.dealt_with = Some(utterance); }
+        { let mut i = lock(&self.inner); (i.unsure, i.dealt_with, i.talk) = (None, Some(utterance), Some((true, Instant::now()))); }
         self.emit(UiEvent::Partial { text: String::new() });
         if self.went_on(utterance, text) { self.release_hold(utterance); return; }
         self.handle(text, alternatives, confidence, Some(utterance));
@@ -965,8 +977,8 @@ impl Runtime {
     }
 
     fn settle_unsure(self: &Arc<Self>) {
-        let u = lock(&self.inner).unsure.take();
-        if let Some(u) = u { self.finished(u.utterance, &u.text, &u.alternatives, u.confidence); }
+        let u = { let mut i = lock(&self.inner); let u = i.unsure.take(); if u.is_some() { i.talk = Some((true, Instant::now())); } u };
+        if let Some(u) = u { self.finished(u.utterance, &u.text, &u.alternatives, u.confidence); lock(&self.inner).talk = Some((false, Instant::now())); }
     }
     fn release_hold(&self, utterance: u64) {
         if lock(&self.inner).held_by.is_some_and(|(u, _)| u == utterance) { self.let_go(); }
@@ -989,10 +1001,10 @@ impl Runtime {
         if self.page_name(text, false).is_some_and(|(name, _)| on_most_sites(&name)) { return; }
         let plan = self.plan(text, 1.0, true);
         if plan.commands.is_empty() {
-            // "Do this and then ..." is enough for the first part. Heard twice, as a reading can still change.
-            let part = first_part(text).filter(|p| first_part(&lock(&self.inner).local.1).is_some_and(|b| same_words(b, p)));
+            // "Do this and then ..." is enough for the first part. Its words must be in the reading before too, as a reading can still change.
+            let part = first_part(text).filter(|p| { let i = lock(&self.inner); i.local.0 == utterance && spoken_words(&i.local.1).starts_with(&spoken_words(p)) });
             self.guess(utterance, part.unwrap_or(text), paused || part.is_some());
-            if part.is_some() && self.begin_guess(utterance) { return; }
+            if part.is_some() { lock(&self.inner).heard_here(utterance, text); if self.begin_guess(utterance) { return; } }
         }
         let ctx = self.view();
         let mut i = lock(&self.inner);
@@ -1121,11 +1133,13 @@ impl Runtime {
     }
     /// The end of an utterance that is being worked on already. What came after the first words is added to the same task.
     fn went_on(self: &Arc<Self>, utterance: u64, text: &str) -> bool {
-        let Some((_, first)) = lock(&self.inner).begun.take_if(|b| b.0 == utterance) else { return false };
+        let Some((_, first)) = lock(&self.inner).begun.clone().filter(|b| b.0 == utterance) else { return false };
         if matches!(self.resolve(text, &[], 1.0, false), Resolution::Control { .. }) { return false; }
         if !same_words(&first, text) {
             self.say("user", text);
             self.ask_ai(&format!("{text}\n(You have begun on the first words of this: \"{first}\". This is all I said. Go on with it, and do nothing twice.)"));
+            // The listening service may judge the same utterance again when more was said.
+            lock(&self.inner).begun = Some((utterance, text.to_owned()));
         }
         true
     }
@@ -2640,7 +2654,7 @@ impl Runtime {
     /// Waits until nobody talks. Whether that brought words the AI does not know yet.
     fn said_more(&self, permit: &Permit) -> Result<bool> {
         let since = Instant::now();
-        while since.elapsed() < LISTS && lock(&self.inner).talk.is_some_and(|(talking, _)| talking) { permit.check()?; std::thread::sleep(Duration::from_millis(20)); }
+        while since.elapsed() < LISTS && lock(&self.inner).talking() { permit.check()?; std::thread::sleep(Duration::from_millis(20)); }
         Ok(lock(&self.inner).turn.as_ref().is_some_and(|t| t.added.0 > t.added.1))
     }
     /// Whoever lists many things pauses in between, and each piece reaches the AI on its own. A file written before the last one would be out of date at once.
@@ -2652,9 +2666,10 @@ impl Runtime {
                 let i = lock(&self.inner);
                 let Some(t) = &i.turn else { return Ok(false) };
                 if t.added.0 > t.added.1 { return Ok(true); }
-                // A short request is over when its sentence is.
-                let long = t.added.0 > 0 || t.request.split_whitespace().count() > 25;
-                if !long || since.elapsed() > LISTS || i.talk.is_none_or(|(talking, t)| !talking && t.elapsed() > BREATH) { return Ok(false); }
+                // A short request is over when its sentence is, unless that has gone on since the AI began on it.
+                let long = t.added.0 > 0 || t.request.split_whitespace().count() > 25
+                    || i.talking() && i.begun.as_ref().is_some_and(|b| b.0 == i.local.0 && !same_words(&b.1, &i.local.1));
+                if !long || since.elapsed() > LISTS || !i.talking() && i.talk.is_none_or(|(_, t)| t.elapsed() > BREATH) { return Ok(false); }
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -2903,9 +2918,12 @@ fn objects(text: &str) -> bool {
 /// carries a text, which may have a "then" of its own.
 fn first_part(text: &str) -> Option<&str> {
     let low = text.to_ascii_lowercase();
-    let at = [" and then ", " then ", " and after that ", " after that ", " aur phir ", " phir ", " uske baad "].iter().filter_map(|j| low.find(j)).min()?;
+    let at = [" and then", " then ", " and after that", " aur phir", " phir ", " uske baad"].iter().filter_map(|j| low.find(j).filter(|n| !low[n + j.trim_end().len()..].starts_with(char::is_alphanumeric))).min()?;
     let part = text[..at].trim_end_matches([',', '.', ' ']);
-    let holds = ["if", "when", "once", "until", "unless", "before", "after", "agar", "jab", "write", "type", "say", "saying", "says", "tell", "ask", "reply", "send", "message", "mail", "email", "text", "note", "dictate", "likho", "likh", "bolo", "bol"];
+    // "Since then" is a time, "phir se" means again and "phir bhi" still.
+    if spoken_words(part).last().is_some_and(|w| ["since", "by", "back", "even", "just", "now"].contains(&w.as_str()))
+        || low[at..].split_whitespace().skip_while(|w| *w != "phir").nth(1).is_some_and(|w| ["se", "bhi"].contains(&w)) { return None; }
+    let holds = ["if", "when", "once", "until", "unless", "before", "after", "agar", "jab", "write", "type", "say", "saying", "says", "tell", "ask", "reply", "send", "message", "mail", "email", "text", "note", "dictate", "remind", "reminder", "remember", "add", "called", "named", "draft", "compose", "post", "comment", "tweet", "translate", "likho", "likh", "bolo", "bol"];
     (part.split_whitespace().count() >= 3 && !objects(text) && !spoken_words(part).iter().any(|w| holds.contains(&w.as_str()))).then_some(part)
 }
 /// Enough words to know that they object to nothing.

@@ -176,18 +176,18 @@ fn doubtful_words_wait_for_the_second_opinion_and_run_once() {
     assert!(lock(&r.rt.inner).unsure.is_none());
 }
 
+#[derive(Default)]
+struct Mic(Mutex<Vec<&'static str>>);
+impl Voice for Mic {
+    fn set_listening(&self, on: bool) { lock(&self.0).push(if on { "on" } else { "off" }) }
+    fn set_busy(&self, _: bool) {}
+    fn set_vocabulary(&self, _: Vec<String>) {}
+    fn set_endpoint_hint(&self, _: bool) {}
+    fn end_utterance(&self) { lock(&self.0).push("end") }
+    fn verifies_speaker(&self) -> bool { false }
+}
 #[test]
 fn the_talk_key_listens_only_while_it_is_held() {
-    #[derive(Default)]
-    struct Mic(Mutex<Vec<&'static str>>);
-    impl Voice for Mic {
-        fn set_listening(&self, on: bool) { lock(&self.0).push(if on { "on" } else { "off" }) }
-        fn set_busy(&self, _: bool) {}
-        fn set_vocabulary(&self, _: Vec<String>) {}
-        fn set_endpoint_hint(&self, _: bool) {}
-        fn end_utterance(&self) { lock(&self.0).push("end") }
-        fn verifies_speaker(&self) -> bool { false }
-    }
     let r = rig();
     r.rt.save_settings(Settings { provider: "api".into(), ..r.rt.settings() }).unwrap();
     let mic = Arc::new(Mic::default());
@@ -1372,8 +1372,78 @@ fn the_ai_begins_on_the_first_part_while_the_rest_is_still_said() {
     r.rt.on_voice(VoiceEvent::Final { utterance: 1, text: "Summarise this page in three points and then make it short.".into(), confidence: 0.95, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
     until("the rest is added", || lock(&ai.sent).len() == 2);
     assert!(lock(&ai.sent)[1].contains("nothing twice"));
+    // On a busy PC the next reading may come after the end.
+    assert_eq!(lock(&begins(&["summarise this page in three points.", "summarise this page in three points and then."]).1.sent).len(), 1);
+    assert!(lock(&begins(&["summarise this page in three parts", "summarise this page in three points and then"]).1.sent).is_empty(), "not sure yet");
     for not in ["when this page has loaded and then make it", "write that we met and then went home", "summarise this page and then no wait"] {
         assert!(lock(&begins(&[not, not, not]).1.sent).is_empty(), "{not}");
+    }
+}
+#[test]
+fn a_first_part_is_only_what_stands_on_its_own() {
+    assert_eq!(first_part("read this page to me, and then close it"), Some("read this page to me"));
+    assert_eq!(first_part("is page ko padho aur phir batao"), Some("is page ko padho"));
+    for not in ["is page ko phir se load karo", "is video ko phir bhi chalao", "click the button after that heading", "show what has changed since then in this file",
+        "remind me to buy milk and then call Ravi", "make a list called now and then again", "draft a post about how we met and then moved", "translate we met and then we left"] {
+        assert_eq!(first_part(not), None, "{not}");
+    }
+}
+#[test]
+fn what_cannot_be_taken_back_waits_for_all_of_a_sentence_that_was_begun_on() {
+    let begun = || {
+        let r = rig();
+        let ai = Arc::new(Notes::default());
+        *lock(&r.rt.session) = Some(ai.clone());
+        r.rt.save_settings(Settings { allow_all: true, ..r.rt.settings() }).unwrap();
+        r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 1 });
+        for w in ["make a file with milk and eggs and then", "make a file with milk and eggs and then put"] { r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: format!("{w} it"), audio_lag_ms: 0.0, paused: false }); }
+        assert_eq!(lock(&ai.sent).len(), 1);
+        lock(&r.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
+        *lock(&r.fake.element) = button("Buy now");
+        (r, ai)
+    };
+    let end = |r: &Rig, confidence, secondary| r.rt.on_voice(VoiceEvent::Final { utterance: 1, text: "make a file with milk and eggs and then put rice in it".into(), confidence, alternatives: vec![], since_speech_end_ms: 1.0, secondary });
+    for step in [json!({"kind": "click", "x": 5, "y": 5}), json!({"kind": "create_file", "path": "C:\\x\\list.txt", "text": "milk, eggs"})] {
+        let (r, ai) = begun();
+        let h = r.act(step.clone());
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(r.acts(), 0, "still talking: {step}");
+        // The end was heard badly, so the larger model is asked first.
+        end(&r, 0.5, false);
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(r.acts(), 0, "the words are not known yet: {step}");
+        end(&r, 0.9, true);
+        let said = match h.join().unwrap() { Ok(v) => text(&v), Err(e) => e.to_string() };
+        assert!(said.contains("said more") && r.acts() == 0 && lock(&ai.sent).len() == 2, "{said}");
+    }
+}
+#[test]
+fn the_listening_service_may_judge_a_begun_sentence_twice() {
+    let r = rig();
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 1 });
+    let ask = "summarise this page in three points and then";
+    for w in ["make", "make it"] { r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: format!("{ask} {w}"), audio_lag_ms: 0.0, paused: false }); }
+    let judged = |heard: String| r.rt.on_voice(VoiceEvent::Request { utterance: 1, actions: vec![], ask: Some(heard.clone()), heard, since_speech_end_ms: 1.0 });
+    // In a pause, and again at the end.
+    judged(format!("{ask} make it"));
+    assert!(!lock(&r.rt.inner).talking());
+    r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: format!("{ask} make it short"), audio_lag_ms: 0.0, paused: false });
+    assert!(lock(&r.rt.inner).talking(), "what cannot be taken back waits again");
+    judged(format!("{ask} make it short"));
+    let sent = lock(&ai.sent).clone();
+    assert!(sent.len() == 3 && sent[1..].iter().all(|s| s.contains("nothing twice")), "{sent:?}");
+}
+#[test]
+fn a_rehearsal_leaves_the_microphone_as_it_was() {
+    let r = rig();
+    r.rt.save_settings(Settings { provider: "api".into(), ..r.rt.settings() }).unwrap();
+    let _ = r.rt.voice.set(Arc::new(Mic::default()));
+    for on in [true, false] {
+        r.rt.set_listening(on);
+        // Voice training starts again after a failure, and ends twice when the window is closed.
+        for go in [true, true, false, false] { r.rt.rehearse(go); assert_eq!(r.rt.listening(), go || on); }
     }
 }
 #[test]

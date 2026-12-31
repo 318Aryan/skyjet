@@ -8,9 +8,10 @@ Stop-App; $before = python -I never_ask.py $db False
 if ($before -notin 'True', 'False') { Start-Process $Exe; throw 'The settings could not be changed, so nothing was run' }
 try {
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333 --remote-allow-origins=*'
+  $env:SKYJET_EXAM = '1'
   Start-Process $Exe; Start-Sleep 7
   node exam.mjs $Out $Heard $Rounds ($Only -join ",")
 } finally {
   Stop-App; $null = python -I never_ask.py $db $before
-  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $null; Start-Process $Exe
+  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $env:SKYJET_EXAM = $null; Start-Process $Exe
 }

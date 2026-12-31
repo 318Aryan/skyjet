@@ -1,5 +1,5 @@
 //! Commands the frontend may call. Only Skyjet's own bundled pages can reach these.
-use skyfall_core::lock;
+use skyfall_core::{VoiceEvent, lock};
 use crate::{App, shell};
 use serde_json::{Value, json};
 use skyfall_core::ui::Settings;
@@ -11,6 +11,15 @@ pub fn e(x: impl std::fmt::Display) -> String { format!("{x:#}") }
 
 #[tauri::command] pub fn snapshot(a: State<App>) -> Value { a.rt.snapshot() }
 #[tauri::command(async)] pub fn submit(a: State<App>, text: String) { a.rt.submit(&text) }
+/// Words as speech brings them, for bench/live, whose run.ps1 allows it.
+#[tauri::command(async)]
+pub fn hear(a: State<App>, utterance: u64, text: String, over: bool) -> R<()> {
+    if std::env::var_os("SKYJET_EXAM").is_none() { return Err("only for the live exam".into()) }
+    a.rt.on_voice(if text.is_empty() { VoiceEvent::SpeechStart { utterance } }
+        else if over { VoiceEvent::Final { utterance, text, confidence: 0.95, alternatives: vec![], since_speech_end_ms: 250.0, secondary: false } }
+        else { VoiceEvent::Partial { utterance, text, audio_lag_ms: 0.0, paused: false } });
+    Ok(())
+}
 #[tauri::command(async)] pub fn set_listening(a: State<App>, on: bool) { a.rt.talk(on) }
 #[tauri::command(async)]
 pub fn control(a: State<App>, op: String) {
