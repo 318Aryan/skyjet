@@ -91,6 +91,7 @@ export function Providers({ settings, save, run, simple }: Props & { simple?: bo
               <button onClick={() => pick(group.key)}><b>API key</b><small>Billed separately by {group.maker}, by use.</small></button>
             </div>
           )}
+          <p className="hint">{group.key === 'local' ? 'It' : group.name} sees your words and your screen while it works on a task.</p>
           {open && group.plan && <button className="link" onClick={() => { setError(''); setOpen(null) }}>Choose another way</button>}
         </Dialog>
       )}

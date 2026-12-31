@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { call, type SetupStatus } from './ipc'
+import { call, onUiEvent, type SetupStatus } from './ipc'
 import { RESTING, turns } from './logic'
 import { Orb } from './orb'
 import { Providers } from './providers'
@@ -11,23 +11,63 @@ import { Training } from './train'
 type StepProps = Props & { live: State; next: () => void }
 const STEPS = [['Welcome', Welcome], ['Voice', Voice], ['AI', AI], ['Try', Try]] as const
 const wanted = new URLSearchParams(location.search).get('step')
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** The orb and the cards lean towards the pointer. */
+function lean(e: React.PointerEvent<HTMLElement>) {
+  const at = (el: HTMLElement) => { const r = el.getBoundingClientRect(); el.style.setProperty('--x', ((e.clientX - r.x) / r.width - 0.5).toFixed(3)); el.style.setProperty('--y', ((e.clientY - r.y) / r.height - 0.5).toFixed(3)) }
+  at(e.currentTarget)
+  const card = (e.target as Element).closest<HTMLElement>('.plans > section')
+  if (card) at(card)
+}
+
+/** Comes in letter by letter, or word by word where the words arrive while someone speaks. */
+function Fly({ text, by = 'letter' }: { text: string; by?: 'letter' | 'word' }) {
+  let n = 0
+  return (
+    <>
+      <span className="sr">{text}</span>
+      <span className="fly" aria-hidden="true">{text.split(' ').map((w, i) => (
+        <span key={by === 'word' ? i : `${text}${i}`} className={/^Skyjet/.test(w) ? 'word shine' : 'word'}>{(by === 'word' ? [w] : [...w]).map((l, j) => <i key={j} style={{ '--i': by === 'word' ? 0 : n++ } as React.CSSProperties}>{l}</i>)}</span>
+      ))}</span>
+    </>
+  )
+}
+
+/** Petals thrown out of the orb. Their paths are fixed when it appears. */
+function Burst() {
+  const [petals] = useState(() => Array.from({ length: 44 }, (_, i) => {
+    const a = (i / 44) * 2 * Math.PI + Math.random() * 0.3, far = 170 + Math.random() * 330
+    return { '--dx': `${Math.cos(a) * far}px`, '--dy': `${Math.sin(a) * far * 0.8 - 90}px`, '--r': `${Math.random() * 900 - 450}deg`, '--s': 0.5 + Math.random() * 1.1, '--t': `${1100 + Math.random() * 900}ms`, '--g': `${120 + Math.random() * 45} ${45 + Math.random() * 35}% ${40 + Math.random() * 38}%` } as React.CSSProperties
+  }))
+  return <span className="burst" aria-hidden="true">{petals.map((p, i) => <i key={i} style={p} />)}</span>
+}
 
 export function Setup() {
   const { s, save, run, error, setError } = useSkyjet()
   const [at, setAt] = useState(Math.max(0, STEPS.findIndex(([n]) => n === wanted)))
   const [name, Page] = STEPS[at]!
   const page = useRef<HTMLElement>(null)
-  const finish = () => run(call('finish_setup'))
+  const [leaving, setLeaving] = useState(false)
+  // Everything falls into the orb, and the real one takes over.
+  const finish = () => { setLeaving(true); setTimeout(() => run(call('finish_setup')).then((ok) => { if (!ok) setLeaving(false) }), calm() ? 0 : 620) }
+  // The rings round the orb follow the voice.
+  useEffect(() => {
+    let off = () => {}, dead = false
+    onUiEvent((e) => { if (e.type === 'level') page.current?.style.setProperty('--v', Math.min(1, Math.max(0, (e.rms - 0.35) * 2)).toFixed(2)) }).then((un) => (dead ? un() : (off = un)))
+    return () => { dead = true; off() }
+  }, [])
   // The orb of one step glides to its place in the next.
   const go = (i: number) => {
     const turn = () => { setError(''); setAt(i) }
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) turn()
+    if (calm()) turn()
     else document.startViewTransition(() => flushSync(turn))
   }
   // A screen reader hears the new step, and Tab starts from its top.
   useEffect(() => page.current?.querySelector('h1')?.focus(), [at])
   return (
-    <div className="setup" data-step={name}>
+    <div className="setup" data-step={name} data-leaving={leaving} onPointerMove={lean}>
+      <div className="sky" aria-hidden="true" />
       <header>
         <button className="tool" aria-label="Back" title="Back" disabled={!at} onClick={() => go(at - 1)}><Icon name="back" /></button>
         <ol className="dots" aria-label="Setup steps">{STEPS.map(([n], i) => <li key={n} data-on={i === at} aria-current={i === at ? 'step' : undefined}><span className="sr">{`Step ${i + 1} of ${STEPS.length}`}</span></li>)}</ol>
@@ -43,11 +83,33 @@ export function Setup() {
 
 const WISHES = ['Open YouTube and play some lo-fi', 'Find the cheapest wireless mouse', 'Turn the volume down a bit', 'WhatsApp kholo', 'What does this page say, in short?']
 
+/** Written as if someone were saying it, and the orb moves with every syllable. */
+function Wishes() {
+  const line = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    const el = line.current!, page = el.closest('main')!
+    if (calm()) { el.textContent = WISHES[0]!; return }
+    let i = 0, n = 0, back = false, t = 0
+    const step = () => {
+      const w = WISHES[i]!
+      n += back ? -2 : 1
+      el.textContent = w.slice(0, Math.max(0, n))
+      page.style.setProperty('--v', back || n >= w.length ? '0' : (0.25 + Math.random() * 0.75).toFixed(2))
+      if (!back && n >= w.length) { back = true; t = window.setTimeout(step, 1500) }
+      else if (back && n <= 0) { back = false; n = 0; i = (i + 1) % WISHES.length; t = window.setTimeout(step, 350) }
+      else t = window.setTimeout(step, back ? 14 : w[n - 1] === ' ' ? 95 : 48)
+    }
+    t = window.setTimeout(step, 1500)
+    return () => clearTimeout(t)
+  }, [])
+  return <p className="wishes" aria-hidden="true" ref={line} />
+}
+
 function Welcome({ next }: StepProps) {
   return (
     <>
-      <h1 tabIndex={-1}>Say it. Skyjet does it.</h1>
-      <div className="wishes" aria-hidden="true">{WISHES.map((w, i) => <p key={w} style={{ animationDelay: `${i * 3}s` }}>“{w}”</p>)}</div>
+      <h1 tabIndex={-1}><Fly text="Say it. Skyjet does it." /></h1>
+      <Wishes />
       <button className="primary" onClick={next}>Get started</button>
       <span className="big-orb"><Orb large state="idle" listening={false} /></span>
     </>
@@ -92,10 +154,10 @@ export function Models() {
 }
 
 /** The orb that listens, and the words under it. */
-const Hero = ({ on, live, label, disabled, onClick, title, children }: { on: boolean; live: State; label: string; disabled: boolean; onClick: () => void; title: string; children: React.ReactNode }) => (
+const Hero = ({ on, live, label, disabled, onClick, title, spoken = false, party = false, children }: { spoken?: boolean; party?: boolean; on: boolean; live: State; label: string; disabled: boolean; onClick: () => void; title: string; children: React.ReactNode }) => (
   <>
-    <button className="big-orb" aria-label={label} aria-pressed={on} disabled={disabled} onClick={onClick}><Orb large state={live.state === 'listening' ? 'idle' : live.state} listening={on} /></button>
-    <h1 tabIndex={-1}>{title}</h1>
+    <button className="big-orb" aria-label={label} aria-pressed={on} disabled={disabled} onClick={onClick}><Orb large state={live.state === 'listening' ? 'idle' : live.state} listening={on} />{party && <Burst />}</button>
+    <h1 tabIndex={-1}><Fly text={title} by={spoken ? 'word' : 'letter'} /></h1>
     <p className="under" role="status">{children}</p>
   </>
 )
@@ -118,9 +180,9 @@ function Voice({ settings, save, run, live, next }: StepProps) {
   const listen = () => { setHeard(''); setOn(!on) }
   return (
     <>
-      <Hero on={on} live={live} label={on ? 'Stop the microphone' : 'Try the microphone'} disabled={!ready} onClick={listen}
+      <Hero on={on} live={live} label={on ? 'Stop the microphone' : 'Try the microphone'} disabled={!ready} onClick={listen} spoken={!!heard} party={!!heard}
         title={heard ? `“${heard}”` : missing ? 'First, its ears' : on ? 'Say “open YouTube”' : 'Can it hear you?'}>
-        {heard ? <><Icon name="check" /> Loud and clear</> : on ? 'Just practice. Nothing opens yet.' : ready ? (settings.cloud_listening ? 'No recording is kept. Google Gemini helps to listen, so your voice goes to Google.' : 'Your voice becomes text on this PC, and no recording is kept.') : missing ? 'One download. Then your voice works without the internet.' : st?.voice.error ?? 'Getting ready to listen'}
+        {heard ? <><Icon name="check" /> Loud and clear</> : on ? 'Just practice. Nothing opens yet.' : ready ? 'Say anything.' : missing ? 'One download. Then your voice works without the internet.' : st?.voice.error ?? 'Getting ready to listen'}
       </Hero>
       <Models />
       {ready && (
@@ -138,15 +200,13 @@ function Voice({ settings, save, run, live, next }: StepProps) {
 }
 
 function AI(props: StepProps) {
-  const { allow_all, countdown } = props.settings
   return (
     <>
       <span className="big-orb"><Orb large state="idle" listening={false} /></span>
-      <h1 tabIndex={-1}>Give it a brain</h1>
-      <p className="under">For bigger jobs. Pick one; you can change it any time.</p>
+      <h1 tabIndex={-1}><Fly text="Give it a brain" /></h1>
+      <p className="under">Pick one. Change it any time.</p>
       <div className="plans"><Providers {...props} simple /></div>
       <div className="go"><button className="primary" onClick={props.next}>Continue</button></div>
-      <p className="hint">For a task, the AI gets your words, the text in your windows and sometimes a picture of the screen. It can make mistakes.{!allow_all && !countdown && ' Skyjet asks you before it sends, buys or deletes.'}</p>
     </>
   )
 }
@@ -172,12 +232,13 @@ function Try({ settings, run, live, next }: StepProps) {
   useEffect(() => () => { call('set_listening', { on: false }).catch(() => {}) }, [])
   return (
     <>
-      <Hero on={on} live={live} label={on ? 'Stop listening' : 'Start listening'} disabled={!ready} onClick={() => listen(!on)}
+      <Hero on={on} live={live} label={on ? 'Stop listening' : 'Start listening'} disabled={!ready} onClick={() => listen(!on)} spoken={on && !!live.partial} party={done}
         title={done ? 'You are all set' : busy ? 'On it' : failed && !on ? 'That did not work' : on && live.partial ? `“${live.partial}”` : on ? 'Say “open YouTube”' : 'Now for real'}>
         {done ? 'That is all there is to it.' : step && (busy || failed) ? `${step.label}${failed ? `: ${STATUS[step.status]}` : ''}` : said && !on ? said : on ? 'Listening. This time it opens.' : ready ? 'Say “open YouTube”, and watch.' : 'Voice is not ready yet, so use the button.'}
       </Hero>
       {done ? (
         <>
+          <span className="flood" aria-hidden="true" />
           <dl className="keys-recap">
             <div><dt>Talk, from any app</dt><dd><Keys keys={settings.listen_shortcut} /></dd></div>
             <div><dt>Stop everything</dt><dd><Keys keys={settings.stop_shortcut} /></dd></div>
