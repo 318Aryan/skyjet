@@ -1300,6 +1300,22 @@ fn the_ai_starts_in_the_pause_but_does_nothing_until_the_words_are_final() {
     assert!(lock(&r.rt.inner).guess.is_none() && !r.rt.agent_gate.is_paused());
 }
 #[test]
+fn the_first_of_two_wishes_is_done_while_the_second_is_spoken() {
+    let said = "can you open me youtube and then also search for cats";
+    let urls = |r: &Rig| lock(&r.fake.log).iter().filter_map(|a| if let Action::OpenUrl { url } = a { Some(url.clone()) } else { None }).collect::<Vec<_>>();
+    // One slow reading is enough once the sentence has gone on.
+    let r = rig();
+    r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: "can you open me youtube and then".into(), audio_lag_ms: 0.0, paused: false });
+    until("youtube", || urls(&r).len() == 1);
+    assert!(urls(&r)[0].contains("youtube.com"));
+    // And when the listening service leaves out the first wish.
+    let r = rig();
+    let search = Wish { action: "web_search".into(), target: "cats".into() };
+    r.rt.on_voice(VoiceEvent::Request { utterance: 1, actions: vec![search], ask: None, heard: said.into(), since_speech_end_ms: 1.0 });
+    until("both", || urls(&r).len() == 2);
+    assert!(urls(&r).iter().all(|u| u.contains("youtube.com")) && urls(&r)[1].contains("cats"), "{:?}", urls(&r));
+}
+#[test]
 fn work_begins_while_the_microphone_still_hears_something_and_talk_does_not_halt_it() {
     let r = rig();
     let ai = Arc::new(Notes::default());

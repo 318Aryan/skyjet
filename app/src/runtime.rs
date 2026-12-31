@@ -831,9 +831,12 @@ impl Runtime {
             return;
         }
         let (mut commands, mut rest) = (vec![], ask);
+        // Of "open YouTube and then search for cats" the service at times gives only the search.
+        let whole = self.plan(heard, 1.0, false);
+        if !wishes.is_empty() && whole.commands.len() > wishes.len() { (wishes, commands, rest) = (&[], whole.commands, whole.rest); }
         // The service sometimes makes a web search of "open the Learn tab". Nobody asked for one, so the page in front is meant.
         let unsaid = |w: &Wish| w.action == "web_search" && !says_search(heard) && self.view().foreground().is_some_and(|w| skyfall_core::policy::is_browser(&w.app));
-        let named = match wishes { [] => self.on_page(heard, false), [w] if w.action.starts_with("open_") || unsaid(w) => self.on_page(&w.target, true), _ => None };
+        let named = match wishes { [] if !commands.is_empty() => None, [] => self.on_page(heard, false), [w] if w.action.starts_with("open_") || unsaid(w) => self.on_page(&w.target, true), _ => None };
         if ran.is_empty() && let Some((actions, label)) = named {
             self.drop_guess();
             self.queue(actions, label, received, Origin::User, &broken);
@@ -981,6 +984,7 @@ impl Runtime {
         if self.page_name(text, false).is_some_and(|(name, _)| on_most_sites(&name)) { return; }
         let plan = self.plan(text, 1.0, true);
         if plan.commands.is_empty() { self.guess(utterance, text, paused); }
+        let ctx = self.view();
         let mut i = lock(&self.inner);
         let before = i.last_partial.replace(plan.clone()).unwrap_or_default();
         if !i.settings.mode.acts() || matches!(r, Resolution::Control { .. }) { return; }
@@ -989,8 +993,11 @@ impl Runtime {
         // After a short silence the last command is as good as finished. If more follows after all, that runs as well.
         let last = plan.commands.last().filter(|c| paused && plan.rest.is_none() && !open_ended(&c.actions)).map(|c| c.actions.clone());
         // Two identical readings in a row, so one unstable hypothesis cannot act; and in order, so nothing overtakes a doubtful command.
+        // Or in the same reading two more words after it: on a busy PC the next reading may take seconds.
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let passed = self.brain.read().unwrap_or_else(|e| e.into_inner()).plan(&Input { text: &words[..words.len().saturating_sub(2)].join(" "), alternatives: &[], partial: true, asr_confidence: 1.0, ctx: &ctx, recent: &i.recent }).commands;
         let ready: Vec<Command> = pending(plan.commands, old.map_or(&[], |e| &e.ran)).into_iter().take_while(|c| {
-            c.early && (paused || before.commands.iter().any(|b| b.actions == c.actions))
+            c.early && (paused || before.commands.iter().chain(&passed).any(|b| b.actions == c.actions))
                 && (c.settled || last.as_ref() == Some(&c.actions) || whole && matches!(&r, Resolution::Act { actions, early: true, .. } if *actions == c.actions))
         }).collect();
         let first = old.is_none();
@@ -1358,7 +1365,12 @@ impl Runtime {
             Click { x, y, .. } | Scroll { x, y, .. } | Drag { from: (x, y), .. } => {
                 let mut points = vec![(*x, *y)];
                 if let Drag { to, .. } = a { points.push(*to); }
-                if (self.hooks.own_rects)().iter().any(|r| points.iter().any(|(x, y)| r.contains(*x, *y))) {
+                let covered = || (self.hooks.own_rects)().iter().any(|r| points.iter().any(|(x, y)| r.contains(*x, *y)));
+                if covered() { self.emit(UiEvent::Aside); }
+                // The answer takes a quarter of a second to leave.
+                let since = Instant::now();
+                while covered() && since.elapsed() < Duration::from_millis(600) { std::thread::sleep(Duration::from_millis(20)); }
+                if covered() {
                     bail!("that spot is on Skyfall's own window, which tasks may not operate");
                 }
                 let at = |x, y| Target { window: ctx.windows.iter().find(|w| !w.minimized && w.rect.contains(x, y)).cloned(), element: self.desktop.element_at(x, y).unwrap_or(None), drop: None };

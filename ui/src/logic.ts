@@ -73,6 +73,7 @@ export function reduce(s: State, e: UiEvent | { type: 'snapshot'; snapshot: Snap
     case 'level':
     case 'pointer':
     case 'settle':
+    case 'aside':
       return s
   }
 }

@@ -80,7 +80,7 @@ export type UiEvent =
   | { type: 'level'; rms: number }
   | { type: 'overlay'; marks: Mark[] }
   | { type: 'pointer'; x: number; y: number; to: [number, number] | null; press: boolean }
-  | { type: 'settle' }
+  | { type: 'settle' | 'aside' }
   | { type: 'settings'; settings: Settings }
   /** For this many more seconds; 0 when it ends. */
   | { type: 'recording'; seconds: number }

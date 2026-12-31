@@ -18,8 +18,9 @@ const EXIT_MS = 240
 /** An orb over a small pill that says what is going on. Pointing at it brings out its buttons, or turns it into a text bar with
  *  the orb at its front; answers appear below it, or above it low on the screen. Everything is one set of elements that change place, so any movement can turn round. */
 export function Bar() {
-  const { s, run, error, setError } = useSkyfall()
+  const { s, run, error, setError } = useSkyfall((e) => { if (e.type === 'aside') aside.current() })
   const { approval, clarify, settings } = s
+  const aside = useRef(() => {})
   const [text, setText] = useState('')
   const [sent, setSent] = useState({ id: 0, text: '' })
   const [hovered, stay, leave] = useHover()
@@ -36,6 +37,7 @@ export function Bar() {
   const turn = turns(s.messages, s.steps).at(-1)
   const said = turn?.items.findLast((x) => 'message' in x)?.message
   const [shown, dismiss] = useReading(said && `${said.id} ${said.text.length}`, said?.text ?? '', hovered)
+  aside.current = dismiss
   const good = ended === 'completed' ? ending(turn) : null
   // The AI names its task in a few words; a whole sentence of the user's does not fit.
   const goal = s.task && s.task.length <= 32 ? taken(s.task) : LABEL.executing

@@ -25,6 +25,8 @@ pub enum UiEvent {
     Pointer { x: i32, y: i32, to: Option<(i32, i32)>, press: bool },
     /// Ends the moment in which the overlay has moved in on a mark. The marks stay.
     Settle,
+    /// A step needs the spot under the last answer, so that goes. A question to the user stays.
+    Aside,
     Settings { settings: Box<Settings> },
     /// The screen is being recorded for this many more seconds; 0 when it ends.
     Recording { seconds: u32 },

@@ -159,7 +159,9 @@ impl Turn {
     pub fn looked(&mut self) { if let Some(a) = &mut self.active { a.news.1 += 1 } }
     fn words_heard(&mut self, text: &str, scene: &Scene, last: bool) -> bool {
         let Some(a) = &mut self.active else { return false };
-        if a.text != text { a.text = text.to_owned(); a.complete = None; a.settled = false; a.news.1 = 0 }
+        // "Hands?" after "hands." is no new word.
+        if real_words(&a.text) != real_words(text) { a.news.1 = 0 }
+        if a.text != text { a.text = text.to_owned(); a.complete = None; a.settled = false }
         if a.interrupted || !scene.guarded { return false }
         let real = real_words(text);
         // The newest word of a partial may still grow ("wait" -> "waiter"), but a needless stop is cheaper than a late one.
@@ -225,7 +227,7 @@ mod tests {
         // Not while nothing has been read: that is a slow PC.
         assert!((1_032..9_000).step_by(32).all(|at| t.frame(at, true).is_none()));
         t.partial("can you see my hands now", &scene()); t.frame(9_000, true);
-        let end = (9_032..19_000).step_by(32).find(|&at| { if (at - 9_032) % 320 == 0 { t.looked(); t.partial("can you see my hands now", &scene()) ; } t.frame(at, true) == Some(Edge::End) });
+        let end = (9_032..19_000).step_by(32).find(|&at| { if (at - 9_032) % 320 == 0 { t.looked(); t.partial(if at % 640 == 8 { "can you see my hands now." } else { "can you see my hands now?" }, &scene()); } t.frame(at, true) == Some(Edge::End) });
         assert_eq!(end.unwrap() / 1000, 12);
         // Quiet talk after the user's own voice is silence, and opens no turn right afterwards. A pause for breath is not.
         let mut n = Near::default();
