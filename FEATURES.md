@@ -27,7 +27,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
 - **On this PC, no model needed:** open apps (through the Start menu, where you can watch), websites, files and folders; switch, snap, minimise and close windows; volume
   and media; typing, key presses, scrolling; file search in your user folder; several of these in one sentence.
 - **Where you are:** a site that is open in a tab is used again, searches go into the site's own search field, and "go back" presses the browser's Back button. A pointer leaves the orb, goes to what is pressed and returns.
-- **With Claude or ChatGPT:** anything longer. The AI reads windows through Windows accessibility, takes a screenshot when it must, and acts
+- **With an AI** (Claude, ChatGPT, Gemini, Grok or a model on this PC): anything longer. The AI reads windows through Windows accessibility, takes a screenshot when it must, and acts
   through the same checked actions.
 - **Pictures and recordings to keep or send:** "make a three second recording of this window", "take a screenshot of this chart". Up to a minute, without sound, with a red dot while it runs. They are saved in Pictures\Skyjet and Videos\Skyjet, which OneDrive may upload.
 - **Drawing on top of any app:** shapes, arrows, text at any size, routes, notes and checklists, in the colour you ask for. It stays until you ask to change or remove it, say stop or press Esc twice.

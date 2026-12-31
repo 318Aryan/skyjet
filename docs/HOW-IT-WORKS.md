@@ -9,7 +9,7 @@ Windows 11. Yours will differ.
 2. The local engine looks for a command it knows. If it finds one, it acts. No model or internet is involved.
    A sentence can hold several: each clear, easily undone command starts while you are still talking. When you say
    "do this and then…", the AI too can begin with the first part before you have finished.
-3. What is left goes to Claude or ChatGPT, together with a note of what is already done, the titles of your
+3. What is left goes to the AI you chose, together with a note of what is already done, the titles of your
    open windows and the contents of the one in front (never of a private app). It asks Skyjet for steps: press this button, fill in this field.
    Each answer tells it only what changed on the screen, so it rarely has to look again.
 4. Before **every** step, from any source, fixed rules decide: allow, ask you first, or refuse. A few kinds of steps of the AI that the rules allow get a [second look](#the-second-look). Then the stop switch is checked, and
@@ -72,7 +72,7 @@ When the AI finishes a task well, Skyjet keeps its steps on this PC. The next ti
 ChatGPT works the same way through OpenAI's Codex, which Skyjet also keeps running between requests with its own tools switched off.
 
 Signing in is those programs' business; Skyjet asks them who is signed in and how much allowance is left. Settings, AI has
-four choices: a Claude plan, a ChatGPT plan, an Anthropic key and an OpenAI key. Bedrock, Google Cloud and other providers are not supported.
+seven choices: a Claude plan, a ChatGPT plan, a key from Anthropic, OpenAI, Google or xAI, and a model on this PC through Ollama or LM Studio. With the last three Skyjet keeps the conversation itself (`app/src/chat.rs`).
 
 ## Connections
 
@@ -83,7 +83,7 @@ It has been tested against a stand-in for Google and Meta on the same PC, **not 
 
 With "Camera" switched on in Settings, Privacy, you can hold something up and say "read this recipe and make a list". Skyjet asks for your yes once per task, counts down two seconds on
 the screen, opens the first camera Windows lists, waits about a second for exposure and focus, and keeps the sharpest of five pictures, at most 1568 pixels wide or high. Then the camera is
-closed. There is no video. The picture goes to Anthropic or OpenAI like a screenshot, and Skyjet neither saves nor logs it. "Stop", Esc twice and the emergency stop close the camera at once.
+closed. There is no video. The picture goes to the AI you chose, like a screenshot, and Skyjet neither saves nor logs it. "Stop", Esc twice and the emergency stop close the camera at once.
 It uses Media Foundation, a part of Windows, without administrator rights. **It has not been tried with a real camera yet**, only with a video file and simulated cameras.
 
 ## Controlling the computer

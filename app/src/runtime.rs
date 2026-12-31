@@ -409,13 +409,15 @@ impl Runtime {
         }
     }
 
-    pub fn save_settings(&self, s: Settings) -> Result<()> {
+    pub fn save_settings(&self, mut s: Settings) -> Result<()> {
+        // A model of one service means nothing to the next.
+        if s.provider != self.settings().provider { s.other_model.clear(); }
         self.store.save_settings(&s)?;
         let old = std::mem::replace(&mut lock(&self.inner).settings, s.clone());
         if old.instructions != s.instructions { self.drop_session(); }
         if !s.second_look || s.allow_all { drop(lock(&self.checker).take()); }
         if !s.screen_capture && lock(&self.inner).recording.is_some() { self.stop(); }
-        if (&old.model, &old.openai_model, &old.provider) != (&s.model, &s.openai_model, &s.provider) {
+        if (&old.model, &old.openai_model, &old.other_model, &old.provider) != (&s.model, &s.openai_model, &s.other_model, &s.provider) {
             // Some limits belong to one model.
             if old.provider == s.provider { self.forget_usage(&s.provider); }
             self.drop_session();
@@ -1812,7 +1814,7 @@ impl Runtime {
 
     // ---- Claude -------------------------------------------------------------------------------------------
 
-    fn who(&self) -> &'static str { if agent::is_openai(&self.settings().provider) { "ChatGPT" } else { "Claude" } }
+    fn who(&self) -> &'static str { agent::name(&self.settings().provider) }
 
     pub fn note_usage(&self, provider: &str, u: Usage) { lock(&self.inner).money.entry(provider.into()).or_default().usage = Some(u); }
     fn count_cost(&self, provider: &str, dollars: f64) { if !agent::is_plan(provider) { lock(&self.inner).money.entry(provider.into()).or_default().cost += dollars; } }
@@ -1892,15 +1894,22 @@ impl Runtime {
     /// With Skyjet's tools for the tasks, without any for the second look.
     fn start_ai(self: &Arc<Self>, tools: bool, on: impl Fn(Event) + Send + 'static) -> Result<Arc<dyn Agent>> {
         let s = self.settings();
-        let api_key = if agent::is_plan(&s.provider) { None } else { Some((self.hooks.api_key)(&s.provider).context("No AI provider is connected. Open Settings, AI")?) };
+        let api_key = if agent::is_plan(&s.provider) || s.provider == "local" { None } else { Some((self.hooks.api_key)(&s.provider).context("No AI provider is connected. Open Settings, AI")?) };
         // The sign-in may have become a pay-per-use account since it was connected.
         if s.provider == "claude_code" && !s.paid_extra {
             let v = crate::claude::sign_in();
             if v["loggedIn"] == true && !crate::claude::on_a_plan(&v) { bail!("Claude Code is signed in to an account that is billed by use, not to a plan. Connect your plan again in Settings, AI"); }
         }
-        let openai = agent::is_openai(&s.provider);
+        let (openai, other) = (agent::is_openai(&s.provider), agent::is_other(&s.provider));
         let (model, effort) = if tools { agent::pick(&s.model, s.provider == "claude_code", false) } else { (agent::CHECK_MODEL, "low") };
         let launch = agent::Launch { effort, system: if tools { agent::system_prompt(&s.instructions) + &self.connect.prompt() } else { agent::CHECK_PROMPT.into() }, model: if openai { &s.openai_model } else { model }, api_key, tools, pipe: &self.endpoint.pipe, token: &self.endpoint.token, data: &self.hooks.data };
+        if other {
+            let service = crate::chat::service(&s.provider, &s.other_model, launch.api_key.clone())?;
+            // Weak, because the session is kept in the runtime.
+            let rt = Arc::downgrade(self);
+            let call = move |name: &str, args| crate::mcp::call(&rt.upgrade().context("Skyjet is closing")?, name, args);
+            return Ok(crate::chat::Session::start(launch, service, if tools { crate::mcp::list(self) } else { vec![] }, Box::new(call), on)?);
+        }
         Ok(if openai { crate::codex::Session::start(launch, s.provider == "chatgpt", on)? } else { crate::claude::Session::start(launch, on)? })
     }
 
@@ -2583,7 +2592,7 @@ impl Runtime {
         step(StepStatus::Running, None, None);
         let r: Result<Screenshot> = (|| {
             if !lock(&self.inner).turn.as_ref().is_some_and(|t| t.camera) {
-                self.ask_approval("Take a picture with the camera".into(), format!("One still picture, after a short countdown. It goes to {} and is not saved.", if agent::is_openai(&self.settings().provider) { "OpenAI" } else { "Anthropic" }), None, None, permit)?;
+                self.ask_approval("Take a picture with the camera".into(), format!("One still picture, after a short countdown. It goes to {} and is not saved.", agent::maker(&self.settings().provider)), None, None, permit)?;
                 lock(&self.inner).turn.as_mut().context("the task has ended")?.camera = true;
             }
             self.set_state(TaskState::Executing);

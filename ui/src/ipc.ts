@@ -21,13 +21,14 @@ export type VoiceConfig = {
   snap: boolean
 }
 /** On a plan: `claude_code`, `chatgpt`. Billed by use: `api` (Anthropic), `openai_api`. */
-export type Provider = 'claude_code' | 'api' | 'chatgpt' | 'openai_api'
+export type Provider = 'claude_code' | 'api' | 'chatgpt' | 'openai_api' | 'gemini' | 'grok' | 'local'
 export type Settings = {
   theme: string
   mode: Mode
   model: string
   /** Empty: the model Codex recommends. */
   openai_model: string
+  other_model: string
   provider: Provider
   paid_extra: boolean
   shortcut: string
@@ -131,7 +132,7 @@ export type ProviderStatus = {
   last_limit: [number, string] | null
 }
 export type Connecting = { provider: Provider; stage: 'install' | 'sign_in' | 'done' | 'failed'; error: string | null }
-export type Page = `${'claude' | 'openai'}_${'keys' | 'install' | 'terms'}` | 'gemini_keys' | 'google_client' | 'google_apis' | 'whatsapp_setup'
+export type Page = `${'claude' | 'openai'}_${'keys' | 'install' | 'terms'}` | `${'gemini' | 'grok'}_${'keys' | 'terms'}` | 'ollama' | 'google_client' | 'google_apis' | 'whatsapp_setup'
 
 export type Service = 'gmail' | 'calendar' | 'whatsapp'
 export type Connected = {
@@ -197,6 +198,7 @@ export type Commands = {
   disconnect_service(a: { service: Service }): void
   /** Id and name. */
   openai_models(): [string, string][]
+  other_models(a: { provider: Provider }): [string, string][]
   open_page(a: { page: Page }): void
   setup_status(): SetupStatus
   download_models(a: { optional: boolean }): void

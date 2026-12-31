@@ -143,7 +143,7 @@ function AI(props: StepProps) {
     <>
       <span className="big-orb"><Orb large state="idle" listening={false} /></span>
       <h1 tabIndex={-1}>Give it a brain</h1>
-      <p className="under">For bigger jobs, with a plan you already have.</p>
+      <p className="under">For bigger jobs. Pick one; you can change it any time.</p>
       <div className="plans"><Providers {...props} simple /></div>
       <div className="go"><button className="primary" onClick={props.next}>Continue</button></div>
       <p className="hint">For a task, the AI gets your words, the text in your windows and sometimes a picture of the screen. It can make mistakes.{!allow_all && !countdown && ' Skyjet asks you before it sends, buys or deletes.'}</p>

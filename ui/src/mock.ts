@@ -9,7 +9,7 @@ const emit = (e: UiEvent) => on.forEach((f) => f(e))
 Object.assign(globalThis, { emit, parts: 0 })
 
 const settings: Settings = {
-  theme: q.get('theme') ?? 'system', mode: 'execute', model: q.get('model') ?? 'claude-opus-5-6', openai_model: '', provider: (q.get('provider') ?? 'claude_code') as Provider, paid_extra: false,
+  theme: q.get('theme') ?? 'system', mode: 'execute', model: q.get('model') ?? 'claude-opus-5-6', openai_model: '', other_model: '', provider: (q.get('provider') ?? 'claude_code') as Provider, paid_extra: false,
   shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', listen_shortcut: 'Ctrl+Alt+S', listen_mode: q.get('listen') ?? 'toggle', screen_capture: true, camera: false, second_look: true, allow_all: q.has('unasked'), countdown: false, typing: q.has('typing'), instructions: '', pace: 'fast', cloud_listening: q.has('cloud'), cloud_limit: 0.5,
   voice: { model_dir: '', input_device: null, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, snap: false },
   blocked_apps: ['1password', 'bitwarden', 'keepass'], private_apps: ['1password', 'bitwarden', 'keepass', 'protonpass'], onboarded: true,
@@ -47,6 +47,7 @@ let enrolled = false, nextId = 100
 const soon = (h: number) => Math.round(Date.now() / 1000 + h * 3600)
 const status = (p: Partial<ProviderStatus>): ProviderStatus => ({ installed: true, connected: false, account: null, plan: null, problem: null, usage: null, cost: null, last_limit: null, ...p })
 const providers: Record<Provider, ProviderStatus> = {
+  gemini: status({}), grok: status({}), local: status({ installed: q.has('ollama'), connected: q.has('ollama') }),
   claude_code: q.has('noclaude') ? status({ installed: false }) : q.has('out') ? status({}) : status({ connected: true, account: 'sam@flipi.example', plan: 'pro', usage: { windows: [{ label: '5 hours', used_percent: 34, resets_at: soon(3) }, { label: 'Week', used_percent: 12, resets_at: soon(90) }], exhausted: false, paid: false } }),
   chatgpt: q.has('full') ? status({ connected: true, account: 'sam@flipi.example', plan: 'plus', usage: { windows: [{ label: 'Week', used_percent: 100, resets_at: soon(50) }], exhausted: true, paid: true }, last_limit: [soon(-1), 'You have reached your usage limit.'] }) : status({ installed: !q.has('noclaude') }),
   api: status(q.has('key') ? { connected: true, cost: 0.42 } : {}), openai_api: status({}),
@@ -113,6 +114,7 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   cancel_connection: () => { links.signing = null },
   connect_whatsapp: () => { if (q.has('fail')) throw 'Meta no longer accepts the access token.'; links.whatsapp = { ...off, connected: true, account: '+1 555 0100 (Flipi)' } },
   disconnect_service: ({ service }) => { if (service === 'whatsapp') links.whatsapp = off; else { links.gmail = links.calendar = off; links.client = false } },
+  other_models: ({ provider }) => (provider === 'local' ? [['qwen3:8b', 'qwen3:8b']] : [['gemini-3.8-flash', 'gemini-3.8-flash']]),
   openai_models: () => [['gpt-6.3-astra', 'GPT-6.3-Astra'], ['gpt-6-luna', 'GPT-6-Luna']],
 }
 

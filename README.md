@@ -3,7 +3,7 @@
 **Tell your Windows PC what to do, by voice or text, and it does it in your real apps.**
 
 Everyday commands ("open Calculator", "volume 30", "snap this left") run on your PC in milliseconds, offline and free. Longer
-tasks ("find last month's invoices and put them in one folder") go to Claude or ChatGPT, which works through a small set of checked actions
+tasks ("find last month's invoices and put them in one folder") go to the AI you choose (Claude, ChatGPT, Gemini, Grok or a model on your own PC), which works through a small set of checked actions
 that you can watch, approve and stop.
 
 ![The orb at rest, while it listens, and at work on a task](docs/screens/bar.png)
@@ -26,7 +26,7 @@ is untested.
 ### What setup does
 
 1. **Voice:** downloads the speech models once (515 MB, plus 475 MB for Hindi and Hinglish) and lets you practise. Nothing you say there is carried out.
-2. **AI:** connects your Claude or ChatGPT plan or an API key, if you want one. How careful Skyjet is before risky steps is in Settings, Privacy.
+2. **AI:** connects a Claude or ChatGPT account, an API key (Claude, ChatGPT, Gemini, Grok) or a model on this PC, if you want one. How careful Skyjet is before risky steps is in Settings, Privacy.
 3. **Try it:** you say "open YouTube" and it opens.
 
 You can skip it: everything in it is also in Settings, under Voice, AI and Privacy.
@@ -41,8 +41,10 @@ Open **Settings, AI** (setup offers the same), connect one or more, and select t
 | ChatGPT plan | **Connect ChatGPT**: signs you in in your browser through OpenAI's own [Codex](https://developers.openai.com/codex), unmodified | Included in ChatGPT plans, within their limits |
 | Anthropic API key | Paste a key from the [Claude Console](https://platform.claude.com/settings/keys) | Not part of any plan: billed by Anthropic for what you use. The [monthly API credits](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers) of Max, Ultra and Team plans do not cover Claude Code, which Skyjet uses, so do not count on them |
 | OpenAI API key | Paste a key from the [OpenAI platform](https://platform.openai.com/api-keys) | Not part of any plan: billed by OpenAI for what you use |
+| Gemini or Grok API key | Paste a key from [Google AI Studio](https://aistudio.google.com/apikey) or the [xAI console](https://console.x.ai) | Billed by Google or xAI for what you use. New, and tried only against a stand-in for these services |
+| A model on this PC | Start [Ollama](https://ollama.com) or LM Studio with a model that can use tools | Free. Small models are slow and often get longer tasks wrong |
 
-A key needs Claude Code or Codex too. When you connect a plan, Skyjet installs the program; with a key, the page links to it.
+An Anthropic or OpenAI key needs Claude Code or Codex too. When you connect a plan, Skyjet installs the program; with a key, the page links to it.
 
 The page shows the account, how much of a plan's allowance is used, when it resets, and the last limit message. When an allowance runs
 out, Skyjet stops and tells you. It goes on with paid credits, which cost extra, only if you switch that on.
@@ -88,7 +90,7 @@ If another app already uses the talk keys, Skyjet picks free ones and tells you.
 | Everyday commands, memory, settings | Your PC | Nothing |
 | Speech recognition | Your PC. Audio is never saved, and never sent unless you switch on "Listen with Google Gemini" | One download |
 | Listen with Google Gemini (Settings, AI; optional, off) | Your voice goes to Google Gemini, which understands Hindi, Hinglish and English and does quick things at once | Your own Gemini key, separate from every plan above. Free keys let Google use what it hears; paid ones cost about 0.4 US cents per spoken command, more with people talking nearby. Daily limit |
-| Longer tasks | Anthropic or OpenAI, over the internet. They receive your words, the window text the AI reads, screenshots it asks for and, if you switch the camera on, pictures of what you hold up | A plan or an API key |
+| Longer tasks | The AI you chose: Anthropic, OpenAI, Google or xAI over the internet, or a model on this PC. It receives your words, the window text the AI reads, screenshots it asks for and, if you switch the camera on, pictures of what you hold up | A plan or an API key |
 
 There is no Skyjet account, server or telemetry. You can switch screenshots off, black out private apps and block others completely.
 [How it works](docs/HOW-IT-WORKS.md) explains every part, what it costs and where it falls short. [SECURITY.md](SECURITY.md) explains the protections.

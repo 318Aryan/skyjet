@@ -19,7 +19,7 @@ fn stage(provider: &str, stage: &'static str, error: Option<String>) { *now() = 
 pub const LISTENING: &str = "listening";
 
 fn entry(provider: &str) -> R<keyring::Entry> {
-    let name = match provider { "api" => "anthropic-api-key", "openai_api" => "openai-api-key", LISTENING => "gemini-listening-key", _ => return Err("this provider has no key".into()) };
+    let name = match provider { "api" => "anthropic-api-key", "openai_api" => "openai-api-key", "gemini" => "gemini-api-key", "grok" => "grok-api-key", LISTENING => "gemini-listening-key", _ => return Err("this provider has no key".into()) };
     keyring::Entry::new("Skyfall", name).map_err(e)
 }
 pub fn read_key(provider: &str) -> Option<String> { entry(provider).ok()?.get_password().ok() }
@@ -31,6 +31,11 @@ pub fn provider_status(a: State<App>, provider: String) -> R<Value> {
         "api" | "openai_api" => {
             v["connected"] = read_key(&provider).is_some().into();
             v["installed"] = (if provider == "api" { claude::find_cli() } else { codex::find_cli() }).is_some().into();
+        }
+        "gemini" | "grok" => v["connected"] = read_key(&provider).is_some().into(),
+        "local" => {
+            v["installed"] = crate::chat::local_runs().into();
+            v["connected"] = (!crate::chat::models("local", None).is_empty()).into();
         }
         "claude_code" => {
             v["installed"] = claude::find_cli().is_some().into();
@@ -160,7 +165,7 @@ pub fn set_api_key(a: State<App>, provider: String, key: String) -> R<()> {
     let k = key.trim();
     if k.is_empty() || k.chars().any(|c| c.is_whitespace() || c.is_control()) { return Err("That does not look like an API key.".into()); }
     let slot = entry(&provider)?;
-    if accepted(&provider, k) == Some(false) { return Err(format!("{} did not accept this key. Copy it again.", if provider == LISTENING { "Google" } else if agent::is_openai(&provider) { "OpenAI" } else { "Anthropic" })); }
+    if accepted(&provider, k) == Some(false) { return Err(format!("{} did not accept this key. Copy it again.", if provider == LISTENING { "Google" } else { agent::maker(&provider) })); }
     slot.set_password(k).map_err(e)?;
     if provider == LISTENING { a.rt.apply_listening(); return Ok(()); }
     a.rt.forget_usage(&provider);
@@ -169,17 +174,19 @@ pub fn set_api_key(a: State<App>, provider: String, key: String) -> R<()> {
 /// Lists models, which is free. `None` when the service could not be reached. The key goes through stdin, never the command line.
 fn accepted(provider: &str, key: &str) -> Option<bool> {
     if key.contains(['"', '\\']) { return Some(false); }
-    let (url, header) = if provider == LISTENING { ("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", format!("header = \"x-goog-api-key: {key}\"\n")) }
-        else if agent::is_openai(provider) { ("https://api.openai.com/v1/models", format!("header = \"authorization: Bearer {key}\"\n")) }
+    let (url, header) = if matches!(provider, LISTENING | "gemini") { ("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", format!("header = \"x-goog-api-key: {key}\"\n")) }
+        else if provider != "api" { (if provider == "grok" { "https://api.x.ai/v1/models" } else { "https://api.openai.com/v1/models" }, format!("header = \"authorization: Bearer {key}\"\n")) }
         else { ("https://api.anthropic.com/v1/models", format!("header = \"x-api-key: {key}\"\nheader = \"anthropic-version: 2023-06-01\"\n")) };
     let mut c = agent::quiet(&PathBuf::from(std::env::var_os("SystemRoot")?).join("System32\\curl.exe")).args(["-s", "-m", "10", "-w", "\n%{http_code}", "-K", "-", url])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     c.stdin.take()?.write_all(header.as_bytes()).ok()?;
     // 403 can mean a key that may use models but not list them.
     let out = String::from_utf8_lossy(&c.wait_with_output().ok()?.stdout).into_owned();
-    // Google answers 400 to a key that does not exist.
-    match out.lines().last()? { "200" => Some(true), "401" => Some(false), "400" if out.contains("API_KEY_INVALID") => Some(false), _ => None }
+    // Google and xAI answer 400 to a key that does not exist.
+    match out.lines().last()? { "200" => Some(true), "401" => Some(false), "400" if out.contains("API_KEY_INVALID") || out.contains("Incorrect API key") => Some(false), _ => None }
 }
 
 /// The models Codex offers; empty when it is not installed.
 #[tauri::command(async)] pub fn openai_models(a: State<App>) -> Vec<[String; 2]> { codex::models(&a.data) }
+/// The models of Gemini, Grok or this PC; empty when it cannot be reached.
+#[tauri::command(async)] pub fn other_models(provider: String) -> Vec<[String; 2]> { crate::chat::models(&provider, read_key(&provider)) }

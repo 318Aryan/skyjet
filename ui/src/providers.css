@@ -11,6 +11,18 @@
 .ai-open .icon { font-size: 11px; color: var(--quiet); }
 .ai-open [role='status'] { text-align: right; }
 
+/* In setup: a card for each. */
+.plans { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; width: 100%; max-width: 660px; margin-top: 18px; text-align: left; }
+.plans > section { grid-column: span 2; display: flex; flex-direction: column; padding: 14px 18px; border: 1px solid var(--line); border-radius: 22px; transition: border-color 160ms, box-shadow 160ms; }
+.plans > section:nth-of-type(-n + 2) { grid-column: span 3; }
+.plans > [data-on='true'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.plans > section > h2 { padding: 0; font-size: 17px; font-weight: 600; }
+.plans > section > p { flex: 1; margin-top: 2px; font-size: 13px; color: var(--quiet); }
+.plans > section > .row { justify-content: space-between; margin-top: 10px; }
+.ways { display: grid; gap: 10px; }
+.ways button { display: block; padding: 14px 18px; border-radius: 16px; text-align: left; white-space: normal; }
+.ways small { display: block; margin-top: 2px; }
+
 /* Its popup */
 .ai .dialog-in > * + * { margin: 14px 0 0; }
 .ai .dialog-in > header + .hint { margin: -8px 0 0; }

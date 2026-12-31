@@ -78,16 +78,7 @@ async fn handle(req: &Value, rt: Arc<Runtime>) -> Result<Value> {
             "serverInfo": {"name": "skyfall", "version": env!("CARGO_PKG_VERSION")}
         }),
         "ping" => json!({}),
-        "tools/list" => {
-            let mut t = tools();
-            let list = t["tools"].as_array_mut().unwrap();
-            list.extend(rt.connect.tools());
-            // A part of a request can also be done without a step on the screen.
-            for t in list.iter_mut().filter(|t| t["name"].as_str().is_some_and(|n| n != "act" && ticks(n))) {
-                t["inputSchema"]["properties"]["did"] = json!({"type": "array", "items": {"type": "integer"}, "description": "As in act"});
-            }
-            t
-        }
+        "tools/list" => json!({"tools": list(&rt)}),
         "tools/call" => {
             let (name, args) = (req["params"]["name"].as_str().unwrap_or_default().to_owned(), req["params"]["arguments"].clone());
             match tokio::task::spawn_blocking(move || call(&rt, &name, args)).await? {
@@ -98,6 +89,17 @@ async fn handle(req: &Value, rt: Arc<Runtime>) -> Result<Value> {
         }
         m => bail!("method not found: {m}"),
     })
+}
+
+/// What the AI may use now.
+pub fn list(rt: &Runtime) -> Vec<Value> {
+    let Value::Array(mut list) = tools()["tools"].take() else { unreachable!() };
+    list.extend(rt.connect.tools());
+    // A part of a request can also be done without a step on the screen.
+    for t in list.iter_mut().filter(|t| t["name"].as_str().is_some_and(|n| n != "act" && ticks(n))) {
+        t["inputSchema"]["properties"]["did"] = json!({"type": "array", "items": {"type": "integer"}, "description": "As in act"});
+    }
+    list
 }
 
 /// Runs one tool call from any provider, behind the runtime's gate.
