@@ -41,7 +41,7 @@ picture stays in memory on this PC, goes to no AI, and is not taken with screen 
 
 ## What is stored
 
-In `%LOCALAPPDATA%\app.skyfall.desktop`: settings, the memory you can see and edit in Settings, your last 1000 requests as you gave them, up to 200 notes of what you called wrong ("wrong.jsonl"), a list of actions without typed
+In `%LOCALAPPDATA%\app.skyfall.desktop`: settings, the memory you can see and edit in Settings, your last 1000 requests as you gave them, up to 200 cases of what you called wrong (shown with the memory; your AI gets a case with a similar request; earlier versions wrote them to "wrong.jsonl"), a list of actions without typed
 text or link parameters, and an error log. "Set up the extension" in Settings also puts the browser extension there and one entry for Chrome and Edge into your part of the registry; "Remove" takes both away. "Wipe memory" in Settings deletes the memory, the requests, those notes and the list of actions. No microphone audio, no camera pictures
 and no screenshots, except the pictures and recordings you ask for: they are kept in a folder "Skyfall" inside your Pictures and Videos folders until you delete them.
  A voice profile, if you make one, is a numeric fingerprint in `%LOCALAPPDATA%\Skyfall\voice_profile.json`; Settings, Voice deletes it. An API key, if you use one, is in Windows Credential Manager.

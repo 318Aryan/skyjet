@@ -138,7 +138,14 @@ const KINDS: [string, string, string, string][] = [
   ['workflow', 'Workflows', 'Name', ''],
   ['rule', 'Rules', 'When I say', 'Do this'],
   ['route', 'Learned tasks', 'When I say', ''],
+  ['mistake', 'Mistakes', 'What I asked', ''],
 ]
+
+/** What was done, and what the user wanted instead. */
+function Mistake({ value }: { value: string }) {
+  const { did, wanted } = JSON.parse(value) as { did: string[]; wanted: string | null }
+  return <p className="hint">Skyfall did: {did.join('; ') || 'nothing'}{wanted && <><br />I wanted: {wanted}</>}</p>
+}
 
 function Memory({ settings, save, run }: PageProps) {
   const [wiped, setWiped] = useState(false)
@@ -174,7 +181,7 @@ function Memory({ settings, save, run }: PageProps) {
             <thead><tr><th>{keyName}</th>{valueName && <th>{valueName}</th>}<th><span className="sr">Actions</span></th></tr></thead>
             <tbody>{items.map((m) => (
               <tr key={m.id}>
-                {!valueName ? <td>{m.key}</td> : <>
+                {!valueName ? <td>{m.key}{kind === 'mistake' && <Mistake value={m.value} />}</td> : <>
                   <td><Text aria-label={`${keyName}, ${m.key}`} value={m.key} onCommit={(k) => edit(m, { key: k })} /></td>
                   <td><Text aria-label={`${valueName}, ${m.key}`} value={m.value} onCommit={(v) => edit(m, { value: v })} /></td>
                 </>}
@@ -185,7 +192,7 @@ function Memory({ settings, save, run }: PageProps) {
               </tr>
             ))}</tbody>
           </table>
-        ) : <p className="hint">{!items ? 'Loading' : workflow ? 'No workflows yet.' : learned ? 'Nothing learned yet. When a task works, Skyfall keeps its steps here and does it faster the next time.' : 'Nothing saved yet. Add the first one below.'}</p>}
+        ) : <p className="hint">{!items ? 'Loading' : workflow ? 'No workflows yet.' : learned ? 'Nothing learned yet. When a task works, Skyfall keeps its steps here and does it faster the next time.' : kind === 'mistake' ? 'Nothing here. Say "that was wrong" after a mistake, and Skyfall keeps it here so that it is not made again.' : 'Nothing saved yet. Add the first one below.'}</p>}
         {workflow && (
           <form className="row add" onSubmit={async (e) => { e.preventDefault(); if (await run(call('save_workflow', { name: key.trim() }))) { setKey(''); reload() } }}>
             <input type="text" aria-label="Name for the last task" placeholder="Name for the last task" value={key} onChange={(e) => setKey(e.target.value)} />

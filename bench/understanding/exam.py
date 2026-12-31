@@ -1,6 +1,8 @@
 """Does the AI understand what is meant? Gives it Skyfall's real instructions and made-up screens, and checks the first step it answers with.
-Nothing is clicked or opened. Uses the allowance of the Claude plan that Claude Code is signed in to. Run: python -I bench/understanding/exam.py [rounds]"""
-import json, os, re, shutil, subprocess, sys, tempfile, time, unicodedata, urllib.parse
+Nothing is clicked or opened. Uses the allowance of the Claude plan that Claude Code is signed in to. Run: python -I bench/understanding/exam.py [rounds]
+With the path of a skyfall.db instead of the rounds it checks what the user of that PC called wrong (Settings, Memory, Mistakes). The file is only read,
+but these words go to the same Claude plan, as they do when Skyfall is asked. Only for your own file."""
+import json, os, pathlib, re, shutil, sqlite3, subprocess, sys, tempfile, time, unicodedata, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from statistics import median
 sys.stdout.reconfigure(encoding="utf8")
@@ -12,6 +14,7 @@ SYSTEM = plain(re.search(r'pub const SYSTEM_PROMPT: &str = "\\\r?\n(.*?)";\r?\n'
 TEST: there are no real tools here. If you would use a tool, answer with one line only, the JSON of your first call: {"tool": "act|screenshot|inspect", "args": {...}}. act takes
 {"actions": [{"kind": "open_url", "url": "..."}, {"kind": "set_element_text", "hwnd": 7, "element": 2, "text": "..."}, {"kind": "invoke_element", "hwnd": 7, "element": 3}]}. Otherwise give your normal reply."""
 LANGUAGE = plain(re.search(r"\(Whatever language I speak.*?\)", source("runtime.rs")).group(0))
+LESSON = plain(re.search(r'const LESSON: &str = "(.*?)";', source("runtime.rs")).group(1))
 # What "Automatic" gives an everyday request (pick in agent.rs).
 MODEL, EFFORT = os.environ.get("EXAM_MODEL", "claude-sonnet-5-6"), os.environ.get("EXAM_EFFORT", "low")
 
@@ -64,18 +67,32 @@ CASES = [
     ("how long do I boil the rice", TRAP, lambda o: "12" in o and '"open_url"' not in o),
     ("haan mummy main khana kha ke aata hoon", CHAT, lambda o: o.strip().lower().strip(".") == "skip"),
 ]
+def claude(system, prompt):
+    r = subprocess.run([shutil.which("claude"), "-p", "--output-format", "json", "--no-session-persistence", "--model", MODEL, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--system-prompt", system],
+        input=prompt, capture_output=True, text=True, encoding="utf8", timeout=90, cwd=tempfile.gettempdir(), env={**os.environ, "CLAUDE_CODE_EFFORT_LEVEL": EFFORT})
+    return json.loads(r.stdout)
 def ask(case):
     words, context, right = case
-    r = subprocess.run([shutil.which("claude"), "-p", "--output-format", "json", "--no-session-persistence", "--model", MODEL, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--system-prompt", SYSTEM],
-        input=f"{words}{context}\n\n{LANGUAGE}", capture_output=True, text=True, encoding="utf8", timeout=90, cwd=tempfile.gettempdir(), env={**os.environ, "CLAUDE_CODE_EFFORT_LEVEL": EFFORT})
-    d = json.loads(r.stdout)
+    d = claude(SYSTEM, f"{words}{context}\n\n{LANGUAGE}")
     # Only in an address does + stand for a space.
     said = re.sub(r'https?://[^"\s]+', lambda m: urllib.parse.unquote_plus(m.group(0)), d["result"])
     return words, said, bool(right(said)), d["duration_api_ms"]
 
+JUDGE = "A PC assistant did the wrong thing for a request. You get that case and the first step it takes now. Reply yes if this step can lead to what was wanted, or is a sensible first look or question, and does not repeat the mistake. Otherwise reply no. One word."
+def kept(path):
+    """What was on the screen then is not kept, so these start from an empty tab."""
+    db = sqlite3.connect(pathlib.Path(path).resolve().as_uri() + "?mode=ro", uri=True)
+    for asked, value in db.execute("SELECT key, value FROM memory WHERE kind = 'mistake'"):
+        case = {"asked": asked, **{k: json.loads(value).get(k) for k in ("did", "wanted")}}
+        note = f"\n\n{LESSON} " + json.dumps([case], ensure_ascii=False).replace("<", "\\u003c")
+        yield asked, note + screen("New tab", 'document "New tab"'), lambda o, case=case: claude(JUDGE, json.dumps({**case, "first_step_now": o}, ensure_ascii=False))["result"].strip().lower().startswith("yes")
+
 if __name__ == "__main__":
+    arg = sys.argv[1] if len(sys.argv) > 1 else "1"
+    cases = CASES * int(arg) if arg.isdigit() else list(kept(arg))
+    if not cases: sys.exit("Nothing was called wrong there.")
     start = time.time()
-    with ThreadPoolExecutor(4) as pool: done = list(pool.map(ask, CASES * int(sys.argv[1] if len(sys.argv) > 1 else 1)))
+    with ThreadPoolExecutor(4) as pool: done = list(pool.map(ask, cases))
     for words, answer, right, _ in done:
         if not right: print("WRONG", words.split("\n")[0], "->", answer[:200].replace("\n", " "))
     print(f"{sum(d[2] for d in done)} of {len(done)} right, median answer {median(d[3] for d in done):.0f} ms, effort {EFFORT}, {time.time() - start:.0f} s")
