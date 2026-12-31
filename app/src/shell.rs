@@ -266,14 +266,13 @@ fn follow_pointer(app: &AppHandle) {
     });
 }
 /// A step needs a spot under the bar: it stays in view, but the mouse goes to the app behind it. Not while the user is asked
-/// something or has taken over, so that the bar can always be used by hand. A quick command only has the first moment.
+/// something or has taken over, nor afterwards until the next such step, so that the bar can always be used by hand. A quick command only has the first moment.
 fn passing(app: &AppHandle) -> bool {
-    let Some(st) = app.try_state::<App>() else { return false };
-    let Some(since) = *lock(&st.aside) else { return false };
-    if st.rt.users_turn() { return false; }
-    if st.rt.acting() || since.elapsed() < QUICK { return true; }
-    *lock(&st.aside) = None;
-    false
+    app.try_state::<App>().is_some_and(|st| lets_through(&mut lock(&st.aside), st.rt.users_turn(), st.rt.acting()))
+}
+fn lets_through(aside: &mut Option<Instant>, users_turn: bool, acting: bool) -> bool {
+    aside.take_if(|since| users_turn || !acting && since.elapsed() >= QUICK);
+    aside.is_some()
 }
 /// What the bar shows, on the desktop.
 fn drawn(app: &AppHandle, h: HWND) -> Vec<Rect> {
@@ -448,7 +447,7 @@ pub fn on_event(app: &AppHandle, e: &UiEvent) {
     match e {
         // Behind the other windows, where the user still finds it, so that the step reaches the app it is meant for.
         UiEvent::Aside => {
-            if let Some(st) = app.try_state::<App>() { *lock(&st.aside) = Some(std::time::Instant::now()); }
+            if let Some(st) = app.try_state::<App>() { *lock(&st.aside) = Some(Instant::now()); }
             for w in pages(app) { if let Ok(h) = w.hwnd() { let _ = unsafe { SetWindowPos(HWND(h.0), Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) }; } }
         }
         UiEvent::Approval { .. } => {
@@ -542,6 +541,15 @@ pub fn own_focused(app: &AppHandle) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_bar_takes_the_mouse_again_once_the_user_reached_for_it() {
+        let mut aside = Some(Instant::now());
+        assert!(lets_through(&mut aside, false, true));
+        assert!(!lets_through(&mut aside, true, true), "the user moved the mouse");
+        assert!(!lets_through(&mut aside, false, true), "a still hand on the orb is about to press it");
+        aside = Instant::now().checked_sub(QUICK);
+        assert!(lets_through(&mut aside, false, true) && !lets_through(&mut aside, false, false));
+    }
     #[test]
     fn the_orb_rests_anywhere_but_whole() {
         let areas = [Rect { x: 0, y: 0, w: 1920, h: 1040 }, Rect { x: -2560, y: -300, w: 2560, h: 1400 }];

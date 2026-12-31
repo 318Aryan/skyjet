@@ -1,5 +1,5 @@
 // What people ask for, said the way they say it. Each has a check that only looks at the result: the window in front, the files, and what the practice pages were told.
-// open: what is on the screen before (null: whatever the task before left). ok(r): r.title, r.app, r.web, r.said, r.steps are text, r.file(name) and r.office(name) give what is in a file, r.names() lists the folder.
+// open: what is on the screen before (null: whatever the task before left). ok(r): r.title, r.app, r.web, r.said, r.steps are text, r.under is the program under the mouse, r.file(name) and r.office(name) give what is in a file, r.names() lists the folder.
 const W = 'http://127.0.0.1:8123', MAIL = W + '/mail', TEXTS = W + '/texts', COMPOSE = W + '/compose', EDITOR = W + '/editor', has = (s, ...w) => w.every((x) => (x instanceof RegExp ? new RegExp(x.source, x.flags.includes('i') ? x.flags : x.flags + 'i') : new RegExp(x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')).test(s))
 const draft = (r, to, ...w) => r.web.split('\n').some((l) => l.includes('/draft?to=' + to) && has(l, ...w)) && !r.web.includes('/sent')
 export const FILES = {
@@ -59,4 +59,10 @@ export const TASKS = [
   ['home-click', [EDITOR, 'home'], 'Click in the middle of the screen and then set the saturation to 120', (r) => has(r.title, 'Cutroom') && has(r.web, '"sat":"120"') && !has(r.steps, 'failed')],
   ['orb-click', [EDITOR, 'orb'], 'Click in the middle of the screen and then set the saturation to 120', (r) => has(r.title, 'Cutroom') && has(r.web, '"sat":"120"') && !has(r.steps, 'failed')],
   ['home-look', [MAIL, 'home'], 'Take a picture of the whole screen and tell me which app I have open', (r) => has(r.said, /mail/) && !has(r.said, /skyjet (home|settings)/)],
+  // Said word by word: the first part is done before the sentence is over, and only once
+  ['begin-early', [EDITOR, 'spoken'], 'Move the playhead to ten minutes and twenty seconds and cut there and then set the saturation to 120 and the exposure to 1 and after that zoom in twice and name it holiday', (r) => r.before > 0 && r.web.split('cutroom=cut').length === 2 && has(r.web, '620', '"sat":"120"', '"exp":"1"', 'holiday')],
+  // The mouse is left on the orb, which takes it again
+  ['orb-back', [EDITOR, 'orb'], 'Click once in the middle of the screen', (r) => has(r.title, 'Cutroom') && has(r.under, /^skyjet/) && has(r.steps, 'click') && !has(r.steps, 'failed')],
+  // Not deaf after voice training was given up
+  ['trained', ['trained', 'spoken'], 'Hey, open the calculator please', (r) => has(r.title, 'Calculator')],
 ]

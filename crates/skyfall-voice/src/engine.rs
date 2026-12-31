@@ -401,7 +401,7 @@ impl Pipeline {
                 Msg::Trained(reply) => {
                     let lines = self.training.take().unwrap_or_default().lines;
                     let voices: Vec<_> = lines.iter().filter_map(|l| self.embed(l)).collect();
-                    let _ = reply.send(speaker::average(&voices, SAME_SPEAKER).context("the lines did not sound like one voice. Try again in a quiet place"));
+                    let _ = reply.send(speaker::average(&voices, SAME_SPEAKER).context("too few lines were read, or they did not sound like one voice. Try again in a quiet place"));
                 }
                 Msg::Quit => return,
             }
