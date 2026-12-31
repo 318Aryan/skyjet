@@ -1,4 +1,4 @@
-// Mirrors crates/skyfall-core/src/ui.rs and the Tauri commands in app/.
+// Mirrors crates/skyjet-core/src/ui.rs and the Tauri commands in app/.
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -215,7 +215,7 @@ export async function call<K extends keyof Commands>(cmd: K, ...[args]: Paramete
 
 export async function onUiEvent(fn: (e: UiEvent) => void): Promise<() => void> {
   if (import.meta.env.DEV && mock) return (await mock).listen(fn)
-  return listen<UiEvent>('skyfall', (e) => fn(e.payload))
+  return listen<UiEvent>('skyjet', (e) => fn(e.payload))
 }
 
 export type Point = { x: number; y: number }

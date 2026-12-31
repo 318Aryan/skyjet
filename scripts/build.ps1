@@ -15,7 +15,7 @@ if ($missing) { Write-Host "Install these first, then open a new terminal:`n  $(
 function Run([scriptblock]$step) { & $step; if ($LASTEXITCODE) { throw "failed: $step" } }
 # Keeps this computer's folder names out of the program.
 $cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
-$env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$cargo=cargo", "--remap-path-prefix=$root=skyfall" -join [char]0x1f
+$env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$cargo=cargo", "--remap-path-prefix=$root=skyjet" -join [char]0x1f
 Push-Location "$root\app"
 try {
   Run { pnpm --dir "$root\ui" install --frozen-lockfile }

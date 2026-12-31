@@ -7,7 +7,7 @@ function connect() {
   if (port || Date.now() - opened < 30000) return
   opened = Date.now()
   // Waits, without doing anything, until Skyjet runs. Fails at once where the user has not allowed it in Skyjet's settings.
-  port = chrome.runtime.connectNative('app.skyfall.browser')
+  port = chrome.runtime.connectNative('app.skyjet.browser')
   port.onMessage.addListener(ask)
   port.onDisconnect.addListener(() => {
     void chrome.runtime.lastError

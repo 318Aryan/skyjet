@@ -1,7 +1,7 @@
 //! Drives OpenAI's own, unmodified Codex CLI through `codex app-server`, its documented interface for other programs.
 //! Codex does the ChatGPT sign-in and keeps the credentials; Skyjet only gives it a private folder, so the user's own
 //! Codex settings, tools and sign-in are neither used nor changed.
-use skyfall_core::lock;
+use skyjet_core::lock;
 use crate::agent::{self, Agent, Event, Launch, Usage, Window};
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -46,7 +46,9 @@ impl Rpc {
     /// `plan` decides the only kind of sign-in Codex may use, so a plan can never fall back to a key or the other way round.
     fn open(data: &Path, plan: bool, mcp: Option<&Launch>, on: impl Fn(&str, &Value) + Send + 'static) -> Result<Arc<Self>> {
         let exe = find_cli().context("Codex is not installed. Open Settings, AI")?;
-        let home = data.join(if plan { "codex" } else { "codex-api" });
+        let mut home = data.join(if plan { "codex" } else { "codex-api" });
+        // Codex ties its sign-in to this folder, so one from before the new name stays in use where it is.
+        if plan && !home.exists() && let Some(old) = skyjet_core::old_data(data).map(|o| o.join("codex")).filter(|o| o.exists()) { home = old; }
         let cwd = home.join("empty");
         std::fs::create_dir_all(&cwd)?;
         let mut cmd = agent::quiet(&exe);
@@ -60,8 +62,8 @@ impl Rpc {
         if let Some(l) = mcp {
             // Skyjet's own gate asks for approval, and a step may wait for the user.
             let me = json!(agent::me()?);
-            set(&format!("mcp_servers.skyfall={{command={me},args=[\"--mcp\"],env_vars=[\"SKYFALL_PIPE\",\"SKYFALL_TOKEN\"],default_tools_approval_mode=\"approve\",tool_timeout_sec=900,required=true}}"));
-            cmd.env("SKYFALL_PIPE", l.pipe).env("SKYFALL_TOKEN", l.token);
+            set(&format!("mcp_servers.skyjet={{command={me},args=[\"--mcp\"],env_vars=[\"SKYJET_PIPE\",\"SKYJET_TOKEN\"],default_tools_approval_mode=\"approve\",tool_timeout_sec=900,required=true}}"));
+            cmd.env("SKYJET_PIPE", l.pipe).env("SKYJET_TOKEN", l.token);
         }
         let mut child = cmd.current_dir(cwd).env("CODEX_HOME", home).env("RUST_LOG", "error")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().context("could not start Codex")?;
@@ -90,7 +92,7 @@ impl Rpc {
             lock(&r.waiting).clear();
             on("exited", &json!(errors.join().unwrap_or_default()));
         })?;
-        let hello = json!({"clientInfo": {"name": "skyfall", "title": "Skyjet", "version": env!("CARGO_PKG_VERSION")}, "capabilities": {"experimentalApi": true}});
+        let hello = json!({"clientInfo": {"name": "skyjet", "title": "Skyjet", "version": env!("CARGO_PKG_VERSION")}, "capabilities": {"experimentalApi": true}});
         if let Err(e) = rpc.ask("initialize", hello).and_then(|_| rpc.write(json!({"method": "initialized"}))) { rpc.kill(); return Err(e); }
         Ok(rpc)
     }

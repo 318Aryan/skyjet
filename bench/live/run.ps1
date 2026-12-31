@@ -1,7 +1,7 @@
 # Runs the live exam with a given Skyjet and puts everything back. Leave the PC alone meanwhile: a touch ends it.
 param([Parameter(Mandatory)][string]$Exe, [string]$Heard, [string]$Out, [int]$Rounds = 1, [string[]]$Only = '')
 $ErrorActionPreference = 'Stop'; Set-Location $PSScriptRoot
-$db = "$env:LOCALAPPDATA\app.skyfall.desktop\skyfall.db"
+$db = "$env:LOCALAPPDATA\app.skyjet.desktop\skyjet.db"
 # With "Never ask" on, nothing would stand between a mistake and a real send. It is put back at the end.
 function Stop-App { Get-Process skyjet*, skyfall* -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1 }
 Stop-App; $before = python -I never_ask.py $db False

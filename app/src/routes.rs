@@ -1,7 +1,7 @@
 //! What worked once is done again without the AI: the steps of a task up to the first one that needed its judgement.
 use crate::runtime::{site, spoken_words};
 use serde::{Deserialize, Serialize};
-use skyfall_core::{Action, MouseButton, Target, UiElement, VolumeOp, WindowInfo, policy::is_browser};
+use skyjet_core::{Action, MouseButton, Target, UiElement, VolumeOp, WindowInfo, policy::is_browser};
 
 /// One step, and what tells its place apart. Window handles, element ids and positions are other ones the next time.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -1,6 +1,6 @@
 //! Connecting, switching and disconnecting AI providers. Sign-in always happens in the provider's own program.
-use skyfall_core::lock;
-use crate::{App, agent, claude, codex, commands::{R, e}, runtime::Runtime};
+use skyjet_core::lock;
+use crate::{App, agent, claude, codex, commands::{R, e}, moved, runtime::Runtime};
 use anyhow::Context;
 use serde_json::{Value, json};
 use std::{io::Write, path::PathBuf, process::{Command, Stdio}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::SeqCst}}, time::Duration};
@@ -18,11 +18,11 @@ fn stage(provider: &str, stage: &'static str, error: Option<String>) { *now() = 
 /// The key that only writes speech down. Kept apart from the key for tasks, so that saving it never starts paying for those.
 pub const LISTENING: &str = "listening";
 
-fn entry(provider: &str) -> R<keyring::Entry> {
+fn entry(provider: &str) -> R<moved::Secret> {
     let name = match provider { "api" => "anthropic-api-key", "openai_api" => "openai-api-key", LISTENING => "gemini-listening-key", _ => return Err("this provider has no key".into()) };
-    keyring::Entry::new("Skyfall", name).map_err(e)
+    moved::secret(name).map_err(e)
 }
-pub fn read_key(provider: &str) -> Option<String> { entry(provider).ok()?.get_password().ok() }
+pub fn read_key(provider: &str) -> Option<String> { entry(provider).ok()?.get().ok() }
 
 #[tauri::command(async)]
 pub fn provider_status(a: State<App>, provider: String) -> R<Value> {
@@ -144,7 +144,7 @@ pub fn disconnect(a: State<App>, provider: String) -> R<()> {
             if claude::sign_in()["loggedIn"] == true { return Err(format!("Claude Code could not sign out. {}", String::from_utf8_lossy(&out.stderr).trim())); }
         }
         "chatgpt" => codex::logout(&a.data).map_err(e)?,
-        p => match entry(p)?.delete_credential() { Ok(()) | Err(keyring::Error::NoEntry) => {} Err(x) => return Err(e(x)) },
+        p => entry(p)?.delete().map_err(e)?,
     }
     if provider == LISTENING { a.rt.apply_listening(); return Ok(()); }
     a.rt.forget_usage(&provider);
@@ -161,7 +161,7 @@ pub fn set_api_key(a: State<App>, provider: String, key: String) -> R<()> {
     if k.is_empty() || k.chars().any(|c| c.is_whitespace() || c.is_control()) { return Err("That does not look like an API key.".into()); }
     let slot = entry(&provider)?;
     if accepted(&provider, k) == Some(false) { return Err(format!("{} did not accept this key. Copy it again.", if provider == LISTENING { "Google" } else if agent::is_openai(&provider) { "OpenAI" } else { "Anthropic" })); }
-    slot.set_password(k).map_err(e)?;
+    slot.set(k).map_err(e)?;
     if provider == LISTENING { a.rt.apply_listening(); return Ok(()); }
     a.rt.forget_usage(&provider);
     select(&a.rt, &provider)

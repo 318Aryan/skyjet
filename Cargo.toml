@@ -9,10 +9,10 @@ license = "MIT"
 rust-version = "1.95"
 
 [workspace.dependencies]
-skyfall-core = { path = "crates/skyfall-core" }
-skyfall-win = { path = "crates/skyfall-win" }
-skyfall-voice = { path = "crates/skyfall-voice" }
-skyfall-brain = { path = "crates/skyfall-brain" }
+skyjet-core = { path = "crates/skyjet-core" }
+skyjet-win = { path = "crates/skyjet-win" }
+skyjet-voice = { path = "crates/skyjet-voice" }
+skyjet-brain = { path = "crates/skyjet-brain" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

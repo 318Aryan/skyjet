@@ -105,16 +105,18 @@ There is no Skyjet account, server or telemetry. You can switch screenshots off,
 | Claude Code or Codex was installed but is not found | Open another page in Settings and come back to AI. If it stays that way, restart Skyjet |
 | "Your plan's allowance is used up" | Wait for the reset time shown there, select another provider, or allow paid credits |
 | Voice is off | Settings, Voice shows what is missing. A stopped download continues where it left off |
-| The download fails | Your network may block `github.com`. Developers can run `scripts\get-models.ps1` elsewhere and copy the folder to `%LOCALAPPDATA%\app.skyfall.desktop\models` |
+| The download fails | Your network may block `github.com`. Developers can run `scripts\get-models.ps1` elsewhere and copy the folder to `%LOCALAPPDATA%\app.skyjet.desktop\models` |
 | It does not hear me | Choose the right microphone in Settings, Voice. Check Windows Settings, Privacy & security, Microphone, "Let desktop apps access your microphone" |
 | It reacts to other people or a video | Choose hold to talk, or record a voice profile in Settings, Voice |
 | A shortcut does nothing | Settings, Shortcuts says which one is taken |
 | It cannot click in one window | That app runs as administrator. Windows does not let normal apps control it |
 | It uses a lot of memory | Turn off the second recognition pass in Settings, Voice. This saves about 700 MB for as long as that model is loaded: from the first unclear phrase until five minutes after the last one |
-| Anything else | Look in `%LOCALAPPDATA%\app.skyfall.desktop\skyfall.log`, then [open an issue](../../issues). Remove private details first |
+| Anything else | Look in `%LOCALAPPDATA%\app.skyjet.desktop\skyjet.log`, then [open an issue](../../issues). Remove private details first |
 
-**Uninstall** from Windows Settings, Apps. Your settings and models stay in `%LOCALAPPDATA%\app.skyfall.desktop`, unless you tick
+**Uninstall** from Windows Settings, Apps. Your settings and models stay in `%LOCALAPPDATA%\app.skyjet.desktop`, unless you tick
 **Delete the application data**.
+If you used it under its old name, Skyfall, the folder `%LOCALAPPDATA%\app.skyfall.desktop` is still there as a copy. Delete it by hand after
+uninstalling; until then a ChatGPT sign-in and a browser extension from that time still use it.
 If you saved an API key or a voice profile, delete it in Settings first: those are kept elsewhere.
 
 ## Build from source
@@ -129,8 +131,8 @@ winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wa
 Open a new terminal, so that it finds them. Get the code with the address under **Code** on the GitHub page, then build:
 
 ```powershell
-git clone <address> skyfall
-cd skyfall
+git clone <address> skyjet
+cd skyjet
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 ```
 

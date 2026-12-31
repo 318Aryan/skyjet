@@ -8,6 +8,7 @@ mod commands;
 mod connect;
 mod mcp;
 mod models;
+mod moved;
 mod circles;
 mod page;
 mod providers;
@@ -16,9 +17,9 @@ mod runtime;
 mod shell;
 
 use runtime::{Hooks, Runtime, Voice};
-use skyfall_core::{Desktop, VoiceEvent, lock};
-use skyfall_voice::VoiceEngine;
-use skyfall_win::{WinDesktop, hotkeys::StopThread};
+use skyjet_core::{Desktop, VoiceEvent, lock};
+use skyjet_voice::VoiceEngine;
+use skyjet_win::{WinDesktop, hotkeys::StopThread};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}, mpsc};
 use tauri::{Emitter, Manager};
@@ -31,7 +32,7 @@ pub struct App {
     pub stop: Mutex<Option<StopThread>>,
     pub voice_started: AtomicBool,
     /// The drawn parts of the bar's window, relative to it.
-    pub hits: Mutex<Vec<skyfall_core::Rect>>,
+    pub hits: Mutex<Vec<skyjet_core::Rect>>,
     /// The bar has been given its first position; after that the user's own placement is kept.
     pub placed: AtomicBool,
     /// The listening shortcut brought the bar up, so it goes away again by itself.
@@ -63,11 +64,11 @@ fn main() {
         if let Err(e) = mcp::bridge() { eprintln!("{e:#}"); std::process::exit(1); }
         return;
     }
-    if skyfall_win::web::is_host() {
-        if let Err(e) = skyfall_win::web::host() { eprintln!("{e:#}"); std::process::exit(1); }
+    if skyjet_win::web::is_host() {
+        if let Err(e) = skyjet_win::web::host() { eprintln!("{e:#}"); std::process::exit(1); }
         return;
     }
-    skyfall_win::set_dpi_aware();
+    skyjet_win::set_dpi_aware();
     // Windows starts it again after a crash, if it ran for a minute before. It never begins to listen by itself.
     use windows::{Win32::System::Recovery::*, core::PCWSTR};
     if let Err(e) = unsafe { RegisterApplicationRestart(PCWSTR::null(), RESTART_NO_HANG | RESTART_NO_PATCH | RESTART_NO_REBOOT) } { eprintln!("no restart after a crash: {e}"); }
@@ -98,28 +99,30 @@ fn main() {
     if let Err(e) = r { tracing::error!("fatal: {e}"); std::process::exit(1); }
 }
 
-use skyfall_win::watch::Touch;
+use skyjet_win::watch::Touch;
 
 fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     // The override keeps a test or portable copy away from the installed one.
-    let data = std::env::var_os("SKYFALL_DATA_DIR").map_or_else(|| app.path().app_local_data_dir(), |d| Ok(d.into()))?;
+    let data = std::env::var_os("SKYJET_DATA_DIR").map_or_else(|| app.path().app_local_data_dir(), |d| Ok(d.into()))?;
+    let brought = moved::alone(&data).and_then(|()| moved::bring(&data)).unwrap_or_else(|e| moved::give_up(&e));
     std::fs::create_dir_all(&data)?;
     // After a crash it is started again at once, and the log says what went before.
-    let _ = std::fs::rename(data.join("skyfall.log"), data.join("skyfall.old.log"));
-    let log = std::fs::File::create(data.join("skyfall.log"))?;
+    let _ = std::fs::rename(data.join("skyjet.log"), data.join("skyjet.old.log"));
+    let log = std::fs::File::create(data.join("skyjet.log"))?;
     tracing_subscriber::fmt().with_ansi(false).with_writer(Mutex::new(log))
         // The websocket library would write the Gemini key into a detailed log.
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("SKYFALL_LOG").unwrap_or_else(|_| "info".into()).add_directive("tungstenite=info".parse()?)).init();
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("SKYJET_LOG").unwrap_or_else(|_| "info".into()).add_directive("tungstenite=info".parse()?)).init();
     // Only the place: the message may hold the user's words. A crash inside Windows itself is in its own event log.
     std::panic::set_hook(Box::new(|p| tracing::error!("panic at {}", p.location().map_or_else(|| "an unknown place".into(), ToString::to_string))));
 
-    let store = Arc::new(skyfall_brain::Store::open(data.join("skyfall.db"))?);
-    skyfall_win::web::refresh(&data);
+    if brought { tracing::info!("brought the data from the old folder"); }
+    let store = Arc::new(skyjet_brain::Store::open(data.join("skyjet.db"))?);
+    skyjet_win::web::refresh(&data);
     let desktop = WinDesktop::new()?;
     let (h1, h2, h3, d1, d2) = (app.clone(), app.clone(), app.clone(), desktop.clone(), desktop.clone());
-    let own = |d: &WinDesktop, s: &skyfall_core::ui::Settings| d.set_own_shortcuts(&[&s.shortcut, &s.listen_shortcut, &s.stop_shortcut]);
+    let own = |d: &WinDesktop, s: &skyjet_core::ui::Settings| d.set_own_shortcuts(&[&s.shortcut, &s.listen_shortcut, &s.stop_shortcut]);
     let hooks = Hooks {
-        emit: Box::new(move |e| { if let skyfall_core::ui::UiEvent::Settings { settings } = &e { own(&d1, settings); } shell::on_event(&h1, &e); let _ = h1.emit("skyfall", e); }),
+        emit: Box::new(move |e| { if let skyjet_core::ui::UiEvent::Settings { settings } = &e { own(&d1, settings); } shell::on_event(&h1, &e); let _ = h1.emit("skyjet", e); }),
         own_rects: Box::new(move || shell::own_rects(&h2)),
         own_focused: Box::new(move || shell::own_focused(&h3)),
         since_user_input: Box::new(move || d2.since_user_input()),
@@ -161,12 +164,12 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
 
 pub fn model_dir(configured: &str, data: &std::path::Path) -> Option<PathBuf> {
     let beside = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("models")));
-    [(!configured.is_empty()).then(|| configured.into()), Some(data.join("models")), beside, option_env!("SKYFALL_DEV_MODELS").map(Into::into)]
+    [(!configured.is_empty()).then(|| configured.into()), Some(data.join("models")), skyjet_core::old_data(data).map(|o| o.join("models")), beside, option_env!("SKYJET_DEV_MODELS").map(Into::into)]
         .into_iter().flatten().find(|p: &PathBuf| models::complete(p))
 }
 
 /// The voice settings with the folder the models are really in. `None` until they are downloaded.
-pub fn voice_config(st: &App) -> Option<skyfall_core::VoiceConfig> {
+pub fn voice_config(st: &App) -> Option<skyjet_core::VoiceConfig> {
     let mut cfg = st.rt.settings().voice;
     let dir = model_dir(&cfg.model_dir, &st.data)?;
     cfg.secondary_enabled &= dir.join("hinglish").is_dir();
@@ -199,7 +202,7 @@ fn start_voice(app: tauri::AppHandle) {
             let mut ready = false;
             for e in rx {
                 match &e {
-                    VoiceEvent::Ready => { ready = true; set(serde_json::json!({"ready": true, "model": skyfall_voice::MODEL_NAME, "error": null})); }
+                    VoiceEvent::Ready => { ready = true; set(serde_json::json!({"ready": true, "model": skyjet_voice::MODEL_NAME, "error": null})); }
                     VoiceEvent::Error { message } if !ready && message.contains("could not start") => set(serde_json::json!({"ready": false, "model": null, "error": format!("{message}. Download the voice models again, then restart Skyjet.")})),
                     _ => {}
                 }

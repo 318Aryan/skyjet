@@ -1,7 +1,7 @@
 //! Windows, tray and shortcuts.
 use crate::App;
 use anyhow::{Context, Result, bail};
-use skyfall_core::{Rect, TaskState, ui::{Settings, UiEvent}, lock};
+use skyjet_core::{Rect, TaskState, ui::{Settings, UiEvent}, lock};
 use std::{sync::{Mutex, atomic::Ordering::Relaxed}, time::{Duration, Instant}};
 use tauri::{image::Image, webview::PageLoadEvent, Theme, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri::{menu::{Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
@@ -37,7 +37,7 @@ pub fn build(app: &AppHandle) -> Result<()> {
         &MenuItem::with_id(app, "settings", "Home and settings", true, None::<&str>)?,
         &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
     ])?;
-    TrayIconBuilder::with_id("skyfall").icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?).tooltip("Skyjet").menu(&menu).show_menu_on_left_click(false)
+    TrayIconBuilder::with_id("skyjet").icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?).tooltip("Skyjet").menu(&menu).show_menu_on_left_click(false)
         .on_tray_icon_event(|t, e| if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e { show_bar(t.app_handle()) })
         .on_menu_event(|app, e| match e.id().as_ref() {
             "show" => show_bar(app),
@@ -82,9 +82,9 @@ pub fn set_theme(app: &AppHandle, theme: &str) {
     app.set_theme(match theme { "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), _ => None });
 }
 
-fn stop_thread(app: &AppHandle, keys: &str) -> Result<skyfall_win::hotkeys::StopThread> {
+fn stop_thread(app: &AppHandle, keys: &str) -> Result<skyjet_win::hotkeys::StopThread> {
     let rt = app.state::<App>().rt.clone();
-    skyfall_win::hotkeys::spawn_stop_thread(keys, move || {
+    skyjet_win::hotkeys::spawn_stop_thread(keys, move || {
         rt.halt();
         crate::agent::kill_all();
         // Everything below may take locks, so it must not run on the stop thread.
@@ -134,7 +134,7 @@ fn taken(e: tauri_plugin_global_shortcut::Error) -> anyhow::Error {
 }
 
 pub fn check_shortcut(app: &AppHandle, s: &Settings, which: &str, keys: &str) -> Result<()> {
-    use skyfall_win::hotkeys::{same_keys, unsuitable};
+    use skyjet_win::hotkeys::{same_keys, unsuitable};
     if let Some(why) = unsuitable(keys) { bail!("{why}."); }
     for (name, what, used) in [("open", "opening Skyjet", &s.shortcut), ("listen", "listening", &s.listen_shortcut), ("stop", "the emergency stop", &s.stop_shortcut)] {
         if name != which && same_keys(keys, used) { bail!("{keys} is already used for {what}."); }
@@ -408,7 +408,7 @@ pub fn on_event(app: &AppHandle, e: &UiEvent) {
     if let UiEvent::State { state, listening, .. } = e && let Some(st) = app.try_state::<App>() {
         st.changes.fetch_add(1, Relaxed);
         if *state == TaskState::Idle && !listening && st.summoned.load(Relaxed) { dismiss_later(app); }
-        if st.lit.swap(*listening, Relaxed) != *listening && let Some(t) = app.tray_by_id("skyfall") {
+        if st.lit.swap(*listening, Relaxed) != *listening && let Some(t) = app.tray_by_id("skyjet") {
             let _ = t.set_icon(Image::from_bytes(if *listening { include_bytes!("../icons/tray-on.png") } else { include_bytes!("../icons/tray.png") }).ok());
             let _ = t.set_tooltip(Some(if *listening { "Skyjet is listening" } else { "Skyjet" }));
         }

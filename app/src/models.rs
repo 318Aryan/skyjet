@@ -1,5 +1,5 @@
 //! Fetches the speech models with the curl and tar that ship with Windows, and checks each file before using it.
-use skyfall_core::lock;
+use skyjet_core::lock;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -120,7 +120,7 @@ mod tests {
     #[test]
     fn a_model_is_used_only_when_its_checksum_matches() {
         assert!(parts().iter().all(|p| p.sha256.len() == 64 && p.url.starts_with("https://") && p.bytes > 0));
-        let dir = std::env::temp_dir().join(format!("skyfall-models-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("skyjet-models-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         assert!(!complete(&dir));
         let part = |sha: &str| Part { to: "m.onnx".into(), url: "https://invalid.invalid/m.onnx".into(), sha256: sha.into(), bytes: 5, optional: false };

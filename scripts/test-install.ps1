@@ -1,6 +1,6 @@
 # Installs, starts and removes Skyjet as a new user would, with its own empty data folder.
 #   -Models also downloads the speech models through the app (about 1 GB).
-param([Parameter(Mandatory)][string]$Installer, [switch]$Models, [string]$Work = (Join-Path $env:TEMP "skyfall-install-test-$PID"))
+param([Parameter(Mandatory)][string]$Installer, [switch]$Models, [string]$Work = (Join-Path $env:TEMP "skyjet-install-test-$PID"))
 $ErrorActionPreference = 'Stop'
 if (Get-Process skyjet*, skyfall* -ErrorAction SilentlyContinue) { throw 'Skyjet is running. Quit it first' }
 $uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Skyjet'
@@ -18,7 +18,7 @@ try {
   Check 'silent install' ($i.ExitCode -eq 0 -and (Test-Path "$app\skyjet.exe")) "$([int]((Get-Date) - $t).TotalSeconds) s"
   Check 'licence files are installed' ((Test-Path "$app\LICENSE.txt") -and (Test-Path "$app\THIRD-PARTY-NOTICES.txt"))
   Check 'listed in Windows apps' (Test-Path $uninstall)
-  $env:SKYFALL_DATA_DIR = "$Work\data"; $env:WEBVIEW2_USER_DATA_FOLDER = "$Work\web"
+  $env:SKYJET_DATA_DIR = "$Work\data"; $env:WEBVIEW2_USER_DATA_FOLDER = "$Work\web"
   # A new user has neither developer tools nor Claude Code on the PATH.
   $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9334'
@@ -65,7 +65,7 @@ try {
   Check 'still running' (-not $p.HasExited)
 } finally {
   if ($p -and -not $p.HasExited) { Stop-Process $p -Force; Start-Sleep 2 }
-  if (Test-Path "$Work\data\skyfall.log") { Get-Content "$Work\data\skyfall.log" -Tail 5 }
+  if (Test-Path "$Work\data\skyjet.log") { Get-Content "$Work\data\skyjet.log" -Tail 5 }
   if (Test-Path "$app\uninstall.exe") {
     Start-Process "$app\uninstall.exe" "/S _?=$app" -Wait
     Check 'uninstall removes the program' (-not (Test-Path "$app\skyjet.exe") -and -not (Test-Path $uninstall))

@@ -20,14 +20,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        crate: [skyfall-core, skyfall-brain, skyfall-win, skyfall-voice, skyfall]
+        crate: [skyjet-core, skyjet-brain, skyjet-win, skyjet-voice, skyjet]
     steps:
       - uses: actions/checkout@v4
       # Only the app itself contains the interface.
-      - if: matrix.crate == 'skyfall'
+      - if: matrix.crate == 'skyjet'
         uses: pnpm/action-setup@v4
         with: { version: 12 }
-      - if: matrix.crate == 'skyfall'
+      - if: matrix.crate == 'skyjet'
         working-directory: ui
         run: pnpm install --frozen-lockfile && pnpm build
       # Tests that need a desktop, a microphone or speech models are #[ignore]d and run locally.

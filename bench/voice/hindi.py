@@ -1,7 +1,7 @@
 """Make the clips for examples/bench_hindi.rs in bench/audio/hindi. Run in an environment with `pip install piper-tts`:
 python -I hindi.py
 
-SYNTHETIC: the commands of crates/skyfall-brain/tests/speech_*.tsv, Devanagari by Piper's `rohan`, Latin script by Windows'
+SYNTHETIC: the commands of crates/skyjet-brain/tests/speech_*.tsv, Devanagari by Piper's `rohan`, Latin script by Windows'
 Heera and Ravi, who read Hindi words with English rules. REAL: read sentences from FLEURS. Sources: SOURCES.md."""
 import io, os, subprocess, tarfile, urllib.request, wave
 
@@ -15,7 +15,7 @@ def put(name, lines):
 def lines(name): return open(name, encoding="utf8").read().split("\n")
 
 for split in ("dev", "heldout"):
-    rows = [l.split("\t") for l in lines(f"{HERE}/../../crates/skyfall-brain/tests/speech_{split}.tsv") if l and l[0] != "#"]
+    rows = [l.split("\t") for l in lines(f"{HERE}/../../crates/skyjet-brain/tests/speech_{split}.tsv") if l and l[0] != "#"]
     for kind in ("hinglish", "devanagari"):
         put(f"{kind}_{split}.txt", [r[2] for r in rows if r[0] == kind])
         put(f"{kind}_{split}.want", [r[1] for r in rows if r[0] == kind])

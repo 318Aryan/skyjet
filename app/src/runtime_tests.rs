@@ -58,7 +58,7 @@ impl Drop for Dir { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0
 pub(super) fn rig() -> Rig { rig_on(None) }
 fn rig_on(real: Option<Arc<dyn Desktop>>) -> Rig {
     static N: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!("skyfall-test-{}-{}", std::process::id(), N.fetch_add(1, SeqCst)));
+    let dir = std::env::temp_dir().join(format!("skyjet-test-{}-{}", std::process::id(), N.fetch_add(1, SeqCst)));
     std::fs::create_dir_all(&dir).unwrap();
     let fake = Arc::new(Fake::default());
     *lock(&fake.windows) = vec![WindowInfo { hwnd: 7, app: "chrome".into(), title: "Shop".into(), rect: Rect { x: 0, y: 0, w: 1000, h: 1000 }, foreground: true, pid: 1, minimized: false }];
@@ -293,7 +293,7 @@ fn a_button_that_changes_during_approval_is_not_pressed() {
 }
 
 #[test]
-fn a_task_cannot_click_skyfalls_own_approval_button() {
+fn a_task_cannot_click_skyjets_own_approval_button() {
     let r = rig();
     r.turn();
     assert!(text(&r.act(json!({"kind": "click", "x": 950, "y": 950})).join().unwrap().unwrap()).contains("own window"));
@@ -407,7 +407,7 @@ fn screen_bound_tasks_are_not_saved_as_workflows() {
     until("replayed", || r.acts() == 1);
 }
 
-struct Link(skyfall_voice::VoiceEngine);
+struct Link(skyjet_voice::VoiceEngine);
 impl Voice for Link {
     fn set_listening(&self, _: bool) {}
     fn set_busy(&self, on: bool) { self.0.set_busy(on) }
@@ -424,7 +424,7 @@ fn listen(r: &Rig) -> (Arc<Link>, Heard) {
     r.rt.save_settings(Settings { provider: "api".into(), ..r.rt.settings() }).unwrap();
     let (tx, rx) = mpsc::channel();
     let cfg = VoiceConfig { model_dir: bench_root().join("models").to_string_lossy().into_owned(), ..Default::default() };
-    let link = Arc::new(Link(skyfall_voice::VoiceEngine::start(cfg, move |e| { let _ = tx.send(e); }).unwrap()));
+    let link = Arc::new(Link(skyjet_voice::VoiceEngine::start(cfg, move |e| { let _ = tx.send(e); }).unwrap()));
     assert!(matches!(rx.recv_timeout(Duration::from_secs(120)).unwrap(), VoiceEvent::Ready));
     let _ = r.rt.voice.set(link.clone());
     r.rt.refresh_brain();
@@ -434,7 +434,7 @@ fn dispatched(r: &Rig) -> usize { r.rt.metrics.summary().iter().find(|m| m.name 
 
 /// Plays one clip in real time. Returns what was heard, what came of it, and milliseconds from the end of the speech to the first action.
 fn say(r: &Rig, link: &Arc<Link>, rx: &Heard, file: &str) -> (String, String, Option<f64>) {
-    let pcm = skyfall_voice::asr::read_wav(&bench_root().join("bench/audio").join(file)).unwrap();
+    let pcm = skyjet_voice::asr::read_wav(&bench_root().join("bench/audio").join(file)).unwrap();
     let end = pcm.chunks(160).rposition(|f| (f.iter().map(|x| x * x).sum::<f32>() / 160.0).sqrt() > 0.01).unwrap() as f64 * 10.0 + 10.0;
     let (before, engine, start) = (dispatched(r), link.clone(), Instant::now());
     let feeding = std::thread::spawn(move || { engine.0.feed(&pcm, None, true); engine.0.feed(&vec![0.0; 16 * 1800], None, true); });
@@ -455,17 +455,17 @@ fn say(r: &Rig, link: &Arc<Link>, rx: &Heard, file: &str) -> (String, String, Op
     (heard, result, when)
 }
 fn report(r: &Rig, times: Vec<f64>) {
-    println!("\n{:?}", skyfall_core::metrics::summarize("end of speech to action", times));
+    println!("\n{:?}", skyjet_core::metrics::summarize("end of speech to action", times));
     for m in r.rt.metrics.summary() { println!("{:<26} n={:<4} p50={:<8.2} p95={:<8.2} max={:.2}", m.name, m.count, m.p50_ms, m.p95_ms, m.max_ms); }
 }
 
 /// Speech to action with a stand-in desktop, so nothing opens. Clips: bench/voice/synth.ps1 (synthetic voices).
-/// `cargo test --release -p skyfall -- --ignored --nocapture speech_to_action`; SKYFALL_EVERY=3 plays a third of the clips.
+/// `cargo test --release -p skyjet -- --ignored --nocapture speech_to_action`; SKYJET_EVERY=3 plays a third of the clips.
 #[test]
 #[ignore = "needs the speech models and bench/audio; runs in real time"]
 fn speech_to_action() {
     let clips: Vec<Value> = serde_json::from_slice(&std::fs::read(bench_root().join("bench/voice/manifest_synthetic.json")).unwrap()).unwrap();
-    let every = std::env::var("SKYFALL_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+    let every = std::env::var("SKYJET_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
     let r = rig();
     let (link, rx) = listen(&r);
     let mut times = vec![];
@@ -484,7 +484,7 @@ fn speech_to_action() {
 #[ignore = "takes over the desktop for about 30 s"]
 fn speech_to_real_apps() {
     let clips: Vec<Value> = serde_json::from_slice(&std::fs::read(bench_root().join("bench/voice/manifest_synthetic.json")).unwrap()).unwrap();
-    let desktop = skyfall_win::WinDesktop::new().unwrap();
+    let desktop = skyjet_win::WinDesktop::new().unwrap();
     std::thread::sleep(Duration::from_secs(3));
     let r = rig_on(Some(desktop));
     let (link, rx) = listen(&r);
@@ -731,7 +731,7 @@ fn the_second_look_counts_as_cost_only_when_billed_by_use() {
     }
 }
 
-/// `cargo test -p skyfall -- --ignored --nocapture the_second_look_on_made_up_cases`: 20 small requests on the Claude plan.
+/// `cargo test -p skyjet -- --ignored --nocapture the_second_look_on_made_up_cases`: 20 small requests on the Claude plan.
 #[test]
 #[ignore = "asks the real Claude Code"]
 fn the_second_look_on_made_up_cases() {
@@ -783,8 +783,8 @@ fn the_second_look_on_made_up_cases() {
 
 /// The real Codex against a pretend OpenAI: it can use Skyjet's tools and nothing else. Costs nothing and needs no account.
 #[test]
-#[ignore = "needs Codex, and SKYFALL_TEST_EXE set to a built skyfall.exe"]
-fn codex_reaches_only_skyfalls_tools() {
+#[ignore = "needs Codex, and SKYJET_TEST_EXE set to a built skyjet.exe"]
+fn codex_reaches_only_skyjets_tools() {
     use std::io::{BufRead, BufReader, Read, Write};
     let r = rig();
     let home = r.rt.hooks.data.join("codex-api");
@@ -806,7 +806,7 @@ fn codex_reaches_only_skyfalls_tools() {
         let item = match n {
             1 => json!({"type": "custom_tool_call", "id": "a", "call_id": "a", "name": "apply_patch", "input": patch}),
             2 => json!({"type": "function_call", "id": "b", "call_id": "b", "name": "shell_command", "arguments": "{\"command\":\"whoami\"}"}),
-            3 => json!({"type": "function_call", "id": "c", "call_id": "c", "namespace": "mcp__skyfall", "name": "windows", "arguments": "{}"}),
+            3 => json!({"type": "function_call", "id": "c", "call_id": "c", "namespace": "mcp__skyjet", "name": "windows", "arguments": "{}"}),
             _ => json!({"type": "message", "id": "d", "role": "assistant", "content": [{"type": "output_text", "text": "Hello"}]}),
         };
         let ev = |t: &str, mut v: Value| { v["type"] = json!(t); format!("event: {t}\ndata: {v}\n\n") };
@@ -1378,7 +1378,7 @@ fn tab_sends_only_what_is_offered_and_only_from_a_quiet_keyboard() {
     assert!(sends("Post") && !sends("Send money") && !sends("Delete") && !sends("Cancel sending"));
 }
 #[test]
-fn talk_that_is_not_for_skyfall_stays_on_the_pc() {
+fn talk_that_is_not_for_skyjet_stays_on_the_pc() {
     let r = rig();
     let ai = Arc::new(Notes::default());
     *lock(&r.rt.session) = Some(ai.clone());
@@ -1509,7 +1509,7 @@ fn a_click_by_position_brings_the_next_picture_along() {
     assert_eq!(kinds(r.act(json!({"kind": "click", "x": 5, "y": 7})).join().unwrap().unwrap()), ["text"], "capture is off");
 }
 #[test]
-fn every_wish_of_the_listening_service_is_a_command_skyfall_knows() {
+fn every_wish_of_the_listening_service_is_a_command_skyjet_knows() {
     let r = rig();
     for (action, target) in [("open_app", "Notepad"), ("open_website", "YouTube"), ("open_website", "gmail.com"), ("open_folder", "Downloads"), ("minimize", ""), ("maximize", ""), ("web_search", "arijit singh songs"),
         ("volume_up", ""), ("volume_down", ""), ("volume_set", "30%"), ("mute", ""), ("unmute", ""), ("play", ""), ("pause", ""), ("next", ""), ("previous", ""), ("scroll_down", ""), ("scroll_up", ""),
@@ -1639,7 +1639,7 @@ fn the_ai_scrolls_without_a_screenshot_and_hears_when_there_is_more() {
     let quiet = said(&r);
     assert!(matches!(lock(&r.fake.log)[0], Action::Scroll { dy: 5, .. }), "{:?}", lock(&r.fake.log));
     assert!(!quiet.contains("continues below"), "{quiet}");
-    *lock(&r.fake.screen) = vec![UiElement { id: 1, role: "document".into(), value: Some(format!("https://a.example{}", skyfall_core::MORE_BELOW)), ..Default::default() }];
+    *lock(&r.fake.screen) = vec![UiElement { id: 1, role: "document".into(), value: Some(format!("https://a.example{}", skyjet_core::MORE_BELOW)), ..Default::default() }];
     assert!(said(&r).contains("still continues below"));
 }
 
@@ -1660,14 +1660,14 @@ fn a_verified_scroll_is_not_waited_for_again() {
 #[test]
 #[ignore = "scrolls in Edge with a throw-away profile"]
 fn a_long_scroll_on_the_real_desktop() {
-    let desktop = skyfall_win::WinDesktop::new().unwrap();
+    let desktop = skyjet_win::WinDesktop::new().unwrap();
     let r = rig_on(Some(desktop.clone()));
     let page = r._dir.0.join("page.html");
-    std::fs::write(&page, "<!doctype html><title>skyfall scroll test</title><body style='font:20px sans-serif'><button>At the top</button><div style='height:4000px'></div><p>Far below</p>").unwrap();
+    std::fs::write(&page, "<!doctype html><title>skyjet scroll test</title><body style='font:20px sans-serif'><button>At the top</button><div style='height:4000px'></div><p>Far below</p>").unwrap();
     let edge = ["C:\\Program Files (x86)", "C:\\Program Files"].map(|p| std::path::PathBuf::from(p).join("Microsoft\\Edge\\Application\\msedge.exe")).into_iter().find(|p| p.exists()).unwrap();
     let mut child = std::process::Command::new(edge).args(["--no-first-run", "--no-default-browser-check", "--disable-sync", "--mute-audio"])
         .arg(format!("--user-data-dir={}", r._dir.0.join("edge").display())).arg(format!("--app=file:///{}", page.display()).replace('\\', "/")).spawn().unwrap();
-    let find = || desktop.context().windows.into_iter().find(|w| w.app == "msedge" && w.title.contains("skyfall scroll test")).map(|w| w.hwnd);
+    let find = || desktop.context().windows.into_iter().find(|w| w.app == "msedge" && w.title.contains("skyjet scroll test")).map(|w| w.hwnd);
     let (gate, end) = (Gate::new(), Instant::now() + Duration::from_secs(15));
     while find().is_none() && Instant::now() < end { std::thread::sleep(Duration::from_millis(50)); }
     let hwnd = find().unwrap();

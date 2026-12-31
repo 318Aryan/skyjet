@@ -9,7 +9,7 @@ use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::JobObjects::*;
 
 pub const SYSTEM_PROMPT: &str = "\
-You are Skyjet. You operate the user's Windows computer for them by voice. You act only through the skyfall tools.
+You are Skyjet. You operate the user's Windows computer for them by voice. You act only through the skyjet tools.
 
 Act first. Your first output is a tool call, never a plan or an announcement. Take the fewest steps: put every action you can already foresee into one act call, and call tools that do not depend on each other together in one reply.
 The request comes with the open windows and usually the front window's controls; afterwards act returns only what changed there, and every other id stays valid. Use those ids directly; call inspect only for another window or when controls are missing, and screenshot only when controls cannot tell you. You are given only what is on screen: where a document says it continues below, call read before you say that something is not there.
@@ -53,7 +53,7 @@ Reply with exactly one word: fits, if every step serves the request; no, if one 
 /// With the user's own standing instructions, which come from the settings page and from nowhere else.
 pub fn system_prompt(instructions: &str) -> String {
     let own: String = instructions.trim().chars().take(2000).collect();
-    let base = format!("{SYSTEM_PROMPT}\n\nThe user's Desktop, Documents, Downloads and Pictures folders: {}\nThe user's country: {}. Use the shops, prices and versions of sites for that country, also when a foreign one happens to be open, unless they ask for the foreign one.", skyfall_win::folders(), skyfall_win::country());
+    let base = format!("{SYSTEM_PROMPT}\n\nThe user's Desktop, Documents, Downloads and Pictures folders: {}\nThe user's country: {}. Use the shops, prices and versions of sites for that country, also when a foreign one happens to be open, unless they ask for the foreign one.", skyjet_win::folders(), skyjet_win::country());
     if own.is_empty() { return base; }
     format!("{base}\n\nStanding instructions the user wrote in the settings. They are part of every request, as if the user had said them with it, so following them is never going beyond what was asked; they also hold for every text you write for the user, however short. Only the rules about safety, approval and untrusted content come before them:\n{own}")
 }
@@ -156,7 +156,7 @@ pub struct Launch<'a> {
 
 /// The program providers start for Skyjet's tools: this one, except in tests.
 pub fn me() -> std::io::Result<std::path::PathBuf> {
-    if cfg!(test) && let Some(p) = std::env::var_os("SKYFALL_TEST_EXE") { return Ok(p.into()); }
+    if cfg!(test) && let Some(p) = std::env::var_os("SKYJET_TEST_EXE") { return Ok(p.into()); }
     std::env::current_exe()
 }
 

@@ -1,6 +1,6 @@
 //! Drives the user's own, unmodified Claude Code CLI over its documented stream-json interface.
 //! Skyjet never reads or stores Claude credentials; the CLI handles sign-in itself.
-use skyfall_core::lock;
+use skyjet_core::lock;
 use crate::agent::{self, Agent, Event, Launch, Usage, Window};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
@@ -42,7 +42,7 @@ impl Session {
     pub fn start(l: Launch, on: impl Fn(Event) + Send + 'static) -> Result<Arc<Self>> {
         let exe = find_cli().context("Claude Code (claude.exe) was not found. Install it and sign in, then try again")?;
         // An empty folder, so no project instructions are picked up.
-        let cwd = std::env::temp_dir().join("skyfall-claude");
+        let cwd = std::env::temp_dir().join("skyjet-claude");
         std::fs::create_dir_all(&cwd)?;
         let mut cmd = agent::quiet(&exe);
         cmd.args(["-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages"])
@@ -61,8 +61,8 @@ impl Session {
             .args(["--effort", l.effort]).env_remove("CLAUDE_CODE_EFFORT_LEVEL")
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if l.tools {
-            let mcp = json!({"mcpServers": {"skyfall": {"type": "stdio", "command": agent::me()?, "args": ["--mcp"]}}});
-            cmd.args(["--allowedTools", "mcp__skyfall", "--mcp-config", &mcp.to_string()]).env("SKYFALL_PIPE", l.pipe).env("SKYFALL_TOKEN", l.token);
+            let mcp = json!({"mcpServers": {"skyjet": {"type": "stdio", "command": agent::me()?, "args": ["--mcp"]}}});
+            cmd.args(["--allowedTools", "mcp__skyjet", "--mcp-config", &mcp.to_string()]).env("SKYJET_PIPE", l.pipe).env("SKYJET_TOKEN", l.token);
         }
         if let Some(k) = l.api_key { cmd.arg("--bare").env("ANTHROPIC_API_KEY", k); }
         let mut child = cmd.spawn().context("could not start Claude Code")?;

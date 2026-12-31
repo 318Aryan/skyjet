@@ -1,6 +1,6 @@
 //! Requests about the page in front that are clear from what stands on it: "play the first video", "show the cheapest first".
 use crate::runtime::{site, spoken_words};
-use skyfall_core::UiElement;
+use skyjet_core::UiElement;
 
 const VERBS: &[&str] = &["play", "open", "watch", "start", "click", "chalao", "chala", "kholo", "khol", "karo", "do", "lagao", "laga", "चलाओ", "चला", "खोलो", "खोल", "करो", "दो", "लगाओ"];
 const ORDER: [&[&str]; 3] = [&["first", "top", "1st", "pehla", "pehli", "pahla", "pahli", "पहला", "पहली"], &["second", "2nd", "dusra", "dusri", "doosra", "doosri", "दूसरा", "दूसरी"], &["third", "3rd", "teesra", "teesri", "tisra", "तीसरा", "तीसरी"]];

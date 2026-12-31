@@ -11,4 +11,4 @@ body:
     attributes: { label: Skyjet version and Windows version }
     validations: { required: true }
   - type: textarea
-    attributes: { label: Lines from skyfall.log, description: 'In %LOCALAPPDATA%\app.skyfall.desktop. Check them for private details.', render: text }
+    attributes: { label: Lines from skyjet.log, description: 'In %LOCALAPPDATA%\app.skyjet.desktop. Check them for private details.', render: text }

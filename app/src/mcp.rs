@@ -3,7 +3,7 @@
 use crate::runtime::Runtime;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use skyfall_core::AppEntry;
+use skyjet_core::AppEntry;
 use std::{sync::Arc, time::Duration};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::{ClientOptions, ServerOptions};
@@ -15,14 +15,14 @@ impl Endpoint {
         let mut b = [0u8; 32];
         getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("no secure random source: {e}"))?;
         let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
-        Ok(Self { pipe: format!(r"\\.\pipe\skyfall-{}", &hex[..16]), token: hex[16..].into() })
+        Ok(Self { pipe: format!(r"\\.\pipe\skyjet-{}", &hex[..16]), token: hex[16..].into() })
     }
 }
 
 /// `skyjet.exe --mcp`
 pub fn bridge() -> Result<()> {
-    let pipe = std::env::var("SKYFALL_PIPE").context("SKYFALL_PIPE is not set; this mode is started by Skyjet")?;
-    let token = std::env::var("SKYFALL_TOKEN")?;
+    let pipe = std::env::var("SKYJET_PIPE").context("SKYJET_PIPE is not set; this mode is started by Skyjet")?;
+    let token = std::env::var("SKYJET_TOKEN")?;
     tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
         let (mut from_app, mut to_app) = tokio::io::split(ClientOptions::new().open(pipe)?);
         to_app.write_all(format!("{token}\n").as_bytes()).await?;
@@ -75,7 +75,7 @@ async fn handle(req: &Value, rt: Arc<Runtime>) -> Result<Value> {
         "initialize" => json!({
             "protocolVersion": req["params"]["protocolVersion"],
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "skyfall", "version": env!("CARGO_PKG_VERSION")}
+            "serverInfo": {"name": "skyjet", "version": env!("CARGO_PKG_VERSION")}
         }),
         "ping" => json!({}),
         "tools/list" => {

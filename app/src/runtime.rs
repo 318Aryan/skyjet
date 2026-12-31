@@ -5,8 +5,8 @@ use crate::routes::{self, Route};
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use serde_json::{Value, json};
-use skyfall_brain::{Brain, Command, Input, Plan, Recent, Store};
-use skyfall_core::{metrics::Metrics, ui::*, *, Wish, may_go_ahead, sends, lock};
+use skyjet_brain::{Brain, Command, Input, Plan, Recent, Store};
+use skyjet_core::{metrics::Metrics, ui::*, *, Wish, may_go_ahead, sends, lock};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock, atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::SeqCst}, mpsc};
 use std::time::{Duration, Instant};
@@ -400,7 +400,7 @@ impl Runtime {
         };
         let mut b = Brain::new(&snap);
         b.set_apps(&apps);
-        b.set_country(&skyfall_win::country());
+        b.set_country(&skyjet_win::country());
         *self.brain.write().unwrap_or_else(|e| e.into_inner()) = b;
         if let Some(v) = self.voice() {
             let mut words = snap.vocabulary;
@@ -715,7 +715,7 @@ impl Runtime {
                     self.release_hold(utterance);
                     return;
                 }
-                let doubtful = !secondary && confidence < skyfall_voice::UNCERTAIN && self.settings().voice.secondary_enabled
+                let doubtful = !secondary && confidence < skyjet_voice::UNCERTAIN && self.settings().voice.secondary_enabled
                     && !matches!(self.resolve(&text, &alternatives, confidence, false), Resolution::Act { .. } | Resolution::Control { .. });
                 if doubtful {
                     self.emit(UiEvent::Partial { text: text.clone() });
@@ -835,7 +835,7 @@ impl Runtime {
         let whole = self.plan(heard, 1.0, false);
         if !wishes.is_empty() && whole.commands.len() > wishes.len() { (wishes, commands, rest) = (&[], whole.commands, whole.rest); }
         // The service sometimes makes a web search of "open the Learn tab". Nobody asked for one, so the page in front is meant.
-        let unsaid = |w: &Wish| w.action == "web_search" && !says_search(heard) && self.view().foreground().is_some_and(|w| skyfall_core::policy::is_browser(&w.app));
+        let unsaid = |w: &Wish| w.action == "web_search" && !says_search(heard) && self.view().foreground().is_some_and(|w| skyjet_core::policy::is_browser(&w.app));
         let named = match wishes { [] if !commands.is_empty() => None, [] => self.on_page(heard, false), [w] if w.action.starts_with("open_") || unsaid(w) => self.on_page(&w.target, true), _ => None };
         if ran.is_empty() && let Some((actions, label)) = named {
             self.drop_guess();
@@ -850,7 +850,7 @@ impl Runtime {
             let fresh = site(w) && (n > 0 && wishes[n - 1].action == "new_tab" || wishes.len() == 1 && says_new_tab(heard, &w.target));
             let opened = n.checked_sub(1).and_then(|n| wishes.get(n)).and_then(|w| match w.action.as_str() { "open_website" => Some(w.target.as_str()), "new_tab" => Some(""), _ => None });
             // "chess.com/learn" while Chess.com is in front, and no link of that name was found: the AI finds the right one and presses it.
-            let part = || w.action == "open_website" && self.view().foreground().is_some_and(|f| skyfall_core::policy::is_browser(&f.app) && part_by_address(&w.target, &f.title));
+            let part = || w.action == "open_website" && self.view().foreground().is_some_and(|f| skyjet_core::policy::is_browser(&f.app) && part_by_address(&w.target, &f.title));
             // "Play lofi music" names something to look for. The service often leaves the name out.
             let named = w.action == "play" && names_music(&w.target, heard);
             let words = if wishes.len() == 1 && unsaid(w) || part() || named { None } else if w.action == "web_search" { self.search_words(&w.target, heard, opened) } else { in_plain_words(w).map(|p| if fresh { p + " in a new tab" } else { p }) };
@@ -879,7 +879,7 @@ impl Runtime {
         const LAST: [&[&str]; 17] = [&["mein", "jao"], &["me", "jao"], &["में", "जाओ"], &["pe", "click", "karo"], &["par", "click", "karo"], &["click", "karo"], &["open", "karo"], &["khol", "do"], &["pe", "jao"], &["par", "jao"], &["kholo"], &["dikhao"],
             &["खोलो"], &["खोल", "दो"], &["पर", "जाओ"], &["पर", "क्लिक", "करो"], &["दिखाओ"]];
         if !self.settings().mode.acts() { return None; }
-        let w = self.view().foreground().cloned().filter(|w| skyfall_core::policy::is_browser(&w.app) && !self.hidden(&w.app))?;
+        let w = self.view().foreground().cloned().filter(|w| skyjet_core::policy::is_browser(&w.app) && !self.hidden(&w.app))?;
         let all = spoken_words(&text.replace('/', " "));
         let mut said: Vec<&str> = all.iter().map(String::as_str).filter(|w| !["the", "please", "zara", "yaha", "yahan", "here", "se"].contains(w)).collect();
         if let Some(f) = FIRST.iter().find(|f| said.starts_with(f)) { said.drain(..f.len()); }
@@ -897,7 +897,7 @@ impl Runtime {
         if self.repeats(text, &[]) { return None; }
         if !bare && self.settings().mode.acts() && crate::page::asked(text) {
             let (w, els, page) = self.browser()?;
-            let address = skyfall_core::address_bar(&w, &els)?.value.clone()?;
+            let address = skyjet_core::address_bar(&w, &els)?.value.clone()?;
             if let Some(url) = crate::page::cheapest_first(text, &address) { return Some((vec![Action::OpenUrl { url }], "Show the cheapest first".into())); }
             let (id, name) = crate::page::video(text, &address, &els[page]).map(|e| (e.id, e.name.clone()))?;
             lock(&self.inner).elements = Some((w.hwnd, els));
@@ -1316,7 +1316,7 @@ impl Runtime {
 
     /// The browser in front with its controls, and which of them are the page.
     fn browser(&self) -> Option<(WindowInfo, Vec<UiElement>, std::ops::Range<usize>)> {
-        let w = self.view().foreground().cloned().filter(|w| skyfall_core::policy::is_browser(&w.app) && !self.hidden(&w.app))?;
+        let w = self.view().foreground().cloned().filter(|w| skyjet_core::policy::is_browser(&w.app) && !self.hidden(&w.app))?;
         let els = self.desktop.inspect(w.hwnd).ok()?;
         let page = els.iter().position(|e| e.role == "document")?;
         let end = els[page + 1..].iter().position(|e| e.depth <= els[page].depth).map_or(els.len(), |n| page + 1 + n);
@@ -1334,7 +1334,7 @@ impl Runtime {
     fn search_here(self: &Arc<Self>, a: &Action, label: &str, permit: &Permit) -> Result<bool> {
         let (Action::OpenUrl { url }, Some((_, what))) = (a, label.strip_prefix("Search ").and_then(|l| l.split_once(" for "))) else { return Ok(false) };
         let Some((w, els, page)) = self.browser() else { return Ok(false) };
-        if skyfall_core::address_bar(&w, &els).and_then(|e| e.value.as_deref()).is_none_or(|now| site(now) != site(url)) { return Ok(false); }
+        if skyjet_core::address_bar(&w, &els).and_then(|e| e.value.as_deref()).is_none_or(|now| site(now) != site(url)) { return Ok(false); }
         let Some(r) = els[page].iter().find(|e| e.enabled && e.rect.w > 40 && e.rect.h > 0 && matches!(e.role.as_str(), "edit" | "combobox") && spoken_words(&e.name).iter().any(|w| w == "search")).map(|e| e.rect) else { return Ok(false) };
         for a in [Action::Click { x: r.x + r.w / 3, y: r.y + r.h / 2, button: MouseButton::Left, count: 1 }, hotkey("ctrl+a"), Action::TypeText { text: what.to_owned() }, hotkey("enter")] {
             let go = || self.perform(&a, Origin::User, permit, describe(&a), None);
@@ -2097,7 +2097,7 @@ impl Runtime {
 
     /// Whether the document in front goes on below what was read of it.
     fn more_below(&self) -> bool {
-        lock(&self.inner).elements.as_ref().is_some_and(|(_, els)| els.iter().any(|e| e.role == "document" && e.value.as_ref().is_some_and(|v| v.ends_with(skyfall_core::MORE_BELOW))))
+        lock(&self.inner).elements.as_ref().is_some_and(|(_, els)| els.iter().any(|e| e.role == "document" && e.value.as_ref().is_some_and(|v| v.ends_with(skyjet_core::MORE_BELOW))))
     }
 
     fn private(&self) -> Vec<String> { let s = self.settings(); s.private_apps.into_iter().chain(s.blocked_apps).collect() }
@@ -2261,7 +2261,7 @@ impl Runtime {
             t.permit.clone()
         };
         let t = Instant::now();
-        // Screen content, so only for whoever turns it on with SKYFALL_LOG=trace.
+        // Screen content, so only for whoever turns it on with SKYJET_LOG=trace.
         tracing::trace!(name, %args, "tool");
         // Looking does no harm, so it need not wait until the user has finished the sentence.
         let looks = ["windows", "inspect", "read", "find_apps"].contains(&name) && lock(&self.inner).guess.is_some() && !permit.cancelled();
@@ -2362,7 +2362,7 @@ impl Runtime {
                 // Models like to add one of their own.
                 let wanted = names_a_colour(&i.settings.instructions) || i.turn.as_ref().is_some_and(|t| names_a_colour(&t.request));
                 // A drawing may need several to tell its lines apart.
-                let color = |m: &Value, free: bool| [&m["color"], &args["color"]].into_iter().filter_map(Value::as_str).find(|c| (wanted || free) && skyfall_core::ui::COLORS.contains(c)).map(str::to_owned);
+                let color = |m: &Value, free: bool| [&m["color"], &args["color"]].into_iter().filter_map(Value::as_str).find(|c| (wanted || free) && skyjet_core::ui::COLORS.contains(c)).map(str::to_owned);
                 let words = |m: &Value, max| m["label"].as_str().or(m["note"].as_str()).map(|l| clip(l, max));
                 // A drawing made for where the window was would lie beside its subject.
                 let shot = i.shot.filter(|s| match s.of.0 { ShotTarget::Window { hwnd } => ctx.windows.iter().any(|w| w.hwnd == hwnd && w.rect == s.of.1), _ => true });
@@ -2519,7 +2519,7 @@ impl Runtime {
 
     /// Searches a shop and reads its results as one list, so that the AI chooses once instead of scrolling and searching again.
     fn shop(self: &Arc<Self>, args: &Value, permit: &Permit) -> Result<Vec<Value>> {
-        let address = |w: &WindowInfo, els: &[UiElement]| skyfall_core::address_bar(w, els).and_then(|e| e.value.clone()).unwrap_or_default();
+        let address = |w: &WindowInfo, els: &[UiElement]| skyjet_core::address_bar(w, els).and_then(|e| e.value.clone()).unwrap_or_default();
         let limit = |name: &str| args[name].as_u64().map(|v| v.min(u64::from(u32::MAX)) as u32);
         let (least, most) = (limit("min_price"), limit("max_price"));
         let before = self.browser().map(|(w, els, _)| address(&w, &els)).unwrap_or_default();
@@ -2719,7 +2719,7 @@ impl Runtime {
             // "No, go back" now means this and not an older command. Only a lone arrow key is kept, because repeating anything else could get around an approval.
             let mut i = lock(&self.inner);
             i.recent = Recent::default();
-            if skyfall_brain::is_arrow(&actions) { i.recent.push(describe(&actions[0]), actions.clone()); }
+            if skyjet_brain::is_arrow(&actions) { i.recent.push(describe(&actions[0]), actions.clone()); }
         }
         let skipped = actions.len() - results.len();
         let front = self.desktop.context().foreground().filter(|w| !self.hidden(&w.app)).map(|w| json!({"hwnd": w.hwnd, "title": w.title}));
@@ -3051,7 +3051,7 @@ impl std::error::Error for Denied {}
 /// shortcut: English, Hindi and Hinglish, which is what Skyjet hears; add words with each new language.
 fn names_a_colour(text: &str) -> bool {
     const MORE: [&str; 30] = ["colour", "color", "colours", "colors", "coloured", "colored", "reddish", "greenish", "bluish", "pink", "purple", "grey", "gray", "rang", "laal", "lal", "hara", "hare", "neela", "nila", "peela", "pila", "safed", "kaala", "लाल", "हरा", "नीला", "पीला", "रंग", "सफेद"];
-    spoken_words(text).iter().any(|w| skyfall_core::ui::COLORS.contains(&w.as_str()) || MORE.contains(&w.as_str()))
+    spoken_words(text).iter().any(|w| skyjet_core::ui::COLORS.contains(&w.as_str()) || MORE.contains(&w.as_str()))
 }
 
 /// The final reading often differs only in capitals and punctuation.

@@ -17,8 +17,8 @@ Run the app while developing:
 
 ```powershell
 cd app
-$env:SKYFALL_DATA_DIR = "$env:TEMP\skyfall-dev"   # keeps your real settings apart
-$env:SKYFALL_DEV_MODELS = (Resolve-Path ..\models)   # read when compiling
+$env:SKYJET_DATA_DIR = "$env:TEMP\skyjet-dev"   # keeps your real settings apart
+$env:SKYJET_DEV_MODELS = (Resolve-Path ..\models)   # read when compiling
 ..\ui\node_modules\.bin\tauri dev
 ```
 
@@ -48,7 +48,7 @@ starts and removes a built installer.
 ## Changes
 
 - Keep pull requests to one topic, with a test for new logic.
-- For a misunderstood command, add a line to `crates/skyfall-brain/tests/speech_dev.tsv`. Leave the `heldout` files alone: they
+- For a misunderstood command, add a line to `crates/skyjet-brain/tests/speech_dev.tsv`. Leave the `heldout` files alone: they
   measure how well it does on phrases nobody tuned for.
 - State measured numbers with the hardware used, including results that got worse.
 - After changing dependencies, run `node scripts/notices.mjs`. It stops on a licence that has not been reviewed.

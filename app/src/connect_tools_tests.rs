@@ -98,7 +98,7 @@ fn writing_is_a_draft_and_a_reply_goes_to_the_sender() {
 }
 
 #[test]
-fn a_mail_cannot_make_skyfall_send_even_when_nothing_is_asked() {
+fn a_mail_cannot_make_skyjet_send_even_when_nothing_is_asked() {
     let f = world();
     let r = at_work(&f, "read my last mail and tell me what it says");
     trust(&r);

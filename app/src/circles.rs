@@ -1,5 +1,5 @@
 //! Notices when the AI goes in circles, in any app. It costs no AI call, because it only compares steps with what came of them.
-use skyfall_core::Action;
+use skyjet_core::Action;
 
 #[derive(Default)]
 pub struct Circles { dead: Vec<String>, way: i32, turns: u32, scrolls: u32 }

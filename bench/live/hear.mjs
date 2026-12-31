@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'; import { mkdtempSync, writeFi
 const [exe, out] = process.argv.slice(2), dir = mkdtempSync(join(tmpdir(), 'skyjet-say-')), wav = (i) => join(dir, i + '.wav')
 writeFileSync(join(dir, 'say.txt'), TASKS.map((t) => t[2]).join('\r\n'))
 execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(import.meta.dirname, 'say.ps1'), dir])
-const log = execFileSync(exe, ['say', ...TASKS.map((_, i) => wav(i))], { cwd: join(import.meta.dirname, '../../crates/skyfall-voice'), encoding: 'utf8', maxBuffer: 1e8 })
+const log = execFileSync(exe, ['say', ...TASKS.map((_, i) => wav(i))], { cwd: join(import.meta.dirname, '../../crates/skyjet-voice'), encoding: 'utf8', maxBuffer: 1e8 })
 const heard = {}, plain = (s) => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').split(' ').filter(Boolean).join(' '); let same = 0
 for (const part of log.split(/^(?=.*\.wav: onset)/m).filter((p) => /\.wav: onset/.test(p))) {
   const [name, , said] = TASKS[+part.match(/(\d+)\.wav: onset/)[1]], finals = {}

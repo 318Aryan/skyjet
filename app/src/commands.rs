@@ -1,8 +1,8 @@
 //! Commands the frontend may call. Only Skyjet's own bundled pages can reach these.
-use skyfall_core::lock;
-use crate::{App, shell};
+use skyjet_core::lock;
+use crate::{App, moved, shell};
 use serde_json::{Value, json};
-use skyfall_core::ui::Settings;
+use skyjet_core::ui::Settings;
 use std::process::Command;
 use tauri::{AppHandle, Manager, State};
 
@@ -18,7 +18,7 @@ pub fn control(a: State<App>, op: String) {
 }
 #[tauri::command(async)] pub fn new_conversation(a: State<App>) -> R<()> { a.rt.new_conversation().map_err(e) }
 #[tauri::command] pub fn approve(a: State<App>, id: u64, allow: bool) { a.rt.answer(id, allow) }
-#[tauri::command] pub fn set_bar_parts(app: AppHandle, width: u32, height: u32, parts: Vec<skyfall_core::Rect>) -> R<shell::Room> { shell::set_bar_parts(&app, width, height, parts).map_err(e) }
+#[tauri::command] pub fn set_bar_parts(app: AppHandle, width: u32, height: u32, parts: Vec<skyjet_core::Rect>) -> R<shell::Room> { shell::set_bar_parts(&app, width, height, parts).map_err(e) }
 #[tauri::command(async)] pub fn drag_bar(app: AppHandle) { shell::drag_bar(&app) }
 #[tauri::command] pub fn landed(app: AppHandle, trip: u64) { shell::landed(&app, trip) }
 #[tauri::command] pub fn hide_bar(app: AppHandle) { shell::hide_bar(&app) }
@@ -27,7 +27,7 @@ pub fn control(a: State<App>, op: String) {
 pub fn view(w: tauri::WebviewWindow, a: State<App>) -> R<tauri::ipc::Response> {
     let private = a.rt.may_look().filter(|_| w.label().starts_with("overlay-")).ok_or("no picture now")?;
     let (p, s) = (w.inner_position().map_err(e)?, w.inner_size().map_err(e)?);
-    skyfall_win::view(skyfall_core::Rect { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32 }, private).map(tauri::ipc::Response::new).map_err(e)
+    skyjet_win::view(skyjet_core::Rect { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32 }, private).map(tauri::ipc::Response::new).map_err(e)
 }
 #[tauri::command(async)] pub fn open_settings(app: AppHandle) -> R<()> { shell::open_settings(&app).map_err(e) }
 
@@ -49,7 +49,7 @@ pub fn check_shortcut(app: AppHandle, a: State<App>, which: String, keys: String
 #[tauri::command(async)] pub fn shortcut_status(app: AppHandle) -> Value { shell::shortcut_status(&app) }
 
 #[tauri::command(async)]
-pub fn memory_list(a: State<App>, kind: String) -> R<Vec<skyfall_brain::Item>> { a.rt.store.list(&kind).map_err(e) }
+pub fn memory_list(a: State<App>, kind: String) -> R<Vec<skyjet_brain::Item>> { a.rt.store.list(&kind).map_err(e) }
 #[tauri::command(async)]
 pub fn memory_put(a: State<App>, kind: String, key: String, value: String) -> R<i64> {
     let id = a.rt.store.put(&kind, &key, &value).map_err(e)?;
@@ -62,7 +62,10 @@ pub fn memory_delete(a: State<App>, id: i64) -> R<()> { a.rt.store.delete(id).ma
 pub fn memory_wipe(a: State<App>) -> R<()> {
     let settings = a.rt.settings();
     a.rt.store.wipe_all().map_err(e)?;
-    if let Err(err) = std::fs::remove_file(a.data.join(crate::runtime::WRONG)) && err.kind() != std::io::ErrorKind::NotFound { return Err(err.to_string()); }
+    if let Some(old) = moved::old_store(&a.data).map_err(e)? { old.wipe_all().map_err(e)?; }
+    for dir in [Some(a.data.clone()), skyjet_core::old_data(&a.data)].into_iter().flatten() {
+        if let Err(err) = std::fs::remove_file(dir.join(crate::runtime::WRONG)) && err.kind() != std::io::ErrorKind::NotFound { return Err(err.to_string()); }
+    }
     // Losing the private and blocked app lists here would quietly weaken privacy.
     a.rt.store.save_settings(&settings).map_err(e)?;
     a.rt.refresh_brain();
@@ -71,8 +74,12 @@ pub fn memory_wipe(a: State<App>) -> R<()> {
 #[tauri::command(async)] pub fn run_workflow(a: State<App>, name: String) -> R<()> { a.rt.run_workflow(&name).map_err(e) }
 #[tauri::command(async)] pub fn save_workflow(a: State<App>, name: String) -> R<()> { a.rt.save_workflow(&name).map_err(e) }
 #[tauri::command(async)]
-pub fn actions_log(a: State<App>, limit: u32) -> R<Vec<skyfall_brain::Entry>> { a.rt.store.actions(limit).map_err(e) }
-#[tauri::command(async)] pub fn clear_log(a: State<App>) -> R<()> { a.rt.store.clear_actions().map_err(e) }
+pub fn actions_log(a: State<App>, limit: u32) -> R<Vec<skyjet_brain::Entry>> { a.rt.store.actions(limit).map_err(e) }
+#[tauri::command(async)] pub fn clear_log(a: State<App>) -> R<()> {
+    a.rt.store.clear_actions().map_err(e)?;
+    if let Some(old) = moved::old_store(&a.data).map_err(e)? { old.clear_actions().map_err(e)?; }
+    Ok(())
+}
 
 #[tauri::command(async)]
 pub fn diagnostics(a: State<App>) -> Value {
@@ -109,7 +116,7 @@ fn usage() -> (f32, f64) {
 
 #[tauri::command(async)]
 pub fn input_devices() -> R<Value> {
-    serde_json::to_value(skyfall_voice::input_devices().map_err(e)?).map_err(e)
+    serde_json::to_value(skyjet_voice::input_devices().map_err(e)?).map_err(e)
 }
 #[tauri::command(async)] pub fn enroll_voice(a: State<App>) -> R<()> { a.voice.get().ok_or("voice is not running")?.enroll_speaker(12.0).map_err(e) }
 #[tauri::command(async)] pub fn delete_voice(a: State<App>) -> R<()> { a.voice.get().ok_or("voice is not running")?.delete_speaker().map_err(e) }
@@ -144,13 +151,13 @@ pub fn download_models(app: AppHandle, a: State<App>, optional: bool) {
 /// The extension that reads web pages at once.
 #[tauri::command(async)]
 pub fn browser_status(a: State<App>) -> Value {
-    json!({"allowed": skyfall_win::web::allowed(&a.data), "connected": skyfall_win::web::web().browsers(), "folder": skyfall_win::web::folder(&a.data)})
+    json!({"allowed": skyjet_win::web::allowed(&a.data), "connected": skyjet_win::web::web().browsers(), "folder": skyjet_win::web::folder(&a.data)})
 }
 /// Only ever after a click in Settings.
 #[tauri::command(async)]
-pub fn browser_allow(a: State<App>, on: bool) -> R<()> { if on { skyfall_win::web::allow(&a.data) } else { skyfall_win::web::forbid(&a.data) }.map_err(e) }
+pub fn browser_allow(a: State<App>, on: bool) -> R<()> { if on { skyjet_win::web::allow(&a.data) } else { skyjet_win::web::forbid(&a.data) }.map_err(e) }
 #[tauri::command(async)]
-pub fn browser_folder(a: State<App>) -> R<()> { Command::new("explorer.exe").arg(skyfall_win::web::folder(&a.data)).spawn().map(|_| ()).map_err(e) }
+pub fn browser_folder(a: State<App>) -> R<()> { Command::new("explorer.exe").arg(skyjet_win::web::folder(&a.data)).spawn().map(|_| ()).map_err(e) }
 /// Only these pages: the interface never passes an address.
 #[tauri::command(async)]
 pub fn open_page(page: String) -> R<()> {

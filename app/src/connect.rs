@@ -1,12 +1,12 @@
 //! Direct connections to Gmail, Google Calendar and WhatsApp Business, with the user's own OAuth client or access token.
 //! Secrets live only in Windows Credential Manager. Neither they nor anything read or sent is logged.
-use crate::{commands::R, App, commands::e};
+use crate::{commands::R, App, commands::e, moved::secret};
 use anyhow::{Context, Result, bail};
 use base64::{Engine, engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD}};
 use reqwest::{Client, Method, RequestBuilder, Url};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use skyfall_core::{Gate, Halt, Permit, lock};
+use skyjet_core::{Gate, Halt, Permit, lock};
 use std::{collections::HashMap, io::{Read, Write}, net::TcpListener, sync::{Arc, Mutex, OnceLock}, time::{Duration, Instant}};
 use tauri::{AppHandle, Manager, State};
 
@@ -106,18 +106,18 @@ impl Connections {
         let me = Self::default();
         if cfg!(test) { return me; }
         for slot in [CLIENT, Gmail.slot(), Calendar.slot(), Whatsapp.slot()] {
-            if let Some(v) = keyring::Entry::new("Skyfall", slot).ok().and_then(|k| k.get_password().ok()).and_then(|t| serde_json::from_str(&t).ok()) { lock(&me.saved).insert(slot, v); }
+            if let Some(v) = secret(slot).ok().and_then(|k| k.get().ok()).and_then(|t| serde_json::from_str(&t).ok()) { lock(&me.saved).insert(slot, v); }
         }
         me
     }
     fn get(&self, slot: &str) -> Option<Value> { lock(&self.saved).get(slot).cloned() }
     fn put(&self, slot: &'static str, v: Value) -> Result<()> {
-        if !cfg!(test) { keyring::Entry::new("Skyfall", slot)?.set_password(&v.to_string()).context("Windows could not save this sign-in")?; }
+        if !cfg!(test) { secret(slot)?.set(&v.to_string()).context("Windows could not save this sign-in")?; }
         lock(&self.saved).insert(slot, v);
         Ok(())
     }
     fn delete(&self, slot: &'static str) -> Result<()> {
-        if !cfg!(test) { match keyring::Entry::new("Skyfall", slot)?.delete_credential() { Ok(()) | Err(keyring::Error::NoEntry) => {} Err(x) => return Err(x).context("Windows could not delete the saved sign-in") } }
+        if !cfg!(test) { secret(slot)?.delete().context("Windows could not delete the saved sign-in")?; }
         lock(&self.saved).remove(slot);
         Ok(())
     }

@@ -6,9 +6,9 @@ One process, `skyjet.exe`, plus a Claude Code or Codex child process while the A
 provider chosen in Settings.
 
 ```
- mic ─► skyfall-voice ─► VoiceEvent ─┐
+ mic ─► skyjet-voice ─► VoiceEvent ─┐
                                      ▼
- text ──────────────────────────► runtime ──► skyfall-brain (Tier 1 + 2, local)
+ text ──────────────────────────► runtime ──► skyjet-brain (Tier 1 + 2, local)
                                      │              │ Escalate
                                      │              ▼
                                      │         Claude Code / Codex ─stdio MCP─► skyjet.exe --mcp
@@ -17,17 +17,17 @@ provider chosen in Settings.
                               policy::judge ◄───────────────── every tool call ────┘
                                      │ allow / approved
                                      ▼
-                              Permit::check ─► skyfall-win ─► Windows
+                              Permit::check ─► skyjet-win ─► Windows
                                      ▲
               emergency-stop thread ─┘ (own OS thread, own hotkey, no locks)
 ```
 
 | Crate | Owns |
 |---|---|
-| `skyfall-core` | Types, the stop gate, the permission policy, task states, metrics. No OS calls. |
-| `skyfall-brain` | Local intent resolution, speech correction, SQLite memory. |
-| `skyfall-voice` | WASAPI capture, voice detection, recognition while you speak, barge-in, optional listening through Gemini. |
-| `skyfall-win` | App discovery, windows, input, UI Automation, screen capture, recording, camera, volume, media, files. |
+| `skyjet-core` | Types, the stop gate, the permission policy, task states, metrics. No OS calls. |
+| `skyjet-brain` | Local intent resolution, speech correction, SQLite memory. |
+| `skyjet-voice` | WASAPI capture, voice detection, recognition while you speak, barge-in, optional listening through Gemini. |
+| `skyjet-win` | App discovery, windows, input, UI Automation, screen capture, recording, camera, volume, media, files. |
 | `app` (Tauri) | Runtime, Claude integration, MCP server, Gmail, Calendar and WhatsApp Business connections, tray, shortcuts, windows. |
 | `ui` (React) | Orb, answers, setup, settings, and the overlay that points and draws. |
 
@@ -47,11 +47,11 @@ provider chosen in Settings.
 - **Freeze first, decide after.** The start of any voice silently freezes the running task. Words turn that into an
   interruption; a cough or a rejected sound lets the task continue. After three needless freezes within 20 s
   (a television, a crowded room) Skyjet waits for words before it freezes again.
-- **The AI sees the front window without asking.** `skyfall-win` follows the front window through UI Automation events and
+- **The AI sees the front window without asking.** `skyjet-win` follows the front window through UI Automation events and
   keeps its controls under lasting ids. The first message to the AI carries them, and each result carries only what
   changed, which saves a round trip on most steps. It stops 30 s after the last question. Private apps are never read.
 - **Web pages through an extension, if there is one.** Browsers describe a page to UI Automation late after scrolling. The extension in
-  `extension/` reads it in the page and sends it over native messaging and a named pipe (`skyfall-win/src/web.rs`), into the same rows with the
+  `extension/` reads it in the page and sends it over native messaging and a named pipe (`skyjet-win/src/web.rs`), into the same rows with the
   same kind of ids, so rules and prompts know no difference. It only reads after `look`. If it is silent for 0.3 s, UI Automation answers.
   Windows still makes the press, since pages trust only that; the page stops one that would land on another element.
 - **Judged again at the last moment.** If time passed since the target was looked up, or a control was read anew, the

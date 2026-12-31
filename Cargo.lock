@@ -3495,7 +3495,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cec46f711611ccc34f2e73b2c8a1ae785dc993c84467a374c7f9f70cc30acfb5"
 
 [[package]]
-name = "skyfall"
+name = "skyjet"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -3506,10 +3506,10 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "skyfall-brain",
- "skyfall-core",
- "skyfall-voice",
- "skyfall-win",
+ "skyjet-brain",
+ "skyjet-core",
+ "skyjet-voice",
+ "skyjet-win",
  "sysinfo",
  "tauri",
  "tauri-build",
@@ -3522,7 +3522,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "skyfall-brain"
+name = "skyjet-brain"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -3530,12 +3530,12 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "skyfall-core",
+ "skyjet-core",
  "tracing",
 ]
 
 [[package]]
-name = "skyfall-core"
+name = "skyjet-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -3544,7 +3544,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "skyfall-voice"
+name = "skyjet-voice"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -3553,8 +3553,8 @@ dependencies = [
  "serde_json",
  "sherpa-onnx",
  "sherpa-onnx-sys",
- "skyfall-brain",
- "skyfall-core",
+ "skyjet-brain",
+ "skyjet-core",
  "strsim",
  "tracing",
  "tungstenite",
@@ -3563,7 +3563,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "skyfall-win"
+name = "skyjet-win"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -3571,7 +3571,7 @@ dependencies = [
  "jpeg-encoder",
  "serde",
  "serde_json",
- "skyfall-core",
+ "skyjet-core",
  "tokio",
  "tracing",
  "windows 0.62.2",
