@@ -3,8 +3,9 @@ use anyhow::{Context, Result, bail};
 use sherpa_onnx::{SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 use skyfall_core::{VoiceConfig, VoiceEvent};
 use std::{collections::VecDeque, path::{Path, PathBuf}, sync::{Arc, Mutex, OnceLock, RwLock, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc}, thread::{self, JoinHandle}, time::{Duration, Instant}};
+use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
 
 /// Silero's window: 32 ms.
 const FRAME: usize = 512;
@@ -75,6 +76,9 @@ const THREADS: i32 = 2;
 const PIECE: usize = 16 * 250;
 /// It takes 0.7 GB, so it is loaded when the first model is in doubt and dropped after this long without use.
 const KEEP: Duration = Duration::from_secs(300);
+/// Not listening for this long, the speech model (0.7 GB) need not stay in memory. Windows gets it back and reads it from the disk
+/// only if it needed the room meanwhile. Loading it anew would take 3 s, and using it straight from its file made decoding slower.
+const REST: Duration = Duration::from_secs(60);
 /// Past this long after the first Final its words stand: the model may still be loading, and the runtime waits 4 s.
 const LATE: Duration = Duration::from_millis(3_200);
 
@@ -351,12 +355,17 @@ impl Pipeline {
     }
 
     fn run(&mut self, inbox: &mpsc::Receiver<Msg>) {
-        let (mut listening, mut snaps) = (false, Snaps::default());
+        // `rest`: when the memory is given back. None while listening, and once it has been.
+        let (mut listening, mut snaps, mut rest) = (false, Snaps::default(), Some(Instant::now() + REST));
         loop {
-            let m = match &self.waiting {
+            let m = match self.waiting.as_ref().map(|w| w.until).or(rest) {
                 None => inbox.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
-                Some(w) => inbox.recv_timeout(w.until.saturating_duration_since(Instant::now())),
+                Some(until) => inbox.recv_timeout(until.saturating_duration_since(Instant::now())),
             };
+            if rest.is_some_and(|r| Instant::now() >= r) {
+                rest = None;
+                if let Err(e) = unsafe { K32EmptyWorkingSet(GetCurrentProcess()) }.ok() { tracing::warn!("memory was not given back: {e}") }
+            }
             // Audio keeps coming, so the time is checked here too.
             if self.waiting.as_ref().is_some_and(|w| Instant::now() >= w.until) && !matches!(m, Ok(Msg::Cloud(..))) { self.settle() }
             let m = match m { Ok(m) => m, Err(mpsc::RecvTimeoutError::Timeout) => continue, Err(_) => return };
@@ -366,7 +375,12 @@ impl Pipeline {
                 // Not listening: no words are looked for, also not in leftovers from before the microphone was switched off.
                 Msg::Audio(Source::Microphone, pcm, _) if !listening => if self.shared.snap.load(SeqCst) && snaps.hear(&pcm) { (self.emit)(VoiceEvent::Snap) },
                 Msg::Audio(_, pcm, at) => self.audio(&pcm, at),
-                Msg::Listening(on) => { listening = on; snaps = Snaps::default(); if on { self.turn.listen() } else { self.silence() } }
+                Msg::Listening(on) => {
+                    // Brings the model back before the first words need it.
+                    if on && !listening && rest.is_none() { self.model.decode(&[0.0; asr::RATE as usize], ""); }
+                    if on || listening { rest = (!on).then(|| Instant::now() + REST) }
+                    listening = on; snaps = Snaps::default(); if on { self.turn.listen() } else { self.silence() }
+                }
                 Msg::Busy(on) => self.busy = on,
                 Msg::Release => self.turn.release(self.clock, self.voice),
                 Msg::Vocabulary(v) => { self.hotwords = self.model.hotwords(&v); self.vocabulary = v }

@@ -15,7 +15,7 @@ sherpa-onnx = "2.0.4"
 sherpa-onnx-sys = "=2.0.4"
 tungstenite = { version = "0.30", features = ["native-tls"] }
 wasapi = "0.23"
-windows = { version = "0.62", features = ["Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows = { version = "0.62", features = ["Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [dev-dependencies]
 skyfall-brain.workspace = true

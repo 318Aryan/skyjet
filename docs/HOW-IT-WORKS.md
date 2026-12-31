@@ -156,6 +156,7 @@ Measured on 28 December 2026 with an earlier build. Memory of the whole app, inc
 The second look keeps one more Claude Code ready after your first request to the AI, about 0.17 GB that is not in this table.
 
 The second speech model leaves memory five minutes after it was last needed. You can switch it off in Settings, Voice.
+After a minute without listening, Windows gets the memory of the first one back (about 0.7 GB); it wakes in about 0.4 seconds when listening starts.
 Speech recognition used about half of one processor core on average while clips were played to it. Skyfall can be used about 1.2 s after start.
 
 ## What it costs
