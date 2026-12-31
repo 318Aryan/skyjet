@@ -6,7 +6,7 @@ Everyday commands ("open Calculator", "volume 30", "snap this left") run on your
 tasks ("find last month's invoices and put them in one folder") go to Claude or ChatGPT, which works through a small set of checked actions
 that you can watch, approve and stop.
 
-![The orb at rest, while you speak, and with the text box switched on. What you say is shown only if you want it](docs/screens/bar.png)
+![The orb at rest, while it listens, and at work on a task](docs/screens/bar.png)
 ![Asked where something is, Skyjet moves the view in on it](docs/screens/point.png)
 
 > Skyjet is young software that clicks and types on a real computer. Watch it when something matters, and remember the emergency
@@ -26,10 +26,10 @@ is untested.
 ### What setup does
 
 1. **Voice:** downloads the speech models once (515 MB, plus 475 MB for Hindi and Hinglish) and lets you practise. Nothing you say there is carried out.
-2. **AI:** connects your Claude or ChatGPT plan or an API key, if you want one, and asks how careful Skyjet should be before risky steps.
+2. **AI:** connects your Claude or ChatGPT plan or an API key, if you want one. How careful Skyjet is before risky steps is in Settings, Privacy.
 3. **Try it:** you say "open YouTube" and it opens.
 
-Open it again any time from **Settings, General, Setup**.
+You can skip it: everything in it is also in Settings, under Voice, AI and Privacy.
 
 ### Connecting an AI
 
@@ -69,7 +69,7 @@ Skyjet never sees your passwords, or the sign-in tokens of Claude and ChatGPT. I
 | Microphone, pause, settings | Point at the orb. The buttons leave again 2.5 s after the pointer does |
 | Type instead | Turn on "Text box" in Settings, General |
 | Have it point before it presses | Set "Speed" there to Careful |
-| Tell it how you like things done | "Your instructions" there. They go with every task |
+| Tell it how you like things done | "Custom instructions" on the Memory page of the Home window. They go with every task |
 | Teach it a phrase | Say "when I say *good night*, mute the sound" and confirm, or use Memory in the Home window |
 | Find a picture or recording it made | Pictures\Skyjet and Videos\Skyjet. OneDrive uploads them if it looks after those folders |
 | Quit | Right-click the tray icon |
@@ -78,16 +78,16 @@ If another app already uses the talk keys, Skyjet picks free ones and tells you.
 "Chrome kholo", "work out 47 times 89 in Calculator", "what is on my screen?"
 
 ![An answer, a question before a risky step, and a choice when it is not sure what you mean](docs/screens/panel.png)
-![Home, with what is ready and what Skyjet did last](docs/screens/home.png)
-![The first of three setup steps](docs/screens/setup.png)
+![Home, with a box to type or talk and what Skyjet did last](docs/screens/home.png)
+![The first page of setup](docs/screens/setup.png)
 
 ## What stays on your PC
 
 | Part | Where it runs | Needs |
 |---|---|---|
 | Everyday commands, memory, settings | Your PC | Nothing |
-| Speech recognition | Your PC. Audio is never saved, and never sent unless you switch on "Listen with Gemini" | One download |
-| Listen with Gemini (optional, off) | Your voice goes to Google Gemini, which understands Hindi, Hinglish and English and does quick things at once | Your own Gemini key, separate from every plan above. Free keys let Google use what it hears; paid ones cost about 0.4 US cents per spoken command, more with people talking nearby. Daily limit |
+| Speech recognition | Your PC. Audio is never saved, and never sent unless you switch on "Listen with Google Gemini" | One download |
+| Listen with Google Gemini (Settings, AI; optional, off) | Your voice goes to Google Gemini, which understands Hindi, Hinglish and English and does quick things at once | Your own Gemini key, separate from every plan above. Free keys let Google use what it hears; paid ones cost about 0.4 US cents per spoken command, more with people talking nearby. Daily limit |
 | Longer tasks | Anthropic or OpenAI, over the internet. They receive your words, the window text the AI reads, screenshots it asks for and, if you switch the camera on, pictures of what you hold up | A plan or an API key |
 
 There is no Skyjet account, server or telemetry. You can switch screenshots off, black out private apps and block others completely.
@@ -103,7 +103,7 @@ There is no Skyjet account, server or telemetry. You can switch screenshots off,
 | Voice is off | Settings, Voice shows what is missing. A stopped download continues where it left off |
 | The download fails | Your network may block `github.com`. Developers can run `scripts\get-models.ps1` elsewhere and copy the folder to `%LOCALAPPDATA%\app.skyfall.desktop\models` |
 | It does not hear me | Choose the right microphone in Settings, Voice. Check Windows Settings, Privacy & security, Microphone, "Let desktop apps access your microphone" |
-| It reacts to other people or a video | Choose hold to talk, or record a voice profile in Settings, Voice |
+| It reacts to other people or a video | Choose hold to talk in Settings, Shortcuts, or press "Teach my voice" in Settings, Voice and read 12 short lines |
 | A shortcut does nothing | Settings, Shortcuts says which one is taken |
 | It cannot click in one window | That app runs as administrator. Windows does not let normal apps control it |
 | It uses a lot of memory | Turn off the second recognition pass in Settings, Voice. This saves about 700 MB for as long as that model is loaded: from the first unclear phrase until five minutes after the last one |
@@ -125,8 +125,8 @@ winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wa
 Open a new terminal, so that it finds them. Get the code with the address under **Code** on the GitHub page, then build:
 
 ```powershell
-git clone <address> skyfall
-cd skyfall
+git clone <address> skyjet
+cd skyjet
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 ```
 

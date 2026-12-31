@@ -77,7 +77,8 @@ pub fn build(app: &AppHandle) -> Result<()> {
         Ok(t) => *lock(&st.stop) = Some(t),
         Err(e) => warn("EMERGENCY STOP", &s.stop_shortcut, e),
     }
-    if s.onboarded { show_bar(app); prepare(app); Ok(()) } else { open_setup(app) }
+    // `--setup` shows the first start again.
+    if s.onboarded && !std::env::args().any(|a| a == "--setup") { show_bar(app); prepare(app); Ok(()) } else { open_setup(app) }
 }
 
 pub fn set_theme(app: &AppHandle, theme: &str) {
