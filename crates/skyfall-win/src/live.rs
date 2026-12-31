@@ -290,6 +290,43 @@ fn wav() -> Vec<u8> {
     v
 }
 
+/// Tells whether Word and Excel could take more than one character at a time. Only the present pace has to be right; the rest is printed.
+#[test]
+#[ignore = "types into Word and Excel"]
+fn typing_pace_in_office() {
+    let r = Rig::new();
+    let dir = scratch("office");
+    for (app, name) in [("winword", "skyfall-typing.docx"), ("excel", "skyfall-typing.csv")] {
+        let file = dir.join(name);
+        std::fs::write(&file, office::build(name, "").unwrap_or_default()).unwrap();
+        let before = win::list();
+        Command::new("cmd").args(["/C", "start", ""]).arg(&file).status().unwrap();
+        let w = Mine(wait_new(&before, |w| w.app == app && w.title.contains("skyfall-typing")).hwnd, None);
+        // Office draws its window long before it takes keys.
+        std::thread::sleep(5 * S);
+        r.focus(w.0);
+        for batch in [1, 2, 4, 8, 24] {
+            // Numbered words show which one was lost or came twice.
+            let text = format!("Pace {batch}{}", (100..250).map(|n| format!(" w{n}")).collect::<String>());
+            if app == "winword" { r.run(keys("ctrl+a")); }
+            assert!(r.d.since_user_input().is_none(), "stopped: the person is back at the computer");
+            let (p, t) = (r.gate.permit(), Instant::now());
+            input::type_keys(win::hwnd(w.0), &text, batch, p.takeovers(), &p).unwrap();
+            let took = t.elapsed();
+            if app == "excel" { r.run(keys("enter")); r.run(keys("ctrl+s")); }
+            let read = || if app == "excel" { std::fs::read_to_string(&file).unwrap_or_default() } else { r.d.uia.focused_text().unwrap_or_default() };
+            let right = poll(5 * S, || read().lines().any(|l| l.trim_end() == text));
+            println!("{app}, {batch} at once: {} characters in {took:?}, right: {right}", text.len());
+            assert!(right || batch > 1, "{:?}", read());
+        }
+        // Saved, so that closing asks nothing.
+        r.run(keys("ctrl+s"));
+        std::thread::sleep(2 * S);
+        drop(w);
+    }
+    poll(5 * S, || std::fs::remove_dir_all(&dir).is_ok());
+}
+
 fn edge_exe() -> PathBuf {
     ["C:\\Program Files (x86)", "C:\\Program Files"].map(|p| PathBuf::from(p).join("Microsoft\\Edge\\Application\\msedge.exe")).into_iter().find(|p| p.exists()).unwrap()
 }
