@@ -79,13 +79,14 @@ fn main() {
             commands::snapshot, commands::submit, commands::set_listening, commands::control, commands::approve, commands::set_bar_parts, commands::drag_bar, commands::landed, commands::hide_bar, commands::view, commands::open_settings, commands::setup_status, commands::download_models, commands::cancel_download, providers::provider_status, providers::connect, providers::connecting, providers::cancel_connect, providers::disconnect, providers::set_api_key, providers::listening_status, providers::openai_models,
             commands::open_page, commands::rehearse, commands::finish_setup, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
-            commands::enroll_voice, commands::delete_voice, commands::voice_enrolled,
+            commands::train_voice, commands::keep_voice_line, commands::finish_voice, commands::delete_voice, commands::voice_enrolled,
             commands::check_shortcut, commands::shortcut_status, commands::new_conversation, commands::browser_status, commands::browser_allow, commands::browser_folder,
             connect::connections, connect::connect_google, connect::cancel_connection, connect::connect_whatsapp, connect::disconnect_service,
         ])
         .on_window_event(|w, e| {
             // Closing the bar hides it; the tray keeps Skyjet running.
             if w.label() == "setup" && matches!(e, tauri::WindowEvent::Destroyed) { shell::setup_closed(w.app_handle()); }
+            if w.label() == "settings" && matches!(e, tauri::WindowEvent::Destroyed) { shell::settings_closed(w.app_handle()); }
             if w.label() != "bar" { return; }
             match e {
                 tauri::WindowEvent::CloseRequested { api, .. } => { api.prevent_close(); shell::hide_bar(w.app_handle()); }

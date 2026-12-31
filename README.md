@@ -58,10 +58,6 @@ out, Skyjet stops and tells you. It goes on with paid credits, which cost extra,
 
 Skyjet never sees your passwords, or the sign-in tokens of Claude and ChatGPT. It is an independent project, not made or endorsed by Anthropic or OpenAI.
 
-### Gmail, Google Calendar and WhatsApp Business
-
-**Settings, Connections** links these directly, so that Skyjet need not click through their pages. It is optional and takes a few minutes: [setup, limits and cost](docs/CONNECTIONS.md).
-
 ## Use
 
 | To do this | Use |

@@ -111,7 +111,16 @@ fn usage() -> (f32, f64) {
 pub fn input_devices() -> R<Value> {
     serde_json::to_value(skyfall_voice::input_devices().map_err(e)?).map_err(e)
 }
-#[tauri::command(async)] pub fn enroll_voice(a: State<App>) -> R<()> { a.voice.get().ok_or("voice is not running")?.enroll_speaker(12.0).map_err(e) }
+/// Listens to the lines of the voice training. Nothing that is said is acted on, as in a rehearsal.
+#[tauri::command(async)]
+pub fn train_voice(a: State<App>, on: bool) -> R<()> {
+    let v = a.voice.get().ok_or("voice is not running")?;
+    v.train(on);
+    a.rt.rehearse(on);
+    Ok(())
+}
+#[tauri::command(async)] pub fn keep_voice_line(a: State<App>) { if let Some(v) = a.voice.get() { v.keep_line() } }
+#[tauri::command(async)] pub fn finish_voice(a: State<App>) -> R<()> { a.voice.get().ok_or("voice is not running")?.finish_training().map_err(e) }
 #[tauri::command(async)] pub fn delete_voice(a: State<App>) -> R<()> { a.voice.get().ok_or("voice is not running")?.delete_speaker().map_err(e) }
 #[tauri::command(async)] pub fn voice_enrolled(a: State<App>) -> bool { a.voice.get().is_some_and(|v| v.speaker_enrolled()) }
 

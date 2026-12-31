@@ -27,6 +27,20 @@ impl Speaker {
 /// Cosine of two unit vectors; -1 when they come from different models.
 pub fn similarity(a: &[f32], b: &[f32]) -> f32 { if a.len() == b.len() { a.iter().zip(b).map(|(x, y)| x * y).sum() } else { -1.0 } }
 
+/// One voice out of several recordings of it, without those that sound like somebody else. `None` when fewer than half are left, or under four.
+pub fn average(voices: &[Vec<f32>], same: f32) -> Option<Vec<f32>> {
+    let mean = |v: &[&Vec<f32>]| {
+        let mut m: Vec<f32> = (0..v.first()?.len()).map(|i| v.iter().map(|e| e[i]).sum()).collect();
+        let n = m.iter().map(|x| x * x).sum::<f32>().sqrt();
+        m.iter_mut().for_each(|x| *x /= n);
+        (n > 0.0).then_some(m)
+    };
+    let all = mean(&voices.iter().collect::<Vec<_>>())?;
+    let near: Vec<_> = voices.iter().filter(|v| similarity(&all, v) >= same).collect();
+    if near.len() < 4 || near.len() * 2 < voices.len() { return None }
+    mean(&near)
+}
+
 fn profile_path() -> Result<PathBuf> { Ok(PathBuf::from(std::env::var_os("LOCALAPPDATA").context("LOCALAPPDATA is not set")?).join("Skyfall").join("voice_profile.json")) }
 
 pub fn load_profile() -> Option<Vec<f32>> { serde_json::from_slice(&std::fs::read(profile_path().ok()?).ok()?).ok() }
@@ -39,5 +53,20 @@ pub fn delete_profile() -> Result<()> {
     match std::fs::remove_file(profile_path()?) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_profile_is_one_voice() {
+        let (me, other) = (vec![1.0, 0.0], vec![0.0, 1.0]);
+        let mut v = vec![me.clone(), vec![0.8, 0.6], me.clone(), vec![0.8, -0.6], other.clone()];
+        let p = average(&v, 0.45).unwrap();
+        assert!(similarity(&p, &me) > 0.99, "the stranger is left out: {p:?}");
+        assert!(average(&v[..3], 0.45).is_none(), "too few");
+        v.extend([vec![-1.0, 0.0], vec![-1.0, 0.0], vec![0.0, -1.0], vec![0.0, -1.0]]);
+        assert!(average(&v, 0.45).is_none() && average(&[], 0.45).is_none());
     }
 }

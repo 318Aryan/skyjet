@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { call, type Connecting, type Page, type Provider, type ProviderStatus } from './ipc'
 import { resets } from './logic'
-import { Field, Fold, More, Switch, type Props } from './settings'
+import { CloudListening, Field, Fold, More, Switch, type Props } from './settings'
 import { Choice, Confirm, Dialog, Icon, ModelPicker, Problem, type Run } from './shared'
 import './providers.css'
 
@@ -77,6 +77,7 @@ export function Providers({ settings, save, run, simple }: Props & { simple?: bo
         </div>
         <Field label="Model" hint="Automatic uses the model that did best in our tests, and thinks longer about big jobs."><ModelPicker settings={settings} save={save} /></Field>
         <Switch label="Go on with paid credits when my plan runs out" hint="When off, Skyjet stops and tells you." more="This is about credits in your Claude or ChatGPT account. Skyjet never moves from a plan to an API key by itself." checked={settings.paid_extra} disabled={!isPlan(used)} onChange={(paid_extra) => save({ paid_extra })} />
+        <CloudListening settings={settings} save={save} run={run} />
       </section>
       {open && (
         <Dialog key={open} title={NAMES[open]} className="ai" onClose={() => setOpen(null)}>

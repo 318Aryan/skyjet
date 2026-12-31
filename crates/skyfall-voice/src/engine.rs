@@ -109,8 +109,11 @@ enum Msg {
     Release,
     Configure(VoiceConfig),
     Cloud(u64, News),
-    Enroll(f32, mpsc::Sender<Result<Vec<f32>>>),
-    StopEnroll,
+    /// Voice training begins, or ends without a profile.
+    Train(bool),
+    /// What is being said, or was said last, is a line of the training.
+    KeepLine,
+    Trained(mpsc::Sender<Result<Vec<f32>>>),
     Quit,
 }
 
@@ -195,13 +198,14 @@ impl VoiceEngine {
     pub fn allow_cloud(&self, allowed: bool) { self.cloud.allow(allowed) }
     pub fn cloud_status(&self) -> CloudStatus { self.cloud.status() }
 
-    /// Learns the user's voice from `seconds` of speech and stores only its embedding. Blocks until enough was heard.
-    pub fn enroll_speaker(&self, seconds: f32) -> Result<()> {
-        if !self.shared.listening.load(SeqCst) { bail!("turn the microphone on first") }
+    /// While training, anybody is heard and nothing goes to the cloud. The caller says with `keep_line` which utterances count.
+    pub fn train(&self, on: bool) { self.send(Msg::Train(on)) }
+    pub fn keep_line(&self) { self.send(Msg::KeepLine) }
+    /// Ends the training. Stores only the embedding of the voice in the kept lines.
+    pub fn finish_training(&self) -> Result<()> {
         let (tx, rx) = mpsc::channel();
-        let seconds = seconds.clamp(3.0, 60.0);
-        self.send(Msg::Enroll(seconds, tx));
-        let e = rx.recv_timeout(Duration::from_secs_f32(seconds * 3.0 + 10.0)).inspect_err(|_| self.send(Msg::StopEnroll)).context("not enough speech was heard")??;
+        self.send(Msg::Trained(tx));
+        let e = rx.recv_timeout(Duration::from_secs(30)).context("the voice could not be analysed")??;
         speaker::save_profile(&e)?;
         *self.shared.profile.write().unwrap() = Some(e);
         Ok(())
@@ -297,7 +301,9 @@ impl Fixed {
     }
 }
 
-struct Enrolling { need: usize, voice: Vec<f32>, reply: mpsc::Sender<Result<Vec<f32>>> }
+/// Voice training: the kept lines, and what was said last.
+#[derive(Default)]
+struct Training { lines: Vec<Vec<f32>>, last: Vec<f32> }
 
 /// A turn that is over, without its words yet.
 struct Waiting { utterance: u64, until: Instant, voice_end: Instant, first: Option<Hypothesis>, heard: Vec<f32>, slight: bool, guarded: bool, interrupted: bool }
@@ -324,7 +330,7 @@ struct Pipeline {
     /// Loudest frame of the turn, and frames since the sound last rose above the hush.
     peak: f32, hush: usize,
     /// At the last look the microphone was following the speakers.
-    playback: bool, voiced: usize, voice: bool, near: Near, enrolling: Option<Enrolling>,
+    playback: bool, voiced: usize, voice: bool, near: Near, training: Option<Training>,
 }
 
 fn load(dir: &Path) -> Result<(VoiceActivityDetector, Offline)> {
@@ -350,7 +356,7 @@ impl Pipeline {
         thread::Builder::new().name("voice-second".into()).spawn(move || second_opinion(&sh, &em, &jobs))?;
         let _ = second.send(second_model(&cfg));
         let me = Self { shared, emit, cloud, clouded: 0, ours: false, asked: false, owed: false, words: None, wanted: false, hold: false, ignored: 0, waiting: None, second, vad, model, speaker: OnceLock::new(), hotwords: String::new(), vocabulary: vec![], busy: false, pending: vec![], clock: 0, floor: 0.002, loud: 0.0,
-            recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, confirmed: false, next_look: 0, doubt: false, unsure: 0, sent: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, near: Near::default(), enrolling: None };
+            recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, confirmed: false, next_look: 0, doubt: false, unsure: 0, sent: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, near: Near::default(), training: None };
         // Needed at once: a broken file should show now, not as commands that nobody accepts.
         if cfg.verify_speaker && me.shared.profile.read().unwrap().is_some() { let _ = me.speaker.set(Speaker::load(&Path::new(&cfg.model_dir).join("speaker.onnx"))?); }
         Ok(me)
@@ -387,8 +393,16 @@ impl Pipeline {
                 Msg::Release => self.turn.release(self.clock, self.voice),
                 Msg::Vocabulary(v) => { self.hotwords = self.model.hotwords(&v); self.vocabulary = v }
                 Msg::Configure(cfg) => self.configure(cfg),
-                Msg::Enroll(seconds, reply) => { self.drop_turn("learning the voice"); self.enrolling = Some(Enrolling { need: (seconds * asr::RATE as f32) as usize, voice: vec![], reply }) }
-                Msg::StopEnroll => self.enrolling = None,
+                Msg::Train(on) => { self.drop_turn("learning the voice"); self.training = on.then(Training::default) }
+                Msg::KeepLine => if let Some(t) = &mut self.training {
+                    let line = if self.turn.active() { self.heard.clone() } else { std::mem::take(&mut t.last) };
+                    if !line.is_empty() { t.lines.push(line) }
+                }
+                Msg::Trained(reply) => {
+                    let lines = self.training.take().unwrap_or_default().lines;
+                    let voices: Vec<_> = lines.iter().filter_map(|l| self.embed(l)).collect();
+                    let _ = reply.send(speaker::average(&voices, SAME_SPEAKER).context("the lines did not sound like one voice. Try again in a quiet place"));
+                }
                 Msg::Quit => return,
             }
         }
@@ -445,15 +459,6 @@ impl Pipeline {
         self.recent.extend(f);
         while self.recent.len() > PRE_ROLL { self.recent.pop_front(); }
         self.mic.push((at, level));
-
-        if let Some(e) = &mut self.enrolling {
-            if voice { e.voice.extend_from_slice(f) }
-            if e.voice.len() >= e.need {
-                let e = self.enrolling.take().unwrap();
-                let _ = e.reply.send(self.embed(&e.voice).context("the voice could not be analysed"));
-            }
-            return;
-        }
 
         let sensitivity = self.shared.config.read().unwrap().sensitivity;
         // A new turn must stand out from the room: 9 dB at the lowest sensitivity, nothing extra at the highest.
@@ -513,7 +518,7 @@ impl Pipeline {
 
     /// Sends what is new once this is a voice near the microphone, not the speakers and not a stranger.
     fn share(&mut self, least: usize) {
-        if !self.cloud.usable() { return }
+        if !self.cloud.usable() || self.training.is_some() { return }
         let u = self.shared.utterance.load(SeqCst);
         // Hindi often gets no words here, and they are what the voice is otherwise checked with.
         if !self.ours && self.clouded == 0 && self.voiced == VOICE_KNOWN { self.ours = self.is_owner() }
@@ -663,6 +668,7 @@ impl Pipeline {
     }
 
     fn is_owner(&self) -> bool {
+        if self.training.is_some() { return true }
         let Some(p) = self.shared.profile.read().unwrap().clone() else { return true };
         if self.shared.config.read().unwrap().verify_speaker { return self.embed(&self.heard).is_some_and(|e| speaker::similarity(&p, &e) >= SAME_SPEAKER) }
         self.embed(&self.heard[self.heard.len().saturating_sub(VOICE_SAMPLE)..]).is_none_or(|e| speaker::similarity(&p, &e) >= SOMEONE_ELSE)
@@ -695,6 +701,7 @@ impl Pipeline {
         // Stopping never waits.
         let clouded = self.asked && self.clouded < usize::MAX && self.cloud.usable() && !only_stop(&h.text);
         let heard = std::mem::take(&mut self.heard);
+        if let Some(t) = &mut self.training { t.last.clone_from(&heard) }
         let voice_end = at - Duration::from_millis(since as u64);
         let slight = self.voiced < HINDI || self.peak < WORTH_LOADING;
         if let Ok(true) = verdict { (self.emit)(VoiceEvent::Interruption { utterance, latency_ms }) }
@@ -718,7 +725,6 @@ impl Pipeline {
     fn silence(&mut self) {
         if self.turn.releasing() { self.finish(Instant::now()) }
         self.drop_turn("stopped listening");
-        self.enrolling = None;
         self.pending.clear(); self.recent.clear(); self.mic.clear();
         self.vad.reset();
     }

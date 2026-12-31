@@ -27,7 +27,7 @@ Windows 11. Yours will differ.
 
 All of them run on the processor through ONNX Runtime and sherpa-onnx. Nothing is sent anywhere and audio is not saved.
 
-**Listen with Gemini** (Settings, Voice, off by default) lets Google Gemini hear what you say instead, which is meant for Hindi and Hinglish. Your voice then leaves the PC
+**Listen with Gemini** (Settings, AI, off by default) lets Google Gemini hear what you say instead, which is meant for Hindi and Hinglish. Your voice then leaves the PC
 while you speak, at about 0.4 cents per spoken command with a paid key and more with people talking nearby, paid with a key of its own. Quick commands and "stop" still use the models on this PC, and so does everything when the answer is late, the
 internet is gone or the daily limit is reached.
 

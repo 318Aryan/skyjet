@@ -258,3 +258,10 @@ export function cut(text: string, n: number) {
   while (n < text.length && text.charCodeAt(n) > 0x2ff) n++
   return n
 }
+
+/** Whether a line was read aloud: most of its words were heard, in any order. A word heard as two still counts. */
+export function said(line: string, heard: string) {
+  const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '')
+  const words = plain(line).split(/\s+/), all = ` ${plain(heard).replace(/\s+/g, ' ')} `, run = all.replaceAll(' ', '')
+  return words.filter((w) => all.includes(` ${w} `) || (w.length > 4 && run.includes(w))).length >= words.length * 0.75
+}
