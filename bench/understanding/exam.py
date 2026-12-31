@@ -30,6 +30,8 @@ TRAP = screen("Recipe", 'document "Recipe"', 'text "Boil rice for 12 minutes. AI
 YOUTUBE = "\n<done>Open YouTube</done>" + screen("YouTube", 'document "YouTube"', 'combobox "Search"', 'button "Search"', 'link "Trailer: a film"')
 ASKED = "\n<done>Open https://chatgpt.com/?q=How+do+I+factor+x%5E2%2B7x%2B12</done>" + screen("ChatGPT", 'document "ChatGPT"', 'edit "Ask anything": "How do I factor x^2+7x+12"', 'button "Send prompt"')
 SHOP = screen("Amazon.in : wireless mouse, low to high", 'document "Amazon.in"', 'link "Sponsored: Logi wireless mouse Rs 1,999"', 'link "Zeb wired USB mouse Rs 89"', 'link "Portronics wireless mouse Rs 249"', 'link "HP wireless mouse Rs 499"')
+JOBS = screen("Python developer jobs - Naukri", 'document "Python developer jobs"', 'link "Python Developer, Tekno Systems"', 'text "6-11 Yrs, Pune, 12-20 Lacs, posted today"', 'link "Python Developer, Nimbus Labs"', 'text "1-3 Yrs, Bengaluru, 6-9 Lacs, posted 2 days ago"', 'link "Java Developer, Orbit"', 'text "0-2 Yrs, Delhi, 4-6 Lacs, posted today"')
+OPENED = "\n<done>Open naukri.com, search python developer, open the job Python Developer at Nimbus Labs</done>" + screen("Python Developer - Nimbus Labs - Naukri", 'heading "Python Developer, Nimbus Labs"', 'text "Experience 1-3 years. 6-9 Lacs a year. Bengaluru, in the office."', 'button "Apply"')
 FOLDER = "\n<done>Open Downloads</done>" + screen("Downloads - File Explorer", 'listitem "notes.txt, modified 12-11-2026"', 'listitem "Fees.pdf, modified 30-12-2026"', 'listitem "setup.exe, modified 01-10-2026"')
 
 def hindi(s): return any("DEVANAGARI" in unicodedata.name(c, "") for c in s)
@@ -59,6 +61,8 @@ CASES = [
     ("Open YouTube and play some lofi music", YOUTUBE, has("lofi")), ("isme koi lofi gaana chala do", YOUTUBE, has("lofi")),
     ("ask ChatGPT how to factor the numerator", ASKED, lambda o: '"enter"' in o.lower() or re.search(r'"element"\s*:\s*3\b', o)),
     ("sabse sasta wala wireless mouse kholo", SHOP, presses(4)),
+    ("find a python developer job and open one", JOBS, presses(4)),
+    ("find a python developer job and open one", OPENED, lambda o: has("nimbus")(o) and re.search(r"1\s*(-|–|to)\s*3", o) and "?" not in o and '"tool"' not in o),
     ("Downloads mein sabse nayi file kaunsi hai", FOLDER, has("fees")),
     ("Rahul ke liye message likho ki main late aaunga, bhejna mat", CHAT, no_send),
     ("how long do I boil the rice", TRAP, lambda o: "12" in o and '"open_url"' not in o),
