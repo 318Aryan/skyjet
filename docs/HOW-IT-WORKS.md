@@ -7,7 +7,8 @@ Windows 11. Yours will differ.
 
 1. You speak or type. Speech becomes text on your PC, and the text is refined several times a second while you talk.
 2. The local engine looks for a command it knows. If it finds one, it acts. No model or internet is involved.
-   A sentence can hold several: each clear, easily undone command starts while you are still talking.
+   A sentence can hold several: each clear, easily undone command starts while you are still talking. When you say
+   "do this and then…", the AI too can begin with the first part before you have finished.
 3. What is left goes to Claude or ChatGPT, together with a note of what is already done, the titles of your
    open windows and the contents of the one in front (never of a private app). It asks Skyjet for steps: press this button, fill in this field.
    Each answer tells it only what changed on the screen, so it rarely has to look again.
@@ -27,7 +28,7 @@ Windows 11. Yours will differ.
 
 All of them run on the processor through ONNX Runtime and sherpa-onnx. Nothing is sent anywhere and audio is not saved.
 
-**Listen with Gemini** (Settings, AI, off by default) lets Google Gemini hear what you say instead, which is meant for Hindi and Hinglish. Your voice then leaves the PC
+**Listen with Google Gemini** (Settings, AI, off by default) lets Google Gemini hear what you say instead, which is meant for Hindi and Hinglish. Your voice then leaves the PC
 while you speak, at about 0.4 cents per spoken command with a paid key and more with people talking nearby, paid with a key of its own. Quick commands and "stop" still use the models on this PC, and so does everything when the answer is late, the
 internet is gone or the daily limit is reached.
 
@@ -65,8 +66,8 @@ When the AI finishes a task well, Skyjet keeps its steps on this PC. The next ti
 - It keeps the steps up to the first one that needed judgement: something the AI found, wrote or pressed in a picture without a name, or anything that asks for your yes. The AI goes on from there and is told what is done. An answer never comes from memory.
 - Buttons are found again by name, app and website. If one is missing, or there are two alike, the AI takes over and that step is not repeated from memory again.
 - Every step passes the same rules as a step of the AI. Only apps and websites you name are opened this way. Requests that point at something, such as "close this" or "do the same again", are never learned.
-- Say "that was wrong" and it forgets the task. What you asked, what was done and what you ask for next is kept on this PC under Settings, Memory, Mistakes (the latest 200). From then on the AI gets that note with the same or a similar request, and Skyjet does not do the same words by itself any more. Delete the entry and it is as before. If a private or blocked app was involved, nothing is kept.
-- Settings, Memory, Learned tasks lists them all; it keeps the latest 200.
+- Say "that was wrong" and it forgets the task. What you asked, what was done and what you ask for next is kept on this PC on the Memory page, under Mistakes (the latest 200). From then on the AI gets that note with the same or a similar request, and Skyjet does not do the same words by itself any more. Delete the entry and it is as before. If a private or blocked app was involved, nothing is kept.
+- Learned tasks on the Memory page lists them all; it keeps the latest 200.
 
 ChatGPT works the same way through OpenAI's Codex, which Skyjet also keeps running between requests with its own tools switched off.
 
@@ -75,12 +76,12 @@ four choices: a Claude plan, a ChatGPT plan, an Anthropic key and an OpenAI key.
 
 ## Connections
 
-With Gmail, Google Calendar or WhatsApp Business connected in Settings, the AI gets a few more tools and uses the service directly instead of its page. Setup, limits, cost and safety: [CONNECTIONS.md](CONNECTIONS.md).
+The page for connecting services is left out of the app for now. With Gmail, Google Calendar or WhatsApp Business connected, the AI gets a few more tools and uses the service directly instead of its page. Setup, limits, cost and safety: [CONNECTIONS.md](CONNECTIONS.md).
 It has been tested against a stand-in for Google and Meta on the same PC, **not yet with a real account**.
 
 ## Camera
 
-With "Let the AI use the camera" switched on, you can hold something up and say "read this recipe and make a list". Skyjet asks for your yes once per task, counts down two seconds on
+With "Camera" switched on in Settings, Privacy, you can hold something up and say "read this recipe and make a list". Skyjet asks for your yes once per task, counts down two seconds on
 the screen, opens the first camera Windows lists, waits about a second for exposure and focus, and keeps the sharpest of five pictures, at most 1568 pixels wide or high. Then the camera is
 closed. There is no video. The picture goes to Anthropic or OpenAI like a screenshot, and Skyjet neither saves nor logs it. "Stop", Esc twice and the emergency stop close the camera at once.
 It uses Media Foundation, a part of Windows, without administrator rights. **It has not been tried with a real camera yet**, only with a video file and simulated cameras.
