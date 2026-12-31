@@ -34,22 +34,30 @@ pub enum UiEvent {
 #[serde(rename_all = "snake_case")]
 pub enum StepStatus { Running, Done, Unverified, Failed, Denied, Cancelled }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Mark {
+    /// Of something drawn or written for the user, which stays until it is taken away. `None`: points at a control and goes by itself.
+    #[serde(default)]
+    pub id: Option<u32>,
     pub rect: Rect,
-    /// `box` (the view moves in on it for a moment), `arrow` (points at the rect), `note` (a panel with `label`, on the monitor that `rect` covers) or `path`.
+    /// `box` (the view moves in on it for a moment), `arrow` (points at the rect), `note` (a panel with `label`, on the monitor that `rect` covers) or drawn along `path`: `path`, `line`, `arrow`, `rect`, `ellipse`, `polygon` or `text`.
     pub shape: String,
     pub label: Option<String>,
     /// One of `COLORS`; `None` is the usual look.
     pub color: Option<String>,
-    /// Drawn for `path`, whose `rect` is the space it takes. Ends where it began: closed. One point: only the label, there.
+    /// Where a drawing is; its `rect` is the space this takes. For `rect` and `ellipse` two corners. A `path` that ends where it began is closed, and one of a single point is only the label, there.
     #[serde(default)]
     pub path: Vec<(i32, i32)>,
-    /// `thin` or `thick`; anything else is normal.
+    /// `thin`, `thick` or `huge`; anything else is normal.
     #[serde(default)]
     pub width: Option<String>,
+    #[serde(default)]
+    pub fill: bool,
+    /// Height of `text` in physical pixels.
+    #[serde(default)]
+    pub size: Option<i32>,
 }
-pub const COLORS: [&str; 7] = ["red", "orange", "yellow", "green", "blue", "white", "black"];
+pub const COLORS: [&str; 10] = ["red", "orange", "yellow", "green", "blue", "purple", "pink", "gray", "white", "black"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

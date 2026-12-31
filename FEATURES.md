@@ -30,7 +30,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
 - **With Claude or ChatGPT:** anything longer. The AI reads windows through Windows accessibility, takes a screenshot when it must, and acts
   through the same checked actions.
 - **Pictures and recordings to keep or send:** "make a three second recording of this window", "take a screenshot of this chart". Up to a minute, without sound, with a red dot while it runs. They are saved in Pictures\Skyfall and Videos\Skyfall, which OneDrive may upload.
-- **Drawing on top of any app:** lines, arrows, routes, notes and checklists, in the colour you ask for.
+- **Drawing on top of any app:** shapes, arrows, text at any size, routes, notes and checklists, in the colour you ask for. It stays until you ask to change or remove it, say stop or press Esc twice.
 - **Show it something (off by default, not yet tried with a real camera):** hold it up and ask. After your yes and a short countdown the AI gets one still picture.
 - **Three modes:** Ask answers, Guide points at the screen, Execute acts.
 - **Memory you can edit:** aliases, websites, vocabulary, corrections, preferences, workflows and rules.

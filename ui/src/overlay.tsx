@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { call, onNative, watchOrigin, type Trip, type Mark, type Point, type Rect, type UiEvent } from './ipc'
-import { RESTING, closed, entering, lean, resting, spring, stroke, tip, toCss, visible, type Body } from './logic'
+import { RESTING, closed, entering, fitting, lean, outline, resting, spring, tip, toCss, visible, type Body } from './logic'
 import { Arrow, Look } from './look'
 import { useSkyfall } from './shared'
 
@@ -43,17 +43,17 @@ export function Overlay() {
   // devicePixelRatio, not Tauri's scaleFactor: WebView2 also multiplies in the Windows text-size setting.
   const [boxes, drawn, notes] = useMemo(() => {
     const marks = origin ? s.marks.map((m) => ({ ...m, rect: toCss(m.rect, origin, devicePixelRatio) })).filter((m) => visible(m.rect, innerWidth, innerHeight)) : []
-    const drawn = marks.filter((m) => m.shape === 'arrow' || m.shape === 'path'), notes = marks.filter((m) => m.shape === 'note')
+    const drawn = marks.filter((m) => m.shape === 'arrow' || !!m.path?.length), notes = marks.filter((m) => m.shape === 'note')
     return [marks.filter((m) => !drawn.includes(m) && !notes.includes(m)), drawn, notes]
   }, [s.marks, origin, size])
   return (
     <>
       {s.recording > 0 && <Recording seconds={s.recording} />}
-      <div className="notes">{notes.map((m, i) => <Note key={i} text={m.label ?? ''} color={m.color} />)}</div>
+      <div className="notes">{notes.map((m, i) => <Note key={m.id ?? `n${i}`} text={m.label ?? ''} color={m.color} />)}</div>
       {/* What is drawn on the screen would not move with the view. */}
       <Look marks={boxes} zoom={!drawn.length} acting={out !== 'look'} last={last} home={home} settle={settle} />
       {drawn.map((m, i) => {
-        if (m.shape === 'path') return <Path key={i} mark={m} points={(m.path ?? []).map(([x, y]) => toCss({ x, y, w: 0, h: 0 }, origin!, devicePixelRatio))} />
+        if (m.path?.length) return <Drawing key={m.id ?? `d${i}`} mark={m} points={m.path.map(([x, y]) => toCss({ x, y, w: 0, h: 0 }, origin!, devicePixelRatio))} />
         const { x, y, w, h } = m.rect
         const above = y > 80
         const right = x + w / 2 > innerWidth / 2
@@ -87,20 +87,22 @@ function Recording({ seconds }: { seconds: number }) {
   return <div className="recording" role="timer"><i />Recording the screen, {left} s<span>Esc twice stops it</span></div>
 }
 
-/** A line drawn by the AI. Its label is past the end, for a closed one above it; a single point is only the label. */
-function Path({ mark: { rect: r, label, color, width }, points }: { mark: Mark; points: Point[] }) {
-  const end = points.at(-1)!, before = points.at(-2)
-  const loop = closed(points)
-  const { x, y } = loop ? { x: r.x + r.w / 2, y: r.y } : end
+/** Drawn or written by the AI. The label is past the end of a line, where an arrow begins, above a closed shape and inside a filled one; a single point is only the label. */
+function Drawing({ mark: { rect: r, shape, label, color, width, fill, size }, points }: { mark: Mark; points: Point[] }) {
+  const [end, before] = shape === 'arrow' ? [points[0]!, points[1]] : [points.at(-1)!, points.at(-2)]
+  const loop = closed(points) || ['rect', 'ellipse', 'polygon'].includes(shape), inner = !before || (loop && !!fill)
+  const { x, y } = loop ? { x: r.x + r.w / 2, y: fill ? r.y + r.h / 2 : Math.max(r.y, Math.min(40, r.y + r.h)) } : end
   const down = !loop && !!before && end.y > before.y
-  const d = stroke(points), w = width === 'thin' ? 3 : width === 'thick' ? 10 : 5
+  const w = width === 'thin' ? 3 : width === 'thick' ? 10 : width === 'huge' ? 20 : 5, d = outline(shape, points, r, w)
   // Percentages are of the label itself: it stays on the monitor whatever its size.
   const inside = (want: string, at: number, size: number) => `clamp(${8 - at}px, ${want}, calc(${size - 8 - at}px - 100%))`
+  const place = (up: string) => ({ left: x, top: y, translate: `${inside('-50%', x, innerWidth)} ${inside(up, y, innerHeight)}` })
+  if (shape === 'text') return <div className="text" data-color={color ?? undefined} style={{ ...place('-50%'), fontSize: fitting(label ?? '', (size ?? 54) / devicePixelRatio, innerWidth, innerHeight) }}>{label}</div>
   return (
     <div data-color={color ?? undefined}>
-      {before && <svg className="path"><path d={d} strokeWidth={w + 3} /><path d={d} strokeWidth={w} /></svg>}
+      {before && <svg className="path" data-fill={loop && !!fill}><path d={d} pathLength="1" strokeWidth={w + 3} /><path d={d} pathLength="1" strokeWidth={w} /></svg>}
       {label && visible({ x, y, w: 1, h: 1 }, innerWidth, innerHeight) && (
-        <div className="tag" style={{ left: x, top: y, translate: `${inside('-50%', x, innerWidth)} ${inside(!before ? '-50%' : down ? `${w + 6}px` : `calc(-100% - ${w + 6}px)`, y, innerHeight)}` }}>{label}</div>
+        <div className="tag" style={place(inner ? '-50%' : down ? `${w + 6}px` : `calc(-100% - ${w + 6}px)`)}>{label}</div>
       )}
     </div>
   )

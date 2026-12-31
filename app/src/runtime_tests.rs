@@ -94,7 +94,7 @@ impl Rig {
     /// A Claude turn without Claude.
     pub(super) fn turn(&self) {
         lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
-            circles: Default::default(), unmet: None, last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay: false, coming: None, added: (0, 0) });
+            circles: Default::default(), unmet: None, last_event: Instant::now(), started: Instant::now(), spoke: false, drew: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay: false, coming: None, added: (0, 0) });
         self.rt.begin("t");
         lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
     }
@@ -959,7 +959,7 @@ fn moving_in_on_a_mark_ends_when_anyone_uses_the_screen() {
 #[test]
 fn drawings_land_where_they_were_meant_on_every_monitor() {
     let shot = Some(Shot { origin: (-2560, -240), scale: 2.0, size: (1280, 720), of: (ShotTarget::Monitor { index: 1 }, Rect::default()), stamp: 0 });
-    let go = |v: Value, within, shot| trace(v.as_array().unwrap(), within, shot, &screens());
+    let go = |v: Value, within: Option<Rect>, shot| trace(v.as_array().unwrap(), within.unwrap_or_default(), shot, &screens());
     assert_eq!(go(json!([[0, 0], [640.4, 10], [1279, 719]]), None, shot).unwrap(), [(-2560, -240), (-1280, -220), (-2, 1198)]);
     // Fractions reach the last pixel and not the one after it.
     let full = Some(Rect { x: 0, y: 0, w: 1920, h: 1080 });
@@ -969,7 +969,7 @@ fn drawings_land_where_they_were_meant_on_every_monitor() {
     no(json!([[1280, 5]]), None, shot, "outside the screenshot");
     no(json!([[-5, 5]]), None, shot, "outside the screenshot");
     no(json!([[50, 5]]), None, None, "take a screenshot");
-    no(json!([[0.2, 0.3], [0.5, 0.5]]), None, shot, "need an element");
+    no(json!([[0.2, 0.3], [0.5, 0.5]]), None, shot, "not on the screen");
     no(json!([[0, 0], [1, 1]]), Some(Rect { x: 1500, y: 0, w: 900, h: 100 }), None, "outside every monitor");
     // Above the first monitor there is nothing, though the second one reaches as high.
     no(json!([[0, 0]]), Some(Rect { x: 10, y: -100, w: 50, h: 50 }), None, "outside every monitor");
@@ -979,7 +979,7 @@ fn drawings_land_where_they_were_meant_on_every_monitor() {
     no(json!([["M0 0", 3]]), None, shot, "list of [x, y]");
 }
 #[test]
-fn drawings_are_limited_and_go_like_other_marks() {
+fn drawings_are_limited_and_stay_until_they_are_taken_away() {
     let r = rig();
     r.turn();
     let marks = || lock(&r.events).iter().rev().find_map(|e| match e { UiEvent::Overlay { marks } => Some(marks.clone()), _ => None }).unwrap_or_default();
@@ -999,14 +999,61 @@ fn drawings_are_limited_and_go_like_other_marks() {
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(marks().len(), 3, "stays after the answer");
     lock(&r.fake.windows)[0].rect.x = 50;
-    until("cleared", || marks().is_empty());
     r.turn();
     assert!(r.rt.tool("highlight", many(1)).unwrap_err().to_string().contains("screenshot"), "the window is no longer where it was in the picture");
     lock(&r.fake.windows)[0].rect.x = 0;
-    r.rt.tool("highlight", many(40)).unwrap();
-    assert_eq!(marks().len(), 40);
+    r.rt.tool("highlight", many(37)).unwrap();
+    assert!(marks().len() == 40 && r.rt.tool("highlight", many(1)).is_err(), "the limit is for all together");
     r.rt.submit("open gmail");
-    until("a new request clears", || marks().is_empty());
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(marks().len() == 40 && !r.rt.overlay_done(), "a new request and another window leave it");
+    r.rt.stop();
+    assert!(marks().is_empty() && r.rt.drawn().is_empty(), "stop takes everything away");
+    r.turn();
+    r.rt.tool("highlight", many(1)).unwrap();
+    r.rt.on_agent(Event::TurnDone(Ok(())), 0);
+    r.rt.stop_if_busy();
+    assert!(marks().is_empty(), "Esc twice, also when nothing is being done");
+}
+#[test]
+fn a_drawing_is_changed_piece_by_piece() {
+    let r = rig();
+    r.turn();
+    lock(&r.rt.inner).elements = Some((7, vec![UiElement { id: 1, rect: Rect { x: 100, y: 100, w: 50, h: 20 }, ..Default::default() }]));
+    let marks = || lock(&r.events).iter().rev().find_map(|e| match e { UiEvent::Overlay { marks } => Some(marks.clone()), _ => None }).unwrap_or_default();
+    let go = |v: Value| r.rt.tool("highlight", v).map(|v| v[0]["text"].as_str().unwrap().to_owned()).map_err(|e| e.to_string());
+    let told = go(json!({"marks": [{"shape": "text", "label": "Hello"}, {"shape": "circle", "path": [[300, 300], [330, 340]], "fill": true}, {"shape": "rect", "element": 1}, {"note": "Score: 0"}]})).unwrap();
+    assert!(told.contains("[1, 2, 3, 4]"), "{told}");
+    let m = marks();
+    assert_eq!((m[1].shape.as_str(), m[1].rect, m[1].fill), ("ellipse", Rect { x: 250, y: 250, w: 101, h: 101 }, true));
+    assert_eq!(m[2].rect, Rect { x: 92, y: 92, w: 67, h: 37 }, "round the control");
+    // "Can you write that in red? Make it way bigger."
+    go(json!({"marks": [{"ids": [1], "color": "red", "scale": 2}, {"ids": [4], "note": "Score: 1"}]})).unwrap();
+    let n = marks();
+    assert_eq!((n[0].label.as_deref(), n[0].color.as_deref(), n[0].size, n[0].path.clone()), (Some("Hello"), Some("red"), m[0].size.map(|s| s * 2), m[0].path.clone()));
+    assert_eq!((n[3].label.as_deref(), n.len()), (Some("Score: 1"), 4));
+    // Several grow around their common middle, so that they still fit together.
+    go(json!({"marks": [{"ids": [2, 3], "scale": 2}]})).unwrap();
+    assert_eq!(marks()[2].rect.x - marks()[1].rect.x, 2 * (92 - 250));
+    assert!(r.rt.drawn().contains("Score: 1"), "a later session has to know");
+    let before = marks();
+    for bad in [json!({"marks": [{"ids": [1], "color": "blue"}, {"ids": [9]}]}), json!({"remove": [1, 9]}), json!({"marks": [{"shape": "text"}]}), json!({"marks": [{"shape": "line", "path": [[5, 5]]}]}), json!({"marks": [{"shape": "rect"}]}), json!({"marks": [{"ids": [1], "label": ""}]})] {
+        assert!(go(bad.clone()).is_err(), "{bad}");
+    }
+    assert_eq!(marks(), before, "what is refused changes nothing");
+    // Pointing goes with its window, the drawing does not.
+    go(json!({"marks": [{"element": 1}, {"note": "Click it"}]})).unwrap();
+    assert_eq!(marks().len(), 6);
+    r.rt.on_agent(Event::TurnDone(Ok(())), 0);
+    lock(&r.fake.windows)[0].rect.x = 50;
+    until("no longer pointing", || marks() == before);
+    r.turn();
+    go(json!({"remove": [1]})).unwrap();
+    assert_eq!(marks().iter().map(|m| m.id).collect::<Vec<_>>(), [Some(2), Some(3), Some(4)]);
+    go(json!({"clear": true, "marks": [{"shape": "line", "path": [[0.1, 0.1], [0.5, 0.5]]}]})).unwrap();
+    assert_eq!(marks().len(), 1);
+    go(json!({"marks": []})).unwrap();
+    assert!(marks().is_empty());
 }
 #[test]
 fn touching_the_mouse_takes_over_and_letting_go_gives_back() {
@@ -1387,7 +1434,7 @@ fn careful_pace_points_first_and_colours_are_from_the_list() {
     for (request, given, want) in [("make it Green, please", "green", Some("green")), ("make it green", "url(x)", None), ("where are the ordered items", "green", None)] {
         lock(&r.rt.inner).turn.as_mut().unwrap().request = request.into();
         r.rt.tool("highlight", json!({"marks": [{"note": "a"}], "color": given})).unwrap();
-        let last = lock(&r.events).iter().rev().find_map(|e| match e { UiEvent::Overlay { marks } => marks.first().map(|m| m.color.clone()), _ => None }).unwrap();
+        let last = lock(&r.events).iter().rev().find_map(|e| match e { UiEvent::Overlay { marks } => marks.last().map(|m| m.color.clone()), _ => None }).unwrap();
         assert_eq!(last.as_deref(), want);
     }
     assert!(!crate::agent::system_prompt(" ").contains("Standing instructions the user") && crate::agent::system_prompt("Write casually").ends_with("Write casually"));

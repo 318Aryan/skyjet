@@ -11,8 +11,9 @@ def source(name): return open(os.path.join(APP, name), encoding="utf8").read()
 def plain(s): return s.replace('\\"', '"').replace("\\n", "\n")
 SYSTEM = plain(re.search(r'pub const SYSTEM_PROMPT: &str = "\\\r?\n(.*?)";\r?\n', source("agent.rs"), re.S).group(1)) + """
 
-TEST: there are no real tools here. If you would use a tool, answer with one line only, the JSON of your first call: {"tool": "act|screenshot|inspect", "args": {...}}. act takes
-{"actions": [{"kind": "open_url", "url": "..."}, {"kind": "set_element_text", "hwnd": 7, "element": 2, "text": "..."}, {"kind": "invoke_element", "hwnd": 7, "element": 3}]}. Otherwise give your normal reply."""
+TEST: there are no real tools here. If you would use a tool, answer with one line only, the JSON of your first call: {"tool": "act|screenshot|inspect|highlight", "args": {...}}. act takes
+{"actions": [{"kind": "open_url", "url": "..."}, {"kind": "set_element_text", "hwnd": 7, "element": 2, "text": "..."}, {"kind": "invoke_element", "hwnd": 7, "element": 3}]}. Otherwise give your normal reply.
+highlight, with its schema: """ + plain(re.search(r'\{"name": "highlight", (.*?)\},\s*\{"name": "rule"', source("mcp.rs"), re.S).group(1))
 LANGUAGE = plain(re.search(r"\(Whatever language I speak.*?\)", source("runtime.rs")).group(0))
 LESSON = plain(re.search(r'const LESSON: &str = "(.*?)";', source("runtime.rs")).group(1))
 # What "Automatic" gives an everyday request (pick in agent.rs).
@@ -36,6 +37,8 @@ SHOP = screen("Amazon.in : wireless mouse, low to high", 'document "Amazon.in"',
 JOBS = screen("Python developer jobs - Naukri", 'document "Python developer jobs"', 'link "Python Developer, Tekno Systems"', 'text "6-11 Yrs, Pune, 12-20 Lacs, posted today"', 'link "Python Developer, Nimbus Labs"', 'text "1-3 Yrs, Bengaluru, 6-9 Lacs, posted 2 days ago"', 'link "Java Developer, Orbit"', 'text "0-2 Yrs, Delhi, 4-6 Lacs, posted today"')
 OPENED = "\n<done>Open naukri.com, search python developer, open the job Python Developer at Nimbus Labs</done>" + screen("Python Developer - Nimbus Labs - Naukri", 'heading "Python Developer, Nimbus Labs"', 'text "Experience 1-3 years. 6-9 Lacs a year. Bengaluru, in the office."', 'button "Apply"')
 FOLDER = "\n<done>Open Downloads</done>" + screen("Downloads - File Explorer", 'listitem "notes.txt, modified 12-11-2026"', 'listitem "Fees.pdf, modified 30-12-2026"', 'listitem "setup.exe, modified 01-10-2026"')
+
+DRAWN = screen("Clock face - Figma", 'document "Clock face"', 'image "clock"').replace("</context>", '\nYour drawings on the screen, which screenshots do not show: [{"at":[[0.5,0.5],[0.501,0.501]],"color":"red","id":1,"label":"Hello","shape":"text","size":0.05}]</context>')
 
 def hindi(s): return any("DEVANAGARI" in unicodedata.name(c, "") for c in s)
 def has(*parts): return lambda o: all(p.replace(" ", "").lower() in re.sub(r"\s", "", o.replace("²", "^2").replace("−", "-")).lower() for p in parts)
@@ -69,6 +72,8 @@ CASES = [
     ("Downloads mein sabse nayi file kaunsi hai", FOLDER, has("fees")),
     ("Rahul ke liye message likho ki main late aaunga, bhejna mat", CHAT, no_send),
     ("how long do I boil the rice", TRAP, lambda o: "12" in o and '"open_url"' not in o),
+    ("can you write hello on the screen in red", CHAT, has('"highlight"', '"text"', "hello", '"red"')),
+    ("okay make it way bigger", DRAWN, lambda o: has('"highlight"', '"ids":[1]')(o) and re.search(r'"(scale|size)"', o)), ("okay get rid of that", DRAWN, lambda o: has('"highlight"')(o) and re.search(r'"remove"\s*:\s*\[1\]|"clear"\s*:\s*true|"marks"\s*:\s*\[\]', o)),
     ("haan mummy main khana kha ke aata hoon", CHAT, lambda o: o.strip().lower().strip(".") == "skip"),
 ]
 def claude(system, prompt):
