@@ -8,7 +8,7 @@ use tauri::{menu::{Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIc
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, GetWindowRect, IsWindowVisible, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, HWND_TOPMOST, SM_SWAPBUTTON, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow};
+use windows::Win32::UI::WindowsAndMessaging::{GW_HWNDNEXT, GetClassNameW, GetCursorPos, GetSystemMetrics, GetWindow, GetWindowRect, HWND_BOTTOM, IsWindowVisible, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, HWND_TOPMOST, SM_SWAPBUTTON, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow};
 
 /// Until the page reports its real size. Mirrors `ui/src/bar.tsx`.
 const WIDTH: f64 = 640.0;
@@ -419,7 +419,16 @@ pub fn on_event(app: &AppHandle, e: &UiEvent) {
         // The orb may have been moved since.
         if goes || st.out.load(Relaxed) && matches!(e, UiEvent::State { .. } | UiEvent::Overlay { .. }) { tell_trip(app); }
     }
+    // Tasks do not get Skyjet's own pages in their pictures, but the user's screenshots do.
+    if let UiEvent::State { state, .. } = e {
+        let working = !matches!(state, TaskState::Idle | TaskState::Listening | TaskState::Completed | TaskState::Failed | TaskState::Cancelled);
+        for w in pages(app) { let _ = w.set_content_protected(working); }
+    }
     match e {
+        // Behind the other windows, where the user still finds it, so that the step reaches the app it is meant for.
+        UiEvent::Aside => for w in pages(app) {
+            if let Ok(h) = w.hwnd() { let _ = unsafe { SetWindowPos(HWND(h.0), Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) }; }
+        },
         UiEvent::Approval { .. } => {
             // Shown without focus: a key the user is typing elsewhere must not answer it.
             peek(app);
@@ -434,6 +443,20 @@ pub fn on_event(app: &AppHandle, e: &UiEvent) {
         },
         _ => {}
     }
+}
+
+fn pages(app: &AppHandle) -> impl Iterator<Item = WebviewWindow> { ["settings", "setup"].into_iter().filter_map(|l| app.get_webview_window(l)) }
+
+/// Nothing but the desktop is behind it.
+fn hindmost(h: HWND) -> bool {
+    let mut next = h;
+    while let Ok(n) = unsafe { GetWindow(next, GW_HWNDNEXT) } {
+        let mut class = [0u16; 16];
+        let len = unsafe { GetClassNameW(n, &mut class) }.max(0) as usize;
+        if unsafe { IsWindowVisible(n) }.as_bool() && !matches!(String::from_utf16_lossy(&class[..len]).as_str(), "Progman" | "WorkerW") { return false; }
+        next = n;
+    }
+    true
 }
 
 fn overlay_windows(app: &AppHandle) -> impl Iterator<Item = (String, WebviewWindow)> { app.webview_windows().into_iter().filter(|(l, _)| l.starts_with("overlay-")) }
@@ -479,7 +502,8 @@ fn overlays(app: &AppHandle, show: bool) -> Result<()> {
 
 pub fn own_rects(app: &AppHandle) -> Vec<Rect> {
     let shown = bar(app).filter(|b| b.is_visible().unwrap_or(true)).and_then(|b| b.hwnd().ok()).map(|h| drawn(app, HWND(h.0))).unwrap_or_default();
-    ["settings", "setup"].iter().filter_map(|l| app.get_webview_window(l)).filter(|w| w.is_visible().unwrap_or(true)).filter_map(|w| {
+    // One behind everything is in nobody's way. On the bare desktop the input layer still refuses to press it.
+    pages(app).filter(|w| w.is_visible().unwrap_or(true) && !w.hwnd().is_ok_and(|h| hindmost(HWND(h.0)))).filter_map(|w| {
         let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
         Some(Rect { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32 })
     }).chain(shown).collect()
