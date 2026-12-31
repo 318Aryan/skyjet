@@ -13,6 +13,8 @@ const LONGEST_MS: u64 = 120_000;
 /// Sound in which a reading finds no new word for this long is a fan or music, however much it resembles a voice.
 /// Time alone does not tell: on a slow or hot PC a single reading can take seconds.
 const STALE_MS: u64 = 2500;
+/// The same when all readings are doubtful. Longer, because Hindi often is; whoever talks on begins a new turn at once.
+const UNCLEAR_MS: u64 = 8000;
 /// 14 dB below the loudest moment of the one who was talking: somebody further away, or a television.
 const NEAR: f32 = 0.2;
 /// Trailing off and an "um" are quiet too, but not for this long.
@@ -152,9 +154,12 @@ impl Turn {
         Ok(late)
     }
 
-    /// All sound up to `now` has been read, and this is what it says. A doubtful reading proves neither new words nor their absence.
+    /// The cloud heard new words, however doubtful they are here.
+    pub fn heard(&mut self, now: u64) { if let Some(a) = &mut self.active { a.read.1 = now } }
+    /// All sound up to `now` has been read, and this is what it says. A doubtful reading proves neither new words nor, for a while, their absence.
     pub fn looked(&mut self, now: u64, text: &str, sure: bool) {
-        let Some(a) = self.active.as_mut().filter(|_| sure) else { return };
+        let Some(a) = &mut self.active else { return };
+        if !sure { a.stale = now - a.read.1 >= UNCLEAR_MS; return }
         // "Hands?" after "hands." is no new word.
         let read = real_words(text);
         if a.read.0 != read { a.read = (read, now) }
@@ -230,6 +235,12 @@ mod tests {
         for (at, text, sure, ends) in [(9_000, "can you see my hands now", true, false), (11_000, "can you see my hands now um we", false, false), (11_400, "", false, false), (11_500, "can you see my hands now?", true, true)] {
             t.looked(at, text, sure);
             assert_eq!(t.frame(at + 32, true) == Some(Edge::End), ends, "{at}");
+        }
+        // Nothing but doubtful readings, with and without words from the cloud.
+        for (cloud, ends) in [(None, 8_200), (Some(5_000), 13_200)] {
+            t.reset(); t.frame(0, true);
+            let end = (200..60_000).step_by(1_000).find(|at| { if cloud == Some(*at - 200) { t.heard(*at - 200) } t.looked(*at, "um we mm", false); t.frame(*at, true) == Some(Edge::End) });
+            assert_eq!(end, Some(ends));
         }
         // Quiet talk after the user's own voice is silence, and opens no turn right afterwards. A pause for breath is not.
         let mut n = Near::default();

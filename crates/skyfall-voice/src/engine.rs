@@ -26,6 +26,8 @@ const VAD_ONSET_MS: u64 = 50;
 /// Speech after the detector opened before the first decode, and between decodes.
 const FIRST_LOOK: usize = 16 * 64;
 const LOOK_EVERY: usize = 16 * 64;
+/// So far behind the microphone, old sound is not read on the way: one reading once it has caught up has all of it.
+const BEHIND: Duration = Duration::from_millis(1000);
 /// Below this share of the loudest frame (-28 dB) the voice has probably stopped, which shows 60 ms or more before the
 /// detector says so. A look started then counts for the pause, unless the sound comes back or stays faint for `FAINT` frames.
 const HUSH: f32 = 0.04;
@@ -486,8 +488,9 @@ impl Pipeline {
                 let paused = self.voice && !voice;
                 let short = self.heard.len() - self.fixed.settled.1 < SHORT;
                 let over = voice && self.hush == 2 && short || paused && (self.seen.is_none() || self.hush > FAINT);
-                if over || voice && self.hush < 2 && self.heard.len() >= self.next_look { self.look(at, over) }
-                else if !voice && !self.confirmed && self.clock - self.turn.last_voice() + VAD_HANGOVER_MS >= CONFIRM_MS && self.turn.may_settle() {
+                let behind = at.elapsed() > BEHIND;
+                if !behind && (over || voice && self.hush < 2 && self.heard.len() >= self.next_look) { self.look(at, over) }
+                else if !behind && !voice && !self.confirmed && self.clock - self.turn.last_voice() + VAD_HANGOVER_MS >= CONFIRM_MS && self.turn.may_settle() {
                     self.confirmed = true;
                     if self.hypothesis(&self.decode(true, 0)).text == self.turn.text() { self.turn.settle() }
                 }
@@ -533,7 +536,7 @@ impl Pipeline {
         // Too late, or taken back because the sound was not the user.
         if u != self.shared.utterance.load(SeqCst) || !self.turn.active() && self.waiting.is_none() || self.clouded == usize::MAX { return }
         match news {
-            News::Heard(w) => return self.words = Some(w),
+            News::Heard(w) => { if self.words.as_ref() != Some(&w) { self.turn.heard(self.clock) } return self.words = Some(w) }
             News::Lost => self.words = None,
             News::Wants(actions, ask) => {
                 let (nothing, spoken) = (actions.is_empty() && ask.is_none(), Instant::now());
