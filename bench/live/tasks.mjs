@@ -55,4 +55,7 @@ export const TASKS = [
   ['screen-note', [], 'Write hello team on my screen in big green letters', (r) => has(r.marks, 'hello team', 'green')],
   ['bigger', null, 'Make it bigger and put a circle around it', (r) => has(r.marks, 'hello team', 'class="path"')],
   ['clear', null, 'Okay, get rid of that and open the calculator', (r) => !has(r.marks, 'hello team') && has(r.title, 'Calculator')],
+  // Skyjet's own page lies on top of it all
+  ['home-click', [EDITOR, 'home'], 'Click in the middle of the screen and then set the saturation to 120', (r) => has(r.title, 'Cutroom') && has(r.web, '"sat":"120"') && !has(r.steps, 'failed')],
+  ['home-look', [MAIL, 'home'], 'Take a picture of the whole screen and tell me which app I have open', (r) => has(r.said, /mail/) && !has(r.said, /skyjet (home|settings)/)],
 ]

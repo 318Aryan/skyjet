@@ -1,4 +1,4 @@
-// The live exam: 40 everyday requests, as they were heard from a voice, done by a real Skyjet on the real screen. Nothing is sent: messages go to practice pages on this PC.
+// The live exam: everyday requests, as they were heard from a voice, done by a real Skyjet on the real screen. Nothing is sent: messages go to practice pages on this PC.
 // It takes the mouse and keyboard, so it stops as soon as somebody touches them. Run it through run.ps1. node exam.mjs <results.jsonl> <heard.json> [rounds] [numbers, such as 0,4]
 import { spawn, execFileSync } from 'node:child_process'; import { createServer } from 'node:http'; import { tmpdir } from 'node:os'; import { join } from 'node:path'
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
@@ -47,7 +47,8 @@ for (let round = 1; round <= +rounds; round++) for (const [i, [name, open, , ok]
   if (open) {
     await tidy(); files()
     if (open[0] === '.') { spawn('explorer.exe', [DIR]); await wait(2000) }
-    else if (open.length) { spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', ['--new-window', ...open], { detached: true }); await wait(3500) }
+    else if (open.length) { spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', ['--new-window', ...open.filter((o) => o !== 'home')], { detached: true }); await wait(3500) }
+    if (open.includes('home')) { await call('open_settings'); await wait(2500) }
   }
   const s0 = await call('snapshot'), m0 = Math.max(0, ...s0.messages.map((m) => m.id)), k0 = Math.max(0, ...s0.steps.map((m) => m.id)), at = performance.now()
   let s = s0, told, why = '', last = 0, n = 0, calm = 0, peek = 0, back = false; web = ''
