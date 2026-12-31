@@ -601,8 +601,9 @@ impl Pipeline {
         let rest = if self.voiced < 30 { 1.2 } else { 2.0 };
         self.next_look = self.heard.len() + LOOK_EVERY.max((began.elapsed().as_secs_f32() * rest * asr::RATE as f32) as usize);
         if over { self.seen = Some(whole.clone()) }
-        self.turn.looked();
-        if !self.sure(&whole) || slip { return }
+        let sure = self.sure(&whole) && !slip;
+        self.turn.looked(self.clock, &whole.text, sure);
+        if !sure { return }
         // The same words again are news too: the runtime acts on what two readings in a row agree on.
         let text = whole.text;
         self.tell(text, false, at)

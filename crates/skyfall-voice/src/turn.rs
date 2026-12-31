@@ -10,10 +10,9 @@ const DANGLING_MS: u64 = 1200;
 const WORDLESS_MS: u64 = 500;
 /// Only against sound that never ends: 30 seconds cut people off in the middle of a word.
 const LONGEST_MS: u64 = 120_000;
-/// Sound that brings no new word for this long is a fan or music, however much it resembles a voice.
+/// Sound in which a reading finds no new word for this long is a fan or music, however much it resembles a voice.
+/// Time alone does not tell: on a slow or hot PC a single reading can take seconds.
 const STALE_MS: u64 = 2500;
-/// And that many readings in a row must have found none: on a slow or hot PC a single one can take seconds.
-const STALE_LOOKS: u32 = 3;
 /// 14 dB below the loudest moment of the one who was talking: somebody further away, or a television.
 const NEAR: f32 = 0.2;
 /// Trailing off and an "um" are quiet too, but not for this long.
@@ -72,7 +71,7 @@ pub struct Scene {
 #[derive(Debug, PartialEq)]
 pub enum Edge { Start, End }
 
-struct Active { start: u64, last_voice: u64, text: String, complete: Option<bool>, settled: bool, interrupted: bool, /** When the last new word came, and how often the sound was read since then. */ news: (u64, u32) }
+struct Active { start: u64, last_voice: u64, text: String, complete: Option<bool>, settled: bool, interrupted: bool, /** What was last read for sure, and since when. */ read: (Vec<String>, u64), stale: bool }
 
 /// Tells the one who is talking from quieter voices behind them.
 #[derive(Default)]
@@ -122,11 +121,9 @@ impl Turn {
         if released { self.release_at = None }
         let Some(a) = &mut self.active else {
             if !voice || self.leftover { return None }
-            self.active = Some(Active { start: now, last_voice: now, text: String::new(), complete: None, settled: false, interrupted: false, news: (now, 0) });
+            self.active = Some(Active { start: now, last_voice: now, text: String::new(), complete: None, settled: false, interrupted: false, read: (vec![], now), stale: false });
             return Some(Edge::Start);
         };
-        if a.news.1 == 0 { a.news.0 = now }
-        let voice = voice && (now - a.news.0 < STALE_MS || a.news.1 < STALE_LOOKS);
         if voice { a.last_voice = now; a.settled = false }
         // The detector reports silence late, so the real pause is already this long.
         let silence = if voice { 0 } else { now - a.last_voice + VAD_HANGOVER_MS };
@@ -138,7 +135,7 @@ impl Turn {
             _ => OPEN_MS,
         };
         self.leftover = released && voice;
-        (silence >= limit || now - a.start >= LONGEST_MS || released).then_some(Edge::End)
+        (silence >= limit || now - a.start >= LONGEST_MS || released || a.stale).then_some(Edge::End)
     }
 
     /// New streaming text. True exactly once, when it proves that the user is interrupting.
@@ -155,12 +152,16 @@ impl Turn {
         Ok(late)
     }
 
-    /// The sound so far has been read once more.
-    pub fn looked(&mut self) { if let Some(a) = &mut self.active { a.news.1 += 1 } }
+    /// All sound up to `now` has been read, and this is what it says. A doubtful reading proves neither new words nor their absence.
+    pub fn looked(&mut self, now: u64, text: &str, sure: bool) {
+        let Some(a) = self.active.as_mut().filter(|_| sure) else { return };
+        // "Hands?" after "hands." is no new word.
+        let read = real_words(text);
+        if a.read.0 != read { a.read = (read, now) }
+        a.stale = now - a.read.1 >= STALE_MS;
+    }
     fn words_heard(&mut self, text: &str, scene: &Scene, last: bool) -> bool {
         let Some(a) = &mut self.active else { return false };
-        // "Hands?" after "hands." is no new word.
-        if real_words(&a.text) != real_words(text) { a.news.1 = 0 }
         if a.text != text { a.text = text.to_owned(); a.complete = None; a.settled = false }
         if a.interrupted || !scene.guarded { return false }
         let real = real_words(text);
@@ -226,9 +227,10 @@ mod tests {
         t.frame(0, true); t.partial("can you see my hands", &scene()); t.frame(1_000, true);
         // Not while nothing has been read: that is a slow PC.
         assert!((1_032..9_000).step_by(32).all(|at| t.frame(at, true).is_none()));
-        t.partial("can you see my hands now", &scene()); t.frame(9_000, true);
-        let end = (9_032..19_000).step_by(32).find(|&at| { if (at - 9_032) % 320 == 0 { t.looked(); t.partial(if at % 640 == 8 { "can you see my hands now." } else { "can you see my hands now?" }, &scene()); } t.frame(at, true) == Some(Edge::End) });
-        assert_eq!(end.unwrap() / 1000, 12);
+        for (at, text, sure, ends) in [(9_000, "can you see my hands now", true, false), (11_000, "can you see my hands now um we", false, false), (11_400, "", false, false), (11_500, "can you see my hands now?", true, true)] {
+            t.looked(at, text, sure);
+            assert_eq!(t.frame(at + 32, true) == Some(Edge::End), ends, "{at}");
+        }
         // Quiet talk after the user's own voice is silence, and opens no turn right afterwards. A pause for breath is not.
         let mut n = Near::default();
         assert!(n.hears(6_000, 0.1, true, false) && n.hears(6_500, 0.3, true, true));
