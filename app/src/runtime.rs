@@ -493,6 +493,9 @@ impl Runtime {
         self.drop_session();
         self.say("notice", "Emergency stop. Everything was halted.");
     }
+    pub fn acting(&self) -> bool { self.acting.load(SeqCst) > 0 }
+    /// The user is asked something, or has taken over.
+    pub fn users_turn(&self) -> bool { self.agent_gate.is_paused() || lock(&self.approvals).waiting.is_some() }
     /// The overlay lets go of what it moved in on: someone is about to use the screen.
     fn settle(&self) { if self.looking.swap(false, SeqCst) { self.emit(UiEvent::Settle); } }
     /// What to keep out of the overlay's picture of the screen, or `None` if there must be no picture at all.
@@ -1371,6 +1374,7 @@ impl Runtime {
                 let since = Instant::now();
                 while covered() && since.elapsed() < Duration::from_millis(600) { std::thread::sleep(Duration::from_millis(20)); }
                 if covered() {
+                    tracing::warn!("a step was refused: its spot is under Skyjet's own window");
                     bail!("that spot is on Skyjet's own window, which tasks may not operate");
                 }
                 let at = |x, y| Target { window: ctx.windows.iter().find(|w| !w.minimized && w.rect.contains(x, y)).cloned(), element: self.desktop.element_at(x, y).unwrap_or(None), drop: None };

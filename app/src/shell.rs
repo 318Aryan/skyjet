@@ -8,7 +8,7 @@ use tauri::{menu::{Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIc
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
-use windows::Win32::UI::WindowsAndMessaging::{GW_HWNDNEXT, GetClassNameW, GetCursorPos, GetSystemMetrics, GetWindow, GetWindowRect, HWND_BOTTOM, IsWindowVisible, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, HWND_TOPMOST, SM_SWAPBUTTON, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow};
+use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_TRANSPARENT, GW_HWNDNEXT, GetClassNameW, GetCursorPos, GetSystemMetrics, GetWindow, GetWindowRect, HWND_BOTTOM, IsWindowVisible, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, HWND_TOPMOST, SM_SWAPBUTTON, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow};
 
 /// Until the page reports its real size. Mirrors `ui/src/bar.tsx`.
 const WIDTH: f64 = 640.0;
@@ -20,6 +20,8 @@ const SPARE: [&str; 4] = ["Ctrl+Alt+K", "Ctrl+Alt+J", "Ctrl+Shift+Space", "Ctrl+
 const SETTLE: Duration = Duration::from_millis(330);
 /// The pointer is back in the orb long before this, unless its page hangs.
 const RETURN: Duration = Duration::from_millis(2500);
+/// Time for a quick command to click.
+const QUICK: Duration = Duration::from_millis(1500);
 const LINGER: Duration = Duration::from_secs(4);
 
 pub fn build(app: &AppHandle) -> Result<()> {
@@ -254,7 +256,7 @@ fn follow_pointer(app: &AppHandle) {
             let mut p = POINT::default();
             // Fails while the PC is locked.
             if unsafe { GetCursorPos(&mut p) }.is_err() { continue; }
-            let now = drawn(&app, h).iter().any(|r| r.contains(p.x, p.y));
+            let now = !passing(&app) && drawn(&app, h).iter().any(|r| r.contains(p.x, p.y));
             // Not in the middle of dragging the orb.
             if over == Some(now) || !now && pressed() { continue; }
             over = Some(now);
@@ -262,6 +264,16 @@ fn follow_pointer(app: &AppHandle) {
             let _ = b.emit_to("bar", "hover", now);
         }
     });
+}
+/// A step needs a spot under the bar: it stays in view, but the mouse goes to the app behind it. Not while the user is asked
+/// something or has taken over, so that the bar can always be used by hand. A quick command only has the first moment.
+fn passing(app: &AppHandle) -> bool {
+    let Some(st) = app.try_state::<App>() else { return false };
+    let Some(since) = *lock(&st.aside) else { return false };
+    if st.rt.users_turn() { return false; }
+    if st.rt.acting() || since.elapsed() < QUICK { return true; }
+    *lock(&st.aside) = None;
+    false
 }
 /// What the bar shows, on the desktop.
 fn drawn(app: &AppHandle, h: HWND) -> Vec<Rect> {
@@ -435,9 +447,10 @@ pub fn on_event(app: &AppHandle, e: &UiEvent) {
     }
     match e {
         // Behind the other windows, where the user still finds it, so that the step reaches the app it is meant for.
-        UiEvent::Aside => for w in pages(app) {
-            if let Ok(h) = w.hwnd() { let _ = unsafe { SetWindowPos(HWND(h.0), Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) }; }
-        },
+        UiEvent::Aside => {
+            if let Some(st) = app.try_state::<App>() { *lock(&st.aside) = Some(std::time::Instant::now()); }
+            for w in pages(app) { if let Ok(h) = w.hwnd() { let _ = unsafe { SetWindowPos(HWND(h.0), Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) }; } }
+        }
         UiEvent::Approval { .. } => {
             // Shown without focus: a key the user is typing elsewhere must not answer it.
             peek(app);
@@ -510,7 +523,10 @@ fn overlays(app: &AppHandle, show: bool) -> Result<()> {
 }
 
 pub fn own_rects(app: &AppHandle) -> Vec<Rect> {
-    let shown = bar(app).filter(|b| b.is_visible().unwrap_or(true)).and_then(|b| b.hwnd().ok()).map(|h| drawn(app, HWND(h.0))).unwrap_or_default();
+    let shown = bar(app).filter(|b| b.is_visible().unwrap_or(true)).and_then(|b| b.hwnd().ok()).map(|h| HWND(h.0))
+        // Windows sends the mouse past it only once this style is really set.
+        .filter(|h| !(passing(app) && unsafe { GetWindowLongPtrW(*h, GWL_EXSTYLE) } & WS_EX_TRANSPARENT.0 as isize != 0))
+        .map(|h| drawn(app, h)).unwrap_or_default();
     // One behind everything is in nobody's way. On the bare desktop the input layer still refuses to press it.
     pages(app).filter(|w| w.is_visible().unwrap_or(true) && !w.hwnd().is_ok_and(|h| hindmost(HWND(h.0)))).filter_map(|w| {
         let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);

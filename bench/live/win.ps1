@@ -8,6 +8,8 @@ public static class Hand { // counts only real mouse movements, not those that a
 }
 public static class W {
  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
+ [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out R r); [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr a,int x,int y,int w,int t,uint f);
+ public static int Orb(int x,int y){int n=0;EnumWindows((h,l)=>{if(IsWindowVisible(h)&&T(h)=="Skyjet"&&Pn(h).StartsWith("skyjet")){R r;GetWindowRect(h,out r);SetWindowPos(h,IntPtr.Zero,x-(r.r-r.l)/2,y-(r.b-r.t)/2,0,0,21);n++;}return true;},IntPtr.Zero);return n;}
  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int c); [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder s,int n);
  static string Pn(IntPtr h){try{return System.Diagnostics.Process.GetProcessById((int)P(h)).ProcessName.ToLower();}catch{return"";}}
  static bool Ours(IntPtr h){var n=Pn(h);if(n=="explorer"){var c=new StringBuilder(100);GetClassName(h,c,100);return c.ToString()=="CabinetWClass";}return (",chrome,msedge,applicationframehost,calculatorapp,systemsettings,mspaint,winword,excel,powerpnt,vlc,snippingtool,charmap,code,soundrecorder,discord,telegram,whatsapp,whatsapp.root,taskmgr,msinfo32,").Contains(","+n+",");}
@@ -33,7 +35,7 @@ public static class V{static IV I(){ID d;((IE)new DE()).G(0,1,out d);var g=typeo
  public static int L(){float v;I().G(out v);return(int)Math.Round(v*100);} public static bool M(){bool m;I().M(out m);return m;}}
 '@
 [Console]::OutputEncoding=[Text.Encoding]::UTF8;[Hand]::Go()
-while($null -ne ($l=[Console]::In.ReadLine())){ if($l -like 'tidy *'){if([Environment]::TickCount-[Hand]::Last -gt 8000){[W]::Terminal()};'{"n":'+[W]::Tidy($l.Substring(5))+'}';continue}; if($l -like 'close *'){[void][W]::PostMessage([IntPtr][long]$l.Substring(6),16,0,0);'{}';continue}
+while($null -ne ($l=[Console]::In.ReadLine())){ if($l -like 'tidy *'){if([Environment]::TickCount-[Hand]::Last -gt 8000){[W]::Terminal()};'{"n":'+[W]::Tidy($l.Substring(5))+'}';continue}; if($l -eq 'orb'){$b=[Windows.Forms.Screen]::PrimaryScreen.Bounds;'{"n":'+[W]::Orb($b.Width/2,$b.Height/2)+'}';continue}; if($l -like 'close *'){[void][W]::PostMessage([IntPtr][long]$l.Substring(6),16,0,0);'{}';continue}
   $h=[W]::GetForegroundWindow();$r=[W]::F($h);$ids=New-Object 'System.Collections.Generic.HashSet[uint32]';Get-Process chrome -EA 0|%{[void]$ids.Add([uint32]$_.Id)}
  $new=(Get-ChildItem "$env:USERPROFILE\Downloads" -File -EA 0|sort LastWriteTime -Desc|select -First 1).Name
  $note='';if([W]::T($h) -match 'skyfall-test'){try{$e=[Windows.Automation.AutomationElement]::FromHandle($h).FindFirst('Descendants',(New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Document)));$note=$e.GetCurrentPattern([Windows.Automation.TextPattern]::Pattern).DocumentRange.GetText(4000)}catch{}}

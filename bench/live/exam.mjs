@@ -47,7 +47,8 @@ for (let round = 1; round <= +rounds; round++) for (const [i, [name, open, , ok]
   if (open) {
     await tidy(); files()
     if (open[0] === '.') { spawn('explorer.exe', [DIR]); await wait(2000) }
-    else if (open.length) { spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', ['--new-window', ...open.filter((o) => o !== 'home')], { detached: true }); await wait(3500) }
+    else if (open.length) { spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', ['--new-window', ...open.filter((o) => o !== 'home' && o !== 'orb')], { detached: true }); await wait(3500) }
+    if (open.includes('orb')) { if ((await ask('orb')).n !== 1) throw new Error('the orb was not found'); await wait(1000) }
     if (open.includes('home')) { await call('open_settings'); await wait(2500) }
   }
   const s0 = await call('snapshot'), m0 = Math.max(0, ...s0.messages.map((m) => m.id)), k0 = Math.max(0, ...s0.steps.map((m) => m.id)), at = performance.now()
