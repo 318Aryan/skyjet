@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { call, type LogEntry, type MemoryItem, type Settings } from './ipc'
-import { days } from './logic'
+import { call, type LogEntry, type MemoryItem, type TaskState } from './ipc'
+import { RESTING, days } from './logic'
 import { Orb } from './orb'
 import { AiUsage, NAMES, useStatus } from './providers'
 import { Field, SettingsWindow, SUBS, useLoad, type Props } from './settings'
@@ -10,23 +10,38 @@ import { Choice, Confirm, Icon, Keys, STATUS, Text, useSkyjet, type State } from
 type Place = { page: string } | { sub: string }
 type PageProps = Props & { live: State; go: (p: Place) => void }
 
-const PAGES = [['Home', Home, 'home'], ['Usage', Usage, 'usage'], ['History', History, 'history'], ['Memory', Memory, 'memory']] as const
+const PAGES = [['Usage', Usage, 'usage'], ['History', History, 'history'], ['Memory', Memory, 'memory']] as const
+/** The list is read again when a task has ended. */
+const live = (state: TaskState) => (RESTING.includes(state) ? 'done' : 'busy')
 const wanted = new URLSearchParams(location.search).get('tab') ?? 'Home'
 
 export function HomeWindow() {
   const { s, save, run, error, setError } = useSkyjet()
   const [at, setAt] = useState(wanted)
   const [sub, setSub] = useState(SUBS.includes(wanted) ? wanted : '')
-  const [name, Page] = PAGES.find(([n]) => n === at) ?? PAGES[0]
+  const [name, Page] = PAGES.find(([n]) => n === at) ?? (['Home', Home] as const)
+  const [log] = useLoad<LogEntry[]>(run, () => call('actions_log', { limit: 12 }), live(s.state))
+  const [fresh, setFresh] = useState(false)
+  async function anew() {
+    go({ page: 'Home' })
+    if (!(await run(call('new_conversation')))) return
+    setFresh(true)
+    setTimeout(() => setFresh(false), 2000)
+  }
   const go = (p: Place) => { setError(''); 'sub' in p ? setSub(p.sub) : setAt(p.page) }
   const alert = error && <p className="error" role="alert"><span>{error}</span><button className="quiet" aria-label="Dismiss" onClick={() => setError('')}><Icon name="close" /></button></p>
   return (
     <div className="settings">
       <nav className="tabs nav" aria-label="Skyjet">
+        <button title="New conversation" onClick={anew}><Icon name={fresh ? 'check' : 'compose'} /><span role="status">{fresh ? 'Started a new one' : 'New conversation'}</span></button>
+        <button aria-current={name === 'Home' ? 'page' : undefined} title="Home" onClick={() => go({ page: 'Home' })}><Icon name="home" />Home</button>
         {PAGES.map(([n, , icon]) => <button key={n} aria-current={n === name ? 'page' : undefined} title={n} onClick={() => go({ page: n })}><Icon name={icon} />{n}</button>)}
+        <div className="recent">
+          {!!log?.length && <><h2>Recent</h2>{log.map((l, i) => <button key={i} title={l.label} onClick={() => go({ page: 'History' })}>{l.label}</button>)}</>}
+        </div>
         <button title="Settings" aria-haspopup="dialog" onClick={() => go({ sub: 'General' })}><Icon name="settings" />Settings</button>
       </nav>
-      <main className="page" key={name}>
+      <main className="page" data-home={name === 'Home'} key={name}>
         {name !== 'Home' && <h1>{name}</h1>}
         {!sub && alert}
         {s.settings && <Page settings={s.settings} save={save} run={run} live={s} go={go} />}
@@ -41,28 +56,32 @@ const Line = ({ label, text, bad, onClick }: { label: string; text: string; bad?
   <button className="line" onClick={onClick}><span>{label}</span><span className={bad ? 'bad' : 'quiet-text'}>{text}</span><Icon name="next" /></button>
 )
 
-const RISK = (s: Settings) => (s.allow_all ? 'Never asks' : s.countdown ? 'Counts down' : 'Asks you')
-
 function Home({ settings, run, live, go }: PageProps) {
   const [setup] = useLoad(run, () => call('setup_status'))
-  const [log] = useLoad<LogEntry[]>(run, () => call('actions_log', { limit: 4 }), live.state === 'completed' ? 'done' : '')
   const [ai] = useStatus(run, settings.provider, null)
-  const used = ai?.usage?.windows.find((w) => w.used_percent !== null)
+  const [text, setText] = useState('')
+  const busy = !RESTING.includes(live.state)
+  const listen = () => run(call('set_listening', { on: !live.listening }))
+  async function send(e: React.FormEvent) {
+    e.preventDefault()
+    if (text.trim() && await run(call('submit', { text: text.trim() }))) setText('')
+  }
   return (
     <>
       <section className="hero">
-        <button className="big-orb" aria-label={live.listening ? 'Stop listening' : 'Start listening'} onClick={() => run(call('set_listening', { on: !live.listening }))}><Orb large state={live.state} listening={live.listening} /></button>
-        <h1 aria-live="polite">{live.listening ? 'Listening' : 'Say “open YouTube”'}</h1>
-        <p className="quiet-text">Click the orb, or press <Keys keys={settings.listen_shortcut} /> in any app</p>
+        <button className="big-orb" aria-label={live.listening ? 'Stop listening' : 'Start listening'} onClick={listen}><Orb large state={live.state} listening={live.listening} /></button>
+        <h1 aria-live="polite">{live.listening ? 'Listening' : busy ? 'Working on it' : 'What can I do for you?'}</h1>
       </section>
+      <form className="composer" onSubmit={send}>
+        <input type="text" aria-label="Tell Skyjet what to do" placeholder="Tell Skyjet what to do" value={text} onChange={(e) => setText(e.target.value)} />
+        {text.trim()
+          ? <button className="round" aria-label="Send"><Icon name="send" /></button>
+          : <button type="button" className="round" aria-label={live.listening ? 'Stop listening' : 'Talk'} aria-pressed={live.listening} onClick={listen}><Icon name={live.listening ? 'close' : 'mic'} /></button>}
+      </form>
+      <p className="center hint">Press <Keys keys={settings.listen_shortcut} /> to talk from any app</p>
       <section>
-        <Line label="Voice" text={!setup ? 'Checking' : setup.required_bytes ? 'Needs a download' : !setup.voice.ready ? setup.voice.error ?? 'Starting' : settings.cloud_listening ? 'Ready, with Google Gemini' : 'Ready, on this PC'} bad={!!setup && (!!setup.required_bytes || !!setup.voice.error)} onClick={() => go({ sub: 'Voice' })} />
-        <Line label="AI" text={!ai ? 'Checking' : !ai.connected ? 'Not connected' : [NAMES[settings.provider], used && `${Math.round(used.used_percent!)}% used`].filter(Boolean).join(', ')} bad={!!ai && !ai.connected} onClick={() => go(ai?.connected ? { page: 'Usage' } : { sub: 'AI' })} />
-        <Line label="Before risky steps" text={RISK(settings)} bad={settings.allow_all} onClick={() => go({ sub: 'Privacy' })} />
-      </section>
-      <section>
-        <div className="row"><h2>Latest</h2><span className="spacer" />{!!log?.length && <button className="quiet" onClick={() => go({ page: 'History' })}>See all</button>}</div>
-        {log?.length ? <Actions log={log} /> : <p className="hint">{log ? 'What Skyjet does for you appears here.' : 'Loading'}</p>}
+        {setup && (!!setup.required_bytes || !setup.voice.ready) && <Line label="Voice" text={setup.required_bytes ? 'Needs a download' : setup.voice.error ?? 'Starting'} bad={!!setup.required_bytes || !!setup.voice.error} onClick={() => go({ sub: 'Voice' })} />}
+        {ai && !ai.connected && <Line label="AI" text="Not connected" bad onClick={() => go({ sub: 'AI' })} />}
       </section>
     </>
   )
@@ -149,7 +168,6 @@ function Mistake({ value }: { value: string }) {
 
 function Memory({ settings, save, run }: PageProps) {
   const [wiped, setWiped] = useState(false)
-  const [fresh, setFresh] = useState(false)
   const [kind, setKind] = useState('alias')
   const [items, reload] = useLoad<MemoryItem[]>(run, () => call('memory_list', { kind }), kind)
   const [key, setKey] = useState('')
@@ -168,11 +186,6 @@ function Memory({ settings, save, run }: PageProps) {
   return (
     <>
       <Instructions value={settings.instructions} onCommit={(instructions) => save({ instructions })} />
-      <section>
-        <Field label="New conversation" hint="Skyjet forgets what you just talked about. What it remembers below stays.">
-          {fresh ? <span role="status">Started</span> : <button onClick={() => run(call('new_conversation')).then(setFresh)}>Start new</button>}
-        </Field>
-      </section>
       <section>
       <h2>What Skyjet remembers</h2>
       <Field label="Show"><Choice label="Kind of memory" value={kind} options={KINDS.map(([k, n]) => [k, n])} onChange={(k) => { setKind(k); setKey(''); setValue('') }} /></Field>
