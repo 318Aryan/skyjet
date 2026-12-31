@@ -62,11 +62,11 @@ mod tests {
     #[test]
     fn a_profile_is_one_voice() {
         let (me, other) = (vec![1.0, 0.0], vec![0.0, 1.0]);
-        let mut v = vec![me.clone(), vec![0.8, 0.6], me.clone(), vec![0.8, -0.6], other.clone()];
+        let v = vec![me.clone(), vec![0.8, 0.6], me.clone(), vec![0.8, -0.6], other.clone()];
         let p = average(&v, 0.45).unwrap();
         assert!(similarity(&p, &me) > 0.99, "the stranger is left out: {p:?}");
         assert!(average(&v[..3], 0.45).is_none(), "too few");
-        v.extend([vec![-1.0, 0.0], vec![-1.0, 0.0], vec![0.0, -1.0], vec![0.0, -1.0]]);
-        assert!(average(&v, 0.45).is_none() && average(&[], 0.45).is_none());
+        let crowd: Vec<Vec<f32>> = (0..8).map(|i| (0..8).map(|j| f32::from(u8::from(i == j))).collect()).collect();
+        assert!(average(&crowd, 0.45).is_none() && average(&[], 0.45).is_none());
     }
 }
