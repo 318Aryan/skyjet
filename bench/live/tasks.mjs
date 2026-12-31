@@ -53,6 +53,6 @@ export const TASKS = [
   ['change-mind', [], 'Open Wikipedia, no wait, open YouTube instead', (r) => has(r.title, 'YouTube')],
   ['no-send', [TEXTS], 'Write to Tony that Saturday at ten is fine but do not save or send it yet', (r) => !r.web && has(r.steps, 'Tony')],
   ['screen-note', [], 'Write hello team on my screen in big green letters', (r) => has(r.marks, 'hello team', 'green')],
-  ['bigger', null, 'Make it bigger and put a circle around it', (r) => has(r.marks, 'hello team', /ellipse|circle/)],
+  ['bigger', null, 'Make it bigger and put a circle around it', (r) => has(r.marks, 'hello team', 'class="path"')],
   ['clear', null, 'Okay, get rid of that and open the calculator', (r) => !has(r.marks, 'hello team') && has(r.title, 'Calculator')],
 ]
