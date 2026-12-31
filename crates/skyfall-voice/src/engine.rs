@@ -69,8 +69,18 @@ const SOMEONE_ELSE: f32 = 0.25;
 const VOICE_SAMPLE: usize = 16 * 3_000;
 /// Frames of voice (0.8 s) that tell people apart. After less, a finished turn is not refused for its voice.
 const VOICE_KNOWN: usize = 25;
+/// With a voice profile the newest speech (1.5 s) is checked after every so many frames of voice (0.4 s). Two checks in a row
+/// that hear someone else, and that voice neither opens a turn nor keeps one open.
+const VOICE_RECENT: usize = 16 * 1_500;
+const VOICE_EVERY: usize = 12;
+/// Sound this much louder (3 dB) than the other voice is heard at once, before a check can tell whose it is.
+const LOUDER: f32 = 1.4;
 /// Loudness correlation above which the microphone is hearing our own speakers.
 const PLAYBACK: f32 = 0.80;
+/// After this long without any voice the other one is forgotten.
+const ALONE_MS: u64 = 5_000;
+/// Sound on both sides of the moment at which the voices changed.
+const SWITCH: usize = 16 * 300;
 
 /// More made decoding no faster on a laptop with four fast cores.
 const THREADS: i32 = 2;
@@ -303,6 +313,24 @@ impl Fixed {
     }
 }
 
+/// Whose voice the newest speech is, once there is a profile.
+#[derive(Default)]
+struct Ear {
+    speech: VecDeque<f32>, /** Frames of voice since the last check, and frames without any. */ due: usize, quiet: usize,
+    /// Checks in a row that heard someone else, and how loud that one is.
+    strange: usize, loud: f32,
+    /// Length of the turn when a check last heard the user in it.
+    ours: Option<usize>,
+}
+/// Where between `from` and `to` the sound fell for good: the best border between the user and somebody further away.
+fn took_over(heard: &[f32], from: usize, to: usize) -> usize {
+    let level: Vec<f32> = heard[from..].windows(SWITCH).step_by(FRAME).map(rms).collect();
+    let step = SWITCH / FRAME;
+    let fall = |i: &usize| level[*i] / level[i + step..].iter().copied().fold(1e-4, f32::max);
+    (0..level.len().saturating_sub(step).min((to - from) / FRAME)).max_by(|a, b| fall(a).total_cmp(&fall(b))).map_or(to, |i| from + i * FRAME + SWITCH)
+}
+impl Ear { fn shut(&self) -> bool { self.strange > 1 } }
+
 /// Voice training: the kept lines, and what was said last.
 #[derive(Default)]
 struct Training { lines: Vec<Vec<f32>>, last: Vec<f32> }
@@ -332,7 +360,7 @@ struct Pipeline {
     /// Loudest frame of the turn, and frames since the sound last rose above the hush.
     peak: f32, hush: usize,
     /// At the last look the microphone was following the speakers.
-    playback: bool, voiced: usize, voice: bool, near: Near, training: Option<Training>,
+    playback: bool, voiced: usize, voice: bool, near: Near, ear: Ear, training: Option<Training>,
 }
 
 fn load(dir: &Path) -> Result<(VoiceActivityDetector, Offline)> {
@@ -358,7 +386,7 @@ impl Pipeline {
         thread::Builder::new().name("voice-second".into()).spawn(move || second_opinion(&sh, &em, &jobs))?;
         let _ = second.send(second_model(&cfg));
         let me = Self { shared, emit, cloud, clouded: 0, ours: false, asked: false, owed: false, words: None, wanted: false, hold: false, ignored: 0, waiting: None, second, vad, model, speaker: OnceLock::new(), hotwords: String::new(), vocabulary: vec![], busy: false, pending: vec![], clock: 0, floor: 0.002, loud: 0.0,
-            recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, confirmed: false, next_look: 0, doubt: false, unsure: 0, sent: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, near: Near::default(), training: None };
+            recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, confirmed: false, next_look: 0, doubt: false, unsure: 0, sent: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, near: Near::default(), ear: Ear::default(), training: None };
         // Needed at once: a broken file should show now, not as commands that nobody accepts.
         if cfg.verify_speaker && me.shared.profile.read().unwrap().is_some() { let _ = me.speaker.set(Speaker::load(&Path::new(&cfg.model_dir).join("speaker.onnx"))?); }
         Ok(me)
@@ -459,7 +487,7 @@ impl Pipeline {
         let voice = self.vad.detected();
         if !voice { self.floor += (level - self.floor) * if level < self.floor { 0.3 } else { 0.03 } }
         self.recent.extend(f);
-        while self.recent.len() > PRE_ROLL { self.recent.pop_front(); }
+        while self.recent.len() > VOICE_RECENT { self.recent.pop_front(); }
         self.mic.push((at, level));
 
         let sensitivity = self.shared.config.read().unwrap().sensitivity;
@@ -467,6 +495,10 @@ impl Pipeline {
         let loudest = self.mic.iter().rev().take(6).map(|l| l.1).fold(0.0, f32::max);
         let voice = voice && (self.turn.active() || loudest > self.floor * 10f32.powf(0.45 * (1.0 - sensitivity)));
         let voice = self.near.hears(self.clock, level, voice, self.turn.active());
+        let shut = self.ear.shut();
+        let voice = self.known(f, level, voice);
+        // The check that recognised the user needed some of their words.
+        let missed = if shut && !self.ear.speech.is_empty() { VOICE_RECENT } else { PRE_ROLL };
         if let Some(complete) = self.shared.hint.lock().unwrap().take() { self.turn.hint(complete) }
         let edge = self.turn.frame(self.clock, voice);
         match edge {
@@ -474,7 +506,8 @@ impl Pipeline {
                 self.settle();
                 let u = self.shared.utterance.fetch_add(1, SeqCst) + 1;
                 (self.emit)(VoiceEvent::SpeechStart { utterance: u });
-                self.heard = self.recent.iter().copied().collect();
+                self.heard = self.recent.iter().skip(self.recent.len().saturating_sub(missed)).copied().collect();
+                self.ear.ours = (missed > PRE_ROLL).then_some(self.heard.len());
                 self.playback = echo::follows(&self.mic, &self.speakers) > PLAYBACK;
                 (self.clouded, self.ours) = (0, self.shared.profile.read().unwrap().is_none());
                 (self.asked, self.owed, self.words, self.wanted, self.hold) = (false, false, None, false, self.ignored >= CLOUD_TALK);
@@ -516,6 +549,53 @@ impl Pipeline {
             if !self.asked { self.share(CLOUD_PIECE); if self.hush >= CLOUD_PAUSE && !self.hold { self.hold = true; self.ask_cloud() } }
         }
         self.voice = voice;
+    }
+
+    /// Is this frame of voice worth listening to? Not while somebody else talks, as far as a voice profile can tell.
+    fn known(&mut self, f: &[f32], level: f32, voice: bool) -> bool {
+        let ear = &mut self.ear;
+        if !voice {
+            ear.quiet += 1;
+            if ear.quiet == PAUSE * 3 { ear.speech.clear() }
+            if ear.quiet as u64 * FRAME_MS > ALONE_MS { *ear = Ear::default() }
+            return false;
+        }
+        if self.training.is_some() || self.shared.profile.read().unwrap().is_none() { return true }
+        if ear.shut() && level > ear.loud * LOUDER { *ear = Ear::default(); return true }
+        ear.quiet = 0;
+        ear.loud = ear.loud.max(level);
+        ear.due += 1;
+        ear.speech.extend(f);
+        while ear.speech.len() > VOICE_RECENT { ear.speech.pop_front(); }
+        if ear.due < VOICE_EVERY || ear.speech.len() < VOICE_KNOWN * FRAME { return !ear.shut() }
+        ear.due = 0;
+        if self.is_known() {
+            self.ear.strange = 0;
+            self.ear.ours = Some(self.heard.len());
+        } else {
+            self.ear.strange += 1;
+            if self.ear.strange == 1 { self.ear.loud = 0.0 }
+            if self.ear.strange == 2 && self.turn.active() { self.leave() }
+        }
+        !self.ear.shut()
+    }
+    fn is_known(&self) -> bool {
+        let speech: Vec<f32> = self.ear.speech.iter().copied().collect();
+        self.shared.profile.read().unwrap().clone().is_none_or(|p| self.embed(&speech).is_none_or(|e| speaker::similarity(&p, &e) >= SOMEONE_ELSE))
+    }
+    /// Someone else has taken over. The turn ends, and with it the user's words: where the sound fell for good, in the
+    /// last speech that a check still took for theirs.
+    fn leave(&mut self) {
+        if let Some(ours) = self.ear.ours {
+            let cut = took_over(&self.heard, ours.saturating_sub(VOICE_RECENT), ours);
+            let late = (self.heard.len() - cut) as u64 / 16;
+            self.heard.truncate(cut + CONTEXT / 8);
+            (self.seen, self.good) = (None, None);
+            if self.fixed.settled.1 > self.heard.len() { self.fixed = Fixed::default() }
+            // The second model heard the other voice too, so it begins again.
+            if self.sent > self.heard.len() { self.sent = 0; let _ = self.second.send(Second::Hear { utterance: 0, pcm: vec![] }); }
+            self.turn.over(self.clock - late);
+        } else { self.turn.over(self.clock) }
     }
 
     /// Sends what is new once this is a voice near the microphone, not the speakers and not a stranger.
@@ -840,6 +920,13 @@ mod tests {
         assert!(h.loading.is_some());
         h.hear(3, &[0.3], true);
         assert_eq!(h.waiting, [0.3]);
+    }
+    #[test]
+    fn the_users_words_end_where_the_quieter_voice_goes_on() {
+        // A pause for breath, the last word, and then a television at a third of the loudness.
+        let heard: Vec<f32> = [(1_000, 0.1), (400, 0.0), (600, 0.1), (1_600, 0.03)].iter().flat_map(|(ms, v)| vec![*v; 16 * ms]).collect();
+        let cut = took_over(&heard, 16 * 900, 16 * 2_400) / 16;
+        assert!((1_900..2_150).contains(&cut), "{cut}");
     }
     #[test]
     fn only_old_words_that_two_looks_agree_on_are_fixed() {

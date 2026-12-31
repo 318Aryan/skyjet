@@ -70,6 +70,8 @@ fn main() -> Result<()> {
     let warm = all.iter().find(|c| c["set"] == "hinglish").unwrap();
     engine.feed(&wav(warm)?, None, true);
     engine.feed(&vec![0.0; 6 * SECOND], None, true);
+    std::thread::sleep(Duration::from_secs(4));
+    while events.try_recv().is_ok() {}
     for (_, (set, i, c, how, known)) in scenes.into_iter().enumerate().filter(|s| s.0 % parts == part) {
         let mut others: Vec<Vec<f32>> = vec![];
         for o in all.iter().filter(|o| o["set"] == c["set"] && o["speaker"] == c["speaker"] && o["file"] != c["file"]).take(10) { others.push(wav(o)?) }
@@ -90,31 +92,43 @@ fn main() -> Result<()> {
             "stranger" => add(&to(talk, 0.07), 0),
             _ => {}
         }
-        while events.try_recv().is_ok() {}
-        let start = Instant::now();
-        engine.feed(&x, None, true);
-        // Whatever is still open now took more than six seconds. This drops it, and never opens the microphone.
-        engine.train(true); engine.train(false);
-        let mut finals: BTreeMap<u64, (f64, String, bool)> = BTreeMap::new();
-        let (mut unsure, mut starts) = (0, 0);
-        while let Ok((t, e)) = events.recv_timeout(Duration::from_millis(if unsure > 0 { 3500 } else { 500 })) {
-            let at = (t - start).as_secs_f64() - end as f64 / 16e3;
-            match e {
-                VoiceEvent::Final { utterance, text, confidence, secondary, .. } => {
-                    unsure += (!secondary && confidence < UNCERTAIN) as i32 - secondary as i32;
-                    finals.insert(utterance, (at, text, secondary));
-                }
-                VoiceEvent::SpeechStart { .. } => starts += 1,
-                _ => {}
+        // At the pace of a microphone, except that the sound waits for the engine, so that a slow PC does not hear less. A time is the
+        // place in the sound plus the work since then.
+        let (mut finals, mut open) = (BTreeMap::<u64, (f64, String, bool)>::new(), BTreeMap::<u64, bool>::new());
+        let (mut starts, mut sent) = (0, Instant::now());
+        let mut take = |t: Instant, e: VoiceEvent, at: f64, sent: Instant| match e {
+            VoiceEvent::SpeechStart { utterance } => { starts += 1; open.insert(utterance, true); true }
+            VoiceEvent::Rejected { utterance, .. } => { open.insert(utterance, false); open.values().any(|o| *o) }
+            VoiceEvent::Final { utterance, text, confidence, secondary, .. } => {
+                open.insert(utterance, !secondary && confidence < UNCERTAIN);
+                finals.insert(utterance, (at + (t - sent).as_secs_f64(), text, secondary));
+                open.values().any(|o| *o)
+            }
+            _ => open.values().any(|o| *o),
+        };
+        let mut at = 0.0f64;
+        for (i, frame) in x.chunks_exact(512).enumerate() {
+            std::thread::sleep((sent + Duration::from_millis(32)).saturating_duration_since(Instant::now()));
+            sent = Instant::now();
+            at = ((i + 1) * 512) as f64 / 16e3 - end as f64 / 16e3;
+            engine.feed(frame, None, false);
+            loop {
+                let (t, e) = events.recv_timeout(Duration::from_secs(20))?;
+                let level = matches!(e, VoiceEvent::Level { .. });
+                take(t, e, at, sent);
+                if level { break }
             }
         }
+        // Whatever is still open now took more than six seconds. This drops it, and never opens the microphone.
+        engine.train(true); engine.train(false); engine.feed(&[0.0; 512], None, false);
+        while let Ok((t, e)) = events.recv_timeout(Duration::from_secs(5)) { if !take(t, e, at, sent) { break } }
         let want = sounds(c["text"].as_str().unwrap());
         let best = finals.values().min_by_key(|f| errors(&want, &sounds(&f.1)));
         let got: Vec<String> = finals.values().flat_map(|f| sounds(&f.1)).collect();
         // The part of everything heard that fits the command best; the rest is background taken for speech.
         let fit = (0..=got.len()).flat_map(|i| (i..=got.len()).map(move |j| (i, j))).min_by_key(|(i, j)| (errors(&want, &got[*i..*j]), j - i)).unwrap();
         println!("{}", json!({ "set": set, "how": how, "profile": known, "file": c["file"], "text": c["text"], "words": want.len(), "missed": errors(&want, &got[fit.0..fit.1]), "extra": got.len() - (fit.1 - fit.0),
-            "understood": finals.values().any(|f| sounds(&f.1).concat() == want.concat()), "ms": best.map(|f| (f.0 * 1e3).round()), "second": best.map(|f| f.2), "unsure_left": unsure, "starts": starts, "finals": finals.values().map(|f| json!([(f.0 * 100.0).round() / 100.0, f.1])).collect::<Vec<_>>() }));
+            "understood": finals.values().any(|f| sounds(&f.1).concat() == want.concat()), "ms": best.map(|f| (f.0 * 1e3).round()), "second": best.map(|f| f.2), "starts": starts, "finals": finals.values().map(|f| json!([(f.0 * 100.0).round() / 100.0, f.1])).collect::<Vec<_>>() }));
     }
     Ok(())
 }
