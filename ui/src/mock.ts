@@ -1,4 +1,4 @@
-// Development only: stands in for the Rust side in a plain browser; `emit(event)` in its console plays any event. `?s=running|approval|clarify|done|guide&theme=dark`, `&long` for a long text to approve, `&fail` for errors, `&room=left,right,top,bottom` for the orb near an edge
+// Development only: stands in for the Rust side in a plain browser; `emit(event)` in its console plays any event. `?s=running|approval|clarify|done|guide|draw|shapes&theme=dark`, `&long` for a long text to approve, `&fail` for errors, `&room=left,right,top,bottom` for the orb near an edge
 import type { Commands, Connected, Connecting, Provider, ProviderStatus, Settings, Snapshot, Step, UiEvent } from './ipc'
 
 const q = new URLSearchParams(location.search)
@@ -146,6 +146,29 @@ if (scene === 'draw') setTimeout(() => {
     path([[780, 330], [900, 330]], null, 'black', 'thin'), path([[885, 320], [900, 330], [885, 340]], null, 'black', 'thin'),
     path([[640, 430], [760, 510]], null, 'red', 'thick'), path([[760, 430], [640, 510]], null, 'red', 'thick'),
     path([[840, 470], [870, 500], [930, 420]], null, 'yellow'), path([[988, 30]], '10 out of 10', 'orange'), path([[900, 560], [990, 595]], 'Ends in the corner', 'yellow'),
+  ] })
+}, 100)
+// Shapes and text, as after "sketch a Swiss railway clock" and a few changes. In a window of 1280 by 720.
+if (scene === 'shapes') setTimeout(() => {
+  document.body.style.background = q.get('bg') ?? 'linear-gradient(90deg, #fff 50%, #15171c 50%)'
+  state('executing', task)
+  let id = 0
+  const add = (shape: string, path: [number, number][], more: object = {}) => {
+    const [x, y] = [Math.min(...path.map((p) => p[0])), Math.min(...path.map((p) => p[1]))]
+    return { id: ++id, shape, path, label: null, rect: { x, y, w: Math.max(...path.map((p) => p[0])) - x + 1, h: Math.max(...path.map((p) => p[1])) - y + 1 }, ...more }
+  }
+  const at = (a: number, r: number): [number, number] => [Math.round(230 + r * Math.sin(a)), Math.round(230 - r * Math.cos(a))]
+  emit({ type: 'overlay', marks: [
+    add('ellipse', [[60, 60], [400, 400]], { color: 'white', fill: true }),
+    ...Array.from({ length: 12 }, (_, n) => add('line', [at((n * Math.PI) / 6, 160), at((n * Math.PI) / 6, 130)], { color: 'black', width: 'thick' })),
+    add('line', [at(3.6, 30), at(5.3, 95)], { color: 'black', width: 'thick' }), add('line', [at(4, 30), at(0.9, 140)], { color: 'black', width: 'thick' }),
+    add('line', [at(5.7, 40), at(2.6, 100)], { color: 'red' }), add('ellipse', [at(2.6, 100), at(2.6, 100)].map(([x, y], n) => [x + (n ? 12 : -12), y + (n ? 12 : -12)] as [number, number]), { color: 'red', fill: true }),
+    add('text', [[230, 455]], { label: 'Swiss railway clock', size: 36, color: 'red' }),
+    add('arrow', [[560, 160], [420, 200]], { label: 'Thicker marks', color: 'blue' }), add('arrow', [[560, 300], [560, 340]], { width: 'thick' }), add('arrow', [[640, 600], [700, 560], [800, 560], [900, 610]], { width: 'huge', color: 'purple' }),
+    add('rect', [[700, 80], [900, 170]], { label: 'Before' }), add('rect', [[960, 80], [1160, 170]], { label: 'After', color: 'green', fill: true }), add('arrow', [[900, 125], [960, 125]], { color: 'gray', width: 'thin' }),
+    add('polygon', [[760, 330], [840, 230], [920, 330]], { color: 'yellow', fill: true, label: '!' }), add('polygon', [[1000, 330], [1080, 230], [1160, 330]], { color: 'pink' }),
+    add('text', [[1270, 420]], { label: 'At the edge', size: 48 }), add('text', [[640, 690]], { label: 'White on\nanything', size: 48, color: 'white' }), add('ellipse', [[1000, 4], [1100, 50]], { color: 'orange', label: 'At the top' }),
+    { ...add('note', [[0, 0]]), path: [], label: 'Score: 0\n[x] Draw a face', rect: { x: 0, y: 0, w: innerWidth, h: innerHeight } },
   ] })
 }, 100)
 // `&bg=<url>`: a picture of an app to point into. `&marks=<json>`: what to point at.

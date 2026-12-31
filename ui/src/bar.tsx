@@ -94,6 +94,9 @@ export function Bar() {
           <Slide on={open && busy}>
             <button type="button" className="tool" aria-label={paused ? 'Resume' : 'Pause'} title={paused ? 'Resume' : 'Pause'} onClick={() => control(paused ? 'resume' : 'pause')}><Icon name={paused ? 'play' : 'pause'} /></button>
           </Slide>
+          <Slide on={open && !busy && s.marks.some((m) => m.id)}>
+            <button type="button" className="tool" aria-label="Clear the drawing" title="Clear the drawing (or press Esc twice)" onClick={() => control('stop')}><Icon name="remove" /></button>
+          </Slide>
           <Slide on={open}>
             <button type="button" className="tool" aria-label="Home and settings" title="Home and settings" onClick={() => run(call('open_settings'))}><Icon name="settings" /></button>
           </Slide>
@@ -106,7 +109,7 @@ export function Bar() {
       <div className="sr" aria-live="polite">
         {turn?.items.map((x) => 'message' in x && (!busy || x.message.role === 'notice') && <p key={x.id}>{x.message.text}</p>)}
         {clarify && !approval && <p>{[clarify.question, ...clarify.options].join(', ')}</p>}
-        {s.marks.map((m, i) => m.label && <p key={`mark-${i}`}>{m.label}</p>)}
+        {s.marks.map((m, i) => m.label && <p key={`mark-${m.id ?? `at ${i}`}`}>{m.label}</p>)}
       </div>
 
       <Stack id={error}><Say text={error} role="alert" close={() => setError('')} /></Stack>

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { entering, seating, closed, cut, pace, stroke, accelerator, armed, ending, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets, sides, taken, frame, visits, resting, spring, type Body, days } from './logic'
+import { entering, fitting, outline, seating, closed, cut, pace, stroke, accelerator, armed, ending, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets, sides, taken, frame, visits, resting, spring, type Body, days } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null } as const
@@ -51,6 +51,16 @@ test('drawn lines: gentle turns are smooth, corners stay, and ending at the star
   expect(stroke(p([0, 0], [30, 0], [60, 10]))).toMatch(/^M0 0C0 0 20\.\d -1\.\d 30 0C40\.\d 1\.\d 60 10 60 10$/)
   expect(stroke(p([5, 5], [5, 5], [5, 5]))).not.toContain('NaN')
   expect([closed(p([0, 0], [9, 0], [9, 9], [0, 0])), closed(p([0, 0], [9, 0], [0, 0])), closed(p([0, 0]))]).toEqual([true, false, false])
+})
+
+test('shapes from few numbers, and text that fits', () => {
+  const r = { x: 10, y: 20, w: 100, h: 40 }, p = [{ x: 10, y: 20 }, { x: 110, y: 60 }, { x: 10, y: 60 }]
+  expect(outline('rect', p, r, 5)).toBe('M10 20h100v40h-100Z')
+  expect(outline('ellipse', p, r, 5)).toBe('M60 20a50 20 0 0 1 0 40a50 20 0 0 1 0 -40')
+  expect(outline('polygon', p, r, 5)).toBe('M10 20L110 60L10 60Z')
+  expect(outline('arrow', [{ x: 0, y: 0 }, { x: 100, y: 0 }], { x: 0, y: 0, w: 100, h: 1 }, 5)).toBe('M0 0C0 0 100 0 100 0M79.5 -12.5L100 0L79.5 12.5')
+  expect(outline('arrow', [{ x: 5, y: 5 }, { x: 5, y: 5 }], { x: 5, y: 5, w: 1, h: 1 }, 5)).not.toContain('NaN')
+  expect([fitting('Hi', 40, 1000, 800), fitting('Hi', 4000, 1000, 800) < 700, fitting('extraordinary', 300, 1000, 800) < 120]).toEqual([40, true, true])
 })
 
 test('approval ignores clicks for the first 400 ms', () => {

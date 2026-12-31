@@ -106,6 +106,22 @@ export function stroke(p: Point[]): string {
     return `C${n(a.x + s.x * d)} ${n(a.y + s.y * d)} ${n(b.x - e.x * d)} ${n(b.y - e.y * d)} ${n(b.x)} ${n(b.y)}`
   }).join('')
 }
+/** The line of a drawing, whose space on the screen is `r`. */
+export function outline(shape: string, p: Point[], r: Rect, w: number): string {
+  const n = (v: number) => +v.toFixed(1), end = p.at(-1)!
+  if (shape === 'rect') return `M${n(r.x)} ${n(r.y)}h${n(r.w)}v${n(r.h)}h${n(-r.w)}Z`
+  if (shape === 'ellipse') { const a = `${n(r.w / 2)} ${n(r.h / 2)} 0 0 1`; return `M${n(r.x + r.w / 2)} ${n(r.y)}a${a} 0 ${n(r.h)}a${a} 0 ${n(-r.h)}` }
+  if (shape === 'polygon') return `M${p.map((q) => `${n(q.x)} ${n(q.y)}`).join('L')}Z`
+  if (shape !== 'arrow') return stroke(p)
+  // The head is in proportion to the line, but not longer than half a short arrow.
+  const from = p.findLast((q) => q.x !== end.x || q.y !== end.y) ?? end, way = Math.atan2(end.y - from.y, end.x - from.x)
+  const long = Math.min(12 + w * 2.4, Math.hypot(r.w, r.h) / 2)
+  const side = (turn: number) => `${n(end.x - long * Math.cos(way + turn))} ${n(end.y - long * Math.sin(way + turn))}`
+  return `${stroke(p)}M${side(0.55)}L${n(end.x)} ${n(end.y)}L${side(-0.55)}`
+}
+/** The size at which text is not cut off: its longest word fits across, and its lines below each other. */
+export const fitting = (text: string, size: number, w: number, h: number) =>
+  Math.min(size, (w * 0.94) / (Math.max(...text.split(/\s+/).map((x) => x.length)) * 0.68), (h * 0.9) / (text.split('\n').length * 1.2))
 /** Where the pointer is, how fast it moves in pixels a second, and the place it is drawn to, which runs ahead to the target. */
 export type Body = Point & { vx: number; vy: number; ax: number; ay: number }
 export const resting = (p: Point): Body => ({ x: p.x, y: p.y, vx: 0, vy: 0, ax: p.x, ay: p.y })
