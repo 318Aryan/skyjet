@@ -5,7 +5,7 @@ writeFileSync(join(dir, 'say.txt'), TASKS.map((t) => t[2]).join('\r\n'))
 execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(import.meta.dirname, 'say.ps1'), dir])
 const log = execFileSync(exe, ['say', ...TASKS.map((_, i) => wav(i))], { cwd: join(import.meta.dirname, '../../crates/skyfall-voice'), encoding: 'utf8', maxBuffer: 1e8 })
 const heard = {}, plain = (s) => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').split(' ').filter(Boolean).join(' '); let same = 0
-for (const part of log.split(/^(?=.*\.wav: onset)/m).slice(1)) {
+for (const part of log.split(/^(?=.*\.wav: onset)/m).filter((p) => /\.wav: onset/.test(p))) {
   const [name, , said] = TASKS[+part.match(/(\d+)\.wav: onset/)[1]], finals = {}
   for (const l of part.split('\n').filter((l) => l.includes('"final"'))) { const e = JSON.parse(l.slice(l.indexOf('{'))); finals[e.utterance] = e.text }
   heard[name] = Object.values(finals).join(' ')

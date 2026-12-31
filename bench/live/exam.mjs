@@ -4,6 +4,7 @@ import { spawn, execFileSync } from 'node:child_process'; import { createServer 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { TASKS, FILES } from './tasks.mjs'
 const [OUT, HEARD, rounds = '1', only] = process.argv.slice(2), heard = JSON.parse(readFileSync(HEARD, 'utf8')), wait = (t) => new Promise((r) => setTimeout(r, t))
+const lost = TASKS.filter((t) => !heard[t[0]]?.trim()).map((t) => t[0]); if (lost.length) throw new Error('nothing was heard for: ' + lost)
 const DIR = join(tmpdir(), 'Skyjet exam'), LIMIT = 120_000
 let web = ''
 createServer((q, r) => {
