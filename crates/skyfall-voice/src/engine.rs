@@ -1,4 +1,4 @@
-use crate::{asr::{self, Hypothesis, Offline, Stream, Streaming, Word, read}, audio, cloud::{self, Cloud, CloudStatus, News, Order}, echo::{self, rms}, speaker::{self, Speaker}, snap::Snaps, turn::{canonical, is_noise, only_stop, real_words, words, Edge, Scene, Turn, VAD_HANGOVER_MS}};
+use crate::{asr::{self, Hypothesis, Offline, Stream, Streaming, Word, read}, audio, cloud::{self, Cloud, CloudStatus, News, Order}, echo::{self, rms}, speaker::{self, Speaker}, snap::Snaps, turn::{Near, canonical, is_noise, only_stop, real_words, words, Edge, Scene, Turn, VAD_HANGOVER_MS}};
 use anyhow::{Context, Result, bail};
 use sherpa_onnx::{SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 use skyfall_core::{VoiceConfig, VoiceEvent};
@@ -322,7 +322,7 @@ struct Pipeline {
     /// Loudest frame of the turn, and frames since the sound last rose above the hush.
     peak: f32, hush: usize,
     /// At the last look the microphone was following the speakers.
-    playback: bool, voiced: usize, voice: bool, enrolling: Option<Enrolling>,
+    playback: bool, voiced: usize, voice: bool, near: Near, enrolling: Option<Enrolling>,
 }
 
 fn load(dir: &Path) -> Result<(VoiceActivityDetector, Offline)> {
@@ -348,7 +348,7 @@ impl Pipeline {
         thread::Builder::new().name("voice-second".into()).spawn(move || second_opinion(&sh, &em, &jobs))?;
         let _ = second.send(second_model(&cfg));
         let me = Self { shared, emit, cloud, clouded: 0, ours: false, asked: false, owed: false, words: None, wanted: false, hold: false, ignored: 0, waiting: None, second, vad, model, speaker: OnceLock::new(), hotwords: String::new(), vocabulary: vec![], busy: false, pending: vec![], clock: 0, floor: 0.002, loud: 0.0,
-            recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, confirmed: false, next_look: 0, doubt: false, unsure: 0, sent: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, enrolling: None };
+            recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, confirmed: false, next_look: 0, doubt: false, unsure: 0, sent: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, near: Near::default(), enrolling: None };
         // Needed at once: a broken file should show now, not as commands that nobody accepts.
         if cfg.verify_speaker && me.shared.profile.read().unwrap().is_some() { let _ = me.speaker.set(Speaker::load(&Path::new(&cfg.model_dir).join("speaker.onnx"))?); }
         Ok(me)
@@ -457,6 +457,7 @@ impl Pipeline {
         // A new turn must stand out from the room: 9 dB at the lowest sensitivity, nothing extra at the highest.
         let loudest = self.mic.iter().rev().take(6).map(|l| l.1).fold(0.0, f32::max);
         let voice = voice && (self.turn.active() || loudest > self.floor * 10f32.powf(0.45 * (1.0 - sensitivity)));
+        let voice = self.near.hears(self.clock, level, voice, self.turn.active());
         if let Some(complete) = self.shared.hint.lock().unwrap().take() { self.turn.hint(complete) }
         let edge = self.turn.frame(self.clock, voice);
         match edge {
@@ -600,6 +601,7 @@ impl Pipeline {
         let rest = if self.voiced < 30 { 1.2 } else { 2.0 };
         self.next_look = self.heard.len() + LOOK_EVERY.max((began.elapsed().as_secs_f32() * rest * asr::RATE as f32) as usize);
         if over { self.seen = Some(whole.clone()) }
+        self.turn.looked();
         if !self.sure(&whole) || slip { return }
         // The same words again are news too: the runtime acts on what two readings in a row agree on.
         let text = whole.text;
@@ -668,6 +670,8 @@ impl Pipeline {
 
     fn finish(&mut self, at: Instant) {
         let mut h = self.seen.take().unwrap_or_else(|| self.hypothesis(&self.decode(true, 0)));
+        // Words that were clear a moment ago must not be lost with one bad last reading.
+        if (h.text.is_empty() || is_noise(&h.text, h.confidence)) && let Some(good) = self.good.take() { h = self.recover(&good) }
         // Matching the short list of stop words is certainty enough: stopping must not wait for a second opinion.
         if only_stop(&h.text) && !is_noise(&h.text, h.confidence) { h.confidence = h.confidence.max(UNCERTAIN) }
         let utterance = self.shared.utterance.load(SeqCst);

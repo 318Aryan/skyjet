@@ -10,6 +10,16 @@ const DANGLING_MS: u64 = 1200;
 const WORDLESS_MS: u64 = 500;
 /// Only against sound that never ends: 30 seconds cut people off in the middle of a word.
 const LONGEST_MS: u64 = 120_000;
+/// Sound that brings no new word for this long is a fan or music, however much it resembles a voice.
+const STALE_MS: u64 = 2500;
+/// And that many readings in a row must have found none: on a slow or hot PC a single one can take seconds.
+const STALE_LOOKS: u32 = 3;
+/// 14 dB below the loudest moment of the one who was talking: somebody further away, or a television.
+const NEAR: f32 = 0.2;
+/// Trailing off and an "um" are quiet too, but not for this long.
+const FAR_MS: u64 = 1000;
+/// So long after a turn such sound does not open the next one.
+const AFTER_MS: u64 = 5000;
 /// After the push-to-talk key is released, the last syllable is still travelling through the audio buffers.
 const RELEASE_MS: u64 = 120;
 
@@ -62,7 +72,21 @@ pub struct Scene {
 #[derive(Debug, PartialEq)]
 pub enum Edge { Start, End }
 
-struct Active { start: u64, last_voice: u64, text: String, complete: Option<bool>, settled: bool, interrupted: bool }
+struct Active { start: u64, last_voice: u64, text: String, complete: Option<bool>, settled: bool, interrupted: bool, /** When the last new word came, and how often the sound was read since then. */ news: (u64, u32) }
+
+/// Tells the one who is talking from quieter voices behind them.
+#[derive(Default)]
+pub struct Near { peak: f32, at: u64 }
+impl Near {
+    pub fn hears(&mut self, now: u64, level: f32, voice: bool, active: bool) -> bool {
+        if !voice { return false }
+        if active { self.peak = self.peak.max(level) }
+        else if now - self.at < AFTER_MS && level < self.peak * NEAR { return false }
+        else { self.peak = level }
+        if level >= self.peak * NEAR { self.at = now }
+        now - self.at <= FAR_MS
+    }
+}
 
 #[derive(Default)]
 pub struct Turn { active: Option<Active>, release_at: Option<u64>, /** The rest of a word that the released key already ended. */ leftover: bool }
@@ -98,9 +122,11 @@ impl Turn {
         if released { self.release_at = None }
         let Some(a) = &mut self.active else {
             if !voice || self.leftover { return None }
-            self.active = Some(Active { start: now, last_voice: now, text: String::new(), complete: None, settled: false, interrupted: false });
+            self.active = Some(Active { start: now, last_voice: now, text: String::new(), complete: None, settled: false, interrupted: false, news: (now, 0) });
             return Some(Edge::Start);
         };
+        if a.news.1 == 0 { a.news.0 = now }
+        let voice = voice && (now - a.news.0 < STALE_MS || a.news.1 < STALE_LOOKS);
         if voice { a.last_voice = now; a.settled = false }
         // The detector reports silence late, so the real pause is already this long.
         let silence = if voice { 0 } else { now - a.last_voice + VAD_HANGOVER_MS };
@@ -129,9 +155,11 @@ impl Turn {
         Ok(late)
     }
 
+    /// The sound so far has been read once more.
+    pub fn looked(&mut self) { if let Some(a) = &mut self.active { a.news.1 += 1 } }
     fn words_heard(&mut self, text: &str, scene: &Scene, last: bool) -> bool {
         let Some(a) = &mut self.active else { return false };
-        if a.text != text { a.text = text.to_owned(); a.complete = None; a.settled = false }
+        if a.text != text { a.text = text.to_owned(); a.complete = None; a.settled = false; a.news.1 = 0 }
         if a.interrupted || !scene.guarded { return false }
         let real = real_words(text);
         // The newest word of a partial may still grow ("wait" -> "waiter"), but a needless stop is cheaper than a late one.
@@ -181,11 +209,30 @@ mod tests {
     fn endless_sound_and_key_release_end_the_turn() {
         let mut t = Turn::default();
         t.frame(0, true);
+        for (n, at) in (2_000..119_990).step_by(2_000).enumerate() { t.partial(&"a ".repeat(n), &scene()); assert_eq!(t.frame(at, true), None, "{at}"); }
+        t.partial("more", &scene());
         assert_eq!(t.frame(119_990, true), None);
         assert_eq!(t.frame(120_000, true), Some(Edge::End));
         t.reset(); t.frame(0, true); t.release(100, true);
         assert_eq!(t.frame(200, true), None);
         assert_eq!(t.frame(220, true), Some(Edge::End));
+    }
+    #[test]
+    fn a_fan_or_a_television_does_not_keep_a_turn_open() {
+        // The same words for as long as the sound lasts.
+        let mut t = Turn::default();
+        t.frame(0, true); t.partial("can you see my hands", &scene()); t.frame(1_000, true);
+        // Not while nothing has been read: that is a slow PC.
+        assert!((1_032..9_000).step_by(32).all(|at| t.frame(at, true).is_none()));
+        t.partial("can you see my hands now", &scene()); t.frame(9_000, true);
+        let end = (9_032..19_000).step_by(32).find(|&at| { if (at - 9_032) % 320 == 0 { t.looked(); t.partial("can you see my hands now", &scene()) ; } t.frame(at, true) == Some(Edge::End) });
+        assert_eq!(end.unwrap() / 1000, 12);
+        // Quiet talk after the user's own voice is silence, and opens no turn right afterwards. A pause for breath is not.
+        let mut n = Near::default();
+        assert!(n.hears(6_000, 0.1, true, false) && n.hears(6_500, 0.3, true, true));
+        assert!(n.hears(7_400, 0.03, true, true) && n.hears(7_450, 0.2, true, true));
+        assert!(!n.hears(8_500, 0.03, true, true) && !n.hears(9_500, 0.03, true, false));
+        assert!(n.hears(9_600, 0.1, true, false) && n.hears(20_000, 0.01, true, false));
     }
     #[test]
     fn a_released_key_ends_one_turn_only() {
