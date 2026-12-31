@@ -26,7 +26,7 @@ is untested.
 ### What setup does
 
 1. **Voice:** downloads the speech models once (515 MB, plus 475 MB for Hindi and Hinglish) and lets you practise. Nothing you say there is carried out.
-2. **AI:** connects your Claude or ChatGPT plan or an API key, if you want one, and asks how careful Skyjet should be before risky steps.
+2. **AI:** connects your Claude or ChatGPT plan or an API key, if you want one. How careful Skyjet is before risky steps is in Settings, Privacy.
 3. **Try it:** you say "open YouTube" and it opens.
 
 You can skip it: everything in it is also in Settings, under Voice, AI and Privacy.
@@ -79,7 +79,7 @@ If another app already uses the talk keys, Skyjet picks free ones and tells you.
 
 ![An answer, a question before a risky step, and a choice when it is not sure what you mean](docs/screens/panel.png)
 ![Home, with a box to type or talk and what Skyjet did last](docs/screens/home.png)
-![The first of three setup steps](docs/screens/setup.png)
+![The first page of setup](docs/screens/setup.png)
 
 ## What stays on your PC
 
