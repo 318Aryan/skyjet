@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { call, onNative, type Approval, type Room, type TaskState } from './ipc'
-import { RESTING, armed, cut, ending, lengthy, pace, plain, reading, seating, turns } from './logic'
+import { RESTING, armed, cut, ending, lengthy, pace, plain, reading, seating, taken, turns } from './logic'
 import { Orb } from './orb'
 import { Icon, useSkyfall, type Run } from './shared'
 
 const LABEL: Record<TaskState, string> = {
-  idle: 'Ready', listening: 'Listening', interpreting: 'Working', preparing: 'Working', executing: 'Working', paused: 'Paused',
+  idle: 'Ready', listening: 'Listening', interpreting: 'Working', preparing: 'Yes, on it', executing: 'Working', paused: 'Paused',
   awaiting_approval: 'Needs your yes', recovering: 'Trying again', completed: 'Done', failed: 'Did not finish', cancelled: 'Stopped',
 }
 /** The window is this big all the time, with the orb in its middle; only what is drawn takes the mouse. Mirrors `shell.rs`. */
@@ -38,7 +38,7 @@ export function Bar() {
   const [shown, dismiss] = useReading(said && `${said.id} ${said.text.length}`, said?.text ?? '', hovered)
   const good = ended === 'completed' ? ending(turn) : null
   // The AI names its task in a few words; a whole sentence of the user's does not fit.
-  const goal = s.task && s.task.length <= 32 ? s.task : LABEL.executing
+  const goal = s.task && s.task.length <= 32 ? taken(s.task) : LABEL.executing
   const label = busy ? (LABEL[s.state] === LABEL.executing ? goal : LABEL[s.state]) : ended ? good?.text ?? LABEL[ended] : s.listening ? LABEL.listening : typing ? 'Click to type' : 'Click to talk'
   const count = busy && LABEL[s.state] === LABEL.executing ? s.progress : null
   const reply = said && shown

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { entering, seating, closed, cut, pace, stroke, accelerator, armed, ending, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets, sides, frame, visits, resting, spring, type Body, days } from './logic'
+import { entering, seating, closed, cut, pace, stroke, accelerator, armed, ending, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets, sides, taken, frame, visits, resting, spring, type Body, days } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null } as const
@@ -159,6 +159,9 @@ test('text is written at a steady speed, and a long wait is caught up with', () 
   expect(time(20)).toBeGreaterThan(250)
   expect(time(20)).toBeLessThan(450)
   expect(time(2000)).toBeLessThan(4000)
+})
+test('a request is answered the moment it is taken on', () => {
+  expect(['Open YouTube', 'Close Chrome', 'Type hello', 'Volume up', 'Opening hours'].map(taken)).toEqual(['Yes, opening YouTube', 'Yes, closing Chrome', 'Yes, typing hello', 'Volume up', 'Opening hours'])
 })
 test('joined scripts are never cut inside a word', () => {
   expect(cut('hello', 2)).toBe(2)

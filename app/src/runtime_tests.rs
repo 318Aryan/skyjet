@@ -1253,6 +1253,46 @@ fn the_ai_starts_in_the_pause_but_does_nothing_until_the_words_are_final() {
     assert!(lock(&r.rt.inner).guess.is_none() && !r.rt.agent_gate.is_paused());
 }
 #[test]
+fn work_begins_while_the_microphone_still_hears_something_and_talk_does_not_halt_it() {
+    let r = rig();
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    let hear = |utterance, text: &str, paused| r.rt.on_voice(VoiceEvent::Partial { utterance, text: text.into(), audio_lag_ms: 0.0, paused });
+    let end = |utterance, text: &str| r.rt.on_voice(VoiceEvent::Final { utterance, text: text.into(), confidence: 0.95, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
+    let sent = || lock(&ai.sent).len();
+    let frozen = || r.rt.agent_gate.is_paused();
+    let ask = "summarise this page in three points";
+    r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 1 });
+    hear(1, ask, true);
+    assert!(matches!(Runtime::state_event(&lock(&r.rt.inner)), UiEvent::State { state: TaskState::Preparing, .. }), "the user sees that it has begun");
+    // No end of the utterance, and yet it goes ahead.
+    r.act(json!({"kind": "launch_app", "app_id": "Notepad", "name": "Notepad"})).join().unwrap().unwrap();
+    assert_eq!((r.acts(), sent()), (1, 1));
+    end(1, "Summarise this page in three points.");
+    assert_eq!((sent(), frozen()), (1, false), "the same words are not asked twice");
+    // More words are added to the task, which goes on meanwhile.
+    r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 2 });
+    assert!(frozen(), "it may be a no");
+    hear(2, "and also put", false);
+    r.rt.on_voice(VoiceEvent::Interruption { utterance: 2, latency_ms: 1.0 });
+    assert!(!frozen());
+    // Sending waits until the sentence is over, and then for the AI to have read it.
+    lock(&r.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
+    *lock(&r.fake.element) = button("Buy now");
+    r.rt.save_settings(Settings { allow_all: true, ..r.rt.settings() }).unwrap();
+    let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
+    std::thread::sleep(Duration::from_millis(150));
+    if h.is_finished() { panic!("did not wait: {:?}, {} acts", h.join().unwrap().map(|v| text(&v)), r.acts()); }
+    assert_eq!(r.acts(), 1);
+    end(2, "and also put a title on it");
+    let said = match h.join().unwrap() { Ok(v) => text(&v), Err(e) => e.to_string() };
+    assert!(said.contains("said more") && r.acts() == 1 && sent() == 2, "{said}");
+    // An objection halts it at once.
+    r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 3 });
+    hear(3, "no not that one", false);
+    assert!(frozen());
+}
+#[test]
 fn tab_sends_only_what_is_offered_and_only_from_a_quiet_keyboard() {
     let r = rig();
     r.turn();
@@ -1666,6 +1706,8 @@ fn requests_for_a_recording_reach_the_ai_whole() {
         assert!(sounds_like_a_request(t), "{t}");
     }
     assert!(!sounds_like_a_request("take care of yourself"));
+    for t in ["can you see both my hands", "okay so can you see me", "do you hear me"] { assert!(sounds_like_a_request(t) && wants_an_answer(t), "{t}"); }
+    assert!(!sounds_like_a_request("you can see the hills from there") && !wants_an_answer("can you open it"));
     assert!(ends_recording("stop the recording") && !ends_recording("stop") && !ends_recording("make a recording"));
 }
 #[test]
@@ -2297,7 +2339,7 @@ fn progress_shows_only_what_was_counted() {
 fn what_was_not_for_us_leaves_nothing_waiting() {
     let r = rig();
     r.turn();
-    lock(&r.rt.inner).guess = Some(Guess { utterance: 4, text: "tell him about the car".into() });
+    lock(&r.rt.inner).guess = Some(Guess { utterance: 4, text: "tell him about the car".into(), since: Instant::now() });
     r.rt.agent_gate.set_paused(true);
     lock(&r.rt.inner).served = Some((4, false));
     r.rt.on_voice(VoiceEvent::Final { utterance: 4, text: "tell him about the car".into(), confidence: 1.0, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
@@ -2307,7 +2349,7 @@ fn what_was_not_for_us_leaves_nothing_waiting() {
 fn it_may_look_but_not_act_while_the_user_still_speaks() {
     let r = rig();
     r.turn();
-    lock(&r.rt.inner).guess = Some(Guess { utterance: 1, text: "open the first".into() });
+    lock(&r.rt.inner).guess = Some(Guess { utterance: 1, text: "open the first".into(), since: Instant::now() });
     r.rt.agent_gate.set_paused(true);
     assert!(r.rt.tool("read", json!({})).is_ok());
     let h = r.act(json!({"kind": "open_url", "url": "https://example.com"}));

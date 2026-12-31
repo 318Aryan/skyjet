@@ -206,6 +206,9 @@ export function turns(messages: Message[], steps: Step[]): Turn[] {
   return out
 }
 
+/** The answer to a request the moment it is taken on: "Open YouTube" becomes "Yes, opening YouTube". Other names of tasks stay. */
+export const taken = (task: string) => task.replace(/^(open|clos|search|play|paus|typ|switch|scroll|minimiz|maximiz|show|writ|creat|mak|find|send|delet|sav|turn|start|go|draw|add|read|check|look)e?(?= )/i, (_, verb: string) => `Yes, ${verb.toLowerCase()}ing`)
+
 /** What the bar says when a task has ended well. Only a confirmed result earns the tick. */
 export function ending(turn?: Turn) {
   const steps = turn?.items.flatMap((x) => ('steps' in x ? x.steps : [])) ?? []
