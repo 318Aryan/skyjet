@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// All of Skyfall's local data. Share it as `Arc<Store>`.
+/// All of Skyjet's local data. Share it as `Arc<Store>`.
 pub struct Store { db: Mutex<Connection>, path: PathBuf, notice: Option<String> }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -107,7 +107,7 @@ impl Store {
                     let side = with_suffix(&path, s);
                     if side.exists() { std::fs::rename(&side, with_suffix(&aside, s))?; }
                 }
-                let note = format!("Skyfall's saved data was damaged ({e}). It was kept at {} and a new file was started.", aside.display());
+                let note = format!("Skyjet's saved data was damaged ({e}). It was kept at {} and a new file was started.", aside.display());
                 tracing::error!("{note}");
                 (connect(&path)?, Some(note))
             }
@@ -222,6 +222,6 @@ impl Store {
 /// Deleted rows live on in the write-ahead log until it is truncated.
 fn flush_deleted(db: &Connection) -> Result<()> {
     let busy: i64 = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
-    anyhow::ensure!(busy == 0, "another program is using Skyfall's data, so deleted items may still be on disk; try again");
+    anyhow::ensure!(busy == 0, "another program is using Skyjet's data, so deleted items may still be on disk; try again");
     Ok(())
 }

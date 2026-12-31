@@ -1,5 +1,5 @@
 //! Drives OpenAI's own, unmodified Codex CLI through `codex app-server`, its documented interface for other programs.
-//! Codex does the ChatGPT sign-in and keeps the credentials; Skyfall only gives it a private folder, so the user's own
+//! Codex does the ChatGPT sign-in and keeps the credentials; Skyjet only gives it a private folder, so the user's own
 //! Codex settings, tools and sign-in are neither used nor changed.
 use skyfall_core::lock;
 use crate::agent::{self, Agent, Event, Launch, Usage, Window};
@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, m
 use std::time::{Duration, Instant};
 
 const REPLY: Duration = Duration::from_secs(20);
-/// Codex comes with a shell, a browser, helpers and more. Skyfall's gate must be the only way to act, so all of it is off.
+/// Codex comes with a shell, a browser, helpers and more. Skyjet's gate must be the only way to act, so all of it is off.
 /// `environments: []` in `thread/start` removes file access as well. Checked against 0.154 and 0.180.
 const OFF: &[&str] = &["shell_tool", "unified_exec", "apps", "plugins", "remote_plugin", "hooks", "browser_use", "browser_use_external", "in_app_browser",
     "computer_use", "image_generation", "multi_agent", "multi_agent_v2", "goals", "tool_suggest", "skill_search", "sleep_tool", "view_image", "memories",
@@ -54,11 +54,11 @@ impl Rpc {
         let mut set = |c: &str| { cmd.arg("-c").arg(c); };
         for c in CONFIG { set(c); }
         for f in OFF { set(&format!("features.{f}=false")); }
-        // The key itself is kept by Skyfall in Windows Credential Manager, so Codex holds it in memory only.
+        // The key itself is kept by Skyjet in Windows Credential Manager, so Codex holds it in memory only.
         set(if plan { "forced_login_method=\"chatgpt\"" } else { "forced_login_method=\"api\"" });
         set(if plan { "cli_auth_credentials_store=\"auto\"" } else { "cli_auth_credentials_store=\"ephemeral\"" });
         if let Some(l) = mcp {
-            // Skyfall's own gate asks for approval, and a step may wait for the user.
+            // Skyjet's own gate asks for approval, and a step may wait for the user.
             let me = json!(agent::me()?);
             set(&format!("mcp_servers.skyfall={{command={me},args=[\"--mcp\"],env_vars=[\"SKYFALL_PIPE\",\"SKYFALL_TOKEN\"],default_tools_approval_mode=\"approve\",tool_timeout_sec=900,required=true}}"));
             cmd.env("SKYFALL_PIPE", l.pipe).env("SKYFALL_TOKEN", l.token);
@@ -75,7 +75,7 @@ impl Rpc {
                 let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
                 match (v["method"].as_str(), v["id"].as_u64()) {
                     // Codex asks for permission to do something itself. It never gets it.
-                    (Some(m), _) if v.get("id").is_some() => { tracing::warn!("codex: refused {m}"); let _ = r.write(json!({"id": v["id"], "error": {"code": -32601, "message": "Not allowed in Skyfall"}})); }
+                    (Some(m), _) if v.get("id").is_some() => { tracing::warn!("codex: refused {m}"); let _ = r.write(json!({"id": v["id"], "error": {"code": -32601, "message": "Not allowed in Skyjet"}})); }
                     (Some(m), _) => on(m, &v["params"]),
                     (None, Some(id)) => {
                         // Before the caller wakes up, so that a stop right after the start finds the turn.
@@ -90,7 +90,7 @@ impl Rpc {
             lock(&r.waiting).clear();
             on("exited", &json!(errors.join().unwrap_or_default()));
         })?;
-        let hello = json!({"clientInfo": {"name": "skyfall", "title": "Skyfall", "version": env!("CARGO_PKG_VERSION")}, "capabilities": {"experimentalApi": true}});
+        let hello = json!({"clientInfo": {"name": "skyfall", "title": "Skyjet", "version": env!("CARGO_PKG_VERSION")}, "capabilities": {"experimentalApi": true}});
         if let Err(e) = rpc.ask("initialize", hello).and_then(|_| rpc.write(json!({"method": "initialized"}))) { rpc.kill(); return Err(e); }
         Ok(rpc)
     }
@@ -210,7 +210,7 @@ pub fn models(data: &Path) -> Vec<[String; 2]> {
     lock(&MODELS).clone()
 }
 
-/// Codex's own browser sign-in. `open` shows OpenAI's page; Codex receives the answer, not Skyfall.
+/// Codex's own browser sign-in. `open` shows OpenAI's page; Codex receives the answer, not Skyjet.
 pub fn login(data: &Path, cancel: &AtomicBool, open: impl FnOnce(&str) -> Result<()>) -> Result<()> {
     let (tx, rx) = mpsc::channel();
     let rpc = Rpc::open(data, true, None, move |m, p| if matches!(m, "account/login/completed" | "exited") { let _ = tx.send(p.clone()); })?;

@@ -1,4 +1,4 @@
-# How Skyfall works
+# How Skyjet works
 
 What each part does, where it runs, what it costs and where it falls short. Measured numbers come from one laptop with
 Windows 11. Yours will differ.
@@ -9,12 +9,12 @@ Windows 11. Yours will differ.
 2. The local engine looks for a command it knows. If it finds one, it acts. No model or internet is involved.
    A sentence can hold several: each clear, easily undone command starts while you are still talking.
 3. What is left goes to Claude or ChatGPT, together with a note of what is already done, the titles of your
-   open windows and the contents of the one in front (never of a private app). It asks Skyfall for steps: press this button, fill in this field.
+   open windows and the contents of the one in front (never of a private app). It asks Skyjet for steps: press this button, fill in this field.
    Each answer tells it only what changed on the screen, so it rarely has to look again.
 4. Before **every** step, from any source, fixed rules decide: allow, ask you first, or refuse. A few kinds of steps of the AI that the rules allow get a [second look](#the-second-look). Then the stop switch is checked, and
    Windows is told to act.
-5. Skyfall checks what changed. A finished task shows a tick, or "Done, not confirmed" if a step could not be checked. Answers and
-   questions appear as text; Skyfall never speaks.
+5. Skyjet checks what changed. A finished task shows a tick, or "Done, not confirmed" if a step could not be checked. Answers and
+   questions appear as text; Skyjet never speaks.
 
 ## Voice engine
 
@@ -31,18 +31,18 @@ All of them run on the processor through ONNX Runtime and sherpa-onnx. Nothing i
 while you speak, at about 0.4 cents per spoken command with a paid key and more with people talking nearby, paid with a key of its own. Quick commands and "stop" still use the models on this PC, and so does everything when the answer is late, the
 internet is gone or the daily limit is reached.
 
-**When you stop talking**, Skyfall waits a short time that depends on the sentence: about a quarter of a second after a complete command,
+**When you stop talking**, Skyjet waits a short time that depends on the sentence: about a quarter of a second after a complete command,
 longer when it sounds unfinished ("open the…"). Releasing the hold-to-talk key ends the sentence at once.
 
 **When you interrupt**, a running task freezes as soon as a voice starts. Real words pause it. A cough, a laugh or typing
-lets it carry on. After three needless freezes in 20 seconds it waits for words first. Skyfall also compares what the microphone hears
+lets it carry on. After three needless freezes in 20 seconds it waits for words first. Skyjet also compares what the microphone hears
 with what the speakers play, so that a video does not give it commands.
 
 ## Claude
 
-Skyfall starts [Claude Code](https://code.claude.com), unmodified, and keeps it running between requests so that answers start sooner. It is started with all of
+Skyjet starts [Claude Code](https://code.claude.com), unmodified, and keeps it running between requests so that answers start sooner. It is started with all of
 Claude Code's own tools switched off, without your project settings, plugins or connectors, and without saving the
-conversation to disk. The only thing Claude can use is Skyfall's own tool server:
+conversation to disk. The only thing Claude can use is Skyjet's own tool server:
 
 | Tool | What it does |
 |---|---|
@@ -52,7 +52,7 @@ conversation to disk. The only thing Claude can use is Skyfall's own tool server
 | `camera` | Takes one still picture of something you hold up. Off until you switch it on in Settings, Privacy |
 | `highlight`, `wait` | Points or draws on the screen; waits for something to finish |
 | `rule` | Remembers "when I say this, do that", after your yes |
-| `act` | Asks Skyfall to do something. This passes the rules below |
+| `act` | Asks Skyjet to do something. This passes the rules below |
 
 ### Office files
 
@@ -60,17 +60,17 @@ A new Word, Excel or PowerPoint file is written in one go with headings, lists, 
 
 ### Tasks it has learned
 
-When the AI finishes a task well, Skyfall keeps its steps on this PC. The next time you say the same words it does them itself, at once and in front of you.
+When the AI finishes a task well, Skyjet keeps its steps on this PC. The next time you say the same words it does them itself, at once and in front of you.
 
 - It keeps the steps up to the first one that needed judgement: something the AI found, wrote or pressed in a picture without a name, or anything that asks for your yes. The AI goes on from there and is told what is done. An answer never comes from memory.
 - Buttons are found again by name, app and website. If one is missing, or there are two alike, the AI takes over and that step is not repeated from memory again.
 - Every step passes the same rules as a step of the AI. Only apps and websites you name are opened this way. Requests that point at something, such as "close this" or "do the same again", are never learned.
-- Say "that was wrong" and it forgets the task. What you asked, what was done and what you ask for next is kept on this PC under Settings, Memory, Mistakes (the latest 200). From then on the AI gets that note with the same or a similar request, and Skyfall does not do the same words by itself any more. Delete the entry and it is as before. If a private or blocked app was involved, nothing is kept.
+- Say "that was wrong" and it forgets the task. What you asked, what was done and what you ask for next is kept on this PC under Settings, Memory, Mistakes (the latest 200). From then on the AI gets that note with the same or a similar request, and Skyjet does not do the same words by itself any more. Delete the entry and it is as before. If a private or blocked app was involved, nothing is kept.
 - Settings, Memory, Learned tasks lists them all; it keeps the latest 200.
 
-ChatGPT works the same way through OpenAI's Codex, which Skyfall also keeps running between requests with its own tools switched off.
+ChatGPT works the same way through OpenAI's Codex, which Skyjet also keeps running between requests with its own tools switched off.
 
-Signing in is those programs' business; Skyfall asks them who is signed in and how much allowance is left. Settings, AI has
+Signing in is those programs' business; Skyjet asks them who is signed in and how much allowance is left. Settings, AI has
 four choices: a Claude plan, a ChatGPT plan, an Anthropic key and an OpenAI key. Bedrock, Google Cloud and other providers are not supported.
 
 ## Connections
@@ -80,36 +80,36 @@ It has been tested against a stand-in for Google and Meta on the same PC, **not 
 
 ## Camera
 
-With "Let the AI use the camera" switched on, you can hold something up and say "read this recipe and make a list". Skyfall asks for your yes once per task, counts down two seconds on
+With "Let the AI use the camera" switched on, you can hold something up and say "read this recipe and make a list". Skyjet asks for your yes once per task, counts down two seconds on
 the screen, opens the first camera Windows lists, waits about a second for exposure and focus, and keeps the sharpest of five pictures, at most 1568 pixels wide or high. Then the camera is
-closed. There is no video. The picture goes to Anthropic or OpenAI like a screenshot, and Skyfall neither saves nor logs it. "Stop", Esc twice and the emergency stop close the camera at once.
+closed. There is no video. The picture goes to Anthropic or OpenAI like a screenshot, and Skyjet neither saves nor logs it. "Stop", Esc twice and the emergency stop close the camera at once.
 It uses Media Foundation, a part of Windows, without administrator rights. **It has not been tried with a real camera yet**, only with a video file and simulated cameras.
 
 ## Controlling the computer
 
-Skyfall prefers a control's real identity ("the Save button in this window") to a position on the screen. It uses Windows UI Automation first, which
+Skyjet prefers a control's real identity ("the Save button in this window") to a position on the screen. It uses Windows UI Automation first, which
 also works for pages in Chrome and Edge, and falls back to mouse and keyboard input. There is no action that runs a command or script.
 
-**Browser extension** (Settings, General, Browser; optional). Browsers tell Windows about a new part of a page only 0.5 to 0.65 s after scrolling. The extension tells Skyfall at once, scrolls, fills
+**Browser extension** (Settings, General, Browser; optional). Browsers tell Windows about a new part of a page only 0.5 to 0.65 s after scrolling. The extension tells Skyjet at once, scrolls, fills
 fields and makes sure that a press lands on exactly the element that was meant, also among many of the same name. You load it yourself in Chrome or Edge, version 125 or newer. Private windows, the browser's own pages and
 pages open since before are read the old way, and so is everything if it does not answer.
 
-**Pictures and recordings as files.** "Take a screenshot of this chart" or "make a three second recording of this window" saves a PNG in Pictures\Skyfall or an MP4 in
-Videos\Skyfall, named after the date and time. Recordings have no sound and no mouse pointer, last at most 60 seconds and aim at 30 pictures a second (reached in full HD, using 33 to 39 % of one processor thread); Windows encodes them, on the graphics chip
-where it can. On Windows 11 the pictures come from Windows' own screen capture, which leaves more of the processor free; elsewhere Skyfall copies the screen the older way. A red dot counts down on every monitor and is not in the recording. "Stop", Esc twice or the emergency stop ends it at once and deletes the unfinished file. If OneDrive looks after your Pictures or Videos folder, it uploads what is saved there. You can go on using
+**Pictures and recordings as files.** "Take a screenshot of this chart" or "make a three second recording of this window" saves a PNG in Pictures\Skyjet or an MP4 in
+Videos\Skyjet, named after the date and time. Recordings have no sound and no mouse pointer, last at most 60 seconds and aim at 30 pictures a second (reached in full HD, using 33 to 39 % of one processor thread); Windows encodes them, on the graphics chip
+where it can. On Windows 11 the pictures come from Windows' own screen capture, which leaves more of the processor free; elsewhere Skyjet copies the screen the older way. A red dot counts down on every monitor and is not in the recording. "Stop", Esc twice or the emergency stop ends it at once and deletes the unfinished file. If OneDrive looks after your Pictures or Videos folder, it uploads what is saved there. You can go on using
 the mouse meanwhile; the AI waits until it is over. Menus and lists that open outside a window are missing from a recording of only that window.
 
 **What stays out of pictures.** Private apps are black. In a picture for the AI, and in one saved for you, so are fields for passwords, one-time codes, PINs and card numbers; the rest of
-the page stays, because a task may need it. A recording turns black while a sign-in, payment or banking page or an unlisted password manager can be seen, also beside or behind the front window, and goes on a second after it is gone. Skyfall tells such pages by their fields,
+the page stays, because a task may need it. A recording turns black while a sign-in, payment or banking page or an unlisted password manager can be seen, also beside or behind the front window, and goes on a second after it is gone. Skyjet tells such pages by their fields,
 address, title and buttons, in English and for common Indian banks and payment services. An unusual page without a password field can be missed, and a harmless one can be taken for one.
 
-| Skyfall… | Examples |
+| Skyjet… | Examples |
 |---|---|
 | **does it** | Open and switch apps, type, scroll, click ordinary buttons, change the volume and the brightness, create folders and new text files |
 | **asks you first** | Buttons that send, post, buy, pay, delete, overwrite, install, run or confirm; controls without a name; shortcuts it does not know; Enter and line breaks wherever they could send or submit; starting programs; copying to another computer; system settings; terminals; links that look disguised |
 | **refuses** | Acting in apps you blocked, typing into password fields, clicking its own approval button |
 
-"Before risky steps" in Settings, Privacy starts at "Ask me". "Count down" lets messages, closing windows, moving files and the Recycle Bin go ahead after 5 to 15 seconds without a no; the time stands still while somebody speaks. "Never ask" turns every question into a yes and the second look off. What Skyfall refuses, it still refuses.
+"Before risky steps" in Settings, Privacy starts at "Ask me". "Count down" lets messages, closing windows, moving files and the Recycle Bin go ahead after 5 to 15 seconds without a no; the time stands still while somebody speaks. "Never ask" turns every question into a yes and the second look off. What Skyjet refuses, it still refuses.
 
 ### The second look
 
@@ -126,7 +126,7 @@ example.com: …", marked as data. It has no tools and starts afresh for every q
 
 Everything else goes on without waiting: pressing, scrolling, opening apps, searches, typing what you said, typing in other programs. Sending, buying, deleting, moving files and starting programs ask you anyway.
 
-If the step fits, nothing changes. If it does not, or the second AI is unsure, missing or slower than 2.5 seconds, Skyfall asks you and shows the whole step. It never answers a question for you. Several such steps in one go are
+If the step fits, nothing changes. If it does not, or the second AI is unsure, missing or slower than 2.5 seconds, Skyjet asks you and shows the whole step. It never answers a question for you. Several such steps in one go are
 one check, which begins while the earlier ones run.
 
 It uses the provider you chose: Haiku with a Claude plan or an Anthropic key, your selected model with OpenAI. Tried with Haiku on a Claude plan on one laptop, 29 December 2026:
@@ -139,7 +139,7 @@ It uses the provider you chose: Haiku with a Claude plan or an Anthropic key, yo
 The one it let through opened another address on the site of the article that was to be summarised. That is too few cases for a promise. A trick made for the check may get through.
 It is on by default because it delays only rare steps by about a second and seldom asks needlessly. The switch is in Settings, Privacy.
 
-Touching the mouse or keyboard takes control back at once; Skyfall carries on about a second after you stop.
+Touching the mouse or keyboard takes control back at once; Skyjet carries on about a second after you stop.
 
 The emergency stop has its own thread and its own key, takes no locks, and ends Claude at once.
 
@@ -158,17 +158,17 @@ The second look keeps one more Claude Code ready after your first request to the
 
 The second speech model leaves memory five minutes after it was last needed. You can switch it off in Settings, Voice.
 After a minute without listening, Windows gets the memory of the first one back (about 0.7 GB); it wakes in about 0.4 seconds when listening starts.
-Speech recognition used about half of one processor core on average while clips were played to it. Skyfall can be used about 1.2 s after start.
+Speech recognition used about half of one processor core on average while clips were played to it. Skyjet can be used about 1.2 s after start.
 
 ## What it costs
 
-Skyfall itself, everyday commands and speech recognition are free. Only the AI costs money.
+Skyjet itself, everyday commands and speech recognition are free. Only the AI costs money.
 
 The model is "Automatic" unless you choose one in Settings, AI. With a Claude plan that is Sonnet, with little thinking for everyday requests
-and more for big jobs such as filling a spreadsheet or comparing shops. With an Anthropic key everything goes to Haiku, the cheapest. In Skyfall's own exam
+and more for big jobs such as filling a spreadsheet or comparing shops. With an Anthropic key everything goes to Haiku, the cheapest. In Skyjet's own exam
 (`bench/understanding`, 30 December 2026) Haiku was slower than Sonnet and, with little thinking, made mistakes; Opus did big jobs no faster and uses twice as much of a plan.
 
-Each step reads the conversation again. When that has grown to 50,000 tokens, Skyfall starts a new one between two tasks and gives it the last few sentences.
+Each step reads the conversation again. When that has grown to 50,000 tokens, Skyjet starts a new one between two tasks and gives it the last few sentences.
 
 Estimates by Claude Code for one new conversation with each model, 28 December 2026, one try each:
 
@@ -178,7 +178,7 @@ Estimates by Claude Code for one new conversation with each model, 28 December 2
 | "Which windows are open?" | $0.0002 | $0.002 | $0.004 |
 | "What is in this window?" | $0.0006 | $0.048 | $0.026 |
 
-The first request costs the most because Skyfall's instructions are stored for the following ones. Fourteen everyday tasks in a row with Haiku, such as
+The first request costs the most because Skyjet's instructions are stored for the following ones. Fourteen everyday tasks in a row with Haiku, such as
 filling in a form, came to $0.006 together. These are what the same work would cost with an API key.
 
 The [second look](#the-second-look) at a step came to about $0.0002 each with Haiku. With an Anthropic key it is part of the cost shown in Settings; Codex reports no cost, so with an OpenAI key only OpenAI's own page shows it.
@@ -203,7 +203,7 @@ million tokens: Haiku 5.5 $0.10 in and $0.50 out (more for requests over 100,000
 - Claude can misread a screen or choose a wrong step. A web page can try to trick it. The rules and the second look limit the damage; they do not remove the risk.
 
 **Reach**
-- The camera is untested on a real device. With several cameras, Skyfall takes the first one Windows lists. Windows N needs the Media Feature Pack.
+- The camera is untested on a real device. With several cameras, Skyjet takes the first one Windows lists. Windows N needs the Media Feature Pack.
 - Windows does not let it control apps that run as administrator, the UAC prompt or the lock screen.
 - Apps that draw their own controls, such as games and some design tools, work only through screenshots and clicks, which is slower and less exact.
 - File search covers your user folder only.

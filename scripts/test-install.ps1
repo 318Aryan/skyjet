@@ -1,12 +1,12 @@
-# Installs, starts and removes Skyfall as a new user would, with its own empty data folder.
+# Installs, starts and removes Skyjet as a new user would, with its own empty data folder.
 #   -Models also downloads the speech models through the app (about 1 GB).
 param([Parameter(Mandatory)][string]$Installer, [switch]$Models, [string]$Work = (Join-Path $env:TEMP "skyfall-install-test-$PID"))
 $ErrorActionPreference = 'Stop'
-if (Get-Process skyfall* -ErrorAction SilentlyContinue) { throw 'Skyfall is running. Quit it first' }
-$uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Skyfall'
-if (Test-Path $uninstall) { throw 'Skyfall is already installed. This test would remove it' }
+if (Get-Process skyjet*, skyfall* -ErrorAction SilentlyContinue) { throw 'Skyjet is running. Quit it first' }
+$uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Skyjet'
+if (Test-Path $uninstall) { throw 'Skyjet is already installed. This test would remove it' }
 # The uninstaller leaves this on purpose: where to install next time.
-$memory = 'HKCU:\Software\Skyfall contributors\Skyfall'; $before = (Get-ItemProperty $memory -ErrorAction SilentlyContinue).'(default)'
+$memory = 'HKCU:\Software\Skyjet contributors\Skyjet'; $before = (Get-ItemProperty $memory -ErrorAction SilentlyContinue).'(default)'
 New-Item -ItemType Directory -Force $Work | Out-Null
 $app = Join-Path $Work 'app'; $failed = 0
 function Check($name, $ok, $more = '') { if ($ok) { "PASS $name $more" } else { "FAIL $name $more"; $script:failed++ } }
@@ -15,7 +15,7 @@ try {
   $t = Get-Date
   # NSIS wants /D last and unquoted.
   $i = Start-Process $Installer "/S /D=$app" -Wait -PassThru
-  Check 'silent install' ($i.ExitCode -eq 0 -and (Test-Path "$app\skyfall.exe")) "$([int]((Get-Date) - $t).TotalSeconds) s"
+  Check 'silent install' ($i.ExitCode -eq 0 -and (Test-Path "$app\skyjet.exe")) "$([int]((Get-Date) - $t).TotalSeconds) s"
   Check 'licence files are installed' ((Test-Path "$app\LICENSE.txt") -and (Test-Path "$app\THIRD-PARTY-NOTICES.txt"))
   Check 'listed in Windows apps' (Test-Path $uninstall)
   $env:SKYFALL_DATA_DIR = "$Work\data"; $env:WEBVIEW2_USER_DATA_FOLDER = "$Work\web"
@@ -23,7 +23,7 @@ try {
   $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9334'
   $t = Get-Date
-  $p = Start-Process "$app\skyfall.exe" -PassThru
+  $p = Start-Process "$app\skyjet.exe" -PassThru
   $page = $null
   while (-not $page -and ((Get-Date) - $t).TotalSeconds -lt 60) {
     Start-Sleep -Milliseconds 300
@@ -68,7 +68,7 @@ try {
   if (Test-Path "$Work\data\skyfall.log") { Get-Content "$Work\data\skyfall.log" -Tail 5 }
   if (Test-Path "$app\uninstall.exe") {
     Start-Process "$app\uninstall.exe" "/S _?=$app" -Wait
-    Check 'uninstall removes the program' (-not (Test-Path "$app\skyfall.exe") -and -not (Test-Path $uninstall))
+    Check 'uninstall removes the program' (-not (Test-Path "$app\skyjet.exe") -and -not (Test-Path $uninstall))
   }
   if ($before) { Set-Item $memory $before }
   elseif (Test-Path $memory) {

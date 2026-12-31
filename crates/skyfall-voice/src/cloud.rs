@@ -103,9 +103,9 @@ struct Line {
 struct Turn { utterance: u64, talking: bool, asked: bool, paused: bool, heard: String, sent: u64 }
 
 enum Failure { /** Only a new key helps. */ Refused, Quota, Other(String) }
-const BAD_KEY: &str = "Google does not accept this Gemini key, so Skyfall listens on this PC only.";
-const QUOTA: &str = "The Gemini limit for this key is reached for now, so Skyfall listens on this PC.";
-const AWAY: &str = "Gemini cannot be reached right now, so Skyfall listens on this PC.";
+const BAD_KEY: &str = "Google does not accept this Gemini key, so Skyjet listens on this PC only.";
+const QUOTA: &str = "The Gemini limit for this key is reached for now, so Skyjet listens on this PC.";
+const AWAY: &str = "Gemini cannot be reached right now, so Skyjet listens on this PC.";
 impl From<Error> for Failure {
     fn from(e: Error) -> Self {
         match e {

@@ -1,4 +1,4 @@
-//! Commands the frontend may call. Only Skyfall's own bundled pages can reach these.
+//! Commands the frontend may call. Only Skyjet's own bundled pages can reach these.
 use skyfall_core::lock;
 use crate::{App, shell};
 use serde_json::{Value, json};

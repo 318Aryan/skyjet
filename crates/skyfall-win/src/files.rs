@@ -31,14 +31,14 @@ fn ensure_expendable(p: &Path) -> Result<()> {
     // The real place, whatever short name or link leads there.
     let low = |p: &Path| PathBuf::from(p.canonicalize().unwrap_or_else(|_| p.into()).to_string_lossy().trim_start_matches(r"\\?\").to_lowercase());
     let mine = low(p);
-    ensure!(p.parent().is_some(), "Skyfall will not move or delete a whole drive");
+    ensure!(p.parent().is_some(), "Skyjet will not move or delete a whole drive");
     for v in ["USERPROFILE", "SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"] {
-        if let Some(keep) = std::env::var_os(v) && low(Path::new(&keep)).starts_with(&mine) { bail!("Skyfall will not move or delete {}", p.display()); }
+        if let Some(keep) = std::env::var_os(v) && low(Path::new(&keep)).starts_with(&mine) { bail!("Skyjet will not move or delete {}", p.display()); }
     }
     for id in [&FOLDERID_Desktop, &FOLDERID_Documents, &FOLDERID_Downloads, &FOLDERID_Pictures, &FOLDERID_Music, &FOLDERID_Videos, &FOLDERID_RoamingAppData, &FOLDERID_LocalAppData] {
-        if known(id).is_ok_and(|k| low(&k).starts_with(&mine)) { bail!("Skyfall will not move or delete {}", p.display()); }
+        if known(id).is_ok_and(|k| low(&k).starts_with(&mine)) { bail!("Skyjet will not move or delete {}", p.display()); }
     }
-    if std::env::var_os("SystemRoot").is_some_and(|w| mine.starts_with(low(Path::new(&w)))) { bail!("Skyfall will not move or delete what belongs to Windows"); }
+    if std::env::var_os("SystemRoot").is_some_and(|w| mine.starts_with(low(Path::new(&w)))) { bail!("Skyjet will not move or delete what belongs to Windows"); }
     Ok(())
 }
 

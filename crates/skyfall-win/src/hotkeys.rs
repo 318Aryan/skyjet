@@ -1,4 +1,4 @@
-//! The emergency-stop shortcut, on its own OS thread that shares nothing with the rest of Skyfall.
+//! The emergency-stop shortcut, on its own OS thread that shares nothing with the rest of Skyjet.
 use crate::input::parse_shortcut;
 use anyhow::{Result, anyhow};
 use std::{panic::{AssertUnwindSafe, catch_unwind}, sync::mpsc::{Receiver, Sender, channel}, thread::JoinHandle};

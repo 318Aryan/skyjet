@@ -87,7 +87,7 @@ fn fetch(req: RequestBuilder, permit: &Permit) -> Result<(u16, Value)> {
         }
     });
     // Commands of the page run on the async runtime's own threads, which must not wait like this.
-    std::thread::scope(|t| t.spawn(wait).join()).map_err(|_| anyhow::anyhow!("the connection failed inside Skyfall"))?
+    std::thread::scope(|t| t.spawn(wait).join()).map_err(|_| anyhow::anyhow!("the connection failed inside Skyjet"))?
 }
 async fn read(req: RequestBuilder) -> Result<(u16, Value)> {
     // The library's own message would repeat the address, with what was searched for in it.
@@ -96,7 +96,7 @@ async fn read(req: RequestBuilder) -> Result<(u16, Value)> {
     let mut body = vec![];
     while let Some(part) = res.chunk().await.map_err(lost)? {
         body.extend_from_slice(&part);
-        if body.len() > MAX_BODY { return Err(Lost { maybe: true, why: "its answer was too large for Skyfall".into() }.into()); }
+        if body.len() > MAX_BODY { return Err(Lost { maybe: true, why: "its answer was too large for Skyjet".into() }.into()); }
     }
     Ok((res.status().as_u16(), serde_json::from_slice(&body).unwrap_or_default()))
 }
@@ -247,7 +247,7 @@ impl Connections {
         // One after the other would take a second or more.
         let mails = std::thread::scope(|t| {
             let asked: Vec<_> = ids.iter().map(|id| t.spawn(|| self.headers(id, permit))).collect();
-            asked.into_iter().map(|h| h.join().map_err(|_| anyhow::anyhow!("reading a mail failed inside Skyfall"))?).collect::<Result<Vec<_>>>()
+            asked.into_iter().map(|h| h.join().map_err(|_| anyhow::anyhow!("reading a mail failed inside Skyjet"))?).collect::<Result<Vec<_>>>()
         })?;
         let mails: Vec<Value> = mails.iter().map(|m| json!({"id": m["id"], "from": header(m, "From"), "to": header(m, "To"), "subject": header(m, "Subject"), "date": header(m, "Date"), "unread": m["labelIds"].as_array().is_some_and(|l| l.iter().any(|x| x == "UNREAD")), "begins": plain(text(&m["snippet"]))})).collect();
         Ok(json!({"mails": mails, "next": found["nextPageToken"]}))
@@ -326,7 +326,7 @@ impl Connections {
         let (Some(pass), Some(refresh), 200) = (v["access_token"].as_str(), v["refresh_token"].as_str(), status) else { bail!(refused(status, &v)) };
         let r = (|| {
             let given: Vec<&str> = text(&v["scope"]).split(' ').collect();
-            if !s.scopes().iter().all(|x| given.contains(x)) { bail!("Google did not give Skyfall all the permissions. Connect again and leave every box ticked"); }
+            if !s.scopes().iter().all(|x| given.contains(x)) { bail!("Google did not give Skyjet all the permissions. Connect again and leave every box ticked"); }
             let (path, query): (_, &[_]) = if s == Gmail { ("/gmail/v1/users/me/profile", &[]) } else { ("/calendar/v3/calendars/primary/events", &[("maxResults", "1"), ("fields", "summary")]) };
             let (code, who) = fetch(self.build(s, &Req { path, query, ..Default::default() }, pass)?, permit).context(s.name())?;
             let who = answer(s, code, who)?;
@@ -351,7 +351,7 @@ impl Connections {
         let withdrawn = matches!(r, Ok((200 | 400, _)));
         if matches!(r, Ok((200, _))) { self.forget(other)?; }
         if !self.ready(other) { self.delete(CLIENT)?; }
-        if !withdrawn { bail!("The sign-in was deleted from this PC, but Google could not be told. Remove Skyfall's access yourself at myaccount.google.com/connections"); }
+        if !withdrawn { bail!("The sign-in was deleted from this PC, but Google could not be told. Remove Skyjet's access yourself at myaccount.google.com/connections"); }
         Ok(())
     }
     fn save_client(&self, id: &str, secret: &str) -> Result<()> {
@@ -391,7 +391,7 @@ fn answer(s: Service, code: u16, v: Value) -> Result<Value> {
     bail!(match code {
         401 => format!("Google does not accept the sign-in to {}. Connect it again in Settings, Connections", s.name()),
         403 if has(&["accessNotConfigured", "SERVICE_DISABLED"]) => format!("The {} API is not switched on in your Google project. Switch it on there, wait a few minutes and try again", s.name()),
-        403 if has(&["insufficientPermissions", "SCOPE_INSUFFICIENT"]) => format!("Skyfall lacks a permission for {}. Connect it again in Settings, Connections and leave every box ticked", s.name()),
+        403 if has(&["insufficientPermissions", "SCOPE_INSUFFICIENT"]) => format!("Skyjet lacks a permission for {}. Connect it again in Settings, Connections and leave every box ticked", s.name()),
         403 | 429 if code == 429 || has(&["ateLimitExceeded", "quotaExceeded"]) => format!("{} has reached a limit. Try again later. Google says: {said}", s.name()),
         404 | 410 => "That is not there any more. Look it up again".into(),
         412 => "This was changed somewhere else in the meantime, so nothing was done. Look it up again".into(),
@@ -416,7 +416,7 @@ fn knock(door: &TcpListener, state: &str, permit: &Permit) -> Result<String> {
         let asked = line.strip_prefix("GET /?").and_then(|l| l.split(' ').next()).and_then(|q| Url::parse(&format!("http://x/?{q}")).ok());
         let asked: HashMap<String, String> = asked.map(|u| u.query_pairs().into_owned().collect()).unwrap_or_default();
         let ours = asked.get("state").is_some_and(|s| s == state);
-        let (status, page) = if ours { ("200 OK", "<h1>Back to Skyfall</h1><p>You can close this tab. Skyfall shows whether it is connected.</p>") } else { ("404 Not Found", "") };
+        let (status, page) = if ours { ("200 OK", "<h1>Back to Skyjet</h1><p>You can close this tab. Skyjet shows whether it is connected.</p>") } else { ("404 Not Found", "") };
         let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{page}", page.len());
         if !ours { continue; }
         return match (asked.get("code"), asked.get("error").map(String::as_str)) {
@@ -558,7 +558,7 @@ fn fill(t: &Value, values: &[String]) -> Result<(String, Vec<Value>)> {
     for c in t["components"].as_array().into_iter().flatten() {
         let mut words = text(&c["text"]).to_owned();
         if c["type"] != "BODY" {
-            if words.contains("{{") || c["type"] == "HEADER" && c["format"] != "TEXT" || c["buttons"].to_string().contains("{{") || !["HEADER", "FOOTER", "BUTTONS"].contains(&text(&c["type"])) { bail!("Skyfall cannot fill the header or buttons of this template. Send it in WhatsApp Manager"); }
+            if words.contains("{{") || c["type"] == "HEADER" && c["format"] != "TEXT" || c["buttons"].to_string().contains("{{") || !["HEADER", "FOOTER", "BUTTONS"].contains(&text(&c["type"])) { bail!("Skyjet cannot fill the header or buttons of this template. Send it in WhatsApp Manager"); }
             words = c["buttons"].as_array().map_or(words, |b| b.iter().map(|b| format!("[{}] {}", text(&b["text"]), text(&b["url"])).trim_end().to_owned()).collect::<Vec<_>>().join("\n"));
             shown.push(words);
             continue;

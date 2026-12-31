@@ -1,5 +1,5 @@
 //! Drives the user's own, unmodified Claude Code CLI over its documented stream-json interface.
-//! Skyfall never reads or stores Claude credentials; the CLI handles sign-in itself.
+//! Skyjet never reads or stores Claude credentials; the CLI handles sign-in itself.
 use skyfall_core::lock;
 use crate::agent::{self, Agent, Event, Launch, Usage, Window};
 use anyhow::{Context, Result};
@@ -29,7 +29,7 @@ pub fn cli_version() -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
-/// Asks Claude Code who is signed in. Skyfall only shows this; it never sees the credentials.
+/// Asks Claude Code who is signed in. Skyjet only shows this; it never sees the credentials.
 pub fn sign_in() -> Value {
     let Some(exe) = find_cli() else { return Value::Null };
     let out = agent::quiet(&exe).args(["auth", "status"]).stdin(Stdio::null()).output();
@@ -46,7 +46,7 @@ impl Session {
         std::fs::create_dir_all(&cwd)?;
         let mut cmd = agent::quiet(&exe);
         cmd.args(["-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages"])
-            // No built-in tools, no user connectors or hooks, nothing but Skyfall's own gated tools.
+            // No built-in tools, no user connectors or hooks, nothing but Skyjet's own gated tools.
             .args(["--tools", "", "--strict-mcp-config", "--setting-sources", "", "--permission-prompts", "none"])
             // Screenshots pass through the session; do not leave them in transcripts on disk.
             .arg("--no-session-persistence")

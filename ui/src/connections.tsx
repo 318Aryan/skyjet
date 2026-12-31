@@ -8,7 +8,7 @@ const Input = ({ label, secret, value, onChange }: { label: string; secret?: boo
   <input type={secret ? 'password' : 'text'} aria-label={label} placeholder={label} autoComplete="off" spellCheck={false} value={value} onChange={(e) => onChange(e.target.value)} />
 )
 
-/** Services Skyfall reaches directly instead of clicking through their pages. */
+/** Services Skyjet reaches directly instead of clicking through their pages. */
 export function Connections({ run }: Props) {
   const [st, reload] = useLoad(run, () => call('connections'))
   const waiting = st?.signing?.stage === 'sign_in'
@@ -21,13 +21,13 @@ export function Connections({ run }: Props) {
   const part = { st, run, reload }
   return (
     <>
-      <p className="lead">Faster and more reliable than clicking through the website. Without a connection, Skyfall clicks as before.</p>
+      <p className="lead">Faster and more reliable than clicking through the website. Without a connection, Skyjet clicks as before.</p>
       <section>
         <Google service="gmail" name="Gmail" hint="Search and read mails, write drafts, send." {...part} />
         <Google service="calendar" name="Google Calendar" hint="See, add, change and delete events in your main calendar." {...part} />
         <WhatsApp {...part} />
       </section>
-      <More title="Privacy">Sending, inviting, and changing or deleting events ask for your yes first, unless you chose “Never ask” in Privacy. What Skyfall reads for a request goes to the AI provider you selected. The sign-ins are kept in Windows Credential Manager.</More>
+      <More title="Privacy">Sending, inviting, and changing or deleting events ask for your yes first, unless you chose “Never ask” in Privacy. What Skyjet reads for a request goes to the AI provider you selected. The sign-ins are kept in Windows Credential Manager.</More>
     </>
   )
 }
@@ -58,7 +58,7 @@ function Google({ service, name, hint, st, run, reload }: PartProps & { service:
           <p className="hint">Google asks for a client of your own. It is free, takes a few minutes and serves Gmail and Calendar.</p>
           <ol className="how">
             <li><button type="button" className="link" onClick={() => run(call('open_page', { page: 'google_client' }))}>Open Google’s setup for personal use</button> with the account you want to connect.</li>
-            <li>Create a new project and choose “Desktop app” as the application type. If “AI-powered agent” is ticked, leave it: Skyfall is one. Accept the policy and press Continue.</li>
+            <li>Create a new project and choose “Desktop app” as the application type. If “AI-powered agent” is ticked, leave it: Skyjet is one. Accept the policy and press Continue.</li>
             <li>Copy the client ID and the client secret into the fields below.</li>
             <li><button type="button" className="link" onClick={() => run(call('open_page', { page: 'google_apis' }))}>Switch on the Gmail and Calendar APIs</button> in that same project, then press Connect.</li>
           </ol>

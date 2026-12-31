@@ -40,7 +40,7 @@ the AI worked on a practice page in Edge. Times count from sending the request.
 
 ## Understanding what is meant
 
-`python -I bench/understanding/exam.py 3` gives the AI Skyfall's instructions and made-up screens in 22 situations, such as "search how to factor the numerator" with the fraction on the screen, and checks the first step it answers with. Nothing is clicked.
+`python -I bench/understanding/exam.py 3` gives the AI Skyjet's instructions and made-up screens in 22 situations, such as "search how to factor the numerator" with the fraction on the screen, and checks the first step it answers with. Nothing is clicked.
 
 29 December 2026, Claude Haiku 5.5: **66 of 66** right (22 situations, 3 times each), 2.0 s at P50 for a whole answer. The run before, 40 of 44, had found messages in Hinglish and "Send" pressed when only writing was asked for; the instructions were
 changed until the same situations passed, so this shows that they work now, not how other situations go.

@@ -18,7 +18,7 @@ const GROUPS: Group[] = [
   {
     name: 'ChatGPT', maker: 'OpenAI', program: 'Codex', plan: 'chatgpt', key: 'openai_api',
     hint: 'You sign in with OpenAI in your browser, through OpenAI’s Codex program.',
-    signOut: 'Disconnect ChatGPT from Skyfall? Codex elsewhere on this PC stays signed in.',
+    signOut: 'Disconnect ChatGPT from Skyjet? Codex elsewhere on this PC stays signed in.',
     keyHint: 'An OpenAI key is separate from a ChatGPT plan and has its own bill.',
     terms: 'OpenAI allows this sign-in in local and open-source apps like this one, not in commercial or hosted ones.',
     pages: { keys: 'openai_keys', install: 'openai_install', terms: 'openai_terms' },
@@ -76,7 +76,7 @@ export function Providers({ settings, save, run, simple }: Props & { simple?: bo
           </div>
         </div>
         <Field label="Model" hint="Automatic uses the model that did best in our tests, and thinks longer about big jobs."><ModelPicker settings={settings} save={save} /></Field>
-        <Switch label="Go on with paid credits when my plan runs out" hint="When off, Skyfall stops and tells you." more="This is about credits in your Claude or ChatGPT account. Skyfall never moves from a plan to an API key by itself." checked={settings.paid_extra} disabled={!isPlan(used)} onChange={(paid_extra) => save({ paid_extra })} />
+        <Switch label="Go on with paid credits when my plan runs out" hint="When off, Skyjet stops and tells you." more="This is about credits in your Claude or ChatGPT account. Skyjet never moves from a plan to an API key by itself." checked={settings.paid_extra} disabled={!isPlan(used)} onChange={(paid_extra) => save({ paid_extra })} />
       </section>
       {open && (
         <Dialog key={open} title={NAMES[open]} className="ai" onClose={() => setOpen(null)}>
@@ -168,7 +168,7 @@ function Standing({ status: [st, checking, reload], pays, text, error }: Pick<Pa
   return (
     <>
       <p className="hint">{pays}</p>
-      <p className="ok" role="status">{st?.connected && <Icon name="check" />}{st ? text : checking ? 'Checking' : 'Skyfall could not check this.'}</p>
+      <p className="ok" role="status">{st?.connected && <Icon name="check" />}{st ? text : checking ? 'Checking' : 'Skyjet could not check this.'}</p>
       {error && <Problem>{error}</Problem>}
       {!st && !checking && <div className="row"><button onClick={reload}>Check again</button></div>}
     </>
@@ -270,9 +270,9 @@ export function AiUsage({ st }: { st: ProviderStatus }) {
           <small>{[w.used_percent !== null && `${Math.round(w.used_percent)}% used`, w.resets_at && resets(w.resets_at)].filter(Boolean).join(', ')}</small>
         </div>
       ))}
-      {u?.exhausted && <p className="why"><Icon name="warning" />{u.paid ? 'Your allowance is used up. Your account has paid credits, which Skyfall uses only if you allow it in Settings, AI.' : 'Your allowance is used up.'}</p>}
+      {u?.exhausted && <p className="why"><Icon name="warning" />{u.paid ? 'Your allowance is used up. Your account has paid credits, which Skyjet uses only if you allow it in Settings, AI.' : 'Your allowance is used up.'}</p>}
       {st.connected && st.usage === null && st.cost === null && <p className="hint">Usage appears here after the first request.</p>}
-      {st.cost !== null && st.cost > 0 && <p className="hint">About ${st.cost < 0.01 ? 'less than 0.01' : st.cost.toFixed(2)} since Skyfall started. This is an estimate, not your bill.</p>}
+      {st.cost !== null && st.cost > 0 && <p className="hint">About ${st.cost < 0.01 ? 'less than 0.01' : st.cost.toFixed(2)} since Skyjet started. This is an estimate, not your bill.</p>}
       {st.last_limit && <p className="hint">Last limit message, {new Date(st.last_limit[0] * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}: {st.last_limit[1]}</p>}
     </>
   )

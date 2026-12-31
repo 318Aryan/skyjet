@@ -1,7 +1,7 @@
-"""Does the AI understand what is meant? Gives it Skyfall's real instructions and made-up screens, and checks the first step it answers with.
+"""Does the AI understand what is meant? Gives it Skyjet's real instructions and made-up screens, and checks the first step it answers with.
 Nothing is clicked or opened. Uses the allowance of the Claude plan that Claude Code is signed in to. Run: python -I bench/understanding/exam.py [rounds]
 With the path of a skyfall.db instead of the rounds it checks what the user of that PC called wrong (Settings, Memory, Mistakes). The file is only read,
-but these words go to the same Claude plan, as they do when Skyfall is asked. Only for your own file."""
+but these words go to the same Claude plan, as they do when Skyjet is asked. Only for your own file."""
 import json, os, pathlib, re, shutil, sqlite3, subprocess, sys, tempfile, time, unicodedata, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from statistics import median

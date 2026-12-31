@@ -118,7 +118,7 @@ fn install(provider: &str) -> R<()> {
     let mut c = Command::new(winget);
     c.args(["install", "--id", id, "--exact", "--source", "winget"]);
     let r = in_window(c, &format!("{name} was not installed. Try again, or use the link below."));
-    if here() { Ok(()) } else { r.and(Err(format!("{name} was installed but cannot be found yet. Restart Skyfall."))) }
+    if here() { Ok(()) } else { r.and(Err(format!("{name} was installed but cannot be found yet. Restart Skyjet."))) }
 }
 pub fn browse(url: &str) -> anyhow::Result<()> {
     Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]).spawn().context("Your browser could not be opened")?;

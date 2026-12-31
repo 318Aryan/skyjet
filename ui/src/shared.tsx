@@ -3,8 +3,8 @@ import { call, onUiEvent, type Mode, type Settings, type StepStatus, type UiEven
 import { initial, plain, reduce, type State } from './logic'
 export type { State }
 
-/** Skyfall's live state. `onEvent` also sees every event except the 30-per-second level. */
-export function useSkyfall(onEvent?: (e: UiEvent) => void) {
+/** Skyjet's live state. `onEvent` also sees every event except the 30-per-second level. */
+export function useSkyjet(onEvent?: (e: UiEvent) => void) {
   const [s, dispatch] = useReducer(reduce, initial)
   const [error, setError] = useState('')
   const settings = useRef(s.settings)
@@ -50,7 +50,7 @@ export function useSkyfall(onEvent?: (e: UiEvent) => void) {
   return { s, save, run, error, setError }
 }
 
-export type Run = ReturnType<typeof useSkyfall>['run']
+export type Run = ReturnType<typeof useSkyjet>['run']
 
 /** Glyphs from Segoe Fluent Icons, which ships with Windows 11. */
 const GLYPHS = {

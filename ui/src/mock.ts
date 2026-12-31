@@ -61,7 +61,7 @@ const state = (s: Snapshot['state'], t: string | null) => emit({ type: 'state', 
 const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promise<ReturnType<Commands[K]>> } = {
   snapshot: () => snapshot,
   submit: async ({ text }) => {
-    if (q.has('fail')) throw 'Skyfall could not reach its engine. Try again in a moment.'
+    if (q.has('fail')) throw 'Skyjet could not reach its engine. Try again in a moment.'
     const id = nextId++
     emit({ type: 'message', id, role: 'user', text, delta: false })
     state('executing', text)

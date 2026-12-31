@@ -247,7 +247,7 @@ impl Worker {
     fn new(target: ShotTarget, check: Check, shared: Shared, wake: SyncSender<()>) -> Result<Self> {
         ensure!(GraphicsCaptureSession::IsSupported()?, "Windows cannot capture the screen this way");
         let status = AppCapability::Create(windows::core::h!("graphicsCaptureWithoutBorder"))?.CheckAccess()?;
-        ensure!(status == AppCapabilityAccessStatus::Allowed, "Windows does not let Skyfall capture without a border");
+        ensure!(status == AppCapabilityAccessStatus::Allowed, "Windows does not let Skyjet capture without a border");
         let target = match target {
             ShotTarget::Monitor { index } => {
                 let r = shot::monitor_rect(index)?;
@@ -509,9 +509,9 @@ pub(crate) mod tests {
             let _ = unsafe { CoIncrementMTAUsage() }.unwrap();
             let (tx, rx) = channel();
             std::thread::spawn(move || unsafe {
-                RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), lpszClassName: w!("SkyfallCapture"), ..Default::default() });
+                RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), lpszClassName: w!("SkyjetCapture"), ..Default::default() });
                 let x = GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN) + 100;
-                let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, w!("SkyfallCapture"), w!("skyfall-capture"), WS_POPUP, x, 40, w, h, None, None, None, None).unwrap();
+                let hw = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, w!("SkyjetCapture"), w!("skyfall-capture"), WS_POPUP, x, 40, w, h, None, None, None, None).unwrap();
                 // Windows goes on drawing a layered window there.
                 SetLayeredWindowAttributes(hw, COLORREF(0), 255, LWA_ALPHA).unwrap();
                 let _ = ShowWindow(hw, SW_SHOWNOACTIVATE);

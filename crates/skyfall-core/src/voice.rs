@@ -13,7 +13,7 @@ pub enum VoiceEvent {
     /// What a listening service understood, usually before the Final of the same utterance. `actions` are quick ones, `ask` is
     /// a bigger request in the user's words. Both empty: it was not meant for the computer. Without this event the Final counts.
     Request { utterance: u64, actions: Vec<Wish>, ask: Option<String>, heard: String, since_speech_end_ms: f32 },
-    /// Real user speech passed every barge-in test while Skyfall was busy.
+    /// Real user speech passed every barge-in test while Skyjet was busy.
     Interruption { utterance: u64, latency_ms: f32 },
     Final { utterance: u64, text: String, confidence: f32, alternatives: Vec<String>, since_speech_end_ms: f32, secondary: bool },
     /// Sound that was judged not to be a command (noise, echo, other speaker).

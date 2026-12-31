@@ -19,7 +19,7 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// Whether Skyfall does things itself.
+    /// Whether Skyjet does things itself.
     pub fn acts(self) -> bool { self == Mode::Execute }
 }
 

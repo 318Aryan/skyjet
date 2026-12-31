@@ -22,7 +22,7 @@ const LOOK: Partial<Record<TaskState, Look>> = {
 /** A push on the spring the orb's size hangs on: a hop when work begins, a jump for joy, a small sag. */
 const PUSH: Partial<Record<Look, number>> = { think: 0.6, done: 2.4, fail: -0.9 }
 
-/** Skyfall's signature: a green flower that never stands still while it listens or works, and which swells with the voice. The small one is mist, with the pointer waiting in it. */
+/** Skyjet's signature: a green flower that never stands still while it listens or works, and which swells with the voice. The small one is mist, with the pointer waiting in it. */
 /** `large`: the one in Home and setup, modelled in more depth and never quite still. `hollow`: the pointer has left it. */
 export function Orb({ state, listening, large = false, hollow = false }: { state: TaskState; listening: boolean; large?: boolean; hollow?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)

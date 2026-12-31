@@ -68,11 +68,11 @@ type Listener = Box<dyn Fn(Touch) + Send + Sync>;
 #[derive(Default)]
 struct Shared {
     last: Mutex<Option<Instant>>,
-    /// The same without keys typed into Skyfall itself, which change nothing in the user's windows.
+    /// The same without keys typed into Skyjet itself, which change nothing in the user's windows.
     outside: Mutex<Option<Instant>>,
     keys: AtomicU32,
     listener: OnceLock<Listener>,
-    /// Modifiers and key of Skyfall's own shortcuts.
+    /// Modifiers and key of Skyjet's own shortcuts.
     own: Mutex<Vec<(u32, u32)>>,
 }
 
@@ -91,7 +91,7 @@ const STEER: i32 = 40;
 const REST: Duration = Duration::from_millis(200);
 const TELL_EVERY: Duration = Duration::from_millis(100);
 
-/// Decides what counts as the person taking over. Looks at a key only to skip modifiers and Skyfall's own shortcuts, and to know Esc and Tab.
+/// Decides what counts as the person taking over. Looks at a key only to skip modifiers and Skyjet's own shortcuts, and to know Esc and Tab.
 #[derive(Default)]
 struct Judge { moved: (i32, i32), at: Option<Instant>, steering: bool, absolute: Option<(i32, i32)>, own_key: u16, down: u16 }
 
@@ -165,7 +165,7 @@ fn register() -> Result<()> {
 }
 
 /// Notices physical input. Raw input rather than a low-level hook: Windows hands us a copy and never
-/// waits for this thread, so a busy Skyfall cannot make the person's own mouse or keyboard lag.
+/// waits for this thread, so a busy Skyjet cannot make the person's own mouse or keyboard lag.
 /// Windows keeps one such registration per process, so there must be only one of these.
 pub struct UserInput { thread: u32, handle: Option<JoinHandle<()>>, shared: Arc<Shared> }
 

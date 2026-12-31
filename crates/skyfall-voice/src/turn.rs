@@ -1,4 +1,4 @@
-//! Pure rules for one spoken turn: when it ends, and whether it may interrupt Skyfall. Time comes in as audio milliseconds.
+//! Pure rules for one spoken turn: when it ends, and whether it may interrupt Skyjet. Time comes in as audio milliseconds.
 
 /// The voice detector itself waits this long before it reports silence.
 pub const VAD_HANGOVER_MS: u64 = 100;

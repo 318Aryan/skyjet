@@ -1,4 +1,4 @@
-// Passes messages between the page in front and Skyfall on this PC. Chrome keeps this alive while the port is open.
+// Passes messages between the page in front and Skyjet on this PC. Chrome keeps this alive while the port is open.
 let port = null
 let opened = 0
 let followed = null
@@ -6,14 +6,14 @@ let followed = null
 function connect() {
   if (port || Date.now() - opened < 30000) return
   opened = Date.now()
-  // Waits, without doing anything, until Skyfall runs. Fails at once where the user has not allowed it in Skyfall's settings.
+  // Waits, without doing anything, until Skyjet runs. Fails at once where the user has not allowed it in Skyjet's settings.
   port = chrome.runtime.connectNative('app.skyfall.browser')
   port.onMessage.addListener(ask)
   port.onDisconnect.addListener(() => {
     void chrome.runtime.lastError
     port = null
     rest()
-    // Skyfall was closed. Something that never worked is only tried again with the next page.
+    // Skyjet was closed. Something that never worked is only tried again with the next page.
     if (Date.now() - opened > 5000) { opened = 0; connect() }
   })
 }

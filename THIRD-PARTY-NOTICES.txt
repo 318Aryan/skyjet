@@ -1,4 +1,4 @@
-Skyfall is MIT licensed. It includes the open-source software listed here, each under its own licence.
+Skyjet is MIT licensed. It includes the open-source software listed here, each under its own licence.
 Source code of every component, including those under MPL-2.0, is available at the address shown.
 
 @tauri-apps/api 2.13.0  [Apache-2.0 OR MIT]  https://www.npmjs.com/package/@tauri-apps/api
@@ -341,7 +341,7 @@ Rust standard library  [MIT OR Apache-2.0]  https://github.com/rust-lang/rust
 SQLite  [public domain]  https://www.sqlite.org
 Microsoft Edge WebView2 loader  [BSD-3-Clause]  https://www.nuget.org/packages/Microsoft.Web.WebView2
 
-Speech models, downloaded by the user during setup and not part of Skyfall:
+Speech models, downloaded by the user during setup and not part of Skyjet:
 Silero VAD  [MIT]  https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
 WeSpeaker ResNet34  [CC BY 4.0]  https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx
 NVIDIA Parakeet TDT 0.6B v3  [CC BY 4.0]  https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { call, onNative, type Approval, type Room, type TaskState } from './ipc'
 import { RESTING, armed, cut, ending, lengthy, pace, plain, reading, seating, taken, turns } from './logic'
 import { Orb } from './orb'
-import { Icon, useSkyfall, type Run } from './shared'
+import { Icon, useSkyjet, type Run } from './shared'
 
 const LABEL: Record<TaskState, string> = {
   idle: 'Ready', listening: 'Listening', interpreting: 'Working', preparing: 'Yes, on it', executing: 'Working', paused: 'Paused',
@@ -18,7 +18,7 @@ const EXIT_MS = 240
 /** An orb over a small pill that says what is going on. Pointing at it brings out its buttons, or turns it into a text bar with
  *  the orb at its front; answers appear below it, or above it low on the screen. Everything is one set of elements that change place, so any movement can turn round. */
 export function Bar() {
-  const { s, run, error, setError } = useSkyfall((e) => { if (e.type === 'aside') aside.current() })
+  const { s, run, error, setError } = useSkyjet((e) => { if (e.type === 'aside') aside.current() })
   const { approval, clarify, settings } = s
   const aside = useRef(() => {})
   const [text, setText] = useState('')
@@ -81,12 +81,12 @@ export function Bar() {
   return (
     <main className="dock" onPointerEnter={stay} onPointerLeave={leave}>
       <form className="head" data-bar={writing} {...drag} onSubmit={(e) => { e.preventDefault(); submit(text) }}>
-        <button type="button" className="ball" data-part aria-label={s.listening ? 'Stop listening' : 'Start listening'} onClick={() => listen(!s.listening)}><Orb state={busy ? s.state : (ended ?? 'idle')} listening={s.listening} hollow={out} />{settings?.allow_all && <span className="unasked" title="Skyfall does everything without asking (Settings, Privacy)" />}</button>
-        <button type="button" className="close hide" data-part data-on={open} tabIndex={open ? 0 : -1} aria-label="Hide Skyfall" title="Hide" onClick={() => run(call('hide_bar'))}><Icon name="close" /></button>
+        <button type="button" className="ball" data-part aria-label={s.listening ? 'Stop listening' : 'Start listening'} onClick={() => listen(!s.listening)}><Orb state={busy ? s.state : (ended ?? 'idle')} listening={s.listening} hollow={out} />{settings?.allow_all && <span className="unasked" title="Skyjet does everything without asking (Settings, Privacy)" />}</button>
+        <button type="button" className="close hide" data-part data-on={open} tabIndex={open ? 0 : -1} aria-label="Hide Skyjet" title="Hide" onClick={() => run(call('hide_bar'))}><Icon name="close" /></button>
         <div className="pill glass" data-open={open} data-uneven={open && !writing && busy} data-part>
           <Slide on={open && !writing}>{mic}</Slide>
           <Words text={writing ? (text ? '' : hint) : label} count={writing && text ? null : count} hint={writing} busy={busy && !paused && s.state !== 'awaiting_approval'} icon={!writing && good && <Icon name={good.sure ? 'check' : 'info'} />} letters={writing ? text.length : null}>
-            {writing && <input ref={input} type="text" value={text} aria-label="Tell Skyfall what to do" autoComplete="off" maxLength={8000} onChange={(e) => setText(e.target.value)} />}
+            {writing && <input ref={input} type="text" value={text} aria-label="Tell Skyjet what to do" autoComplete="off" maxLength={8000} onChange={(e) => setText(e.target.value)} />}
             {!!sent.id && <span key={sent.id} className="sent" aria-hidden="true">{sent.text}</span>}
           </Words>
           <Slide on={busy || s.listening}>
@@ -168,7 +168,7 @@ function Words({ text, count, hint, busy, icon, letters, children }: { text: str
   )
 }
 
-/** What Skyfall says: white on black, readable over anything. It opens from a dot, and the words are written into it. */
+/** What Skyjet says: white on black, readable over anything. It opens from a dot, and the words are written into it. */
 function Say({ text, role, writing, close }: { text: string; role?: string; writing?: boolean; close?: () => void }) {
   const box = useRef<HTMLDivElement>(null), words = useRef<HTMLParagraphElement>(null), next = useRef<HTMLSpanElement>(null)
   const n = useWritten(text)
@@ -315,7 +315,7 @@ function useMute() {
   return mute
 }
 
-/** How the last task ended, for a moment, so Skyfall can say so and then go quiet. The runtime itself moves on sooner. */
+/** How the last task ended, for a moment, so Skyjet can say so and then go quiet. The runtime itself moves on sooner. */
 function useBriefly(state: TaskState) {
   const [end, setEnd] = useState<TaskState | null>(null)
   useEffect(() => {

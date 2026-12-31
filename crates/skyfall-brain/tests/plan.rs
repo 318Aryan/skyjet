@@ -171,3 +171,11 @@ fn survives_word_salad() {
         for c in plan(&b, &text, true).commands { assert!(!c.early || !c.actions.iter().any(|a| matches!(a, Action::TypeText { .. } | Action::Window { op: WindowOp::Close, .. })), "{text}"); }
     }
 }
+
+#[test]
+fn the_name_may_come_first() {
+    let b = brain();
+    for name in ["skyjet", "hey sky jet", "okay skyjet", "hey skyfall"] {
+        assert_eq!(names(&plan(&b, &format!("{name} open youtube"), false).commands), names(&plan(&b, "open youtube", false).commands), "{name}");
+    }
+}

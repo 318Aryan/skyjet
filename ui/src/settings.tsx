@@ -42,8 +42,8 @@ export const Fold = ({ label, hint, children }: { label: string; hint: string; c
 
 export function Risky({ settings, save }: Pick<Props, 'settings' | 'save'>) {
   return (
-        <Field label="Before risky steps" hint={settings.allow_all ? <span className="bad">Dangerous: Skyfall sends, buys, deletes and installs without asking.</span> : settings.countdown ? 'Goes ahead after 5 to 15 seconds unless you say no.' : 'Waits for your yes.'}
-          more={settings.allow_all ? 'If Skyfall mishears you, or a web page tricks the AI, nothing stops the step first. It also deletes for good, runs programs and, if you let it use the camera, takes pictures without asking, and the second look is off. A red dot on the orb reminds you. Blocked apps and password fields stay off limits, and the stop shortcut still works.' : settings.countdown ? 'This is for messages, closing windows, moving files and the Recycle Bin. Buying, deleting for good, installing and anything unclear still wait for your yes. Say no, press Deny or stop to prevent a step.' : undefined}>
+        <Field label="Before risky steps" hint={settings.allow_all ? <span className="bad">Dangerous: Skyjet sends, buys, deletes and installs without asking.</span> : settings.countdown ? 'Goes ahead after 5 to 15 seconds unless you say no.' : 'Waits for your yes.'}
+          more={settings.allow_all ? 'If Skyjet mishears you, or a web page tricks the AI, nothing stops the step first. It also deletes for good, runs programs and, if you let it use the camera, takes pictures without asking, and the second look is off. A red dot on the orb reminds you. Blocked apps and password fields stay off limits, and the stop shortcut still works.' : settings.countdown ? 'This is for messages, closing windows, moving files and the Recycle Bin. Buying, deleting for good, installing and anything unclear still wait for your yes. Say no, press Deny or stop to prevent a step.' : undefined}>
           <Choice label="Before risky steps" value={settings.allow_all ? 'never' : settings.countdown ? 'count' : 'ask'} options={[['ask', 'Ask me'], ['count', 'Count down'], ['never', 'Never ask']]} onChange={(v) => save({ allow_all: v === 'never', countdown: v === 'count' })} />
         </Field>
   )
@@ -123,10 +123,10 @@ function Shortcuts({ settings, save, run }: Props) {
     <>
       <p className="lead">These work in every app. Select one to change it.</p>
       <section>
-        <Shortcut which="listen" label="Talk to Skyfall" hint={hold ? 'Hold while you speak.' : 'Press to start listening, press again to stop.'} value={listen_shortcut} active={active?.listen} onChange={(v) => save({ listen_shortcut: v })} />
+        <Shortcut which="listen" label="Talk to Skyjet" hint={hold ? 'Hold while you speak.' : 'Press to start listening, press again to stop.'} value={listen_shortcut} active={active?.listen} onChange={(v) => save({ listen_shortcut: v })} />
         <Field label="How it works"><Choice label="How it works" value={listen_mode} options={[['toggle', 'Press on, press off'], ['hold', 'Hold to talk']]} onChange={(v) => save({ listen_mode: v })} /></Field>
-        <Shortcut which="open" label="Show or hide Skyfall" hint="Shows the orb, or hides it." value={shortcut} active={active?.open} onChange={(v) => save({ shortcut: v })} />
-        <Shortcut which="stop" label="Emergency stop" hint="Stops everything at once, even if Skyfall is stuck." value={stop_shortcut} active={active?.stop} onChange={(v) => save({ stop_shortcut: v })} />
+        <Shortcut which="open" label="Show or hide Skyjet" hint="Shows the orb, or hides it." value={shortcut} active={active?.open} onChange={(v) => save({ shortcut: v })} />
+        <Shortcut which="stop" label="Emergency stop" hint="Stops everything at once, even if Skyjet is stuck." value={stop_shortcut} active={active?.stop} onChange={(v) => save({ stop_shortcut: v })} />
       </section>
     </>
   )
@@ -139,7 +139,7 @@ function General({ settings, save, run }: Props) {
         <Field label="Appearance"><Choice label="Appearance" value={settings.theme} options={[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]} onChange={(theme) => save({ theme })} /></Field>
         <Field label="Mode" hint={{ ask: 'Only answers you.', guide: 'Points at the screen, you do the clicking.', execute: 'Does it for you.' }[settings.mode]}><Choice label="Mode" value={settings.mode} options={MODES} onChange={(mode) => save({ mode })} /></Field>
         <Field label="Speed" hint={settings.pace === 'careful' ? 'Points at each button for a moment first, so you can stop it.' : undefined}><Choice label="Speed" value={settings.pace} options={[['fast', 'Fast'], ['careful', 'Careful']]} onChange={(pace) => save({ pace })} /></Field>
-        <Switch label="Text box" hint="Type to Skyfall as well as talk." checked={settings.typing} onChange={(typing) => save({ typing })} />
+        <Switch label="Text box" hint="Type to Skyjet as well as talk." checked={settings.typing} onChange={(typing) => save({ typing })} />
         <Browser run={run} />
       </section>
     </>
@@ -175,21 +175,21 @@ function Voice({ settings, save, run }: Props) {
   return (
     <>
       <section>
-        <Switch label="Start with two claps or snaps" hint="Keeps the microphone on in the background." more="Windows shows the microphone as in use. Skyfall only checks how loud and sharp each sound is, on this PC, and saves nothing. A video or a noise can set it off." checked={v.snap} onChange={(snap) => voice({ snap })} />
+        <Switch label="Start with two claps or snaps" hint="Keeps the microphone on in the background." more="Windows shows the microphone as in use. Skyjet only checks how loud and sharp each sound is, on this PC, and saves nothing. A video or a noise can set it off." checked={v.snap} onChange={(snap) => voice({ snap })} />
         <Models />
         <Microphone settings={settings} save={save} run={run} />
         <Slider label="Interruption sensitivity" min={0} max={1} low="Harder" high="Easier" value={v.sensitivity} onCommit={(sensitivity) => voice({ sensitivity })} />
         <Switch label="Second recognition pass" hint="Checks unclear speech with a larger model." more="Uses about 700 MB more memory until five minutes after it was last needed." checked={v.secondary_enabled} onChange={(secondary_enabled) => voice({ secondary_enabled })} />
         <CloudListening settings={settings} save={save} run={run} />
-        <Fold label="Voice profile" hint={enrolled ? (v.verify_speaker ? 'Only your voice is accepted.' : 'Saved on this PC.') : 'Lets Skyfall ignore other people.'}>
+        <Fold label="Voice profile" hint={enrolled ? (v.verify_speaker ? 'Only your voice is accepted.' : 'Saved on this PC.') : 'Lets Skyjet ignore other people.'}>
         {enrolled ? (
           <Field label="Voice profile saved" hint="Stored on this PC."><Confirm label="Delete profile" ask="Delete your voice profile?" action="Delete" onConfirm={async () => {
             if (await run(call('delete_voice'))) { if (v.verify_speaker) voice({ verify_speaker: false }); reload() }
           }} /></Field>
         ) : (
           <div className="consent">
-            <p>Skyfall can learn to recognise your voice so that other people cannot give it commands. It records you speaking for a few seconds and makes a voice profile, which is biometric data about you. The profile stays on this PC, is used only to check who is speaking, and you can delete it here at any time. Everything else works without it.</p>
-            <label className="tick"><input type="checkbox" checked={agreed} disabled={recording} onChange={(e) => setAgreed(e.target.checked)} /> I agree to Skyfall making and storing a profile of my voice</label>
+            <p>Skyjet can learn to recognise your voice so that other people cannot give it commands. It records you speaking for a few seconds and makes a voice profile, which is biometric data about you. The profile stays on this PC, is used only to check who is speaking, and you can delete it here at any time. Everything else works without it.</p>
+            <label className="tick"><input type="checkbox" checked={agreed} disabled={recording} onChange={(e) => setAgreed(e.target.checked)} /> I agree to Skyjet making and storing a profile of my voice</label>
             <button className="primary" disabled={!agreed || recording || enrolled === null} onClick={enroll}>Record my voice</button>
             <span role="status">{recording && 'Recording. Speak normally until this finishes.'}</span>
           </div>
@@ -201,7 +201,7 @@ function Voice({ settings, save, run }: Props) {
   )
 }
 
-/** Off by default: the only part of Skyfall that sends a voice away. */
+/** Off by default: the only part of Skyjet that sends a voice away. */
 function CloudListening({ settings, save, run }: Props) {
   const [st, reload] = useLoad(run, () => call('listening_status'))
   const [key, setKey] = useState('')
@@ -215,7 +215,7 @@ function CloudListening({ settings, save, run }: Props) {
   const on = settings.cloud_listening && !!st?.key
   return (
     <Fold label="Listen with Google Gemini" hint={on ? 'On. Your voice is sent to Google.' : 'Off. Best for Hindi and Hinglish.'}>
-      <p className="hint">While this is on, <strong>your voice is sent to Google</strong> whenever Skyfall hears speech, with your own key.</p>
+      <p className="hint">While this is on, <strong>your voice is sent to Google</strong> whenever Skyjet hears speech, with your own key.</p>
       <More title="Cost and privacy">With a free key it costs nothing, but Google may use what it hears to improve its products. With a paid key it does not, and it costs about 0.4 cents per spoken command, and up to a few dollars for an hour of people talking non-stop nearby. That is Google’s own information from December 2026. Gemini does quick things at once; bigger tasks still go to your chosen AI.</More>
       {!st ? <p className="hint">Checking</p> : !st.key ? (
         <form className="row gap" onSubmit={submit}>
@@ -260,11 +260,11 @@ function Privacy({ settings, save }: Props) {
     <>
       <section>
         <Risky settings={settings} save={save} />
-        <Switch label="Second look" hint="A small AI checks that a risky step fits what you said." more="Used before the AI opens an address you did not name, puts words that are not yours into a web page, copies files or records the screen. If the step does not fit, Skyfall asks you. Such steps wait about a second. It uses the same provider and counts towards the same plan or key." checked={settings.second_look} onChange={(second_look) => save({ second_look })} />
-        <Switch label="Screen capture" hint="Lets the AI see the screen when a task needs it." more="When off, Skyfall works from window and control names only." checked={settings.screen_capture} onChange={(screen_capture) => save({ screen_capture })} />
-        <Switch label="Camera" hint="Takes one picture when you ask about something you hold up." more="Skyfall counts down first, and asks you in every task. The picture goes to the AI provider you selected (Anthropic or OpenAI). Skyfall saves nothing." checked={settings.camera} onChange={(camera) => save({ camera })} />
+        <Switch label="Second look" hint="A small AI checks that a risky step fits what you said." more="Used before the AI opens an address you did not name, puts words that are not yours into a web page, copies files or records the screen. If the step does not fit, Skyjet asks you. Such steps wait about a second. It uses the same provider and counts towards the same plan or key." checked={settings.second_look} onChange={(second_look) => save({ second_look })} />
+        <Switch label="Screen capture" hint="Lets the AI see the screen when a task needs it." more="When off, Skyjet works from window and control names only." checked={settings.screen_capture} onChange={(screen_capture) => save({ screen_capture })} />
+        <Switch label="Camera" hint="Takes one picture when you ask about something you hold up." more="Skyjet counts down first, and asks you in every task. The picture goes to the AI provider you selected (Anthropic or OpenAI). Skyjet saves nothing." checked={settings.camera} onChange={(camera) => save({ camera })} />
         <Apps label="Private apps" hint="Blacked out of every screenshot." apps={settings.private_apps} onChange={(private_apps) => save({ private_apps })} />
-        <Apps label="Blocked apps" hint="Skyfall never acts in these." apps={settings.blocked_apps} onChange={(blocked_apps) => save({ blocked_apps })} />
+        <Apps label="Blocked apps" hint="Skyjet never acts in these." apps={settings.blocked_apps} onChange={(blocked_apps) => save({ blocked_apps })} />
       </section>
     </>
   )
@@ -294,7 +294,7 @@ function Diagnostics({ settings, run }: Props) {
         <button onClick={reload}>Refresh</button>
       </section>
       <section>
-        <Fold label="Response times" hint="How fast Skyfall reacted since it started.">
+        <Fold label="Response times" hint="How fast Skyjet reacted since it started.">
         {d.metrics.length ? (
           <table className="metrics">
             <thead><tr><th>Measure</th><th>P50</th><th>P95</th><th>P99</th><th>Target</th><th>Samples</th></tr></thead>
@@ -305,7 +305,7 @@ function Diagnostics({ settings, run }: Props) {
               return <tr key={m.name}><th scope="row">{m.name.replace(/[_.]/g, ' ')}</th>{cell(m.p50_ms)}{cell(m.p95_ms)}{cell(m.p99_ms)}<td>{t ? `under ${t} ms` : 'none'}</td><td>{m.count}</td></tr>
             })}</tbody>
           </table>
-        ) : <p className="hint">Nothing measured yet. Give Skyfall a command, then refresh.</p>}
+        ) : <p className="hint">Nothing measured yet. Give Skyjet a command, then refresh.</p>}
         </Fold>
       </section>
     </>

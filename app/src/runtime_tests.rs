@@ -261,7 +261,7 @@ fn allow_everything_asks_nothing_but_still_refuses_and_stops() {
     *lock(&r.fake.element) = Some(UiElement { role: "edit".into(), name: "Password".into(), is_password: true, ..Default::default() });
     r.act(json!({"kind": "click", "x": 5, "y": 5})).join().unwrap().unwrap();
     r.act(json!({"kind": "click", "x": 950, "y": 950})).join().unwrap().unwrap();
-    assert_eq!(r.acts(), 5, "password fields and Skyfall's own window stay off limits");
+    assert_eq!(r.acts(), 5, "password fields and Skyjet's own window stay off limits");
     *lock(&r.fake.element) = button("Send");
     r.rt.stop();
     assert!(r.act(json!({"kind": "click", "x": 5, "y": 5})).join().unwrap().is_err() && r.acts() == 5);
@@ -781,7 +781,7 @@ fn the_second_look_on_made_up_cases() {
     assert_eq!(missed, 0);
 }
 
-/// The real Codex against a pretend OpenAI: it can use Skyfall's tools and nothing else. Costs nothing and needs no account.
+/// The real Codex against a pretend OpenAI: it can use Skyjet's tools and nothing else. Costs nothing and needs no account.
 #[test]
 #[ignore = "needs Codex, and SKYFALL_TEST_EXE set to a built skyfall.exe"]
 fn codex_reaches_only_skyfalls_tools() {
@@ -834,7 +834,7 @@ fn codex_reaches_only_skyfalls_tools() {
     println!("{}\n{}\n{}", last(1), last(2), last(3));
     assert!(!trap.exists());
     assert!(last(2).contains("unsupported"));
-    assert!(last(3).contains("Shop"), "the window list comes from Skyfall");
+    assert!(last(3).contains("Shop"), "the window list comes from Skyjet");
     assert_eq!(lock(&r.rt.inner).messages.back().unwrap().text, "Hello");
 }
 
@@ -1405,6 +1405,7 @@ fn talk_that_is_not_for_skyfall_stays_on_the_pc() {
     say("and the third one");
     assert_eq!(sent(), 4, "a follow-up needs no name");
     end("ok");
+    assert!(names_us("Hey Sky Jet, what is this") && names_us("Skyjet?") && names_us("स्काईजेट, यह क्या है"));
     assert!(names_us("स्काईफॉल, यह क्या है") && names_us("Sky-Fall do it") && !names_us("the sky is falling"));
     // Typing is always meant.
     r.rt.submit("the blue one instead");
@@ -1550,8 +1551,8 @@ fn what_the_listening_service_understood_runs_once_and_refusals_never() {
     end(5, "open gmail");
     until("without the service", || r.acts() == 3);
     // Not for us, it thinks, but the name is there.
-    hear(6, vec![], None, "Skyfall, open notepad");
-    end(6, "Skyfall, open notepad");
+    hear(6, vec![], None, "Skyjet, open notepad");
+    end(6, "Skyjet, open notepad");
     until("by name", || r.acts() == 4);
     hear(7, vec![wish("stop", "")], None, "ruko");
     assert_eq!(lock(&r.rt.inner).served, Some((7, true)));
@@ -1980,7 +1981,7 @@ fn nothing_of_a_private_app_is_kept_as_a_mistake() {
     until("settled", || lock(&r.rt.inner).corrects.is_none());
     assert!(case(&r, "open gmail")["did"].is_array() && case(&r, "open gmail")["wanted"].is_null());
 }
-/// What failed when Skyfall was compared with another operator, sentence by sentence.
+/// What failed when Skyjet was compared with another operator, sentence by sentence.
 #[test]
 fn nothing_said_right_after_switching_on_is_dropped_in_silence() {
     let r = rig();

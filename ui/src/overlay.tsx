@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { call, onNative, watchOrigin, type Trip, type Mark, type Point, type Rect, type UiEvent } from './ipc'
 import { RESTING, closed, entering, fitting, lean, outline, resting, spring, tip, toCss, visible, type Body } from './logic'
 import { Arrow, Look } from './look'
-import { useSkyfall } from './shared'
+import { useSkyjet } from './shared'
 
 type Target = Extract<UiEvent, { type: 'pointer' }>
 
@@ -16,7 +16,7 @@ export function Overlay() {
   const settle = useRef(() => {})
   const here = (x: number, y: number) => ({ x: (x - origin!.x) / devicePixelRatio, y: (y - origin!.y) / devicePixelRatio })
   const home = () => (origin && trip.current.at ? here(...trip.current.at) : null)
-  const { s } = useSkyfall((e) => {
+  const { s } = useSkyjet((e) => {
     if (e.type === 'pointer') { setTarget(e); setOut('act') }
     if (e.type === 'overlay') {
       const box = e.marks.findLast((m) => m.shape === 'box')
@@ -174,7 +174,7 @@ const Note = ({ text, color }: { text: string; color?: string | null }) => (
   <div className="note" data-color={color ?? undefined}>{text.split('\n').map((l, i) => { const done = /^\s*(✓|✔|\[x\])\s*/i.exec(l); return <p key={i} data-done={!!done}>{done ? l.slice(done[0].length) : l}</p> })}</div>
 )
 
-/** At the button itself, while Skyfall waits. It never sends by itself: when the ring is full, it goes on waiting. */
+/** At the button itself, while Skyjet waits. It never sends by itself: when the ring is full, it goes on waiting. */
 function Offer({ rect, reason }: { rect: Rect; reason: string }) {
   if (!visible(rect, innerWidth, innerHeight)) return null
   const word = /"\s*([\p{L}]+)/u.exec(reason)?.[1]?.toLowerCase() ?? 'send'

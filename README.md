@@ -1,4 +1,4 @@
-# Skyfall
+# Skyjet
 
 **Tell your Windows PC what to do, by voice or text, and it does it in your real apps.**
 
@@ -7,18 +7,18 @@ tasks ("find last month's invoices and put them in one folder") go to Claude or 
 that you can watch, approve and stop.
 
 ![The orb at rest, while you speak, and with the text box switched on. What you say is shown only if you want it](docs/screens/bar.png)
-![Asked where something is, Skyfall moves the view in on it](docs/screens/point.png)
+![Asked where something is, Skyjet moves the view in on it](docs/screens/point.png)
 
-> Skyfall is young software that clicks and types on a real computer. Watch it when something matters, and remember the emergency
+> Skyjet is young software that clicks and types on a real computer. Watch it when something matters, and remember the emergency
 > stop: `Ctrl+Alt+Backspace`.
 
 ## Install
 
-1. Download `Skyfall_…_x64-setup.exe` from the [latest release](../../releases/latest) and open it. It does not need administrator
+1. Download `Skyjet_…_x64-setup.exe` from the [latest release](../../releases/latest) and open it. It does not need administrator
    rights.
 2. Windows may say **"Windows protected your PC"**, because the installer is not signed with a paid certificate. Compare its
    SHA-256 with `SHA256SUMS.txt` on the release page, then choose **More info**, **Run anyway**.
-3. Skyfall opens its setup, which takes you through everything below.
+3. Skyjet opens its setup, which takes you through everything below.
 
 **You need** Windows 11 on an x64 PC, 8 GB of memory (16 GB is better), 2.5 GB of free disk while setting up, and a microphone if you want voice. Windows 10
 is untested.
@@ -26,26 +26,26 @@ is untested.
 ### What setup does
 
 1. **Voice:** downloads the speech models once (515 MB, plus 475 MB for Hindi and Hinglish) and lets you practise. Nothing you say there is carried out.
-2. **AI:** connects your Claude or ChatGPT plan or an API key, if you want one, and asks how careful Skyfall should be before risky steps.
+2. **AI:** connects your Claude or ChatGPT plan or an API key, if you want one, and asks how careful Skyjet should be before risky steps.
 3. **Try it:** you say "open YouTube" and it opens.
 
 Open it again any time from **Settings, General, Setup**.
 
 ### Connecting an AI
 
-Open **Settings, AI** (setup offers the same), connect one or more, and select the one to use. Skyfall never switches by itself.
+Open **Settings, AI** (setup offers the same), connect one or more, and select the one to use. Skyjet never switches by itself.
 
 | Choice | How you connect | Who pays for what |
 |---|---|---|
 | Claude plan | **Connect Claude**: signs you in through Anthropic's own [Claude Code](https://code.claude.com), unmodified | Included in a paid Claude plan, within its limits |
 | ChatGPT plan | **Connect ChatGPT**: signs you in in your browser through OpenAI's own [Codex](https://developers.openai.com/codex), unmodified | Included in ChatGPT plans, within their limits |
-| Anthropic API key | Paste a key from the [Claude Console](https://platform.claude.com/settings/keys) | Not part of any plan: billed by Anthropic for what you use. The [monthly API credits](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers) of Max, Ultra and Team plans do not cover Claude Code, which Skyfall uses, so do not count on them |
+| Anthropic API key | Paste a key from the [Claude Console](https://platform.claude.com/settings/keys) | Not part of any plan: billed by Anthropic for what you use. The [monthly API credits](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers) of Max, Ultra and Team plans do not cover Claude Code, which Skyjet uses, so do not count on them |
 | OpenAI API key | Paste a key from the [OpenAI platform](https://platform.openai.com/api-keys) | Not part of any plan: billed by OpenAI for what you use |
 
-A key needs Claude Code or Codex too. When you connect a plan, Skyfall installs the program; with a key, the page links to it.
+A key needs Claude Code or Codex too. When you connect a plan, Skyjet installs the program; with a key, the page links to it.
 
 The page shows the account, how much of a plan's allowance is used, when it resets, and the last limit message. When an allowance runs
-out, Skyfall stops and tells you. It goes on with paid credits, which cost extra, only if you switch that on.
+out, Skyjet stops and tells you. It goes on with paid credits, which cost extra, only if you switch that on.
 
 **What the companies allow.** This is our reading, not legal advice:
 
@@ -53,14 +53,14 @@ out, Skyfall stops and tells you. It goes on with paid credits, which cost extra
   their own account through Anthropic's own sign-in, under its commercial terms. It tells developers to use API keys, does not let other apps offer their own Claude
   sign-in, and describes plan sign-in as meant for ordinary, individual use.
 - [OpenAI](https://learn.chatgpt.com/docs/app-server) lets local and open-source apps that already use ChatGPT sign-in through Codex go on using it, and
-  recommends its newer "Sign in with ChatGPT", which Skyfall does not use yet. It has never allowed the Codex way in commercial or hosted
-  services: if you build one from Skyfall, remove that option.
+  recommends its newer "Sign in with ChatGPT", which Skyjet does not use yet. It has never allowed the Codex way in commercial or hosted
+  services: if you build one from Skyjet, remove that option.
 
-Skyfall never sees your passwords, or the sign-in tokens of Claude and ChatGPT. It is an independent project, not made or endorsed by Anthropic or OpenAI.
+Skyjet never sees your passwords, or the sign-in tokens of Claude and ChatGPT. It is an independent project, not made or endorsed by Anthropic or OpenAI.
 
 ### Gmail, Google Calendar and WhatsApp Business
 
-**Settings, Connections** links these directly, so that Skyfall need not click through their pages. It is optional and takes a few minutes: [setup, limits and cost](docs/CONNECTIONS.md).
+**Settings, Connections** links these directly, so that Skyjet need not click through their pages. It is optional and takes a few minutes: [setup, limits and cost](docs/CONNECTIONS.md).
 
 ## Use
 
@@ -75,14 +75,14 @@ Skyfall never sees your passwords, or the sign-in tokens of Claude and ChatGPT. 
 | Have it point before it presses | Set "Speed" there to Careful |
 | Tell it how you like things done | "Your instructions" there. They go with every task |
 | Teach it a phrase | Say "when I say *good night*, mute the sound" and confirm, or use Memory in the Home window |
-| Find a picture or recording it made | Pictures\Skyfall and Videos\Skyfall. OneDrive uploads them if it looks after those folders |
+| Find a picture or recording it made | Pictures\Skyjet and Videos\Skyjet. OneDrive uploads them if it looks after those folders |
 | Quit | Right-click the tray icon |
 
-If another app already uses the talk keys, Skyfall picks free ones and tells you. Things to try: "open Notepad and type hello",
+If another app already uses the talk keys, Skyjet picks free ones and tells you. Things to try: "open Notepad and type hello",
 "Chrome kholo", "work out 47 times 89 in Calculator", "what is on my screen?"
 
 ![An answer, a question before a risky step, and a choice when it is not sure what you mean](docs/screens/panel.png)
-![Home, with what is ready and what Skyfall did last](docs/screens/home.png)
+![Home, with what is ready and what Skyjet did last](docs/screens/home.png)
 ![The first of three setup steps](docs/screens/setup.png)
 
 ## What stays on your PC
@@ -94,7 +94,7 @@ If another app already uses the talk keys, Skyfall picks free ones and tells you
 | Listen with Gemini (optional, off) | Your voice goes to Google Gemini, which understands Hindi, Hinglish and English and does quick things at once | Your own Gemini key, separate from every plan above. Free keys let Google use what it hears; paid ones cost about 0.4 US cents per spoken command, more with people talking nearby. Daily limit |
 | Longer tasks | Anthropic or OpenAI, over the internet. They receive your words, the window text the AI reads, screenshots it asks for and, if you switch the camera on, pictures of what you hold up | A plan or an API key |
 
-There is no Skyfall account, server or telemetry. You can switch screenshots off, black out private apps and block others completely.
+There is no Skyjet account, server or telemetry. You can switch screenshots off, black out private apps and block others completely.
 [How it works](docs/HOW-IT-WORKS.md) explains every part, what it costs and where it falls short. [SECURITY.md](SECURITY.md) explains the protections.
 
 ## If something goes wrong
@@ -102,7 +102,7 @@ There is no Skyfall account, server or telemetry. You can switch screenshots off
 | Problem | Try this |
 |---|---|
 | "Claude Code is not signed in" | Settings, AI, **Connect Claude**. The page updates by itself after you sign in |
-| Claude Code or Codex was installed but is not found | Open another page in Settings and come back to AI. If it stays that way, restart Skyfall |
+| Claude Code or Codex was installed but is not found | Open another page in Settings and come back to AI. If it stays that way, restart Skyjet |
 | "Your plan's allowance is used up" | Wait for the reset time shown there, select another provider, or allow paid credits |
 | Voice is off | Settings, Voice shows what is missing. A stopped download continues where it left off |
 | The download fails | Your network may block `github.com`. Developers can run `scripts\get-models.ps1` elsewhere and copy the folder to `%LOCALAPPDATA%\app.skyfall.desktop\models` |

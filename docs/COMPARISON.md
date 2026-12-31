@@ -1,6 +1,6 @@
 # Compared with ChatGPT Skydive
 
-Skyfall took [Skydive](https://openai.com/index/meet-skydive/), OpenAI's computer operator in ChatGPT, as its reference for how fast and direct such a tool should feel. It is not affiliated with OpenAI.
+Skyjet took [Skydive](https://openai.com/index/meet-skydive/), OpenAI's computer operator in ChatGPT, as its reference for how fast and direct such a tool should feel. It is not affiliated with OpenAI.
 
 The two were **not** measured side by side. The Skydive column was put together on 28 December 2026 from:
 
@@ -8,9 +8,9 @@ The two were **not** measured side by side. The Skydive column was put together 
 - **Reported**: said by journalists or users, not by OpenAI.
 - **Unknown**: nothing found.
 
-## Where Skyfall is behind
+## Where Skyjet is behind
 
-| | Skydive | Skyfall |
+| | Skydive | Skyjet |
 |---|---|---|
 | Seeing the screen | Live video of the whole desktop (OpenAI) | Reads windows as text and takes still pictures. It does not watch while it acts |
 | Reacting to something new | 276 ms, or 178 ms in its fastest setting (reported, from a test video by OpenAI) | About a second for each AI step. Too slow for reaction games |
@@ -25,10 +25,10 @@ The two were **not** measured side by side. The Skydive column was put together 
 
 ## Feature by feature
 
-What the words in the Skyfall column mean: **tested** passed in the running app on a practice page on 28 or 29 December 2026; **tested once** and failures come from one
+What the words in the Skyjet column mean: **tested** passed in the running app on a practice page on 28 or 29 December 2026; **tested once** and failures come from one
 run of an earlier build on 28 December; **parts tested** means the pieces have tests, but no result for the whole situation is recorded.
 
-| Feature | Skydive | Skyfall |
+| Feature | Skydive | Skyjet |
 |---|---|---|
 | Voice and typing in one conversation | Yes (OpenAI) | Parts tested |
 | Speaks | No, it writes on the screen (reported) | No, it writes on the screen |
@@ -57,7 +57,7 @@ run of an earlier build on 28 December; **parts tested** means the pieces have t
 
 ## What leaves your computer, and what it costs
 
-| | Skydive | Skyfall |
+| | Skydive | Skyjet |
 |---|---|---|
 | Screen | Sent to OpenAI as live video. Not saved, but a transcript, a text summary of the screen and a list of actions may be kept if a check raises an alarm (OpenAI) | Everyday commands send nothing. For the rest, window text and screenshots the AI asks for go to Anthropic or OpenAI, under your account with them |
 | Voice | Sent to OpenAI (OpenAI) | Recognised on your PC. Sent to Google only if you switch on "Listen with Gemini" |

@@ -4,7 +4,7 @@ import { days } from './logic'
 import { Orb } from './orb'
 import { AiUsage, NAMES, useStatus } from './providers'
 import { Field, SettingsWindow, SUBS, useLoad, type Props } from './settings'
-import { Choice, Confirm, Icon, Keys, STATUS, Text, useSkyfall, type State } from './shared'
+import { Choice, Confirm, Icon, Keys, STATUS, Text, useSkyjet, type State } from './shared'
 
 /** A page, or a tab of the settings, which open over the page. */
 type Place = { page: string } | { sub: string }
@@ -14,7 +14,7 @@ const PAGES = [['Home', Home, 'home'], ['Usage', Usage, 'usage'], ['History', Hi
 const wanted = new URLSearchParams(location.search).get('tab') ?? 'Home'
 
 export function HomeWindow() {
-  const { s, save, run, error, setError } = useSkyfall()
+  const { s, save, run, error, setError } = useSkyjet()
   const [at, setAt] = useState(wanted)
   const [sub, setSub] = useState(SUBS.includes(wanted) ? wanted : '')
   const [name, Page] = PAGES.find(([n]) => n === at) ?? PAGES[0]
@@ -22,7 +22,7 @@ export function HomeWindow() {
   const alert = error && <p className="error" role="alert"><span>{error}</span><button className="quiet" aria-label="Dismiss" onClick={() => setError('')}><Icon name="close" /></button></p>
   return (
     <div className="settings">
-      <nav className="tabs nav" aria-label="Skyfall">
+      <nav className="tabs nav" aria-label="Skyjet">
         {PAGES.map(([n, , icon]) => <button key={n} aria-current={n === name ? 'page' : undefined} title={n} onClick={() => go({ page: n })}><Icon name={icon} />{n}</button>)}
         <button title="Settings" aria-haspopup="dialog" onClick={() => go({ sub: 'General' })}><Icon name="settings" />Settings</button>
       </nav>
@@ -62,7 +62,7 @@ function Home({ settings, run, live, go }: PageProps) {
       </section>
       <section>
         <div className="row"><h2>Latest</h2><span className="spacer" />{!!log?.length && <button className="quiet" onClick={() => go({ page: 'History' })}>See all</button>}</div>
-        {log?.length ? <Actions log={log} /> : <p className="hint">{log ? 'What Skyfall does for you appears here.' : 'Loading'}</p>}
+        {log?.length ? <Actions log={log} /> : <p className="hint">{log ? 'What Skyjet does for you appears here.' : 'Loading'}</p>}
       </section>
     </>
   )
@@ -97,7 +97,7 @@ function Usage({ settings, run, go }: PageProps) {
         </section>
       )}
       <section>
-        <h2>What Skyfall did</h2>
+        <h2>What Skyjet did</h2>
         <Field label="Today"><span>{log ? `${since(0)} actions` : 'Loading'}</span></Field>
         <Field label="Last 7 days"><span>{log ? `${since(6)} actions` : 'Loading'}</span></Field>
       </section>
@@ -107,7 +107,7 @@ function Usage({ settings, run, go }: PageProps) {
 
 function History({ run }: PageProps) {
   const [log, reload] = useLoad<LogEntry[]>(run, () => call('actions_log', { limit: 200 }))
-  if (!log?.length) return <p className="lead">{log ? 'What Skyfall does for you appears here.' : 'Loading'}</p>
+  if (!log?.length) return <p className="lead">{log ? 'What Skyjet does for you appears here.' : 'Loading'}</p>
   return (
     <>
       <div className="row lead"><span>The latest actions, kept on this PC.</span><span className="spacer" /><Confirm label="Clear" ask="Clear the whole history?" action="Clear" onConfirm={() => run(call('clear_log')).then(reload)} /></div>
@@ -144,7 +144,7 @@ const KINDS: [string, string, string, string][] = [
 /** What was done, and what the user wanted instead. */
 function Mistake({ value }: { value: string }) {
   const { did, wanted } = JSON.parse(value) as { did: string[]; wanted: string | null }
-  return <p className="hint">Skyfall did: {did.join('; ') || 'nothing'}{wanted && <><br />I wanted: {wanted}</>}</p>
+  return <p className="hint">Skyjet did: {did.join('; ') || 'nothing'}{wanted && <><br />I wanted: {wanted}</>}</p>
 }
 
 function Memory({ settings, save, run }: PageProps) {
@@ -169,12 +169,12 @@ function Memory({ settings, save, run }: PageProps) {
     <>
       <Instructions value={settings.instructions} onCommit={(instructions) => save({ instructions })} />
       <section>
-        <Field label="New conversation" hint="Skyfall forgets what you just talked about. What it remembers below stays.">
+        <Field label="New conversation" hint="Skyjet forgets what you just talked about. What it remembers below stays.">
           {fresh ? <span role="status">Started</span> : <button onClick={() => run(call('new_conversation')).then(setFresh)}>Start new</button>}
         </Field>
       </section>
       <section>
-      <h2>What Skyfall remembers</h2>
+      <h2>What Skyjet remembers</h2>
       <Field label="Show"><Choice label="Kind of memory" value={kind} options={KINDS.map(([k, n]) => [k, n])} onChange={(k) => { setKind(k); setKey(''); setValue('') }} /></Field>
         {items?.length ? (
           <table className="memory" aria-label={title}>
@@ -192,7 +192,7 @@ function Memory({ settings, save, run }: PageProps) {
               </tr>
             ))}</tbody>
           </table>
-        ) : <p className="hint">{!items ? 'Loading' : workflow ? 'No workflows yet.' : learned ? 'Nothing learned yet. When a task works, Skyfall keeps its steps here and does it faster the next time.' : kind === 'mistake' ? 'Nothing here. Say "that was wrong" after a mistake, and Skyfall keeps it here so that it is not made again.' : 'Nothing saved yet. Add the first one below.'}</p>}
+        ) : <p className="hint">{!items ? 'Loading' : workflow ? 'No workflows yet.' : learned ? 'Nothing learned yet. When a task works, Skyjet keeps its steps here and does it faster the next time.' : kind === 'mistake' ? 'Nothing here. Say "that was wrong" after a mistake, and Skyjet keeps it here so that it is not made again.' : 'Nothing saved yet. Add the first one below.'}</p>}
         {workflow && (
           <form className="row add" onSubmit={async (e) => { e.preventDefault(); if (await run(call('save_workflow', { name: key.trim() }))) { setKey(''); reload() } }}>
             <input type="text" aria-label="Name for the last task" placeholder="Name for the last task" value={key} onChange={(e) => setKey(e.target.value)} />
@@ -208,7 +208,7 @@ function Memory({ settings, save, run }: PageProps) {
         )}
       </section>
       <section>
-        <Field label="Wipe memory" hint="Deletes everything Skyfall remembers, your past requests and the history.">
+        <Field label="Wipe memory" hint="Deletes everything Skyjet remembers, your past requests and the history.">
           {wiped ? <span role="status">Memory wiped</span> : <Confirm label="Wipe memory" ask="Delete all of it? This cannot be undone." action="Wipe" onConfirm={() => run(call('memory_wipe')).then((ok) => { setWiped(ok); reload() })} />}
         </Field>
       </section>
