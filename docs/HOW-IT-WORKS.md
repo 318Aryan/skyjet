@@ -65,7 +65,8 @@ When the AI finishes a task well, Skyfall keeps its steps on this PC. The next t
 - It keeps the steps up to the first one that needed judgement: something the AI found, wrote or pressed in a picture without a name, or anything that asks for your yes. The AI goes on from there and is told what is done. An answer never comes from memory.
 - Buttons are found again by name, app and website. If one is missing, or there are two alike, the AI takes over and that step is not repeated from memory again.
 - Every step passes the same rules as a step of the AI. Only apps and websites you name are opened this way. Requests that point at something, such as "close this" or "do the same again", are never learned.
-- Say "that was wrong" and it forgets the task. Settings, Memory, Learned tasks lists them all; it keeps the latest 200.
+- Say "that was wrong" and it forgets the task. What you asked, what was done and what you ask for next is kept on this PC under Settings, Memory, Mistakes (the latest 200). From then on the AI gets that note with the same or a similar request, and Skyfall does not do the same words by itself any more. Delete the entry and it is as before. If a private or blocked app was involved, nothing is kept.
+- Settings, Memory, Learned tasks lists them all; it keeps the latest 200.
 
 ChatGPT works the same way through OpenAI's Codex, which Skyfall also keeps running between requests with its own tools switched off.
 

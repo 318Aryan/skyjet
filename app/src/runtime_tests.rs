@@ -1788,20 +1788,64 @@ fn what_was_only_to_be_written_is_not_sent_by_itself() {
     assert_eq!(r.acts(), 0);
 }
 
+/// The kept case for these words.
+fn case(r: &Rig, asked: &str) -> Value { r.rt.mistake(asked).unwrap_or_default() }
 #[test]
-fn what_the_user_calls_wrong_is_noted_with_what_was_done() {
+fn what_the_user_calls_wrong_is_kept_with_what_was_wanted_and_not_done_again() {
     let r = rig();
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    let rest = |n| until("done", || r.acts() == n && r.rt.at_rest());
     r.rt.submit("open gmail");
-    until("gmail", || r.acts() == 1 && lock(&r.rt.inner).steps.iter().any(|s| matches!(s.status, StepStatus::Done)));
+    rest(1);
     r.rt.submit("that was wrong");
-    let note = std::fs::read_to_string(r.rt.hooks.data.join(WRONG)).unwrap();
-    let v: Value = serde_json::from_str(note.trim()).unwrap();
-    assert_eq!(v["request"]["heard"], "open gmail");
-    assert!(v["steps"].to_string().contains("mail"), "{note}");
-    assert_eq!(r.acts(), 1);
-    // Gemini hears it too, whatever it makes of it.
-    r.rt.on_voice(VoiceEvent::Request { utterance: 9, actions: vec![], ask: Some("that was wrong".into()), heard: "That was wrong.".into(), since_speech_end_ms: 1.0 });
-    assert_eq!(std::fs::read_to_string(r.rt.hooks.data.join(WRONG)).unwrap().lines().count(), 2);
+    assert!(case(&r, "open gmail")["did"].to_string().contains("mail"));
+    r.rt.submit("open youtube");
+    rest(2);
+    until("kept", || case(&r, "open gmail")["wanted"] == "open youtube");
+    // Neither these words nor nearly the same ones do it again, typed, spoken or while they are being spoken.
+    r.rt.submit("Open Gmail!");
+    until("the AI is asked", || lock(&ai.sent).len() == 1);
+    let asked = lock(&ai.sent)[0].clone();
+    assert!(asked.contains(LESSON) && asked.contains(r#""wanted":"open youtube""#), "{asked}");
+    let g = lock(&r.rt.inner).session_gen;
+    r.rt.on_agent(Event::TurnDone(Ok(())), g);
+    for _ in 0..3 { r.rt.on_voice(VoiceEvent::Partial { utterance: 3, text: "please open gmail".into(), audio_lag_ms: 0.0, paused: true }); }
+    r.rt.on_voice(VoiceEvent::Request { utterance: 3, actions: vec![Wish { action: "open_website".into(), target: "gmail".into() }], ask: None, heard: "please open gmail".into(), since_speech_end_ms: 1.0 });
+    until("asked again", || lock(&ai.sent).len() == 2);
+    assert_eq!(r.acts(), 2);
+    let g = lock(&r.rt.inner).session_gen;
+    r.rt.on_agent(Event::TurnDone(Ok(())), g);
+    // Deleted, it is as before.
+    for i in r.rt.store.list(MISTAKE).unwrap() { r.rt.store.delete(i.id).unwrap(); }
+    r.rt.submit("open gmail");
+    rest(3);
+    assert_eq!(lock(&ai.sent).len(), 2);
+    // Gemini hears it too, whatever it makes of it. Said twice, it is still about the same request.
+    for n in [9, 10] { r.rt.on_voice(VoiceEvent::Request { utterance: n, actions: vec![], ask: Some("that was wrong".into()), heard: "That was wrong.".into(), since_speech_end_ms: 1.0 }); }
+    assert_eq!(r.rt.store.list(MISTAKE).unwrap().iter().map(|i| i.key.as_str()).collect::<Vec<_>>(), ["open gmail"]);
+    r.rt.store.wipe_all().unwrap();
+    r.rt.submit("open youtube");
+    rest(4);
+    assert!(r.rt.store.list(MISTAKE).unwrap().is_empty(), "wiped is wiped");
+}
+#[test]
+fn nothing_of_a_private_app_is_kept_as_a_mistake() {
+    let r = rig();
+    lock(&r.fake.windows)[0].app = "keepass".into();
+    r.rt.submit("type hunter two");
+    until("typed", || r.acts() == 1 && r.rt.at_rest());
+    r.rt.submit("that was wrong");
+    assert!(r.rt.store.list(MISTAKE).unwrap().is_empty());
+    lock(&r.fake.windows)[0].app = "chrome".into();
+    r.rt.submit("open gmail");
+    until("opened", || r.acts() == 2 && r.rt.at_rest());
+    r.rt.submit("that was wrong");
+    lock(&r.fake.windows)[0].app = "keepass".into();
+    r.rt.submit("type hunter two");
+    until("typed again", || r.acts() == 3 && r.rt.at_rest());
+    until("settled", || lock(&r.rt.inner).corrects.is_none());
+    assert!(case(&r, "open gmail")["did"].is_array() && case(&r, "open gmail")["wanted"].is_null());
 }
 /// What failed when Skyfall was compared with another operator, sentence by sentence.
 #[test]
@@ -2017,6 +2061,31 @@ fn what_worked_is_done_again_without_the_ai() {
     r.rt.say("user", "that was wrong");
     r.rt.note_wrong();
     assert!(r.rt.store.list(ROUTE).unwrap().is_empty());
+}
+#[test]
+fn a_wrong_route_is_not_borrowed_again_from_a_request_like_it() {
+    let r = rig();
+    let p = on_plan(&r, "claude_code");
+    let shop = |q: &str| json!({"kind": "open_url", "url": format!("https://www.amazon.in/s?k={q}")});
+    done_by_ai(&r, "search amazon for yoga mat", &[shop("yoga+mat")], "ok");
+    again(&r, "search amazon for lamps");
+    until("done from memory", || r.acts() == 2 && done(&r));
+    r.rt.say("user", "that was wrong");
+    r.rt.note_wrong();
+    again(&r, "search amazon for lamps");
+    until("the AI is asked", || lock(&p.sent).len() == 2);
+    assert!(lock(&p.sent)[1].contains(LESSON));
+    assert_eq!((r.acts(), r.rt.store.list(ROUTE).unwrap().len()), (2, 1), "what worked for the other stays");
+    r.rt.on_agent(Event::TurnDone(Ok(())), 0);
+    // The AI had been given other words than the ones that were heard.
+    r.rt.say("user", "amazon pe chappal dikhao");
+    r.rt.ask_ai("show slippers on amazon");
+    r.act(shop("slippers")).join().unwrap().unwrap();
+    r.rt.on_agent(Event::TurnDone(Ok(())), 0);
+    assert_eq!(r.rt.store.list(ROUTE).unwrap().len(), 2);
+    r.rt.say("user", "that was wrong");
+    r.rt.note_wrong();
+    assert_eq!(r.rt.store.list(ROUTE).unwrap().len(), 1);
 }
 #[test]
 fn the_ai_goes_on_where_its_judgement_was_needed() {

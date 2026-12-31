@@ -48,7 +48,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
   with what you said. If it does not fit, Skyfall asks you. It takes about a second and can be wrong; the switch is in Settings, Privacy.
 - **Before risky steps** (Settings, Privacy) you choose: **Ask me** (the default) waits for your yes. **Count down** shows a message to be sent, a window to be closed or a file to be moved and goes ahead after 5 to 15 seconds unless you say no;
   buying, deleting for good, installing and anything unclear still wait. **Never ask** does everything at once, also buying and deleting for good, without a second look; a red dot on the orb reminds you.
-- **"That was wrong"** notes what Skyfall heard and did in a file on your PC, so that the mistake can be found. Nothing is sent. "Wipe memory" deletes it.
+- **"That was wrong"** keeps what you asked, what Skyfall did and what you wanted instead on your PC, so that it does not happen again. You see and delete these under Settings, Memory, Mistakes. Your AI gets the note only with the same or a similar request, or while you correct it.
 - Asked where something is, Skyfall moves the view in on it for about two seconds and comes back; its pointer and a label stay there. Any
   mouse or key press of yours ends the movement. With "Animation effects" off in Windows, or a private app in sight, it only dims the rest.
 - Marks that show you where to click stay until the window changes, at most two minutes.
