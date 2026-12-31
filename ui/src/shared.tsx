@@ -54,7 +54,7 @@ export type Run = ReturnType<typeof useSkyjet>['run']
 
 /** Glyphs from Segoe Fluent Icons, which ships with Windows 11. */
 const GLYPHS = {
-  mic: '\ue720', pause: '\ue769', play: '\ue768', down: '\ue70d', check: '\ue73e', history: '\ue81c', info: '\ue946', keyboard: '\ue765', lock: '\ue72e', memory: '\ue8f1', pulse: '\ue9d9', warning: '\ue7ba', settings: '\ue713', close: '\ue711', remove: '\ue74d', ai: '\ue99a', home: '\ue80f', usage: '\ue9d2', next: '\ue76c', link: '\ue71b', compose: '\ue70f', send: '\ue74a',
+  mic: '\ue720', pause: '\ue769', play: '\ue768', down: '\ue70d', check: '\ue73e', history: '\ue81c', info: '\ue946', keyboard: '\ue765', lock: '\ue72e', memory: '\ue8f1', pulse: '\ue9d9', warning: '\ue7ba', settings: '\ue713', close: '\ue711', remove: '\ue74d', ai: '\ue99a', home: '\ue80f', usage: '\ue9d2', back: '\ue76b', next: '\ue76c', link: '\ue71b', compose: '\ue70f', send: '\ue74a',
 }
 export const Icon = ({ name }: { name: keyof typeof GLYPHS }) => <span className="icon" aria-hidden="true">{GLYPHS[name]}</span>
 export const Problem = ({ children }: { children: React.ReactNode }) => <p className="why" role="alert"><Icon name="warning" /><span>{children}</span></p>

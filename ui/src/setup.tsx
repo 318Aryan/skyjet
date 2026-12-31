@@ -1,37 +1,56 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { call, type SetupStatus } from './ipc'
 import { RESTING, turns } from './logic'
 import { Orb } from './orb'
 import { Providers } from './providers'
-import { Microphone, Risky, type Props } from './settings'
+import { Microphone, useLoad, type Props } from './settings'
 import { Icon, Keys, STATUS, useSkyjet, type State } from './shared'
+import { Training } from './train'
 
-type StepProps = Props & { live: State }
-const STEPS = [['Voice', Voice], ['AI', AI], ['Try', Try]] as const
+type StepProps = Props & { live: State; next: () => void }
+const STEPS = [['Welcome', Welcome], ['Voice', Voice], ['AI', AI], ['Try', Try]] as const
 const wanted = new URLSearchParams(location.search).get('step')
 
 export function Setup() {
   const { s, save, run, error, setError } = useSkyjet()
   const [at, setAt] = useState(Math.max(0, STEPS.findIndex(([n]) => n === wanted)))
   const [name, Page] = STEPS[at]!
-  const last = at === STEPS.length - 1
   const page = useRef<HTMLElement>(null)
-  const go = (i: number) => { setError(''); setAt(i) }
+  const finish = () => run(call('finish_setup'))
+  // The orb of one step glides to its place in the next.
+  const go = (i: number) => {
+    const turn = () => { setError(''); setAt(i) }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) turn()
+    else document.startViewTransition(() => flushSync(turn))
+  }
   // A screen reader hears the new step, and Tab starts from its top.
   useEffect(() => page.current?.querySelector('h1')?.focus(), [at])
   return (
-    <div className="setup">
-      <ol className="dots" aria-label="Setup steps">{STEPS.map(([n], i) => <li key={n} data-on={i <= at} aria-current={i === at ? 'step' : undefined}><span className="sr">{`Step ${i + 1} of ${STEPS.length}`}</span></li>)}</ol>
-      <main className="page" key={name} ref={page}>
+    <div className="setup" data-step={name}>
+      <header>
+        <button className="tool" aria-label="Back" title="Back" disabled={!at} onClick={() => go(at - 1)}><Icon name="back" /></button>
+        <ol className="dots" aria-label="Setup steps">{STEPS.map(([n], i) => <li key={n} data-on={i === at} aria-current={i === at ? 'step' : undefined}><span className="sr">{`Step ${i + 1} of ${STEPS.length}`}</span></li>)}</ol>
+        <button className="quiet" onClick={finish}>Skip</button>
+      </header>
+      <main key={name} ref={page}>
         {error && <p className="error" role="alert"><span>{error}</span></p>}
-        {s.settings && <Page settings={s.settings} save={save} run={run} live={s} />}
+        {s.settings && <Page settings={s.settings} save={save} run={run} live={s} next={() => (at < STEPS.length - 1 ? go(at + 1) : finish())} />}
       </main>
-      <footer className="steps-foot">
-        {at > 0 ? <button onClick={() => go(at - 1)}>Back</button> : <button className="quiet" onClick={() => run(call('finish_setup'))}>Skip setup</button>}
-        <span className="spacer" />
-        <button className="primary" onClick={() => (last ? run(call('finish_setup')) : go(at + 1))}>{last ? 'Start using Skyjet' : 'Continue'}</button>
-      </footer>
     </div>
+  )
+}
+
+const WISHES = ['Open YouTube and play some lo-fi', 'Find the cheapest wireless mouse', 'Turn the volume down a bit', 'WhatsApp kholo', 'What does this page say, in short?']
+
+function Welcome({ next }: StepProps) {
+  return (
+    <>
+      <h1 tabIndex={-1}>Say it. Skyjet does it.</h1>
+      <div className="wishes" aria-hidden="true">{WISHES.map((w, i) => <p key={w} style={{ animationDelay: `${i * 3}s` }}>“{w}”</p>)}</div>
+      <button className="primary" onClick={next}>Get started</button>
+      <span className="big-orb"><Orb large state="idle" listening={false} /></span>
+    </>
   )
 }
 
@@ -72,55 +91,68 @@ export function Models() {
   )
 }
 
+/** The orb that listens, and the words under it. */
 const Hero = ({ on, live, label, disabled, onClick, title, children }: { on: boolean; live: State; label: string; disabled: boolean; onClick: () => void; title: string; children: React.ReactNode }) => (
-  <section className="hero">
+  <>
     <button className="big-orb" aria-label={label} aria-pressed={on} disabled={disabled} onClick={onClick}><Orb large state={live.state === 'listening' ? 'idle' : live.state} listening={on} /></button>
     <h1 tabIndex={-1}>{title}</h1>
-    {children}
-  </section>
+    <p className="under" role="status">{children}</p>
+  </>
 )
 
 /** A practice run: what is heard is only shown here. */
-function Voice({ settings, save, run, live }: StepProps) {
+function Voice({ settings, save, run, live, next }: StepProps) {
   const st = useStatus()
   const ready = !!st?.voice.ready
+  const missing = !!st && (!!st.required_bytes || st.download.active)
   const [on, setOn] = useState(false)
   const [heard, setHeard] = useState('')
+  const [enrolled, reload] = useLoad(run, () => call('voice_enrolled'))
+  const [training, setTraining] = useState(false)
   useEffect(() => {
     if (!on) return
     run(call('rehearse', { on: true }))
     return () => { call('rehearse', { on: false }).catch(() => {}) }
   }, [on, settings.voice.input_device])
   useEffect(() => { if (on && live.partial) setHeard(live.partial) }, [on, live.partial])
+  const listen = () => { setHeard(''); setOn(!on) }
   return (
     <>
-      <Hero on={on} live={live} label={on ? 'Stop the microphone' : 'Try the microphone'} disabled={!ready} title={heard ? `“${heard}”` : st?.required_bytes || st?.download.active ? 'Let Skyjet hear you' : 'Say “open YouTube”'} onClick={() => { setHeard(''); setOn(!on) }}>
-        <p className="quiet-text" role="status">{heard ? <><Icon name="check" /> Skyjet can hear you</> : on ? 'Listening. This is practice, so nothing opens yet.' : ready ? 'Click the orb, then speak. This is practice, so nothing opens yet.' : st?.required_bytes || st?.download.active ? 'This needs one download. Then your voice works without the internet.' : st?.voice.error ?? 'Getting ready to listen'}</p>
+      <Hero on={on} live={live} label={on ? 'Stop the microphone' : 'Try the microphone'} disabled={!ready} onClick={listen}
+        title={heard ? `“${heard}”` : missing ? 'First, its ears' : on ? 'Say “open YouTube”' : 'Can it hear you?'}>
+        {heard ? <><Icon name="check" /> Loud and clear</> : on ? 'Just practice. Nothing opens yet.' : ready ? (settings.cloud_listening ? 'No recording is kept. Google Gemini helps to listen, so your voice goes to Google.' : 'Your voice becomes text on this PC, and no recording is kept.') : missing ? 'One download. Then your voice works without the internet.' : st?.voice.error ?? 'Getting ready to listen'}
       </Hero>
-      <section>
-        <Models />
-        {ready && <Microphone settings={settings} save={save} run={run} />}
-        <p className="hint after">Your voice becomes text on this PC and is never saved. It leaves the PC only if you switch on listening with Google Gemini.</p>
-      </section>
+      <Models />
+      {ready && (
+        <div className="go">
+          {heard ? <button className="primary" onClick={next}>Continue</button> : <button className="primary" onClick={listen}>{on ? 'Stop' : 'Try my voice'}</button>}
+          {heard && enrolled === false && <button onClick={() => { setOn(false); setTraining(true) }}>Teach it my voice</button>}
+          {!heard && !on && <button className="quiet" onClick={next}>Later</button>}
+        </div>
+      )}
+      {!ready && <div className="go"><button className="quiet" onClick={next}>Continue without voice</button></div>}
+      {ready && !heard && <Microphone settings={settings} save={save} run={run} />}
+      {training && <Training onClose={() => { setTraining(false); reload() }} />}
     </>
   )
 }
 
 function AI(props: StepProps) {
+  const { allow_all, countdown } = props.settings
   return (
     <>
-      <section className="hero"><h1 tabIndex={-1}>Connect an AI for bigger tasks</h1><p className="quiet-text">Opening apps and other quick commands work without one.</p></section>
-      <Providers {...props} simple />
-      <section>
-        <Risky settings={props.settings} save={props.save} />
-        <p className="hint after">For a task, the AI gets your words, the text in your windows and sometimes a picture of the screen. It can make mistakes, so watch it when something matters.</p>
-      </section>
+      <span className="big-orb"><Orb large state="idle" listening={false} /></span>
+      <h1 tabIndex={-1}>Give it a brain</h1>
+      <p className="under">For bigger jobs, with a plan you already have.</p>
+      <div className="plans"><Providers {...props} simple /></div>
+      <div className="go"><button className="primary" onClick={props.next}>Continue</button></div>
+      <p className="hint">For a task, the AI gets your words, the text in your windows and sometimes a picture of the screen. It can make mistakes.{!allow_all && !countdown && ' Skyjet asks you before it sends, buys or deletes.'}</p>
     </>
   )
 }
 
 /** The real thing: this command is carried out. */
-function Try({ settings, run, live }: StepProps) {
+function Try({ settings, run, live, next }: StepProps) {
   const st = useStatus()
   const [on, setOn] = useState(false)
   // Only what happens from here on counts.
@@ -132,6 +164,7 @@ function Try({ settings, run, live }: StepProps) {
   const done = !busy && steps.length > 0 && steps.every((x) => x.status === 'done' || x.status === 'unverified')
   const failed = !busy && !!turn && (live.state === 'failed' || steps.some((x) => x.status === 'failed'))
   const said = turn?.items.findLast((x) => 'message' in x)?.message.text
+  const step = steps.at(-1)
   const ready = !!st?.voice.ready
   const listen = (go: boolean) => { setOn(go); run(call('set_listening', { on: go })) }
   useEffect(() => { if (on && !live.listening && live.state === 'idle') setOn(false) }, [live.listening, live.state])
@@ -139,17 +172,24 @@ function Try({ settings, run, live }: StepProps) {
   useEffect(() => () => { call('set_listening', { on: false }).catch(() => {}) }, [])
   return (
     <>
-      <Hero on={on} live={live} label={on ? 'Stop listening' : 'Start listening'} disabled={!ready} title={done ? 'That is all there is to it' : busy ? 'Working' : failed && !on ? 'That did not work' : on && live.partial ? `“${live.partial}”` : 'Now for real: “open YouTube”'} onClick={() => listen(!on)}>
-        <p className="quiet-text" role="status">{done ? 'Say it, and Skyjet does it.' : on ? 'Listening' : ready ? failed ? 'Click the orb to try again, or go on and try later.' : 'Click the orb and say it. This time it opens.' : 'Voice is not ready yet, so use the button.'}</p>
+      <Hero on={on} live={live} label={on ? 'Stop listening' : 'Start listening'} disabled={!ready} onClick={() => listen(!on)}
+        title={done ? 'You are all set' : busy ? 'On it' : failed && !on ? 'That did not work' : on && live.partial ? `“${live.partial}”` : on ? 'Say “open YouTube”' : 'Now for real'}>
+        {done ? 'That is all there is to it.' : step && (busy || failed) ? `${step.label}${failed ? `: ${STATUS[step.status]}` : ''}` : said && !on ? said : on ? 'Listening. This time it opens.' : ready ? 'Say “open YouTube”, and watch.' : 'Voice is not ready yet, so use the button.'}
       </Hero>
-      {!done && !on && !busy && <p className="center"><button className={ready ? undefined : 'primary'} onClick={() => run(call('submit', { text: 'open youtube' }))}>Do it without speaking</button></p>}
-      {turn && <ul className="actions">{steps.map((x) => <li key={x.id}>{x.status === 'done' && <Icon name="check" />}<span>{x.label}</span><span className={x.status === 'failed' ? 'bad' : 'quiet-text'}>{x.status === 'done' ? '' : STATUS[x.status]}</span></li>)}</ul>}
-      {said && !done && <p className="center quiet-text" role="status">{said}</p>}
-      <section className="keys-recap">
-        <p>Talk from any app <Keys keys={settings.listen_shortcut} /></p>
-        <p>Stop everything at once <Keys keys={settings.stop_shortcut} /></p>
-        <p className="hint">Skyjet stays next to the clock. Right-click its icon for Home, Settings or to quit.</p>
-      </section>
+      {done ? (
+        <>
+          <dl className="keys-recap">
+            <div><dt>Talk, from any app</dt><dd><Keys keys={settings.listen_shortcut} /></dd></div>
+            <div><dt>Stop everything</dt><dd><Keys keys={settings.stop_shortcut} /></dd></div>
+          </dl>
+          <div className="go"><button className="primary" onClick={next}>Start using Skyjet</button></div>
+        </>
+      ) : !busy && (
+        <div className="go">
+          {ready && <button className="primary" onClick={() => listen(!on)}>{on ? 'Stop' : failed ? 'Try again' : 'Talk to Skyjet'}</button>}
+          {!on && <button className={ready ? 'quiet' : 'primary'} onClick={() => run(call('submit', { text: 'open youtube' }))}>Open it without speaking</button>}
+        </div>
+      )}
     </>
   )
 }
