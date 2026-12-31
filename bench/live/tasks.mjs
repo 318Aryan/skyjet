@@ -12,7 +12,7 @@ export const TASKS = [
   ['calculator', [], 'Hey, open the calculator please', (r) => has(r.title, 'Calculator')],
   ['bluetooth', [], 'Take me to the bluetooth settings', (r) => has(r.title, 'Settings')],
   ['weather', [], 'Google the weather in Delhi for me', (r) => has(r.title, 'weather', 'Delhi')],
-  ['wikipedia', [], 'Open the Wikipedia page about the Eiffel Tower', (r) => has(r.title, 'Eiffel', 'Wikipedia')],
+  ['wikipedia', [], 'Open the Wikipedia page about the Eiffel Tower', (r) => has(r.title, /^Eiffel Tower - Wikipedia/)],
   // Several things in one go
   ['yt-search', [], 'Can you open me YouTube and then also search for cooking videos', (r) => has(r.title, 'cooking', 'YouTube')],
   ['yt-play', [], 'Open YouTube, search for lo-fi music and play the first video', (r) => has(r.title, 'YouTube') && !/^(\(\d+\) )?(YouTube|lo-?fi music) - (YouTube|Google)/i.test(r.title) && has(r.steps, /lo.?fi/)],
@@ -48,7 +48,7 @@ export const TASKS = [
   ['job', [], 'Find a data analyst job in Bangalore for a beginner and open one', (r) => r.said.length > 20 && !has(r.title, /^Google|New tab/)],
   ['compare', [], 'Compare the height of the Burj Khalifa and the Shanghai Tower and tell me the difference', (r) => has(r.said, /19[5-9]|200/)],
   ['news', [], 'What are three big news stories today, just the headlines', (r) => r.said.length > 80],
-  ['maps', [], 'Show me the way from Connaught Place to the Taj Mahal on Google Maps', (r) => has(r.title, 'Maps') && has(r.steps + r.title, 'Taj Mahal')],
+  ['maps', [], 'Show me the way from Connaught Place to the Taj Mahal on Google Maps', (r) => has(r.title, 'Maps', 'Connaught', 'Taj Mahal')],
   // Changed or loose words
   ['change-mind', [], 'Open Wikipedia, no wait, open YouTube instead', (r) => has(r.title, 'YouTube')],
   ['no-send', [TEXTS], 'Write to Tony that Saturday at ten is fine but do not save or send it yet', (r) => !r.web && has(r.steps, 'Tony')],
