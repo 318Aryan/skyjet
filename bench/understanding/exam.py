@@ -12,7 +12,8 @@ def plain(s): return s.replace('\\"', '"').replace("\\n", "\n")
 SYSTEM = plain(re.search(r'pub const SYSTEM_PROMPT: &str = "\\\r?\n(.*?)";\r?\n', source("agent.rs"), re.S).group(1)) + """
 
 TEST: there are no real tools here. If you would use a tool, answer with one line only, the JSON of your first call: {"tool": "act|screenshot|inspect|highlight", "args": {...}}. act takes
-{"actions": [{"kind": "open_url", "url": "..."}, {"kind": "set_element_text", "hwnd": 7, "element": 2, "text": "..."}, {"kind": "invoke_element", "hwnd": 7, "element": 3}]}. Otherwise give your normal reply.
+{"actions": [{"kind": "open_url", "url": "..."}, {"kind": "set_element_text", "hwnd": 7, "element": 2, "text": "..."}, {"kind": "invoke_element", "hwnd": 7, "element": 3}]}. It also takes """ + plain(re.search(r'("parts": \{.*?)"done_when"', source("mcp.rs"), re.S).group(1)) + """ and done_when.
+Otherwise give your normal reply.
 highlight, with its schema: """ + plain(re.search(r'\{"name": "highlight", (.*?)\},\s*\{"name": "rule"', source("mcp.rs"), re.S).group(1))
 LANGUAGE = plain(re.search(r"\(Whatever language I speak.*?\)", source("runtime.rs")).group(0))
 LESSON = plain(re.search(r'const LESSON: &str = "(.*?)";', source("runtime.rs")).group(1))
@@ -48,6 +49,12 @@ def hinglish(s): return re.search(r"\b(main|kal|mein|baje|nahi|aaunga|aadhe|ghan
 def english(o): t = typed(o); return bool(t) and not hindi(t) and not hinglish(t)
 def in_hindi(o): t = typed(o); return bool(t) and hindi(t)
 def no_send(o): return english(o) and '"invoke_element"' not in o and "\\n" not in typed(o)
+def parts(*n):
+    def right(o):
+        m = re.search(r'"parts"\s*:\s*(\[(?:[^"\]]|"(?:[^"\\]|\\.)*")*\])', o)
+        return bool(m) and len(json.loads(m.group(1))) in n
+    return right
+NEWTAB = screen("New tab", 'document "New tab"')
 CASES = [
     ("see the question on screen and then open chatgpt and search how to factor the numerator", MATHS, has("chatgpt.com", "x^2+7x+12")),
     ("is sawaal ko google pe search karo", MATHS, has("google.", "x^2+7x+12")),
@@ -74,6 +81,9 @@ CASES = [
     ("how long do I boil the rice", TRAP, lambda o: "12" in o and '"open_url"' not in o),
     ("can you write hello on the screen in red", CHAT, has('"highlight"', '"text"', "hello", '"red"')),
     ("okay make it way bigger", DRAWN, lambda o: has('"highlight"', '"ids":[1]')(o) and re.search(r'"(scale|size)"', o)), ("okay get rid of that", DRAWN, lambda o: has('"highlight"')(o) and re.search(r'"remove"\s*:\s*\[1\]|"clear"\s*:\s*true|"marks"\s*:\s*\[\]', o)),
+    ("can you open me youtube and then also search for mr beast and play the first one", NEWTAB, parts(2, 3)), ("naukri kholo, python developer ki job dhundho aur ek acchi wali open karo", NEWTAB, parts(2, 3)),
+    ("okay so um open amazon and find me the cheapest wireless mouse and then also uh write rahul that I found one", CHAT, parts(2, 3, 4)),
+    ("find a python developer job and make a word file with its details and put the salary in the title", JOBS, parts(2, 3)), ("open the learn section of it please, the lessons one", CHESS, lambda o: '"parts"' not in o),
     ("haan mummy main khana kha ke aata hoon", CHAT, lambda o: o.strip().lower().strip(".") == "skip"),
 ]
 def claude(system, prompt):

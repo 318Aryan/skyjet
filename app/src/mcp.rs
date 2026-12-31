@@ -78,7 +78,16 @@ async fn handle(req: &Value, rt: Arc<Runtime>) -> Result<Value> {
             "serverInfo": {"name": "skyfall", "version": env!("CARGO_PKG_VERSION")}
         }),
         "ping" => json!({}),
-        "tools/list" => { let mut t = tools(); t["tools"].as_array_mut().unwrap().extend(rt.connect.tools()); t }
+        "tools/list" => {
+            let mut t = tools();
+            let list = t["tools"].as_array_mut().unwrap();
+            list.extend(rt.connect.tools());
+            // A part of a request can also be done without a step on the screen.
+            for t in list.iter_mut().filter(|t| t["name"].as_str().is_some_and(|n| n != "act" && ticks(n))) {
+                t["inputSchema"]["properties"]["did"] = json!({"type": "array", "items": {"type": "integer"}, "description": "As in act"});
+            }
+            t
+        }
         "tools/call" => {
             let (name, args) = (req["params"]["name"].as_str().unwrap_or_default().to_owned(), req["params"]["arguments"].clone());
             match tokio::task::spawn_blocking(move || call(&rt, &name, args)).await? {
@@ -120,6 +129,9 @@ fn name_apps(args: &mut Value, apps: &[AppEntry]) -> Result<()> {
 
 /// Tools that go to a connected service instead of the screen. Listed only while it is connected.
 pub fn connected(name: &str) -> bool { ["mail_", "calendar_", "whatsapp_"].iter().any(|p| name.starts_with(p)) }
+
+/// Tools that can complete a part of a request.
+pub fn ticks(name: &str) -> bool { ["act", "highlight", "read", "camera"].contains(&name) || connected(name) }
 
 pub fn tools() -> Value {
     let hwnd = json!({"type": "integer", "description": "Window handle from `windows`"});
@@ -166,9 +178,9 @@ create_folder{path}; create_file{path,text} (a new text file of any kind, also a
 record saves the screen as a file the user can keep or send, only when they ask for a screenshot, picture or recording of it, never on your own account and never just to look (that is `screenshot`). seconds 0 is a PNG picture, 1 to 60 an MP4 video without sound; act returns when it is over. Without hwnd or monitor it is the front window; area {x,y,w,h} in pixels of the latest screenshot keeps only that part, such as one chart. The result names the full path, for a file dialog.\n\
 Enter submits a search in a browser's search or address field; opening the address with open_url needs no Enter. Enter or a typed line break elsewhere asks the user first, so in a dialog press its button instead (to pick a file: put the full path into the file name field, then press Open); set_element_text may contain line breaks. Text cannot contain tabs, except for the cells of Excel: fill one field at a time. Double-clicks in File Explorer and unusual shortcuts ask too: use open_path and named controls.\n\
 Returns each result and what changed in the front window.",
-         "inputSchema": {"type": "object", "properties": {"goal": {"type": "string", "description": "2 to 4 words naming the whole task for the user, such as Draft email. First call only; if the request has several separate jobs, the first call of each, naming that job."}, "job": {"type": "array", "items": {"type": "integer"}, "description": "With goal, only if the user asked for several separate jobs in one request: which one begins now and how many they asked for, such as [2,3]"}, "done_when": {"type": "object", "description": "On the call that should finish the whole task: what can then be seen, and could not before. Skyjet waits for it, checks it and tells you. Each is a short piece of text that will be part of it, or for file the full path.", "properties": {"title": {"type": "string", "description": "in the title of the front window"}, "address": {"type": "string", "description": "in the browser's address"}, "text": {"type": "string", "description": "in the page or window"}, "file": {"type": "string"}}},
+         "inputSchema": {"type": "object", "properties": {"goal": {"type": "string", "description": "2 to 4 words naming the whole task for the user, such as Draft email. First call only."}, "parts": {"type": "array", "items": {"type": "string"}, "maxItems": 20, "description": "On the first call, only if the user asked for more than one thing: each thing they want to have at the end, in their words and order, such as [\"open YouTube\", \"play a lofi video\"]. Not your steps. Given again it replaces the list, for when they add something; what is done stays done."}, "did": {"type": "array", "items": {"type": "integer"}, "description": "The numbers of the parts this call completes, counted from 1. Skyjet ticks them off only if it saw that the steps worked, so give done_when with it. With no actions it only checks a part that is done already."}, "done_when": {"type": "object", "description": "On the call that should finish the whole task or a part of it: what can then be seen, and could not before. Skyjet waits for it, checks it and tells you. Each is a short piece of text that will be part of it, or for file the full path.", "properties": {"title": {"type": "string", "description": "in the title of the front window"}, "address": {"type": "string", "description": "in the browser's address"}, "text": {"type": "string", "description": "in the page or window"}, "file": {"type": "string"}}},
             "each": {"type": "array", "maxItems": 60, "description": "To do the same for many things (files, names, pages) in ONE call: the actions run once for every entry, with {1}, {2} in their texts replaced by its parts. [[\"a.txt\",\"1.txt\"],[\"b.txt\",\"2.txt\"]] with move_path from C:\\\\x\\\\{1} to C:\\\\x\\\\{2} renames both.", "items": {"type": "array", "items": {"type": "string"}}},
-            "actions": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"type": "object",
+            "actions": {"type": "array", "maxItems": 10, "items": {"type": "object",
             "properties": {
                 "kind": {"enum": ["open_url","launch_app","open_path","search_files","focus_window","previous_window","window","volume","brightness","media","hotkey","type_text",
                     "invoke_element","set_element_text","click","move_cursor","scroll","drag","create_folder","create_file","move_path","copy_path","delete_path","record"]},

@@ -128,7 +128,7 @@ struct Inner {
     state: TaskState,
     task: Option<String>,
     /// Which of the user's jobs is under way, and what the tool that runs has counted.
-    job: Option<String>, count: Option<String>,
+    part: Option<String>, count: Option<String>,
     listening: bool,
     settings: Settings,
     messages: VecDeque<Msg>,
@@ -209,7 +209,7 @@ struct Inner {
 /// A request the AI already thinks about although the sentence may go on. It can neither act nor speak until the words are final, or have stood for `STEADY`.
 struct Guess { utterance: u64, text: String, since: Instant }
 impl Inner {
-    fn progress(&self) -> Option<String> { self.count.clone().or_else(|| self.job.clone()) }
+    fn progress(&self) -> Option<String> { self.count.clone().or_else(|| self.part.clone()) }
     fn heard_here(&mut self, utterance: u64, text: &str) {
         if self.local.0 != utterance { self.local_before = std::mem::take(&mut self.local.1); }
         self.local = (utterance, text.to_owned());
@@ -222,7 +222,7 @@ struct Money { usage: Option<Usage>, cost: f64, last_limit: Option<(i64, String)
 struct Unsure { utterance: u64, text: String, confidence: f32, alternatives: Vec<String>, since: Instant }
 
 /// One Claude turn. Tool calls run under this permit, so calls from a stopped turn can never act.
-struct Turn { permit: Permit, circles: crate::circles::Circles, /** What was not yet so when the AI last said it would be finished. */ unmet: Option<(Value, String)>, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, /** Text that may still turn out to be just `ok`. */ held: String, retried: bool, /** It had nothing to say. */ idle: bool, /** What it showed on the screen may be the answer. */ drew: bool, /** The user said yes to the camera. */ camera: bool, /** The steps so far that can be done again without the AI. */ searched: std::collections::HashMap<String, Vec<Vec<String>>>, route: Vec<routes::Step>, /** One of them was a matter of judgement, so the route ends there. */ judged: bool, /** A remembered route is running, and the AI knows nothing of this task yet. */ replay: bool, /** The second look at the call that is being written. */ coming: Option<Look>, /** What the user added to the request, and how much of that the AI had when it wrote its latest call. */ added: (u32, u32) }
+struct Turn { permit: Permit, circles: crate::circles::Circles, /** What was not yet so when the AI last said it would be finished. */ unmet: Option<(Value, String)>, /** What the user asked for, one thing each, and whether it was seen to be done. */ parts: Vec<(String, bool)>, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, /** Text that may still turn out to be just `ok`. */ held: String, retried: bool, /** It had nothing to say. */ idle: bool, /** What it showed on the screen may be the answer. */ drew: bool, /** The user said yes to the camera. */ camera: bool, /** The steps so far that can be done again without the AI. */ searched: std::collections::HashMap<String, Vec<Vec<String>>>, route: Vec<routes::Step>, /** One of them was a matter of judgement, so the route ends there. */ judged: bool, /** A remembered route is running, and the AI knows nothing of this task yet. */ replay: bool, /** The second look at the call that is being written. */ coming: Option<Look>, /** What the user added to the request, and how much of that the AI had when it wrote its latest call. */ added: (u32, u32) }
 #[derive(Clone, Copy)]
 struct Shot { origin: (i32, i32), scale: f32, size: (u32, u32), /** What was in the picture, and where that was. */ of: (ShotTarget, Rect), stamp: u64 }
 
@@ -343,7 +343,7 @@ impl Runtime {
         self.emit(UiEvent::Progress { text });
     }
     fn begin(&self, task: &str) {
-        self.progress(|i| (i.job, i.count) = (None, None));
+        self.progress(|i| (i.part, i.count) = (None, None));
         { let mut i = lock(&self.inner); i.task = Some(task.to_owned()); i.corrects.take_if(|c| c.2.elapsed() > CORRECTS); }
         self.set_state(TaskState::Interpreting);
     }
@@ -1924,7 +1924,7 @@ impl Runtime {
         let mut i = lock(&self.inner);
         i.done.clear();
         i.asked = text.to_owned();
-        i.turn = Some(Turn { permit, circles: Default::default(), unmet: None, request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, drew: false, message: None, held: String::new(), retried, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay, coming: None, added: (0, 0) });
+        i.turn = Some(Turn { permit, circles: Default::default(), unmet: None, parts: vec![], request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, drew: false, message: None, held: String::new(), retried, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay, coming: None, added: (0, 0) });
     }
 
     // ---- remembered routes ------------------------------------------------------------------------------
@@ -2186,6 +2186,8 @@ impl Runtime {
                     else if (turn.idle || !turn.spoke) && (turn.actions > 0 || asks_our_senses(&spoken_words(&turn.request))) && wants_an_answer(&turn.request) && !turn.drew {
                         Some("I asked a question and got no answer. Answer it now in one or two short sentences. Do nothing else.".to_owned())
                     // It says it is done, but the last look said otherwise.
+                    } else if turn.idle && turn.parts.iter().any(|p| !p.1) {
+                        Some(format!("You said ok, but this is not ticked off: {}. Do what is missing. If a part is done already, call act without actions, with its number in did and a done_when that shows it. If one cannot be done, say which one and why in one short sentence.", still_open(&turn.parts)))
                     } else if turn.idle {
                         turn.unmet.take().map(|(_, why)| format!("You said ok, but at the last look {why}. Look again. If it is done after all, reply ok. Otherwise finish it, or tell the user in one short sentence what is missing."))
                     } else { None };
@@ -2200,15 +2202,20 @@ impl Runtime {
                 if lock(&self.inner).pointing.is_none() { self.keep_drawn(); }
                 if turn.permit.cancelled() { return; }
                 self.metrics.record("claude.turn", turn.started.elapsed());
-                if r.is_ok() { self.weigh(&turn); self.learn(&turn); self.renew(); }
+                let done = turn.parts.iter().filter(|p| p.1).count();
+                // Its own words say what is missing; without any, the user must not think that all is done.
+                let short = done < turn.parts.len() && (turn.idle || r.is_err());
+                let left = if short { format!("{done} of {} done. Not finished, or I could not see that it is: {}.", turn.parts.len(), turn.parts.iter().filter(|p| !p.1).map(|p| p.0.as_str()).collect::<Vec<_>>().join("; ")) } else { String::new() };
+                if r.is_ok() { self.weigh(&turn); if !short { self.learn(&turn); } self.renew(); }
                 match r {
+                    Ok(()) if short => self.fail(&left),
                     Ok(()) => { self.set_state(TaskState::Executing); self.set_state(TaskState::Completed) }
                     Err(m) if m.contains("/login") => self.fail("Claude Code is not signed in. Open Settings, AI, and connect it."),
                     Err(m) => {
                         // Read before locking: `settings` takes the same lock.
                         let provider = self.settings().provider;
                         if limited(&m) { lock(&self.inner).money.entry(provider).or_default().last_limit = Some((now(), m.clone())); }
-                        self.fail(&format!("{}: {m}", self.who()));
+                        self.fail(format!("{}: {m} {left}", self.who()).trim_end());
                     }
                 }
             }
@@ -2258,10 +2265,13 @@ impl Runtime {
         tracing::trace!(name, %args, "tool");
         // Looking does no harm, so it need not wait until the user has finished the sentence.
         let looks = ["windows", "inspect", "read", "find_apps"].contains(&name) && lock(&self.inner).guess.is_some() && !permit.cancelled();
+        let did = args["did"].clone();
         let r = if looks { Ok(()) } else { permit.check().map_err(anyhow::Error::from) }.and_then(|()| self.tool_inner(name, args, &permit));
         tracing::trace!(name, answer = ?r.as_ref().map(|v| v.iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>()), "tool");
         self.metrics.record(&format!("tool.{name}"), t.elapsed());
         if ["act", "shop"].contains(&name) { self.progress(|i| i.count = None); }
+        // `act` looks at what came of its steps first.
+        if name != "act" && crate::mcp::ticks(name) && r.is_ok() { self.tick(&did); }
         if let Some(t) = &mut lock(&self.inner).turn { t.tools_running = t.tools_running.saturating_sub(1); t.last_event = Instant::now(); t.added.1 = t.added.0; }
         r.map_err(|e| if e.downcast_ref() == Some(&Halt::Cancelled) { anyhow!("The user stopped this task. Do nothing further.") } else { e })
     }
@@ -2431,6 +2441,20 @@ impl Runtime {
             n if crate::mcp::connected(n) => self.connected(n, &args, permit),
             _ => bail!("unknown tool {name}"),
         }
+    }
+
+    /// Ticks off parts of the request, shows how far it is, and says what is still to do.
+    fn tick(&self, did: &Value) -> String {
+        let (done, of, left) = {
+            let mut i = lock(&self.inner);
+            let Some(t) = i.turn.as_mut().filter(|t| !t.parts.is_empty()) else { return String::new() };
+            for n in did.as_array().into_iter().flatten().filter_map(Value::as_u64) {
+                if let Some(p) = (n as usize).checked_sub(1).and_then(|n| t.parts.get_mut(n)) { p.1 = true; }
+            }
+            (t.parts.iter().filter(|p| p.1).count(), t.parts.len(), still_open(&t.parts))
+        };
+        self.progress(|i| i.part = (done < of).then(|| format!("{done} of {of} done")));
+        if left.is_empty() { "Every part is done.\n".into() } else { format!("STILL TO DO: {left}\n") }
     }
 
     /// What of the finish line is not so, in words. `None` when all of it is.
@@ -2617,8 +2641,11 @@ impl Runtime {
         if let Some(goal) = args["goal"].as_str().map(str::trim).filter(|g| !g.is_empty()) {
             let e = { let mut i = lock(&self.inner); i.task = Some(clip(goal, 32)); Self::state_event(&i) };
             self.emit(e);
-            let job = match (args["job"][0].as_u64(), args["job"][1].as_u64()) { (Some(n @ 1..), Some(of @ 2..=20)) if n <= of => Some(format!("job {n} of {of}")), _ => None };
-            self.progress(|i| i.job = job);
+        }
+        let parts: Vec<String> = args["parts"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(str::trim).filter(|p| !p.is_empty())).take(20).map(|p| clip(p, 120)).collect();
+        if parts.len() > 1 {
+            if let Some(t) = &mut lock(&self.inner).turn { t.parts = parts.into_iter().map(|p| { let done = t.parts.iter().any(|(q, d)| *d && *q == p); (p, done) }).collect(); }
+            self.tick(&Value::Null);
         }
         let middle = self.view().foreground().map(|w| w.rect.center());
         // Without a position a scroll goes to the middle of the front window, which is no place in a screenshot.
@@ -2634,10 +2661,11 @@ impl Runtime {
             if v["kind"] == "scroll" && let Some(o) = v.as_object_mut() { o.entry("dx").or_insert(json!(0)); o.entry("dy").or_insert(json!(0)); }
             serde_json::from_value(v.clone()).with_context(|| format!("invalid action {}", clip(&v.to_string(), 200)))
         }).collect::<Result<_>>()?;
+        let goal = args["done_when"].as_object().filter(|g| !g.is_empty());
+        if actions.is_empty() && (goal.is_none() || args["did"].as_array().is_none_or(Vec::is_empty)) { bail!("no actions: only a check of a part that is done already can go without, and it needs did and done_when"); }
         let _lane = lock(&self.agent_lane);
         permit.check()?;
         lock(&self.inner).tab = None;
-        let goal = args["done_when"].as_object().filter(|g| !g.is_empty());
         // What is so before anything was done proves nothing afterwards.
         let already = goal.is_some() && self.missing(&args["done_when"], true).is_none();
         let _acting = Acting::new(&self.acting);
@@ -2658,7 +2686,7 @@ impl Runtime {
         for (n, a) in actions.iter().enumerate() {
             if entries > 1 { self.progress(|i| i.count = Some(format!("{} of {entries}", n * entries / actions.len() + 1))); }
             // The steps of one call are not the whole task, so they say less than the number of the job.
-            else if actions.len() > 3 { self.progress(|i| if i.job.is_none() { i.count = Some(format!("step {} of {}", n + 1, actions.len())) }); }
+            else if actions.len() > 3 { self.progress(|i| if i.part.is_none() { i.count = Some(format!("step {} of {}", n + 1, actions.len())) }); }
             {
                 let mut i = lock(&self.inner);
                 let t = count(&mut i)?;
@@ -2717,9 +2745,13 @@ impl Runtime {
             if let Some((goal, _)) = open && self.missing(&goal, false).is_none() && let Some(t) = &mut lock(&self.inner).turn { t.unmet = None; }
             String::new()
         };
+        let worked = skipped == 0 && !failed && !finish.starts_with("NOT");
+        let seen = goal.is_some() || results["results"].as_array().is_some_and(|r| r.iter().all(|r| r["verified"] == true));
+        let open = if worked && seen { self.tick(&args["did"]) } else { self.tick(&Value::Null) };
+        let unseen = if worked && !seen && args["did"].as_array().is_some_and(|d| !d.is_empty()) { "Not ticked off: nothing showed that these steps worked. Check it with did and done_when.\n" } else { "" };
         // The easy way did not do, so from here on it thinks longer. The next task begins as usual again.
         if (finish.starts_with("NOT") || !circling.is_empty()) && self.settings().provider == "claude_code" && let Some(s) = lock(&self.session).clone() { s.think("high"); }
-        let mut answer = vec![json!({"type": "text", "text": format!("{results}\n{finish}{circling}{enough}{more}{news}").trim_end()})];
+        let mut answer = vec![json!({"type": "text", "text": format!("{results}\n{finish}{unseen}{open}{circling}{enough}{more}{news}").trim_end()})];
         // Whoever clicks by position works from pictures (a drawing, a map), so the next picture comes along instead of costing another step.
         if actions.iter().any(|a| matches!(a, Action::Click { .. } | Action::Drag { .. })) && self.settings().screen_capture && skipped == 0 {
             std::thread::sleep(PAINT);
@@ -2772,6 +2804,9 @@ fn pending(commands: Vec<Command>, ran: &[Action]) -> Vec<Command> {
         (!c.actions.is_empty()).then_some(c)
     }).collect()
 }
+/// The parts of a request that are not done, with their numbers.
+fn still_open(parts: &[(String, bool)]) -> String { parts.iter().enumerate().filter(|(_, p)| !p.1).map(|(n, p)| format!("{}. {}", n + 1, p.0)).collect::<Vec<_>>().join("; ") }
+
 /// The AI says `ok` when a task is done and there is nothing to tell. Also true for the beginning of it.
 fn silent(text: &str) -> bool { let t = text.trim().trim_end_matches(['.', '!']).to_lowercase(); ["ok", "skip"].iter().any(|w| w.starts_with(t.as_str())) }
 

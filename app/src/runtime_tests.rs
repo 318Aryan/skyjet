@@ -94,7 +94,7 @@ impl Rig {
     /// A Claude turn without Claude.
     pub(super) fn turn(&self) {
         lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
-            circles: Default::default(), unmet: None, last_event: Instant::now(), started: Instant::now(), spoke: false, drew: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay: false, coming: None, added: (0, 0) });
+            circles: Default::default(), unmet: None, parts: vec![], last_event: Instant::now(), started: Instant::now(), spoke: false, drew: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay: false, coming: None, added: (0, 0) });
         self.rt.begin("t");
         lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
     }
@@ -2393,11 +2393,32 @@ fn progress_shows_only_what_was_counted() {
     assert!(shown().is_empty());
     act(json!({"actions": [down, down, down, down]}));
     assert_eq!(shown(), ["step 1 of 4", "step 2 of 4", "step 3 of 4", "step 4 of 4", ""]);
-    act(json!({"goal": "Write plan", "job": [2, 3], "actions": [down, down, down, down]}));
+    act(json!({"parts": ["a", "b"], "actions": [down, down, down, down]}));
     act(json!({"each": [["a"], ["b"]], "actions": [open]}));
-    assert_eq!(shown(), ["job 2 of 3", "1 of 2", "2 of 2", "job 2 of 3"]);
-    act(json!({"goal": "Write plan", "job": [4, 3], "actions": [down]}));
-    assert_eq!(shown(), [""]);
+    assert_eq!(shown(), ["0 of 2 done", "1 of 2", "2 of 2", "0 of 2 done"]);
+}
+#[test]
+fn a_part_counts_as_done_only_when_that_was_seen() {
+    let r = rig();
+    r.turn();
+    let act = |v: Value| text(&crate::mcp::call(&r.rt, "act", v).unwrap());
+    let ok = || { r.rt.on_agent(Event::Text("ok".into()), 0); r.rt.on_agent(Event::TurnDone(Ok(())), 0); };
+    let open = json!({"kind": "open_url", "url": "https://example.com/a"});
+    // It does not arrive there, so the part stays open.
+    assert!(act(json!({"parts": ["open the shop", "find a mouse", "save the list"], "did": [1], "done_when": {"title": "Basket"}, "actions": [open]})).contains("STILL TO DO: 1. open the shop; 2. find a mouse; 3. save the list"));
+    assert!(act(json!({"did": [1], "done_when": {"title": "Shop"}, "actions": []})).contains("STILL TO DO: 2. find a mouse; 3. save the list"));
+    assert!(crate::mcp::call(&r.rt, "act", json!({"did": [2], "actions": []})).is_err(), "its word alone is no proof");
+    // What the user adds joins the list, and what is done stays done.
+    assert!(act(json!({"parts": ["open the shop", "find a mouse", "save the list", "close it"], "did": [9], "actions": [open]})).contains("STILL TO DO: 2. find a mouse; 3. save the list; 4. close it"));
+    crate::mcp::call(&r.rt, "read", json!({"did": [2]})).unwrap();
+    ok();
+    let said = lock(&r.rt.inner).messages.back().unwrap().text.clone();
+    assert_eq!(said, "2 of 4 done. Not finished, or I could not see that it is: save the list; close it.");
+    assert_eq!(lock(&r.rt.inner).state, TaskState::Failed);
+    r.turn();
+    assert!(act(json!({"parts": ["open the shop", "look around"], "did": [1, 2], "done_when": {"title": "Shop"}, "actions": [open]})).contains("Every part is done"));
+    ok();
+    assert_eq!(lock(&r.rt.inner).state, TaskState::Completed);
 }
 #[test]
 fn what_was_not_for_us_leaves_nothing_waiting() {
