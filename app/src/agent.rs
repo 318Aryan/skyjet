@@ -58,6 +58,8 @@ pub enum Event {
     TextDelta(String),
     /// A finished block of assistant text.
     Text(String),
+    /// The first action of a call that is still being written. Only to prepare for it: the call itself comes through the tools.
+    Coming(serde_json::Value),
     /// The turn ended. `Err` carries the provider's message.
     TurnDone(Result<(), String>),
     /// The provider does not answer and is being tried again.

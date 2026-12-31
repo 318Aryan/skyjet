@@ -68,10 +68,21 @@ type Listener = Box<dyn Fn(Touch) + Send + Sync>;
 #[derive(Default)]
 struct Shared {
     last: Mutex<Option<Instant>>,
+    /// The same without keys typed into Skyfall itself, which change nothing in the user's windows.
+    outside: Mutex<Option<Instant>>,
     keys: AtomicU32,
     listener: OnceLock<Listener>,
     /// Modifiers and key of Skyfall's own shortcuts.
     own: Mutex<Vec<(u32, u32)>>,
+}
+
+impl Shared {
+    fn note(&self, touch: Touch, now: Instant, in_ours: bool) {
+        *lock(&self.last) = Some(now);
+        // The wheel turns whatever is under the pointer.
+        if touch == Touch::Mouse || !in_ours { *lock(&self.outside) = Some(now); }
+        if touch != Touch::Mouse { self.keys.fetch_add(1, SeqCst); }
+    }
 }
 
 /// Net movement in mouse counts that means a hand is steering. A knock on the desk mostly cancels itself out.
@@ -175,6 +186,8 @@ impl UserInput {
 
     /// When the person last used the mouse or keyboard, since `watch`.
     pub fn last(&self) -> Option<Instant> { *lock(&self.shared.last) }
+    /// When something the person did may last have changed a window of theirs.
+    pub fn outside(&self) -> Option<Instant> { *lock(&self.shared.outside) }
     /// Counts the person's key presses.
     pub fn keys(&self) -> u32 { self.shared.keys.load(SeqCst) }
     /// Only the first listener is kept.
@@ -189,8 +202,7 @@ fn listen(shared: &Shared) {
             if msg.message == WM_QUIT { return; }
             if let Some(touch) = read(&msg, &mut judge, shared) {
                 let now = Instant::now();
-                *lock(&shared.last) = Some(now);
-                if touch != Touch::Mouse { shared.keys.fetch_add(1, SeqCst); }
+                shared.note(touch, now, crate::win::pid_of(unsafe { GetForegroundWindow() }) == std::process::id());
                 if let Some(f) = shared.listener.get() && (matches!(touch, Touch::Esc | Touch::Tab { .. }) || told.is_none_or(|t| now - t > TELL_EVERY)) {
                     told = Some(now);
                     let _ = catch_unwind(AssertUnwindSafe(|| f(touch)));
@@ -233,6 +245,17 @@ mod tests {
         assert!(!j.mouse(&mouse(1, 0, 0), at(3000)) && j.mouse(&mouse(0, 0, 1), at(4000)), "a button at once");
         let touch = |x| RAWMOUSE { usFlags: MOUSE_MOVE_ABSOLUTE, ..mouse(x, 0, 0) };
         assert!(!j.mouse(&touch(30_000), at(5000)) && !j.mouse(&touch(30_100), at(5008)) && j.mouse(&touch(34_000), at(5016)));
+    }
+
+    #[test]
+    fn typing_into_skyfall_leaves_the_users_windows_as_they_were() {
+        let (s, t) = (Shared::default(), Instant::now());
+        s.note(Touch::Key, t, false);
+        let later = t + Duration::from_millis(5);
+        s.note(Touch::Key, later, true);
+        assert_eq!((*lock(&s.last), *lock(&s.outside), s.keys.load(SeqCst)), (Some(later), Some(t), 2));
+        s.note(Touch::Mouse, later, true);
+        assert_eq!(*lock(&s.outside), Some(later));
     }
 
     #[test]

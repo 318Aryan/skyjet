@@ -195,7 +195,7 @@ struct Money { usage: Option<Usage>, cost: f64, last_limit: Option<(i64, String)
 struct Unsure { utterance: u64, text: String, confidence: f32, alternatives: Vec<String>, since: Instant }
 
 /// One Claude turn. Tool calls run under this permit, so calls from a stopped turn can never act.
-struct Turn { permit: Permit, circles: crate::circles::Circles, /** What was not yet so when the AI last said it would be finished. */ unmet: Option<(Value, String)>, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, /** Text that may still turn out to be just `ok`. */ held: String, retried: bool, /** It had nothing to say. */ idle: bool, /** The user said yes to the camera. */ camera: bool, /** The steps so far that can be done again without the AI. */ searched: std::collections::HashMap<String, Vec<Vec<String>>>, route: Vec<routes::Step>, /** One of them was a matter of judgement, so the route ends there. */ judged: bool, /** A remembered route is running, and the AI knows nothing of this task yet. */ replay: bool }
+struct Turn { permit: Permit, circles: crate::circles::Circles, /** What was not yet so when the AI last said it would be finished. */ unmet: Option<(Value, String)>, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, /** Text that may still turn out to be just `ok`. */ held: String, retried: bool, /** It had nothing to say. */ idle: bool, /** The user said yes to the camera. */ camera: bool, /** The steps so far that can be done again without the AI. */ searched: std::collections::HashMap<String, Vec<Vec<String>>>, route: Vec<routes::Step>, /** One of them was a matter of judgement, so the route ends there. */ judged: bool, /** A remembered route is running, and the AI knows nothing of this task yet. */ replay: bool, /** The second look at the call that is being written. */ coming: Option<Look> }
 #[derive(Clone, Copy)]
 struct Shot { origin: (i32, i32), scale: f32, size: (u32, u32), /** What was in the picture, and where that was. */ of: (ShotTarget, Rect), stamp: u64 }
 
@@ -1451,6 +1451,17 @@ impl Runtime {
         self.metrics.record("second_look", t.elapsed());
         match said.trim().trim_end_matches('.').to_lowercase().as_str() { "fits" => Some(true), "no" => Some(false), _ => None }
     }
+    /// The second look takes about a second, so it begins while the AI still writes the rest of the call. Nothing is done yet, and the call is judged as always.
+    fn look_ahead(self: &Arc<Self>, action: Value) {
+        let Ok(a @ Action::OpenUrl { .. }) = serde_json::from_value(action) else { return };
+        // Words that are not final yet may still change what fits them.
+        let Some(turn) = ({ let i = lock(&self.inner); i.turn.as_ref().filter(|t| i.guess.is_none() && !t.replay && !t.permit.cancelled()).map(|t| t.started) }) else { return };
+        let (mode, perms) = self.rules();
+        if judge(&a, Origin::Agent, mode, &Target::default(), &perms) != Verdict::Allow { return; }
+        let Some(step) = self.unexplained(&a, &Target::default()) else { return };
+        let look = self.look_at(vec![step]);
+        if let Some(t) = lock(&self.inner).turn.as_mut().filter(|t| t.started == turn) { t.coming = Some(look); }
+    }
     /// Waits for the second look at this step. The answer is what to ask the user, if anything.
     fn doubt(self: &Arc<Self>, step: &str, permit: &Permit) -> Result<Option<String>> {
         let mut slot = lock(&self.look);
@@ -1748,7 +1759,7 @@ impl Runtime {
         let now = Instant::now();
         let mut i = lock(&self.inner);
         i.done.clear();
-        i.turn = Some(Turn { permit, circles: Default::default(), unmet: None, request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, message: None, held: String::new(), retried, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay });
+        i.turn = Some(Turn { permit, circles: Default::default(), unmet: None, request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, message: None, held: String::new(), retried, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay, coming: None });
     }
 
     // ---- remembered routes ------------------------------------------------------------------------------
@@ -2031,6 +2042,7 @@ impl Runtime {
                     }
                 }
             }
+            Event::Coming(a) => self.look_ahead(a),
             Event::Waiting(why) => if lock(&self.inner).turn.as_ref().is_some_and(|t| !t.permit.cancelled()) { self.say("notice", &why); },
             Event::Usage(u) => self.used(u),
             Event::Cost(total) => {
@@ -2219,18 +2231,23 @@ impl Runtime {
     }
 
     /// What of the finish line is not so, in words. `None` when all of it is.
-    fn missing(&self, goal: &Value) -> Option<String> {
+    /// `before` the steps, the address the AI was told counts, so that no page has to be read again for it.
+    fn missing(&self, goal: &Value, before: bool) -> Option<String> {
         let ctx = self.view();
         let front = ctx.foreground().filter(|w| !self.hidden(&w.app));
-        let els = front.and_then(|w| self.desktop.inspect(w.hwnd).ok()).unwrap_or_default();
+        let known = if before { lock(&self.inner).elements.clone().filter(|(h, _)| front.is_some_and(|w| w.hwnd == *h)) } else { None };
+        let els = std::cell::LazyCell::new(|| front.and_then(|w| self.desktop.inspect(w.hwnd).ok()).unwrap_or_default());
         let holds = |hay: &str, want: &str| hay.to_lowercase().contains(want.trim().to_lowercase().as_str());
-        for (kind, want) in goal.as_object()?.iter().filter_map(|(k, v)| Some((k.as_str(), v.as_str().filter(|v| !v.trim().is_empty())?))) {
+        let mut wants: Vec<_> = goal.as_object()?.iter().filter_map(|(k, v)| Some((k.as_str(), v.as_str().filter(|v| !v.trim().is_empty())?))).collect();
+        // Last, because it may take the whole page.
+        wants.sort_by_key(|(k, _)| *k == "text");
+        for (kind, want) in wants {
             let title = front.map_or("", |w| w.title.as_str());
-            let address = front.and_then(|w| address_bar(w, &els)).and_then(|e| e.value.clone()).unwrap_or_default();
+            let address = || front.and_then(|w| address_bar(w, known.as_ref().map_or_else(|| &els[..], |(_, k)| k))).and_then(|e| e.value.clone()).unwrap_or_default();
             let (so, now) = match kind {
                 "title" => (holds(title, want), format!("the title is \"{}\"", clip(title, 80))),
                 // Browsers show it without its beginning.
-                "address" => (holds(bare(&address), bare(want)), format!("the address is \"{}\"", clip(&address, 120))),
+                "address" => { let a = address(); (holds(bare(&a), bare(want)), format!("the address is \"{}\"", clip(&a, 120))) }
                 "text" => (els.iter().any(|e| holds(&e.name, want) || e.value.as_ref().is_some_and(|v| holds(v, want))) || front.is_some_and(|w| self.desktop.page_text(w.hwnd).is_ok_and(|t| holds(&t, want))), "it is not there".into()),
                 // Only on this PC: asking for a file elsewhere would tell another computer about the user.
                 "file" => (!want.starts_with(['\\', '/']) && std::path::Path::new(want).exists(), "there is no such file".into()),
@@ -2251,13 +2268,13 @@ impl Runtime {
     /// Whether the task is where the AI said it would end. Pages take a moment, so it is given one.
     fn finish_line(&self, goal: &Value, already: bool, permit: &Permit) -> Result<String> {
         let start = Instant::now();
-        let mut left = self.missing(goal);
+        let mut left = self.missing(goal, false);
         // Looking for a text reads the whole page each time.
         let pause = Duration::from_millis(if goal["text"].is_string() { 600 } else { 150 });
         while left.is_some() && start.elapsed() < Duration::from_secs(3) {
             permit.check()?;
             std::thread::sleep(pause);
-            left = self.missing(goal);
+            left = self.missing(goal, false);
         }
         if let Some(t) = &mut lock(&self.inner).turn {
             t.unmet = left.clone().map(|why| (goal.clone(), why));
@@ -2393,18 +2410,19 @@ impl Runtime {
         lock(&self.inner).tab = None;
         let goal = args["done_when"].as_object().filter(|g| !g.is_empty());
         // What is so before anything was done proves nothing afterwards.
-        let already = goal.is_some() && self.missing(&args["done_when"]).is_none();
+        let already = goal.is_some() && self.missing(&args["done_when"], true).is_none();
         let _acting = Acting::new(&self.acting);
         let shot = lock(&self.inner).shot;
         for (a, _) in actions.iter_mut().zip(placed).filter(|(_, p)| *p) { to_screen(a, shot)?; }
         self.set_state(TaskState::Executing);
         // The second look at a later step begins while the first ones run, as one question about all of them. What the keyboard will be in by then is not known yet.
-        *lock(&self.look) = None;
+        *lock(&self.look) = lock(&self.inner).turn.as_mut().and_then(|t| t.coming.take());
         if actions.len() > 1 && self.looks_twice() {
             let (mode, perms) = self.rules();
             let steps: Vec<String> = actions.iter().enumerate().filter(|(n, a)| (*n == 0 || !uses_front(a)) && !matches!(a, Action::Click { .. } | Action::Scroll { .. } | Action::Drag { .. }))
                 .filter_map(|(_, a)| { let t = self.target(a).ok()?; if judge(a, Origin::Agent, mode, &t, &perms) == Verdict::Allow { self.unexplained(a, &t) } else { None } }).collect();
-            if !steps.is_empty() { *lock(&self.look) = Some(self.look_at(steps)); }
+            let mut look = lock(&self.look);
+            if !steps.is_empty() && look.as_ref().is_none_or(|l| l.steps != steps) { *look = Some(self.look_at(steps)); }
         }
         let (mut results, mut enough) = (vec![], String::new());
         for a in &actions {
@@ -2463,7 +2481,7 @@ impl Runtime {
         let finish = if goal.is_some_and(|_| skipped == 0 && !failed) { self.finish_line(&args["done_when"], already, permit)? } else {
             // These steps may have put right what was missing before.
             let open = lock(&self.inner).turn.as_ref().and_then(|t| t.unmet.clone());
-            if let Some((goal, _)) = open && self.missing(&goal).is_none() && let Some(t) = &mut lock(&self.inner).turn { t.unmet = None; }
+            if let Some((goal, _)) = open && self.missing(&goal, false).is_none() && let Some(t) = &mut lock(&self.inner).turn { t.unmet = None; }
             String::new()
         };
         // The easy way did not do, so from here on it thinks longer. The next task begins as usual again.

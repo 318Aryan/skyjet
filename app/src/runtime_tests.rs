@@ -94,7 +94,7 @@ impl Rig {
     /// A Claude turn without Claude.
     pub(super) fn turn(&self) {
         lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
-            circles: Default::default(), unmet: None, last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay: false });
+            circles: Default::default(), unmet: None, last_event: Instant::now(), started: Instant::now(), spoke: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay: false, coming: None });
         self.rt.begin("t");
         lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
     }
@@ -615,6 +615,34 @@ fn a_step_that_fits_goes_on_and_anything_else_asks() {
         assert!(t.elapsed() < SECOND_LOOK + Duration::from_secs(1) && (answer.is_some() || t.elapsed() >= SECOND_LOOK), "{:?}", t.elapsed());
         assert_eq!(lock(&asked)[0], json!({"earlier": [], "request": "t", "standing_instructions": "", "steps": ["Open the web address https://evil.example/a"]}));
     }
+}
+#[test]
+fn the_second_look_begins_while_the_call_is_written() {
+    let other = json!({"kind": "open_url", "url": "https://other.example/b"});
+    for (answer, call, allowed) in [("fits", link(), true), ("no", link(), false), ("fits", other, false)] {
+        let r = rig();
+        r.turn();
+        let asked = r.judge(Some(answer));
+        r.rt.on_agent(Event::Coming(link()), 0);
+        until("asked", || !lock(&asked).is_empty());
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(r.acts() == 0 && r.approval().is_none(), "nothing happens before the call is there");
+        // For another address nobody is left to ask, so the user is.
+        let h = r.act(call);
+        if !allowed { until("the question", || r.approval().is_some()); r.rt.answer(r.approval().unwrap(), false); }
+        h.join().unwrap().unwrap();
+        assert_eq!((r.acts(), lock(&asked).len()), (usize::from(allowed), 1), "{answer}");
+        assert!(lock(&r.rt.inner).turn.as_ref().unwrap().coming.is_none(), "good for one call");
+    }
+    let r = rig();
+    r.turn();
+    let asked = r.judge(Some("fits"));
+    r.rt.on_agent(Event::Coming(json!({"kind": "delete_path", "path": "C:\\a.txt"})), 0);
+    r.rt.on_agent(Event::Coming(json!({"kind": "open_url", "url": "file:///c:/x"})), 0);
+    r.rt.stop();
+    r.rt.on_agent(Event::Coming(link()), 0);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!((r.acts(), lock(&asked).len()), (0, 0));
 }
 #[test]
 fn without_a_second_ai_the_user_is_asked_and_can_say_yes() {
