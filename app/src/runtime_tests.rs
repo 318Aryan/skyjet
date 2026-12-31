@@ -1281,7 +1281,7 @@ fn talk_that_is_not_for_skyfall_stays_on_the_pc() {
     end("ok");
     say("open gmail");
     until("local commands still work", || r.acts() == 1);
-    for (t, want) in [("can you make the title bigger", true), ("isko bada karke dikhao", true), ("what is on my screen", true), ("what is he doing", false), ("so I said no", false),
+    for (t, want) in [("can you make the title bigger", true), ("I want you to go and put this all on one list", true), ("and then I need you to take care of all my emails", true), ("um, go and find the proposal", true), ("let's pull up the style guide", true), ("I told you I need a holiday", false), ("go home", false), ("isko bada karke dikhao", true), ("what is on my screen", true), ("what is he doing", false), ("so I said no", false),
         ("क्रोम खोलो", true), ("आवाज़ बढ़ाओ ना", true), ("ye page samjhao yaar", true), ("mail padh ke batao", true), ("वह कल घर गया था", false), ("haan bhai main kal aa raha hoon", false)] { assert_eq!(sounds_like_a_request(t), want, "{t}"); }
 }
 #[test]

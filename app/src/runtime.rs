@@ -2551,7 +2551,9 @@ fn only_write(text: &str) -> bool {
 fn sounds_like_a_request(text: &str) -> bool {
     let words = spoken_words(text);
     if names_us(text) { return true; }
-    let polite = ["please", "can", "could", "would", "will", "you", "now", "then", "and", "also", "ok", "okay", "hey", "so", "maybe", "just", "i", "want", "to", "need", "like", "let", "me", "let's"];
+    // Whoever talks at length says "I need you to go and ..." and names the deed in words no list has.
+    if ["want", "need"].iter().any(|v| words.windows(3).take(8).any(|w| w == [*v, "you", "to"])) { return true; }
+    let polite = ["please", "can", "could", "would", "will", "you", "now", "then", "and", "also", "ok", "okay", "hey", "so", "maybe", "just", "i", "want", "to", "need", "like", "let", "me", "let's", "go", "um", "uh", "alright", "right"];
     let rest: Vec<&str> = words.iter().map(String::as_str).skip_while(|w| polite.contains(w)).collect();
     let Some(first) = rest.first() else { return false };
     if about_screen(text) && ["see", "look", "solve", "ask", "google"].contains(first) { return true; }
@@ -2561,7 +2563,7 @@ fn sounds_like_a_request(text: &str) -> bool {
     let two = rest.iter().take(2).copied().collect::<Vec<_>>().join(" ");
     let (start, whole) = (["where do", "where is", "where can", "how do", "how can", "which button", "what is", "what's on", "what does", "what are"].contains(&two.as_str()), rest.join(" "));
     // A question counts when it is about the computer.
-    VERBS.contains(first) || ["take", "record", "capture"].contains(first) && ["screen", "recording", "window", "picture of this", "second"].iter().any(|w| whole.contains(w)) || start && ["screen", "page", "this", "button", "window", "app", "file", "email", "mail", "tab", "setting", "document"].iter().any(|w| whole.contains(w))
+    VERBS.contains(first) || ["pull up", "bring up"].contains(&two.as_str()) || ["take", "record", "capture"].contains(first) && ["screen", "recording", "window", "picture of this", "second"].iter().any(|w| whole.contains(w)) || start && ["screen", "page", "this", "button", "window", "app", "file", "email", "mail", "tab", "setting", "document"].iter().any(|w| whole.contains(w))
         // Hindi puts the verb last, at times with a "please" or a "brother" after it.
         || { let mut all = words.iter().rev().skip_while(|w| AFTER.iter().any(|e| same_letters(e, w))); all.next().is_some_and(|w| ENDINGS.iter().any(|e| same_letters(e, w))) && all.next().is_some() }
 }
