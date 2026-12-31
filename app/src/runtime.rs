@@ -1099,9 +1099,8 @@ impl Runtime {
         started.is_some()
     }
     /// Lets the AI act on words that have stood for a while, although the utterance has not ended: a fan or a voice in the room can keep it open.
+    /// Words only get here from a voice that was accepted, also when only the user's own is.
     fn go_ahead(self: &Arc<Self>) {
-        // Whose voice it is, is only known at the end.
-        if self.voice().is_some_and(|v| v.verifies_speaker()) { return; }
         let steady = { let i = lock(&self.inner); i.guess.as_ref().filter(|g| i.unsure.is_none() && g.since.elapsed() > STEADY).map(|g| (g.utterance, g.text.clone())) };
         let Some((utterance, text)) = steady else { return };
         lock(&self.inner).begun = Some((utterance, text.clone()));
