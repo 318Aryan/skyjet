@@ -215,6 +215,8 @@ impl VoiceEngine {
         *self.shared.profile.write().unwrap() = None;
         Ok(())
     }
+    #[doc(hidden)]
+    pub fn set_speaker(&self, voice: Option<Vec<f32>>) { *self.shared.profile.write().unwrap() = voice }
     pub fn speaker_enrolled(&self) -> bool { self.shared.profile.read().unwrap().is_some() }
     /// True only while every Final has been matched against the enrolled voice.
     pub fn verifies_speaker(&self) -> bool { self.shared.config.read().unwrap().verify_speaker && self.speaker_enrolled() }
