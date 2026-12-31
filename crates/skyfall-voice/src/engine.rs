@@ -194,6 +194,11 @@ impl VoiceEngine {
     pub fn set_cloud(&self, key: Option<String>) { self.set_cloud_at(key, cloud::URL) }
     #[doc(hidden)]
     pub fn set_cloud_at(&self, key: Option<String>, url: &str) { self.cloud.send(Order::Key(key, url.into())) }
+    /// Another listener instead of Gemini. It gets the same orders and answers through `ear_heard`.
+    pub fn set_ear(&self, ear: Option<cloud::Ear>) { self.cloud.set_ear(ear) }
+    /// There is one, and it may listen.
+    pub fn has_ear(&self) -> bool { self.cloud.has_ear() }
+    pub fn ear_heard(&self, utterance: u64, news: News) { self.send(Msg::Cloud(utterance, news)) }
     /// Forbids sending for now, also for an utterance that is already on its way.
     pub fn allow_cloud(&self, allowed: bool) { self.cloud.allow(allowed) }
     pub fn cloud_status(&self) -> CloudStatus { self.cloud.status() }
@@ -543,6 +548,7 @@ impl Pipeline {
         if u != self.shared.utterance.load(SeqCst) || !self.turn.active() && self.waiting.is_none() || self.clouded == usize::MAX { return }
         match news {
             News::Heard(w) => { if self.words.as_ref() != Some(&w) { self.turn.heard(self.clock) } return self.words = Some(w) }
+            News::Said(w) => self.words = Some(w),
             News::Lost => self.words = None,
             News::Wants(actions, ask) => {
                 let (nothing, spoken) = (actions.is_empty() && ask.is_none(), Instant::now());

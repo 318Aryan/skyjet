@@ -104,7 +104,7 @@ function Usage({ settings, run, go }: PageProps) {
         <div className="row"><h2>{NAMES[settings.provider]}</h2><span className="spacer" /><button onClick={() => go({ sub: 'AI' })}>Change</button></div>
         {!ai ? <p className="hint">Checking</p> : ai.connected ? <AiUsage st={ai} /> : <p className="hint">Not connected. Everyday commands work without it.</p>}
       </section>
-      {ear?.key && (
+      {ear?.key && settings.provider !== 'chatgpt' && (
         <section>
           <h2>Listening with Google Gemini</h2>
           <div className="allow">

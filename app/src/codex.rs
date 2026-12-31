@@ -48,11 +48,11 @@ pub fn cli_version() -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).trim().trim_start_matches("codex-cli ").to_owned()).filter(|v| !v.is_empty())
 }
 
-struct Rpc { stdin: Mutex<ChildStdin>, child: Mutex<Child>, waiting: Mutex<HashMap<u64, mpsc::Sender<Result<Value>>>>, next: AtomicU64 }
+pub struct Rpc { stdin: Mutex<ChildStdin>, child: Mutex<Child>, waiting: Mutex<HashMap<u64, mpsc::Sender<Result<Value>>>>, next: AtomicU64 }
 
 impl Rpc {
     /// `plan` decides the only kind of sign-in Codex may use, so a plan can never fall back to a key or the other way round.
-    fn open(data: &Path, plan: bool, mcp: Option<&Launch>, on: impl Fn(&str, &Value) + Send + 'static) -> Result<Arc<Self>> {
+    pub fn open(data: &Path, plan: bool, mcp: Option<&Launch>, on: impl Fn(&str, &Value) + Send + 'static) -> Result<Arc<Self>> {
         let exe = find_cli().context("Codex is not installed. Open Settings, AI")?;
         let home = data.join(if plan { "codex" } else { "codex-api" });
         let cwd = home.join("empty");
@@ -110,18 +110,18 @@ impl Rpc {
         Ok(s.flush()?)
     }
     /// Sends without waiting; the answer arrives on the channel.
-    fn post(&self, method: &str, params: Value) -> Result<mpsc::Receiver<Result<Value>>> {
+    pub fn post(&self, method: &str, params: Value) -> Result<mpsc::Receiver<Result<Value>>> {
         let (id, (tx, rx)) = (self.next.fetch_add(1, SeqCst), mpsc::channel());
         lock(&self.waiting).insert(id, tx);
         self.write(json!({"id": id, "method": method, "params": params}))?;
         Ok(rx)
     }
-    fn ask(&self, method: &str, params: Value) -> Result<Value> {
+    pub fn ask(&self, method: &str, params: Value) -> Result<Value> {
         self.post(method, params)?.recv_timeout(REPLY).map_err(|_| anyhow!("Codex did not answer ({method})"))?
     }
     fn usage(&self) -> Option<Usage> { self.ask("account/rateLimits/read", Value::Null).ok().map(|v| usage(&v)) }
     fn alive(&self) -> bool { matches!(lock(&self.child).try_wait(), Ok(None)) }
-    fn kill(&self) { let _ = lock(&self.child).kill(); }
+    pub fn kill(&self) { let _ = lock(&self.child).kill(); }
 }
 
 fn usage(v: &Value) -> Usage {
