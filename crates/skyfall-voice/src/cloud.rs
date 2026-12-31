@@ -273,7 +273,6 @@ impl Worker {
         }
     }
     fn fail(&mut self, f: Failure) {
-        self.hang_up();
         let (problem, rest) = match f {
             Failure::Refused => { if !std::mem::replace(&mut self.refused, true) { (self.trouble)(BAD_KEY.into()) } (BAD_KEY, REST) }
             Failure::Quota => (QUOTA, REST_QUOTA),
@@ -281,6 +280,8 @@ impl Worker {
         };
         self.rest = Some(Instant::now() + rest);
         self.shared.status.lock().unwrap().problem = Some(problem.into());
+        // Last, because whoever hears that the turn is lost may ask why.
+        self.hang_up();
     }
 }
 
