@@ -331,7 +331,11 @@ fn took_over(heard: &[f32], from: usize, to: usize) -> usize {
     let fall = |i: &usize| level[*i] / level[i + step..].iter().copied().fold(1e-4, f32::max);
     (0..level.len().saturating_sub(step).min((to - from) / FRAME)).max_by(|a, b| fall(a).total_cmp(&fall(b))).map_or(to, |i| from + i * FRAME + SWITCH)
 }
-impl Ear { fn shut(&self) -> bool { self.strange > 1 } }
+impl Ear {
+    fn shut(&self) -> bool { self.strange > 1 }
+    /// Too little was said to refuse it for its voice, unless the checks have just heard someone else.
+    fn unknown(&self, voiced: usize) -> bool { voiced < VOICE_KNOWN && !self.shut() }
+}
 
 /// Voice training: the kept lines, and what was said last.
 #[derive(Default)]
@@ -775,7 +779,7 @@ impl Pipeline {
         let utterance = self.shared.utterance.load(SeqCst);
         let since = (self.clock - self.turn.last_voice() + VAD_HANGOVER_MS) as f32;
         let (guarded, playback) = self.scene();
-        let owner = self.is_owner() || self.voiced < VOICE_KNOWN && !self.shared.config.read().unwrap().verify_speaker;
+        let owner = self.is_owner() || self.ear.unknown(self.voiced) && !self.shared.config.read().unwrap().verify_speaker;
         let sensitivity = self.shared.config.read().unwrap().sensitivity;
         let sure = !is_noise(&h.text, h.confidence);
         let latency_ms = (self.clock - self.turn.started() + VAD_ONSET_MS) as f32 + ms(at.elapsed());
@@ -929,6 +933,13 @@ mod tests {
         assert!(h.loading.is_some());
         h.hear(3, &[0.3], true);
         assert_eq!(h.waiting, [0.3]);
+    }
+    #[test]
+    fn a_few_words_pass_unless_they_are_known_to_be_someone_elses() {
+        let mut ear = Ear::default();
+        assert!(ear.unknown(VOICE_KNOWN - 1) && !ear.unknown(VOICE_KNOWN));
+        ear.strange = 2;
+        assert!(!ear.unknown(VOICE_KNOWN - 1));
     }
     #[test]
     fn the_users_words_end_where_the_quieter_voice_goes_on() {
