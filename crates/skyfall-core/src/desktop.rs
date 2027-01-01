@@ -106,6 +106,8 @@ pub trait Desktop: Send + Sync {
     fn apps(&self) -> Arc<Vec<AppEntry>>;
     /// Must call `permit.check()` immediately before every input event or state change.
     fn execute(&self, action: &Action, permit: &Permit) -> Result<Outcome>;
+    /// Opens a link in the tab in front, whatever site that shows. None if that would end something or is not possible: then it opens as usual.
+    fn open_here(&self, _url: &str, _permit: &Permit) -> Result<Option<Outcome>> { Ok(None) }
     fn inspect(&self, hwnd: i64) -> Result<Vec<UiElement>>;
     fn element_at(&self, x: i32, y: i32) -> Result<Option<UiElement>>;
     fn focused_element(&self) -> Result<Option<UiElement>>;

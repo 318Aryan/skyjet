@@ -19,7 +19,7 @@ pub fn key(request: &str) -> Option<String> {
     let words = spoken_words(request);
     let key = words.join(" ");
     // More than one line carries what was done already, or an answer to a question.
-    (!words.is_empty() && !request.contains('\n') && key.chars().count() <= 200 && !words.iter().any(|w| DEPENDS.contains(&w.as_str()))).then_some(key)
+    (!words.is_empty() && !crate::runtime::corrects(request) && !request.contains('\n') && key.chars().count() <= 200 && !words.iter().any(|w| DEPENDS.contains(&w.as_str()))).then_some(key)
 }
 
 const NUMBERS: [&str; 13] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];

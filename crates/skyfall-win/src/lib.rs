@@ -218,6 +218,13 @@ impl WinDesktop {
         self.type_address(w.hwnd, url, None, permit)
     }
 
+    fn go_on_here(&self, url: &str, permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
+        let Some(w) = win::list().into_iter().find(|w| w.foreground && BROWSERS.contains(&w.app.as_str())) else { return Ok(None) };
+        let Some(now) = self.uia.browser(w.hwnd).and_then(|b| b.address) else { return Ok(None) };
+        if busy(&now) { return Ok(None); }
+        self.type_address(w.hwnd, &own_shop(&now, url), None, permit)
+    }
+
     /// In a new tab of the browser window in front, or else of the topmost one of the default browser: a link given to
     /// Windows goes to the window used last, which may be another one. None if it has to go that way.
     fn new_tab(&self, url: &str, browser: Option<&str>, permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
@@ -484,20 +491,26 @@ fn own_shop(now: &str, url: &str) -> String {
     match url.strip_prefix("https://www.amazon.com/s?") { Some(q) if known => format!("https://www.{shop}/s?{q}"), _ => url.to_owned() }
 }
 
+/// The parts of an address after the host, in small letters.
+fn address_parts(a: &str) -> Vec<String> { let a = a.trim().to_lowercase(); a.split_once("://").map_or(a.clone(), |(_, r)| r.to_owned()).split(['/', '?', '#', '&']).skip(1).map(str::to_owned).collect() }
+/// A call, or a text that may be half-written.
+fn busy(now: &str) -> bool {
+    let from = host(now);
+    ["meet.", "teams.", "zoom."].iter().any(|h| from.starts_with(h) || from.contains(&format!(".{h}"))) || address_parts(now).iter().any(|p| ["new", "edit", "compose", "draft", "checkout"].contains(&p.split('=').next().unwrap_or_default()))
+}
+
 /// Whether an address replaces the page in front: in an empty tab, or on the site that is open there.
 /// Another site gets its own tab, and so does whatever would end a call or lose a half-written text.
 /// shortcut: searches, calls and writing are known by how their addresses look; let the action say it when a site is missed.
 fn stays(now: &str, url: &str) -> bool {
     let (from, to) = (host(now), host(url));
-    let parts = |a: &str| { let a = a.trim().to_lowercase(); a.split_once("://").map_or(a.clone(), |(_, r)| r.to_owned()).split(['/', '?', '#', '&']).skip(1).map(str::to_owned).collect::<Vec<_>>() };
-    let (here, there) = (parts(now), parts(url));
+    let (here, there) = (address_parts(now), address_parts(url));
     if now.trim().is_empty() || ["chrome://newtab", "edge://newtab", "chrome://new-tab-page", "brave://newtab", "about:blank", "about:newtab"].iter().any(|n| now.trim().starts_with(n)) { return true; }
     let search = there.iter().any(|p| p == "search" || p.split_once('=').is_some_and(|(k, _)| ["q", "k", "query", "term", "_nkw", "search", "search_query", "keywords"].contains(&k)));
     // Maps lives on the same host as the web search.
     let google = |h: &str| h.starts_with("google.");
     if google(&from) && google(&to) { return search && (here.iter().all(String::is_empty) || here.first() == there.first()); }
-    let busy = ["meet.", "teams.", "zoom."].iter().any(|h| from.starts_with(h) || from.contains(&format!(".{h}"))) || here.iter().any(|p| ["new", "edit", "compose", "draft", "checkout"].contains(&p.as_str()));
-    from == to && !busy || search && (from == to || from.ends_with("wikipedia.org") && to.ends_with(".wikipedia.org"))
+    from == to && !busy(now) || search && (from == to || from.ends_with("wikipedia.org") && to.ends_with(".wikipedia.org"))
 }
 
 /// Where a link opened, or None while there is no sign of it.
@@ -539,6 +552,13 @@ fn browser() -> Option<String> {
 impl Desktop for WinDesktop {
     fn context(&self) -> DesktopContext { DesktopContext { windows: win::list() } }
     fn apps(&self) -> Arc<Vec<AppEntry>> { self.apps.list() }
+
+    fn open_here(&self, url: &str, permit: &Permit) -> Result<Option<Outcome>> {
+        permit.check()?;
+        let _touch = scene::Touched(&self.scene);
+        let url = valid_url(url)?;
+        Ok(self.go_on_here(url, permit)?.map(|(verified, data)| Outcome { verified, detail: format!("Opened {url}"), data }))
+    }
 
     fn execute(&self, action: &Action, permit: &Permit) -> Result<Outcome> {
         permit.check()?;

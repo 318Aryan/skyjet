@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 
 /// Records what would have happened to the computer.
 #[derive(Default)]
-struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool, photos: AtomicU32, links: Mutex<Vec<(String, String)>> }
+struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool, photos: AtomicU32, links: Mutex<Vec<(String, String)>>, opened: Mutex<&'static str> }
 
 impl Desktop for Fake {
     fn context(&self) -> DesktopContext { DesktopContext { windows: lock(&self.windows).clone() } }
@@ -12,7 +12,12 @@ impl Desktop for Fake {
         if self.slow.load(SeqCst) { for _ in 0..200 { p.check()?; std::thread::sleep(Duration::from_millis(5)); } }
         p.check()?;
         lock(&self.log).push(a.clone());
-        Ok(Outcome { verified: !self.unverified.load(SeqCst), detail: lock(&self.detail).clone(), ..Default::default() })
+        let data = if matches!(a, Action::OpenUrl { .. }) && !lock(&self.opened).is_empty() { json!({"hwnd": 7, "opened_in": *lock(&self.opened)}) } else { Value::Null };
+        Ok(Outcome { verified: !self.unverified.load(SeqCst), detail: lock(&self.detail).clone(), data })
+    }
+    fn open_here(&self, url: &str, _: &Permit) -> Result<Option<Outcome>> {
+        lock(&self.log).push(Action::OpenUrl { url: format!("{url} here") });
+        Ok(Some(Outcome { verified: true, data: json!({"hwnd": 7, "opened_in": "same_tab"}), ..Default::default() }))
     }
     fn inspect(&self, _: i64) -> Result<Vec<UiElement>> { Ok(lock(&self.screen).clone()) }
     fn element_at(&self, _: i32, _: i32) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
@@ -94,7 +99,7 @@ impl Rig {
     /// A Claude turn without Claude.
     pub(super) fn turn(&self) {
         lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
-            circles: Default::default(), unmet: None, parts: vec![], last_event: Instant::now(), started: Instant::now(), spoke: false, drew: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, replay: false, coming: None, added: (0, 0) });
+            circles: Default::default(), unmet: None, parts: vec![], last_event: Instant::now(), started: Instant::now(), spoke: false, drew: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, tab: None, replay: false, coming: None, added: (0, 0) });
         self.rt.begin("t");
         lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
     }
@@ -2564,4 +2569,59 @@ fn a_long_spoken_list_is_written_once_when_it_is_complete() {
     lock(&r.rt.inner).talk = Some((true, Instant::now()));
     file().join().unwrap().unwrap();
     assert_eq!(r.acts(), 2);
+}
+#[test]
+fn a_task_goes_on_in_the_tab_it_opened() {
+    let r = rig();
+    let go = |v: Value| { r.rt.tool("act", v).unwrap(); };
+    let open = |n: u32| go(json!({"actions": [{"kind": "open_url", "url": format!("https://site{n}.example/")}]}));
+    let here = || lock(&r.fake.log).iter().filter_map(|a| match a { Action::OpenUrl { url } => Some(url.ends_with(" here")), _ => None }).collect::<Vec<_>>();
+    r.rt.save_settings(Settings { allow_all: true, ..r.rt.settings() }).unwrap();
+    *lock(&r.fake.opened) = "new_tab";
+    r.turn();
+    for n in 0..3 { open(n); }
+    assert_eq!(here(), [false, true, true], "one tab for the whole task");
+    // What was typed and not sent off is not lost.
+    go(json!({"actions": [{"kind": "type_text", "text": "half a letter"}]}));
+    open(3);
+    assert!(!here()[3]);
+    // The user went to another tab.
+    lock(&r.fake.windows)[0].title = "Mail".into();
+    open(4);
+    assert!(!here()[4]);
+    // A part that is done keeps its page.
+    lock(&r.rt.inner).turn.as_mut().unwrap().parts = vec![("one".into(), true), ("two".into(), false)];
+    open(5);
+    assert!(!here()[5]);
+    // Several at once were asked for.
+    go(json!({"actions": [{"kind": "open_url", "url": "https://a.example/"}, {"kind": "open_url", "url": "https://b.example/"}]}));
+    assert_eq!(here()[6..], [false, false]);
+    *lock(&r.fake.opened) = "existing_tab";
+    open(6);
+    open(7);
+    assert!(!here().iter().skip(8).any(|h| *h), "a tab of the user's own is left alone");
+    *lock(&r.fake.opened) = "new_tab";
+    r.turn();
+    lock(&r.rt.inner).turn.as_mut().unwrap().request = "open both in new tabs".into();
+    open(8);
+    open(9);
+    assert!(!here().iter().skip(10).any(|h| *h));
+}
+#[test]
+fn a_correction_comes_with_what_it_corrects() {
+    for t in ["no, the other one", "No not that, the second one", "nahi, dusra wala", "नहीं, दूसरा वाला", "I meant Notepad", "not that one", "the other tab", "wrong video", "sorry, no, I mean the blue one", "no, open Gmail", "arre ye nahi", "nahi pehla wala kholo"] { assert!(corrects(t), "{t}"); }
+    for t in ["no", "nahi", "no thanks", "no problem", "not now", "open the other tab", "the other day we met", "open youtube", "nahi yaar", "no one is home", ""] { assert!(!corrects(t), "{t}"); }
+    let r = rig();
+    r.rt.say("user", "open the first video");
+    let id = r.rt.id();
+    r.rt.step(Step { id, label: "Open <b>Cats</b>".into(), status: StepStatus::Done, detail: None, ms: None });
+    r.rt.keep(ROUTE, "open the first video", &json!({"whole": true, "steps": []})).unwrap();
+    r.rt.say("user", "no, the other one");
+    let told = r.rt.frame("no, the other one");
+    assert!(told.contains("I had asked: [\"open the first video\"]") && told.contains("Open \\u003cb>Cats"), "{told}");
+    assert!(r.rt.store.list(ROUTE).unwrap().is_empty(), "the wrong way is forgotten");
+    r.rt.say("user", "nahi, teesra wala");
+    assert!(r.rt.frame("nahi, teesra wala").contains("[\"open the first video\",\"no, the other one\"]"), "a second correction still knows what it is about");
+    assert!(!r.rt.frame("open youtube").contains("I am correcting"));
+    assert!(routes::key("no, I meant notepad").is_none() && matches!(r.rt.resolve("no, the other one", &[], 1.0, false), Resolution::Escalate { .. }));
 }

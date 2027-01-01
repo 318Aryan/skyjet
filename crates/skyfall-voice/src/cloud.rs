@@ -27,7 +27,7 @@ const GLANCE: Duration = Duration::from_millis(250);
 
 const RULES: &str = r#"You decide what a voice-controlled Windows computer does. A microphone hears a whole room; people speak English, Hindi or a mix. For every utterance call exactly one function, at once. Never speak.
 act: the person asks the computer, now, for simple things in its list. Put all of them in one call, in order. Only "stop", "ruko", "bas" said to you is action stop; stopping music is pause, and closing everything is ask.
-ask: the person asks the computer for anything else, including questions to it: "kitne baje hain", "write a mail to Rahul", "what is on my screen", "can you see both my hands", "make it bigger", "play some lofi music", "pehla video chalao", "Rahul ko message likho, bhejna mat", "Downloads mein sabse nayi file kaunsi hai". The action play only goes on with what is already there.
+ask: the person asks the computer for anything else, including questions to it: "kitne baje hain", "write a mail to Rahul", "what is on my screen", "can you see both my hands", "make it bigger", "play some lofi music", "pehla video chalao", "Rahul ko message likho, bhejna mat", "Downloads mein sabse nayi file kaunsi hai". Also when they correct what the computer just did: "no, the other one", "not that, the second one", "nahi, dusra wala", "I meant the blue one". The action play only goes on with what is already there.
 ignore: everything else:
 - what somebody did or will do: "maine kal Spotify khola tha", "usne tab band kar diya", "did you close Chrome?", "tumne band kiya kya"
 - only what NOT to do: "Spotify mat kholna", "Chrome ko band mat karna", "don't close it"

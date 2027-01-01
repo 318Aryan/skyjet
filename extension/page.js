@@ -314,6 +314,8 @@
       }
       if (!inside(e.getBoundingClientRect()) || !(point = spots())) { e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); point = spots() }
       e.focus({ preventScroll: true })
+      // A shop opens each product in a tab of its own. Links within the site stay in this one.
+      for (let a = e; a; a = parent(a)) if (a.localName === 'a' && a.origin === location.origin && a.target === '_blank') a.target = '_self'
       hit = null
       armed = { e, until: Date.now() + 1000 }
       return { focused: active() === e, point }
