@@ -83,7 +83,7 @@ fn main() {
             commands::open_page, commands::rehearse, commands::finish_setup, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
             commands::train_voice, commands::keep_voice_line, commands::finish_voice, commands::delete_voice, commands::voice_enrolled,
-            commands::check_shortcut, commands::shortcut_status, commands::new_conversation, commands::browser_status, commands::browser_allow, commands::browser_folder,
+            commands::check_shortcut, commands::shortcut_status, commands::new_conversation, commands::browser_status, commands::browser_allow, commands::browser_show,
             connect::connections, connect::connect_google, connect::cancel_connection, connect::connect_whatsapp, connect::disconnect_service,
         ])
         .on_window_event(|w, e| {

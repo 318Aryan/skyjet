@@ -1,34 +1,55 @@
-import { useEffect } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { call } from './ipc'
 import logo from './logo.png'
 import { type Props, useLoad } from './settings'
 import { Confirm, Icon } from './shared'
 
 const NAMES: Record<string, string> = { chrome: 'Chrome', msedge: 'Edge', brave: 'Brave', vivaldi: 'Vivaldi', opera: 'Opera' }
+const OFFERED: [string, string][] = [['chrome', 'chrome://extensions'], ['msedge', 'edge://extensions']]
 
 /** The extension is the user's own step: nothing is written for browsers before the button is pressed. */
 export function Extensions({ run, simple }: Pick<Props, 'run'> & { simple?: boolean }) {
   const [st, reload] = useLoad(run, () => call('browser_status'))
-  const linked = [...new Set(st?.connected.map((b) => NAMES[b] ?? b))].join(' and ')
+  const [more, setMore] = useState(false)
+  const [adding, setAdding] = useState('')
+  const linked = [...new Set(st?.connected)]
+  const others = OFFERED.filter(([b]) => !linked.includes(b))
   // It connects while the user is in the browser.
   useEffect(() => {
     const t = setInterval(reload, 3000)
     return () => clearInterval(t)
   }, [])
-  const allow = (on: boolean) => run(call('browser_allow', { on })).then(reload)
+  useEffect(() => { if (linked.includes(adding)) { setAdding(''); setMore(false) } }, [linked.includes(adding)])
+  const add = (browser: string, folder: string) => run((async () => {
+    // First, while this window still has the keyboard.
+    await navigator.clipboard.writeText(folder)
+    await call('browser_allow', { on: true })
+    setAdding(browser)
+    await call('browser_show', { browser })
+  })()).then(reload)
   return (
     <>
       <section className="ext">
         <div className="row">
           <img className="mark" src={logo} alt="" />
-          <div className="text"><strong>Skyjet for your browser</strong><span className="quiet-text">Skyjet can use web pages without it. With it, it sees and uses them faster.</span></div>
-          {st && !st.allowed && <button className="primary" onClick={() => allow(true)}>Set up</button>}
-          {st?.allowed && <Confirm label="Remove" ask="Stop using the extension?" action="Remove" onConfirm={() => allow(false)} />}
+          <div className="text"><strong>Skyjet for your browser</strong><span className="quiet-text">It sees and uses web pages faster.</span></div>
+          {st?.allowed && <Confirm label="Remove" ask="Stop using the extension?" action="Remove" onConfirm={() => { setAdding(''); run(call('browser_allow', { on: false })).then(reload) }} />}
         </div>
-        {['chrome', 'msedge'].map((b) => { const on = st?.connected.includes(b); return (
-          <div key={b} className="row at"><span>{NAMES[b]}</span><span className="spacer" /><span className={on ? 'ok' : 'quiet-text'}>{on && <Icon name="check" />}{!st ? 'Checking' : on ? 'Connected' : 'Not connected'}</span></div>
-        ) })}
+        <div role="status">{linked.map((b) => <div key={b} className="row at"><span>{NAMES[b] ?? b}</span><span className="spacer" /><span className="ok"><Icon name="check" />Connected</span></div>)}</div>
+        {st && (!linked.length || more) && others.map(([b, address]) => (
+          <Fragment key={b}>
+            <div className="row at"><span>{NAMES[b]}</span><span className="spacer" /><button className={linked.length || adding ? '' : 'primary'} aria-label={`${b === adding ? 'Open again' : 'Add'}: ${NAMES[b]}`} onClick={() => add(b, st.folder)}>{b === adding ? 'Open again' : 'Add'}</button></div>
+            {b === adding && (
+              <ol>
+                <li>In {NAMES[b]}, type <strong>{address}</strong> at the top and press Enter.</li>
+                <li>Switch on <strong>Developer mode</strong>.</li>
+                <li>Press <strong>Load unpacked</strong>, then <strong>Ctrl+V</strong>, then <strong>Select Folder</strong>.</li>
+              </ol>
+            )}
+          </Fragment>
+        ))}
       </section>
+      {linked.length > 0 && !more && others.length > 0 && <button className="quiet" onClick={() => setMore(true)}>Add to another browser</button>}
       {!simple && (
         <section>
           <h2>What it does</h2>
@@ -37,17 +58,6 @@ export function Extensions({ run, simple }: Pick<Props, 'run'> & { simple?: bool
             <li><Icon name="check" /><span>Lets Skyjet <strong>scroll, fill in and press</strong> things on the page directly, so long tasks go quicker.</span></li>
             <li><Icon name="lock" /><span>Works <strong>only while Skyjet looks at that window</strong>. It is off in private windows and never passes on passwords.</span></li>
           </ul>
-        </section>
-      )}
-      {st?.allowed && (
-        <section>
-          <div className="row"><h2>{linked ? 'Add it to another browser' : 'Add it to your browser'}</h2><span className="spacer" /><button onClick={() => run(call('browser_folder'))}>Show folder</button></div>
-          <ol>
-            <li>Open <strong>chrome://extensions</strong> or <strong>edge://extensions</strong>.</li>
-            <li>Switch on Developer mode.</li>
-            <li>Choose “Load unpacked” and this folder: <strong className="folder">{st.folder}</strong></li>
-            <li>Reload the pages that are open already.</li>
-          </ol>
         </section>
       )}
     </>

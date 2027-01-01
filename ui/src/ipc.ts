@@ -213,7 +213,7 @@ export type Commands = {
   claude_allowance(): Window[] | null
   browser_status(): { allowed: boolean; connected: string[]; folder: string }
   browser_allow(a: { on: boolean }): void
-  browser_folder(): void
+  browser_show(a: { browser: string }): void
 }
 
 const mock = import.meta.env.DEV && !('__TAURI_INTERNALS__' in globalThis) ? import('./mock') : null

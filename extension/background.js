@@ -24,8 +24,16 @@ function rest() {
   followed = null
 }
 
+/** Skyjet may have brought newer files. The version on the disk decides, so this ends after one reload. A store renews its copies itself. */
+async function renew() {
+  if ((await chrome.management.getSelf()).installType !== 'development') return
+  const { version } = await (await fetch(chrome.runtime.getURL('manifest.json'))).json()
+  if (version.localeCompare(chrome.runtime.getManifest().version, 'en', { numeric: true }) > 0) chrome.runtime.reload()
+}
+
 async function ask(m) {
   if (m.op === 'rest') return rest()
+  if (m.op === 'hello') return renew().catch(() => {})
   let answer
   try {
     if (m.op === 'look') {
