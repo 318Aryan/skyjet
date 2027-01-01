@@ -525,7 +525,7 @@ input[type='radio'], .tick input { accent-color: var(--accent); margin-top: 3px;
 .ext > .row:first-child { padding: 14px 0; }
 .ext .text { flex: 1; display: grid; gap: 2px; }
 .ext .at { border-top: 1px solid var(--line); }
-.mark { position: relative; flex: none; width: 54px; height: 54px; }
+.mark { flex: none; width: 48px; height: 48px; }
 .does { display: grid; gap: 14px; margin: 12px 0 0; padding: 0; list-style: none; }
 .does li { display: flex; gap: 14px; }
 .does .icon { flex: none; margin-top: 3px; color: var(--accent); }

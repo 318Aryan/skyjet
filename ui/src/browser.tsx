@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { call } from './ipc'
-import { Orb } from './orb'
+import logo from './logo.png'
 import { type Props, useLoad } from './settings'
 import { Confirm, Icon } from './shared'
 
@@ -20,7 +20,7 @@ export function Extensions({ run, simple }: Pick<Props, 'run'> & { simple?: bool
     <>
       <section className="ext">
         <div className="row">
-          <span className="mark"><Orb state="idle" listening={false} /></span>
+          <img className="mark" src={logo} alt="" />
           <div className="text"><strong>Skyjet for your browser</strong><span className="quiet-text">Skyjet can use web pages without it. With it, it sees and uses them faster.</span></div>
           {st && !st.allowed && <button className="primary" onClick={() => allow(true)}>Set up</button>}
           {st?.allowed && <Confirm label="Remove" ask="Stop using the extension?" action="Remove" onConfirm={() => allow(false)} />}

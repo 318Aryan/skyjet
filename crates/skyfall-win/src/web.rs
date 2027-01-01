@@ -29,6 +29,7 @@ const ORIGIN: &str = "chrome-extension://kbooepfinfbmojnccpacpbeidabipdhe/";
 const HOST: &str = "app.skyfall.browser";
 /// Edge, Brave and Vivaldi look here as well.
 const KEY: &str = r"Software\Google\Chrome\NativeMessagingHosts\app.skyfall.browser";
+const ICONS: [(&str, &[u8]); 2] = [("icon32.png", include_bytes!("../../../extension/icon32.png")), ("icon128.png", include_bytes!("../../../extension/icon128.png"))];
 const FILES: [(&str, &str); 3] = [("manifest.json", include_str!("../../../extension/manifest.json")), ("background.js", include_str!("../../../extension/background.js")), ("page.js", include_str!("../../../extension/page.js"))];
 /// Browsers of Chromium, whose extensions these are.
 const BROWSERS: &[&str] = &["chrome", "msedge", "brave", "vivaldi", "opera", "chromium"];
@@ -371,7 +372,7 @@ pub fn allowed(data: &Path) -> bool { host_file(data).exists() }
 
 fn write(data: &Path) -> Result<()> {
     std::fs::create_dir_all(folder(data))?;
-    for (name, text) in FILES { std::fs::write(folder(data).join(name), text)?; }
+    for (name, bytes) in FILES.map(|(n, t)| (n, t.as_bytes())).into_iter().chain(ICONS) { std::fs::write(folder(data).join(name), bytes)?; }
     let host = json!({"name": HOST, "description": "Skyjet", "path": std::env::current_exe()?, "type": "stdio", "allowed_origins": [ORIGIN]});
     Ok(std::fs::write(host_file(data), serde_json::to_vec_pretty(&host)?)?)
 }
@@ -459,6 +460,7 @@ mod tests {
     fn the_extension_is_the_one_the_host_accepts() {
         let m: Value = serde_json::from_str(FILES[0].1).unwrap();
         assert_eq!(m["incognito"], "not_allowed");
+        assert!(m["icons"].as_object().unwrap().values().all(|i| ICONS.iter().any(|(n, _)| i == n)), "an icon that is missing keeps the extension from loading");
         assert_eq!(m["permissions"], json!(["nativeMessaging"]));
         assert!(FILES[1].1.contains(&format!("connectNative('{HOST}')")) && KEY.ends_with(HOST));
     }

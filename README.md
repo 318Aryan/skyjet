@@ -1,3 +1,5 @@
+<img src="app/icons/icon.png" width="96" alt="">
+
 # Skyjet
 
 **Tell your Windows PC what to do, by voice or text, and it does it in your real apps.**
