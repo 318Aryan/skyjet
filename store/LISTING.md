@@ -23,7 +23,7 @@ With the extension, Skyjet
 - makes sure that a press lands on the button you meant, even if many have the same name
 
 What happens with the page
-- The extension reads the page in front when you talk to Skyjet or it works on a task for you, and for up to 30 seconds after.
+- The extension reads the page in front when Skyjet listens and hears a voice, or works on a task for you, and for up to 30 seconds after.
 - It gives what it reads only to the Skyjet app on your PC.
 - If a request needs AI, Skyjet sends what is on the page to the AI you chose in the app: Claude, ChatGPT, Gemini, Grok, or a model on your own PC.
 - What is in password fields is never read out. The extension does not work in private windows.
