@@ -8,6 +8,9 @@ fn root() -> &'static Path { Path::new(env!("CARGO_MANIFEST_DIR")) }
 fn engine() -> Option<(VoiceEngine, Receiver<E>)> {
     let models = root().join("../../models");
     if !models.join("speech/tokens.txt").is_file() { eprintln!("SKIPPED: run scripts/get-models.ps1 first"); return None }
+    // The voice profile of whoever uses this PC would turn the recordings away.
+    static ALONE: std::sync::Once = std::sync::Once::new();
+    ALONE.call_once(|| unsafe { std::env::set_var("LOCALAPPDATA", std::env::temp_dir().join("skyjet-no-profile")) });
     let (tx, rx) = channel();
     let cfg = VoiceConfig { model_dir: models.to_string_lossy().into_owned(), secondary_enabled: false, ..Default::default() };
     let v = VoiceEngine::start(cfg, move |e| { let _ = tx.send(e); }).unwrap();
