@@ -1602,6 +1602,7 @@ fn a_click_by_position_brings_the_next_picture_along() {
 #[test]
 fn every_wish_of_the_listening_service_is_a_command_skyfall_knows() {
     let r = rig();
+    lock(&r.fake.windows)[0].title = "New Tab - Google Chrome".into();
     for (action, target) in [("open_app", "Notepad"), ("open_website", "YouTube"), ("open_website", "gmail.com"), ("open_folder", "Downloads"), ("minimize", ""), ("maximize", ""), ("web_search", "arijit singh songs"),
         ("volume_up", ""), ("volume_down", ""), ("volume_set", "30%"), ("mute", ""), ("unmute", ""), ("play", ""), ("pause", ""), ("next", ""), ("previous", ""), ("scroll_down", ""), ("scroll_up", ""),
         ("new_tab", ""), ("close_tab", ""), ("next_tab", ""), ("previous_tab", ""), ("back", ""), ("refresh", ""), ("screenshot", ""), ("copy", ""), ("paste", ""), ("save", ""), ("undo", "")] {
@@ -1886,8 +1887,11 @@ fn a_search_from_the_listening_service_goes_where_the_words_say() {
     title("Shop - Google Chrome");
     assert_eq!(url("mr beast", "youtube kholo aur mr beast search karo", Some("YouTube")), youtube);
     assert_eq!(url("mr beast", "search mr beast on youtube", None), youtube);
+    assert_eq!(url("mr beast", "google mr beast", None), google);
+    // The AI uses the search field of the page.
+    for heard in ["mr beast search karo", "yaha se mr beast search karo", "search mr beast in canva search"] { assert!(url("mr beast", heard, None).starts_with("Escalate"), "{heard}"); }
+    title("New Tab - Google Chrome");
     assert_eq!(url("mr beast", "mr beast search karo", None), google);
-    assert!(url("mr beast", "yaha se mr beast search karo", None).starts_with("Escalate"));
 }
 #[test]
 fn what_the_page_in_front_offers_is_opened_there() {
