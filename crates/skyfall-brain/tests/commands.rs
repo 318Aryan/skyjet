@@ -242,6 +242,8 @@ fn a_search_stays_on_the_site_in_front() {
     for text in ["open google in a new tab", "naye tab mein google kholo", "google naye tab mein kholo"] { assert_eq!(on("YouTube - Google Chrome", text), "key:ctrl+t+url:google.com", "{text}"); }
     let elsewhere = b.plan(&Input { text: "open google in a new tab", alternatives: &[], partial: false, asr_confidence: 1.0, recent: &Recent::default(), ctx: &DesktopContext { windows: vec![window(1, "notepad", "Untitled")] } }).commands.remove(0).actions;
     assert_eq!(elsewhere, [Action::OpenUrl { url: "https://www.google.com#".into() }], "not the tab that is open already");
+    let fresh = b.plan(&Input { text: "search for mr beast in a new tab", alternatives: &[], partial: false, asr_confidence: 1.0, recent: &Recent::default(), ctx: &DesktopContext { windows: vec![window(1, "notepad", "Untitled")] } }).commands.remove(0).actions;
+    assert_eq!(fresh, [Action::OpenUrl { url: "https://www.google.com/search?q=mr+beast#".into() }], "not a tab with other results");
     assert_eq!(on("YouTube - Google Chrome", "search for wish you were here"), "url:youtube.com/results?search_query=wish+you+were+here");
     assert_eq!(on("YouTube - Google Chrome", "ek naye tab mein mr beast search karo"), format!("key:ctrl+t+{youtube}"));
     for (text, query) in [("iphone price india me search karo", "iphone+price+india+me"), ("search for google pixel 9", "google+pixel+9"), ("search for how to open links in a new tab", "how+to+open+links+in+a+new+tab"), ("is site par cats search karo", "cats")] {

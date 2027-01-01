@@ -1218,7 +1218,8 @@ impl Brain {
         if in_field { return act(vec![Action::TypeText { text: query }], 0.96, IN_FIELD, false); }
         let mut actions = vec![Action::OpenUrl { url: format!("{}{}", self.at_home(prefix), encode(&query)) }];
         // A search stays in the tab of its site, so a new tab has to be there first. Outside a browser every link gets one.
-        if new_tab && browser_in_front(cx.ctx) { actions.insert(0, key_action("ctrl+t")); }
+        // There the empty fragment keeps it out of a tab with other results.
+        if new_tab && browser_in_front(cx.ctx) { actions.insert(0, key_action("ctrl+t")); } else if new_tab && let [Action::OpenUrl { url }] = actions.as_mut_slice() && !url.contains('#') { url.push('#'); }
         act(actions, 0.96, format!("Search {name} for {query}"), false)
     }
 

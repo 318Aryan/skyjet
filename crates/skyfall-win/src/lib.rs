@@ -262,7 +262,14 @@ impl WinDesktop {
     /// Goes to a tab that shows the site already, if only the site was asked for. None if there is none, or if the site is in front.
     /// shortcut: a window that is minimized may not tell its tabs, and then the link opens as usual; restore it first when that is missed.
     fn existing_tab(&self, url: &str, browser: &str, permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
-        if !front_page(url) { return Ok(None); }
+        if !front_page(url) {
+            if !is_search(url) { return Ok(None); }
+            // Only tabs that are shown already tell their address; looking at the others would flick through them.
+            let other = win::list().into_iter().filter(|w| w.app == browser && !w.foreground && !w.minimized).find_map(|w| Some((w.hwnd, self.uia.browser(w.hwnd)?.address.filter(|now| search_tab(now, url))?)));
+            let Some((h, now)) = other else { return Ok(None) };
+            if !win::focus(win::hwnd(h), permit)? { return Ok(None); }
+            return Ok(self.type_address(h, &own_shop(&now, url), None, permit)?.map(|(ok, _)| (ok, serde_json::json!({"hwnd": h, "opened_in": "existing_tab", "was": null}))));
+        }
         for w in win::list().into_iter().filter(|w| w.app == browser) {
             // The number of the tab it leaves in the window in front: the key that goes back to it.
             // shortcut: browsers have such keys for eight tabs; from the ninth on, going back is up to the caller.
@@ -297,7 +304,12 @@ impl WinDesktop {
         let tabs = web::web().tabs();
         let front = win::id(win::foreground());
         let Some(tab) = pick_tab(tabs.iter().filter(|t| t.app() == browser).map(|t| (t.address.as_str(), t.active && t.hwnd == Some(front))), url).and_then(|n| tabs.iter().filter(|t| t.app() == browser).nth(n)) else { return Ok(None) };
-        self.show_tab(tab, &tabs, permit).or_else(|_| { permit.check()?; Ok(None) })
+        let shown = self.show_tab(tab, &tabs, permit).or_else(|_| { permit.check()?; Ok(None) })?;
+        if !search_tab(&tab.address, url) { return Ok(shown); }
+        // Another search goes on in that tab. Going back still leads to where the user was.
+        let Some((true, data)) = shown else { return Ok(None) };
+        let Some(hwnd) = data["hwnd"].as_i64() else { return Ok(None) };
+        Ok(self.type_address(hwnd, &own_shop(&tab.address, url), None, permit)?.map(|(ok, _)| (ok, data)))
     }
     fn show_tab(&self, tab: &web::Tab, all: &[web::Tab], permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
         let _one = lock(&self.input);
@@ -464,11 +476,27 @@ fn front_page(address: &str) -> bool {
 /// Whether what an address bar shows is the site of a link to a front page. Google's host has other things on it, such as Maps.
 fn on_site(now: &str, url: &str) -> bool { host(now) == host(url) && (!host(url).starts_with("google.") || front_page(now)) }
 
-/// Which of these tabs, used last first, a link goes to: one of the site, or for a longer link one with that very page.
+/// The parts of an address after the host, in small letters.
+fn parts(a: &str) -> Vec<String> { let a = a.trim().to_lowercase(); a.split_once("://").map_or(a.clone(), |(_, r)| r.to_owned()).split(['/', '?', '#', '&']).skip(1).map(str::to_owned).collect() }
+fn is_search(address: &str) -> bool { parts(address).iter().any(|p| p == "search" || p.split_once('=').is_some_and(|(k, _)| ["q", "k", "query", "term", "_nkw", "search", "search_query", "keywords"].contains(&k))) }
+/// Whether a search may go into the tab that shows `now`: the same site with its front page or results of the same kind. A product keeps the
+/// words it was found with in its address, and a mail those of its search, so the whole way to the page counts.
+fn search_tab(now: &str, url: &str) -> bool {
+    let url = own_shop(now, url);
+    let way = |a: &str| {
+        let a = a.trim().to_lowercase();
+        let all: Vec<String> = a.split_once("://").map_or(a.as_str(), |(_, r)| r).split('?').next().unwrap_or_default().split(['/', '#']).skip(1).filter(|p| !p.is_empty()).map(str::to_owned).collect();
+        let end = all.iter().position(|p| p == "search").map_or(all.len(), |n| n + 1);
+        (all.len(), all[..end].to_vec())
+    };
+    is_search(&url) && !url.ends_with('#') && host(now) == host(&url) && (front_page(now) || is_search(now) && way(now) == way(&url))
+}
+
+/// Which of these tabs, used last first, a link goes to: one of the site, for a search one that it may replace, or for a longer link one with that very page.
 /// None also if the site is in front already. The flag says that a tab is the one in front.
 fn pick_tab<'a>(tabs: impl Iterator<Item = (&'a str, bool)>, url: &str) -> Option<usize> {
     let bare = |a: &str| { let a = a.trim(); let a = a.split_once("://").map_or(a, |(_, r)| r); a.strip_prefix("www.").unwrap_or(a).trim_end_matches('/').to_owned() };
-    let fits: Vec<(usize, bool)> = tabs.enumerate().filter(|(_, (a, _))| if front_page(url) { on_site(a, url) } else { bare(a) == bare(url) }).map(|(n, (_, front))| (n, front)).collect();
+    let fits: Vec<(usize, bool)> = tabs.enumerate().filter(|(_, (a, _))| if front_page(url) { on_site(a, url) } else { bare(a) == bare(url) || search_tab(a, url) }).map(|(n, (_, front))| (n, front)).collect();
     fits.first().filter(|_| !fits.iter().any(|f| f.1)).map(|f| f.0)
 }
 
@@ -515,10 +543,9 @@ fn own_shop(now: &str, url: &str) -> String {
 /// shortcut: searches, calls and writing are known by how their addresses look; let the action say it when a site is missed.
 fn stays(now: &str, url: &str) -> bool {
     let (from, to) = (host(now), host(url));
-    let parts = |a: &str| { let a = a.trim().to_lowercase(); a.split_once("://").map_or(a.clone(), |(_, r)| r.to_owned()).split(['/', '?', '#', '&']).skip(1).map(str::to_owned).collect::<Vec<_>>() };
     let (here, there) = (parts(now), parts(url));
     if now.trim().is_empty() || ["chrome://newtab", "edge://newtab", "chrome://new-tab-page", "brave://newtab", "about:blank", "about:newtab"].iter().any(|n| now.trim().starts_with(n)) { return true; }
-    let search = there.iter().any(|p| p == "search" || p.split_once('=').is_some_and(|(k, _)| ["q", "k", "query", "term", "_nkw", "search", "search_query", "keywords"].contains(&k)));
+    let search = is_search(url);
     // Maps lives on the same host as the web search.
     let google = |h: &str| h.starts_with("google.");
     if google(&from) && google(&to) { return search && (here.iter().all(String::is_empty) || here.first() == there.first()); }
@@ -774,6 +801,18 @@ mod tests {
         let pick = |url: &str| pick_tab(tabs.iter().copied(), url);
         assert_eq!((pick("https://www.canva.com"), pick("https://mail.google.com"), pick("http://a.example/x?q=1")), (Some(0), Some(1), Some(3)));
         for url in ["https://www.youtube.com", "https://a.example/x?q=2", "https://a.example/y", "https://www.canva.com#", "https://docs.google.com", "https://docs.google.com/document/d/1/edit"] { assert_eq!(pick(url), None, "{url}"); }
+    }
+
+    #[test]
+    fn a_search_goes_on_in_a_tab_with_results_of_the_same_site() {
+        let pick = |tabs: &[&str], url: &str| pick_tab(tabs.iter().map(|t| (*t, false)), url);
+        let (lamp, cats, mail) = ("https://www.amazon.com/s?k=lamp", "https://www.google.com/search?q=cats", "https://mail.google.com/mail/u/0/#search/rent");
+        for (now, url) in [("https://www.amazon.in/s?k=shoes&ref=nb_sb", lamp), ("https://www.amazon.in/", lamp), ("https://www.youtube.com/results?search_query=a", "https://www.youtube.com/results?search_query=b"), ("https://www.google.com/search?q=dogs", cats),
+            ("https://www.google.com/", cats), ("https://mail.google.com/mail/u/0/#search/bill", mail), ("https://open.spotify.com/search/a", "https://open.spotify.com/search/b")] { assert_eq!(pick(&["https://x.com/home", now], url), Some(1), "{now}"); }
+        for (now, url) in [("https://www.amazon.in/Lamp/dp/B01?keywords=shoes", lamp), ("https://www.amazon.in/gp/cart/view.html?k=1", lamp), ("https://www.youtube.com/watch?v=1", "https://www.youtube.com/results?search_query=b"),
+            ("https://www.google.com/maps/search/cafe", cats), ("https://mail.google.com/mail/u/0/#inbox", mail), ("https://mail.google.com/mail/u/0/#search/bill/FMfcgz", mail), ("https://docs.google.com/document/d/1/edit?q=a", cats),
+            ("https://amazon.evil.example/s?k=a", lamp), ("https://www.amazon.in/s?k=shoes", "https://www.amazon.com/s?k=lamp#"), ("https://www.amazon.in/s?k=shoes", "https://www.amazon.com/dp/B02")] { assert_eq!(pick(&[now], url), None, "{now}"); }
+        assert_eq!(pick(&["https://www.amazon.in/dp/1", "https://www.amazon.in/s?k=a", "https://www.amazon.in/s?k=b"], lamp), Some(1), "the one used last");
     }
 
     #[test]
