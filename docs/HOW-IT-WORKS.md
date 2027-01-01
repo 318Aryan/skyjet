@@ -1,7 +1,7 @@
 # How Skyjet works
 
-What each part does, where it runs, what it costs and where it falls short. Measured numbers come from one laptop with
-Windows 11. Yours will differ.
+What each part does, where it runs, what it costs and where it falls short. Measured numbers come from
+one ordinary laptop with Windows 11. Yours will differ.
 
 ## The path of a request
 

@@ -45,7 +45,7 @@ An open-source, voice-first operator for Windows. It opens your apps, clicks the
 | "Compare the price of the Logitech M185 on Amazon and Flipkart" | It looks at both and tells you which is cheaper |
 | "Write an email to Andrew and ask if Thursday at one works" | It fills in the page. Before it sends, it asks you |
 | "Where do I export this?" | It moves the view in on the button and points at it |
-| "Chrome kholo" | Hindi and Hinglish work too, best with Gemini listening |
+| "Ouvre YouTube et cherche du jazz" | You can speak English, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Russian, Ukrainian or Hindi. The newer ones are not yet tried with native speakers |
 | "When I say *good night*, mute the sound" | It learns your own commands |
 | "That was wrong" | It remembers the mistake and does not repeat it by itself |
 
@@ -86,7 +86,7 @@ On one ordinary laptop.
 | Understanding a known command | **0.4 ms** |
 | Starting an action | **6 ms** |
 | Emergency stop | **31 ms** |
-| First words recognised, Indian English | **264 ms** after you start |
+| First words recognised, in English | **264 ms** after you start |
 | 40 everyday tasks with Claude | **38 right**, 6.0 s on average |
 | The same 40 tasks with ChatGPT | **36 right**, 5.7 s on average |
 
@@ -103,7 +103,7 @@ These are small samples from several builds. [BENCHMARKS.md](BENCHMARKS.md) has 
   <img src="docs/screens/setup.png" width="640" alt="The first step of setup: listen on this PC or with Google Gemini">
 </picture>
 
-**You need** Windows 11 on an x64 PC, 8 GB of memory (16 GB is better), 2.5 GB of free disk while setting up, and a microphone if you want voice. Windows 10 is untested. Listening on this PC downloads the speech models once (515 MB, plus 475 MB for unclear speech, Hindi and Hinglish).
+**You need** Windows 11 on an x64 PC, 8 GB of memory (16 GB is better), 2.5 GB of free disk while setting up, and a microphone if you want voice. Windows 10 (22H2) should work, but nobody has tried it yet. There is no Mac version. Listening on this PC downloads the speech models once (515 MB, plus 475 MB for unclear speech and Hindi).
 
 <details>
 <summary><b>Which AI can I use, and who pays?</b></summary>
@@ -144,7 +144,7 @@ Skyjet never sees your passwords, or the sign-in tokens of Claude and ChatGPT. I
 | Talk from any app | `Ctrl+Alt+S`: press on and off, or hold (you choose) |
 | Show or hide the orb | `Ctrl+Alt+Space` |
 | **Stop everything** | `Ctrl+Alt+Backspace`, or `Esc` twice while it works |
-| Interrupt by voice | Just speak. "Stop", "wait" and "ruko" act on their own |
+| Interrupt by voice | Just speak. "Stop" and "wait" act on their own |
 | Microphone, pause, settings | Point at the orb. The buttons leave again 2.5 s after the pointer does |
 | Type instead | Turn on "Text box" in Settings, General |
 | Have it point before it presses | Set "Speed" there to Careful |
@@ -154,7 +154,7 @@ Skyjet never sees your passwords, or the sign-in tokens of Claude and ChatGPT. I
 | Quit | Right-click the tray icon |
 
 If another app already uses the talk keys, Skyjet picks free ones and tells you. Things to try: "open Notepad and type hello",
-"Chrome kholo", "work out 47 times 89 in Calculator", "what is on my screen?"
+"work out 47 times 89 in Calculator", "what is on my screen?"
 
 <details>
 <summary><b>If something goes wrong</b></summary>
@@ -185,7 +185,7 @@ If you saved an API key or a voice profile, delete it in Settings first: those a
 |---|---|---|
 | Everyday commands, memory, settings | Your PC | Nothing |
 | Speech recognition | Your PC. Audio is never saved, and never sent unless you choose a ChatGPT plan, which also listens, or switch on "Listen with Google Gemini" | One download |
-| Listen with Google Gemini (Settings, AI; optional, off) | Your voice goes to Google Gemini, which understands Hindi, Hinglish and English and does quick things at once | Your own Gemini key, separate from every plan above. Free keys let Google use what it hears; paid ones cost about 0.4 US cents per spoken command, more with people talking nearby. Daily limit |
+| Listen with Google Gemini (Settings, AI; optional, off) | Your voice goes to Google Gemini, which is better when you mix languages and does quick things at once | Your own Gemini key, separate from every plan above. Free keys let Google use what it hears; paid ones cost about 0.4 US cents per spoken command, more with people talking nearby. Daily limit |
 | Longer tasks | The AI you chose: Anthropic, OpenAI, Google or xAI over the internet, or a model on this PC. It receives your words, the window text the AI reads, screenshots it asks for and, if you switch the camera on, pictures of what you hold up | A plan or an API key |
 
 There is no Skyjet account, server or telemetry. You can switch screenshots off, black out private apps and block others completely.

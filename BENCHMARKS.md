@@ -1,6 +1,6 @@
 # Benchmarks
 
-Measured on one laptop with Windows 11. Yours will differ. The samples are small.
+Measured on one ordinary laptop with Windows 11. Yours will differ. The samples are small.
 P50 is the middle result, P95 the one that only 5 in 100 exceed. With fewer than 20 tries, P95 is close to the slowest.
 
 Voice was measured with **recorded clips**, never with a person at a microphone. Raw voice results: [bench/voice/results.json](bench/voice/results.json).
