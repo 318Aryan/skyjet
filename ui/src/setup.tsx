@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { play } from './sound'
-import { call, onUiEvent, type SetupStatus } from './ipc'
+import { call, onUiEvent, type SetupStatus, type Settings } from './ipc'
 import { RESTING, turns } from './logic'
 import { Burst, Orb } from './orb'
 import { Providers } from './providers'
 import { Extensions } from './browser'
-import { Microphone, Shortcuts, useLoad, type Props } from './settings'
-import { Icon, Keys, STATUS, useSkyjet, type State } from './shared'
+import { ListeningKey, Microphone, useLoad, type Props } from './settings'
+import { Dialog, Icon, Keys, STATUS, useSkyjet, type State } from './shared'
 import { Training } from './train'
 
 type StepProps = Props & { live: State; next: () => void }
-const STEPS = [['Welcome', Welcome], ['Voice', Voice], ['AI', AI], ['Extension', Extension], ['Shortcut', Shortcut], ['Try', Try]] as const
+/** Three things to set up, between a welcome and a first try. */
+const STEPS = [['Welcome', Welcome], ['Listening', Listening], ['AI', AI], ['Extension', Extension], ['Try', Try]] as const
+const DOTS = STEPS.slice(1, -1)
 const wanted = new URLSearchParams(location.search).get('step')
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -69,7 +71,7 @@ export function Setup() {
       <div className="sky" aria-hidden="true" />
       <header>
         <button className="tool" aria-label="Back" title="Back" disabled={!at} onClick={() => go(at - 1)}><Icon name="back" /></button>
-        <ol className="dots" aria-label="Setup steps">{STEPS.map(([n], i) => <li key={n} data-on={i === at} aria-current={i === at ? 'step' : undefined}><span className="sr">{`Step ${i + 1} of ${STEPS.length}`}</span></li>)}</ol>
+        <ol className="dots" aria-label="Setup steps">{DOTS.map(([n], i) => <li key={n} data-on={i + 1 === at} aria-current={i + 1 === at ? 'step' : undefined}><span className="sr">{`Step ${i + 1} of ${DOTS.length}, ${n}`}</span></li>)}</ol>
         <button className="quiet" onClick={finish}>Skip</button>
       </header>
       <main key={name} ref={page}>
@@ -145,7 +147,7 @@ export function Models() {
   return (
     <div className="download">
       {need > 0
-        ? <>{more > 0 && <label className="tick"><input type="checkbox" checked={hindi} onChange={(e) => setHindi(e.target.checked)} />Also get the Hindi and Hinglish model ({size(more)}). It helps with unclear speech too, and uses about 700 MB more memory while it is needed.</label>}</>
+        ? <>{more > 0 && <label className="tick"><input type="checkbox" checked={hindi} onChange={(e) => setHindi(e.target.checked)} />Also get the Hindi and Hinglish model ({size(more)}).</label>}</>
         : <p>The Hindi and Hinglish model is not downloaded. It also helps with unclear speech.</p>}
       <div className="row gap"><button className="primary" onClick={() => call('download_models', { optional: need ? hindi : true })}>Download {size(need + (need && !hindi ? 0 : more))}</button></div>
       {d.error && <p className="why" role="alert"><Icon name="warning" />{d.error}</p>}
@@ -165,8 +167,36 @@ const Hero = ({ on, live, label, disabled, onClick, title, spoken = false, party
   )
 }
 
+/** Who turns the voice into words. Gemini needs a key first, so choosing it asks for one. */
+function Ears({ settings, save, run }: Props) {
+  const [st, reload] = useLoad(run, () => call('listening_status'))
+  const [asking, setAsking] = useState(false)
+  const cloud = settings.cloud_listening && !!st?.key
+  const use = (on: boolean) => save({ cloud_listening: on } satisfies Partial<Settings>)
+  const ways: [string, string, boolean, () => void][] = [
+    ['On this PC', 'Free, and works without the internet.', !cloud, () => use(false)],
+    ['Google Gemini', 'Better at Hindi and Hinglish. Your voice goes to Google.', cloud, () => (st?.key ? use(true) : setAsking(true))],
+  ]
+  return (
+    <div className="plans">
+      {ways.map(([name, what, on, pick]) => (
+        <section key={name} data-on={on} aria-label={name}>
+          <h2>{name}</h2><p>{what}</p>
+          <div className="row">{on ? <span className="ok"><Icon name="check" />In use</span> : <button aria-label={`Use ${name}`} onClick={pick}>Use this</button>}</div>
+        </section>
+      ))}
+      {asking && (
+        <Dialog title="Listen with Gemini" className="ai" onClose={() => setAsking(false)}>
+          <p>Get a free key from Google, then paste it here.</p>
+          <ListeningKey run={run} onSaved={async () => { use(true); await reload(); setAsking(false) }} />
+        </Dialog>
+      )}
+    </div>
+  )
+}
+
 /** A practice run: what is heard is only shown here. */
-function Voice({ settings, save, run, live, next }: StepProps) {
+function Listening({ settings, save, run, live, next }: StepProps) {
   const st = useStatus()
   const ready = !!st?.voice.ready
   const missing = !!st && (!!st.required_bytes || st.download.active)
@@ -184,9 +214,10 @@ function Voice({ settings, save, run, live, next }: StepProps) {
   return (
     <>
       <Hero on={on} live={live} label={on ? 'Stop the microphone' : 'Try the microphone'} disabled={!ready} onClick={listen} spoken={!!heard} party={!!heard}
-        title={heard ? `“${heard}”` : missing ? 'First, its ears' : on ? 'Say “open YouTube”' : 'Can it hear you?'}>
-        {heard ? <><Icon name="check" /> Loud and clear</> : on ? 'Just practice. Nothing opens yet.' : ready ? 'Say anything.' : missing ? 'One download. Then your voice works without the internet.' : st?.voice.error ?? 'Getting ready to listen'}
+        title={heard ? `“${heard}”` : on ? 'Say “open YouTube”' : 'How should it listen?'}>
+        {heard ? <><Icon name="check" /> Loud and clear</> : on ? 'Just practice. Nothing opens yet.' : ready ? 'Pick one. Change it any time.' : missing ? 'It needs one download first.' : st?.voice.error ?? 'Getting ready to listen'}
       </Hero>
+      {!on && !heard && <Ears settings={settings} save={save} run={run} />}
       <Models />
       {ready && (
         <div className="go">
@@ -225,25 +256,8 @@ function Extension({ run, next }: StepProps) {
   )
 }
 
-/** The keys are tried for real, and the orb comes up as it will every day. */
-function Shortcut(props: StepProps) {
-  const { settings, run, live, next } = props
-  const [done, setDone] = useState(false)
-  // Only the keys are tried here: nothing that is said may be carried out.
-  useEffect(() => { if (live.listening) { setDone(true); run(call('set_listening', { on: false })) } }, [live.listening])
-  return (
-    <>
-      <span className="big-orb"><Orb large state={done ? 'completed' : 'idle'} listening={false} />{done && <Burst />}</span>
-      <h1 tabIndex={-1}><Fly text={done ? 'That is how you call it' : 'Press these keys'} /></h1>
-      <div className="caps" data-done={done}><Keys keys={settings.listen_shortcut} /></div>
-      <div className="card"><Shortcuts {...props} simple /></div>
-      <div className="go"><button className="primary" onClick={next}>Continue</button></div>
-    </>
-  )
-}
-
 /** The real thing: this command is carried out. */
-function Try({ run, live, next }: StepProps) {
+function Try({ settings, run, live, next }: StepProps) {
   const st = useStatus()
   const [on, setOn] = useState(false)
   // Only what happens from here on counts.
@@ -258,6 +272,8 @@ function Try({ run, live, next }: StepProps) {
   const step = steps.at(-1)
   const ready = !!st?.voice.ready
   const listen = (go: boolean) => { setOn(go); run(call('set_listening', { on: go })) }
+  // The keys work here as they will every day.
+  useEffect(() => { if (live.listening) setOn(true) }, [live.listening])
   useEffect(() => { if (on && !live.listening && live.state === 'idle') setOn(false) }, [live.listening, live.state])
   useEffect(() => { if (done && on) listen(false) }, [done])
   useEffect(() => () => { call('set_listening', { on: false }).catch(() => {}) }, [])
@@ -265,7 +281,7 @@ function Try({ run, live, next }: StepProps) {
     <>
       <Hero on={on} live={live} label={on ? 'Stop listening' : 'Start listening'} disabled={!ready} onClick={() => listen(!on)} spoken={on && !!live.partial} party={done}
         title={done ? 'You are all set' : busy ? 'On it' : failed && !on ? 'That did not work' : on && live.partial ? `“${live.partial}”` : on ? 'Say “open YouTube”' : 'Now for real'}>
-        {done ? 'That is all there is to it.' : step && (busy || failed) ? `${step.label}${failed ? `: ${STATUS[step.status]}` : ''}` : said && !on ? said : on ? 'Listening. This time it opens.' : ready ? 'Say “open YouTube”, and watch.' : 'Voice is not ready yet, so use the button.'}
+        {done ? 'That is all there is to it.' : step && (busy || failed) ? `${step.label}${failed ? `: ${STATUS[step.status]}` : ''}` : said && !on ? said : on ? 'Listening. This time it opens.' : ready ? 'Press these keys in any app, and say “open YouTube”.' : 'Voice is not ready yet, so use the button.'}
       </Hero>
       {done ? (
         <>
@@ -273,10 +289,13 @@ function Try({ run, live, next }: StepProps) {
           <div className="go"><button className="primary" onClick={next}>Start using Skyjet</button></div>
         </>
       ) : !busy && (
+        <>
+        {ready && !on && <div className="caps"><Keys keys={settings.listen_shortcut} /></div>}
         <div className="go">
           {ready && <button className="primary" onClick={() => listen(!on)}>{on ? 'Stop' : failed ? 'Try again' : 'Talk to Skyjet'}</button>}
           {!on && <button className={ready ? 'quiet' : 'primary'} onClick={() => run(call('submit', { text: 'open youtube' }))}>Open it without speaking</button>}
         </div>
+        </>
       )}
     </>
   )

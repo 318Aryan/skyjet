@@ -134,17 +134,17 @@ export function Shortcut({ label, hint, which, value, active, onChange }: { labe
   )
 }
 
-export function Shortcuts({ settings, save, run, simple }: Props & { simple?: boolean }) {
+export function Shortcuts({ settings, save, run }: Props) {
   const { shortcut, listen_shortcut, stop_shortcut, listen_mode } = settings
   const [active] = useLoad(run, () => call('shortcut_status'), [shortcut, listen_shortcut, stop_shortcut].join())
   const hold = listen_mode === 'hold'
   return (
     <>
-      {!simple && <p className="lead">These work in every app. Select one to change it.</p>}
+      <p className="lead">These work in every app. Select one to change it.</p>
       <section>
         <Shortcut which="listen" label="Talk to Skyjet" hint={hold ? 'Hold while you speak.' : 'Press to start listening, press again to stop.'} value={listen_shortcut} active={active?.listen} onChange={(v) => save({ listen_shortcut: v })} />
-        {!simple && <Field label="How it works"><Choice label="How it works" value={listen_mode} options={[['toggle', 'Press on, press off'], ['hold', 'Hold to talk']]} onChange={(v) => save({ listen_mode: v })} /></Field>}
-        {!simple && <Shortcut which="open" label="Show or hide Skyjet" hint="Shows the orb, or hides it." value={shortcut} active={active?.open} onChange={(v) => save({ shortcut: v })} />}
+        <Field label="How it works"><Choice label="How it works" value={listen_mode} options={[['toggle', 'Press on, press off'], ['hold', 'Hold to talk']]} onChange={(v) => save({ listen_mode: v })} /></Field>
+        <Shortcut which="open" label="Show or hide Skyjet" hint="Shows the orb, or hides it." value={shortcut} active={active?.open} onChange={(v) => save({ shortcut: v })} />
         <Shortcut which="stop" label="Emergency stop" hint="Stops everything at once, even if Skyjet is stuck." value={stop_shortcut} active={active?.stop} onChange={(v) => save({ stop_shortcut: v })} />
       </section>
     </>
@@ -203,29 +203,34 @@ function Voice({ settings, save, run }: Props) {
   )
 }
 
-/** Off by default: the only part of Skyjet that sends a voice away. */
-export function CloudListening({ settings, save, run }: Props) {
-  const [st, reload] = useLoad(run, () => call('listening_status'))
+/** The key that Gemini listens with. */
+export function ListeningKey({ run, onSaved }: Pick<Props, 'run'> & { onSaved: () => unknown }) {
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setBusy(true)
-    if (await run(call('set_api_key', { provider: 'listening', key: key.trim() }))) { setKey(''); await reload() }
+    if (await run(call('set_api_key', { provider: 'listening', key: key.trim() }))) { setKey(''); await onSaved() }
     setBusy(false)
   }
+  return (
+    <form className="row gap" onSubmit={submit}>
+      <input type="password" aria-label="Google Gemini API key" placeholder="Paste a Gemini API key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+      <button className="primary" disabled={!key.trim() || busy}>{busy ? 'Checking' : 'Save key'}</button>
+      <button type="button" className="link" onClick={() => run(call('open_page', { page: 'gemini_keys' }))}>Get a key</button>
+    </form>
+  )
+}
+
+/** Off by default: the only part of Skyjet that sends a voice away. */
+export function CloudListening({ settings, save, run }: Props) {
+  const [st, reload] = useLoad(run, () => call('listening_status'))
   const on = settings.cloud_listening && !!st?.key
   return (
     <Fold label="Listen with Google Gemini" hint={on ? 'On. Your voice is sent to Google.' : 'Off. Best for Hindi and Hinglish.'}>
       <p className="hint">While this is on, <strong>your voice is sent to Google</strong> whenever Skyjet hears speech, with your own key.</p>
       <More title="Cost and privacy">With a free key it costs nothing, but Google may use what it hears to improve its products. With a paid key it does not, and it costs about 0.4 cents per spoken command, and up to a few dollars for an hour of people talking non-stop nearby. That is Google’s own information from December 2026. Gemini does quick things at once; bigger tasks still go to your chosen AI.</More>
-      {!st ? <p className="hint">Checking</p> : !st.key ? (
-        <form className="row gap" onSubmit={submit}>
-          <input type="password" aria-label="Google Gemini API key" placeholder="Paste a Gemini API key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
-          <button className="primary" disabled={!key.trim() || busy}>{busy ? 'Checking' : 'Save key'}</button>
-          <button type="button" className="link" onClick={() => run(call('open_page', { page: 'gemini_keys' }))}>Get a key</button>
-        </form>
-      ) : (
+      {!st ? <p className="hint">Checking</p> : !st.key ? <ListeningKey run={run} onSaved={reload} /> : (
         <>
           <Switch label="Listen with Gemini" hint="This PC listens along, so “stop” never waits." checked={on} onChange={(cloud_listening) => save({ cloud_listening })} />
           <Field label="Most it may cost per day" hint={`About $${st.used.toFixed(2)} today at paid prices. After the limit, speech stays on this PC.`}>

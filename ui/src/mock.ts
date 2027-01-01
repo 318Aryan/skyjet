@@ -42,7 +42,7 @@ let memory = [
   { kind: 'workflow', id: 3, key: 'Morning setup', value: '[]' },
   { kind: 'mistake', id: 4, key: 'open the calendar', value: '{"did":["Open Calculator"],"wanted":"open Google Calendar"}' },
 ]
-let browser = q.has('linked')
+let browser = q.has('linked'), gemini = q.has('cloud')
 let enrolled = false, nextId = 100
 const soon = (h: number) => Math.round(Date.now() / 1000 + h * 3600)
 const status = (p: Partial<ProviderStatus>): ProviderStatus => ({ installed: true, connected: false, account: null, plan: null, problem: null, usage: null, cost: null, last_limit: null, ...p })
@@ -103,12 +103,12 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   browser_allow: ({ on }) => { browser = on }, browser_show: () => {},
   input_devices: () => [{ id: 'a', name: 'Headset (Jabra Evolve2)' }, { id: 'b', name: 'Microphone Array' }],
   train_voice: ({ on: go }) => { if (go) setTimeout(() => emit({ type: 'partial', text: 'open you tube and play some music' }), 600) }, keep_voice_line: () => {}, finish_voice: async () => { await wait(500); enrolled = true }, delete_voice: () => { enrolled = false }, voice_enrolled: () => enrolled,
-  listening_status: () => ({ key: q.has('cloud'), used: 0.03, problem: null }),
+  listening_status: () => ({ key: gemini, used: 0.03, problem: null }),
   provider_status: async ({ provider }) => { await wait(120); return providers[provider as Provider] },
   connect: ({ provider }) => { signing = { provider, stage: 'sign_in', error: null }; setTimeout(() => { if (signing) { providers[provider as Provider] = status({ connected: true, account: 'sam@flipi.example', plan: 'plus' }); signing = { provider, stage: 'done', error: null }; settings.provider = provider; emit({ type: 'settings', settings: { ...settings } }) } }, 2500) },
   connecting: () => signing, cancel_connect: () => { signing = null },
   disconnect: ({ provider }) => { providers[provider as Provider] = status({}) },
-  set_api_key: ({ provider }) => { providers[provider as Provider] = status({ connected: true }); emit({ type: 'settings', settings: { ...settings, provider } }) },
+  set_api_key: ({ provider }) => { if (provider === 'listening') { gemini = true; return } providers[provider as Provider] = status({ connected: true }); emit({ type: 'settings', settings: { ...settings, provider } }) },
   view: async () => { await wait(+(q.get('slow') ?? 60)); if (!q.has('bg')) throw 'no picture'; return (await fetch(q.get('bg')!)).arrayBuffer() },
   connections: () => structuredClone(links),
   connect_google: ({ service }) => { links.client = true; links.signing = { service, stage: 'sign_in', error: null }; setTimeout(() => { if (links.signing) { links[service as 'gmail'] = { ...off, connected: true, account: 'sam@flipi.example' }; links.signing = { service, stage: 'done', error: null } } }, 2500) },
