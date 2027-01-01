@@ -32,6 +32,8 @@ pub struct App {
     pub voice_status: Mutex<serde_json::Value>,
     pub stop: Mutex<Option<StopThread>>,
     pub voice_started: AtomicBool,
+    /// Stands for Skyjet in the taskbar while none of its pages is open.
+    pub taskbar: OnceLock<skyfall_win::taskbar::Button>,
     /// The drawn parts of the bar's window, relative to it.
     pub hits: Mutex<Vec<skyfall_core::Rect>>,
     /// The bar has been given its first position; after that the user's own placement is kept.
@@ -156,7 +158,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     let r2 = rt.clone();
     desktop.on_apps_changed(move || r2.refresh_brain());
 
-    let state = App { rt: rt.clone(), data, voice: Default::default(), voice_status: Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null})), stop: Mutex::new(None), voice_started: Default::default(), hits: Default::default(), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default(), trip: Default::default(), out: Default::default(), aside: Default::default() };
+    let state = App { rt: rt.clone(), data, voice: Default::default(), voice_status: Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null})), stop: Mutex::new(None), voice_started: Default::default(), taskbar: Default::default(), hits: Default::default(), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default(), trip: Default::default(), out: Default::default(), aside: Default::default() };
     app.manage(state);
     if let Some(n) = rt.store.notice() { rt.say("notice", n); }
     shell::build(app)?;

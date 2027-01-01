@@ -5,6 +5,7 @@ use skyfall_core::{Rect, TaskState, ui::{Settings, UiEvent}, lock};
 use std::{sync::{Mutex, atomic::{AtomicBool, Ordering::Relaxed}}, time::{Duration, Instant}};
 use tauri::{image::Image, webview::PageLoadEvent, Theme, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri::{menu::{Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
+use skyfall_win::taskbar::Press;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
@@ -52,6 +53,18 @@ pub fn build(app: &AppHandle) -> Result<()> {
 
     let st = app.state::<App>();
     let s = st.rt.settings();
+    let a = app.clone();
+    match skyfall_win::taskbar::button("Skyjet Home", move |p| {
+        // Not on the button's own thread, which has to go on answering Windows.
+        let a = a.clone();
+        std::thread::spawn(move || match p {
+            Press::Open => if let Err(e) = open_settings(&a) { tracing::error!("settings: {e:#}") },
+            Press::Close => quit(&a),
+        });
+    }) {
+        Ok(b) => { let _ = st.taskbar.set(b); in_taskbar(app, true); }
+        Err(e) => tracing::warn!("taskbar: {e:#}"),
+    }
     set_theme(app, &s.theme);
     let warn = |what: &str, keys: &str, e: anyhow::Error| { st.rt.say("notice", &format!("The {what} shortcut {keys} is not active: {e:#}. Choose another in Skyjet Home, Shortcuts.")); };
     if let Err(e) = register_listen(app, &s.listen_shortcut) {
@@ -424,13 +437,17 @@ fn end_training(app: &AppHandle) {
     if let Some(v) = a.voice.get() { v.train(false) }
     a.rt.rehearse(false);
 }
+/// A page that is open has a button of its own.
+fn in_taskbar(app: &AppHandle, on: bool) { if let Some(b) = app.state::<App>().taskbar.get() { b.show(on) } }
 pub fn settings_closed(app: &AppHandle) {
+    in_taskbar(app, true);
     chime(app, "close");
     let app = app.clone();
     std::thread::spawn(move || end_training(&app));
 }
 /// Also runs when the user closes the setup window themselves.
 pub fn setup_closed(app: &AppHandle) {
+    in_taskbar(app, true);
     let app = app.clone();
     std::thread::spawn(move || {
         end_training(&app);
@@ -451,6 +468,7 @@ fn page(app: &AppHandle, name: &str, title: &str) -> Result<()> {
         .visible(false).on_page_load(|w, p| if p.event() == PageLoadEvent::Finished {
             let _ = w.show();
             let _ = w.set_focus();
+            in_taskbar(w.app_handle(), false);
             // The first start has a sound of its own.
             if w.label() != "setup" { chime(w.app_handle(), "open"); }
         }).build()?;

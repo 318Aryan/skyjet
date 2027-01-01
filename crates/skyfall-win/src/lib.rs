@@ -16,6 +16,7 @@ mod record;
 mod scene;
 mod shot;
 mod startmenu;
+pub mod taskbar;
 mod uia;
 pub mod watch;
 pub mod web;
