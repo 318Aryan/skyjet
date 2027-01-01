@@ -1971,7 +1971,8 @@ impl Runtime {
         if !self.settings().mode.acts() { return None; }
         let key = routes::key(request)?;
         let all = self.store.list(ROUTE).ok()?;
-        let read = |v: &str| serde_json::from_str::<Route>(v).ok();
+        // Files were remembered once, and those memories are still there.
+        let read = |v: &str| serde_json::from_str::<Route>(v).ok().filter(|r| !r.steps.iter().any(|s| matches!(s.action, Action::OpenPath { .. })));
         if let Some(item) = all.iter().find(|r| r.key == key) { return Some((item.id, read(&item.value)?)); }
         if forbids(request) || !self.lessons(request).is_empty() { return None; }
         // Or what worked for something of the same kind. No id: if it fails for this, it is still right for the other.

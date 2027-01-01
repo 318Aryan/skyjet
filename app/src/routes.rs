@@ -54,7 +54,7 @@ pub fn keep(a: &Action, t: &Target, els: &[UiElement], address: Option<&str>, re
         Action::LaunchApp { name, .. } => parts(name).iter().any(|w| word_said(w, request)),
         Action::Volume { op: VolumeOp::Set(_) } | Action::Brightness { op: VolumeOp::Set(_) } => true,
         Action::OpenUrl { url } => address_said(url, request),
-        Action::OpenPath { path } => std::path::Path::new(path).file_stem().is_some_and(|n| said(&n.to_string_lossy(), request)),
+        // Not a file: another day another folder is open, with a file of the same name.
         Action::FocusWindow { .. } | Action::Window { hwnd: Some(_), .. } => { s.title = t.window.as_ref()?.title.clone(); said(place(&s.title), request) }
         Action::Window { hwnd: None, .. } | Action::Hotkey { .. } => begun,
         Action::TypeText { text } => begun && t.element.as_ref().is_some_and(|e| !e.is_password) && said(text, request),
@@ -74,7 +74,7 @@ pub fn keep(a: &Action, t: &Target, els: &[UiElement], address: Option<&str>, re
 }
 
 impl Step {
-    pub fn begins(&self) -> bool { matches!(self.action, Action::LaunchApp { .. } | Action::OpenUrl { .. } | Action::OpenPath { .. } | Action::FocusWindow { .. }) }
+    pub fn begins(&self) -> bool { matches!(self.action, Action::LaunchApp { .. } | Action::OpenUrl { .. } | Action::FocusWindow { .. }) }
     /// Whether it has to be looked for in the window in front.
     pub fn on_control(&self) -> bool { matches!(self.action, Action::InvokeElement { .. } | Action::SetElementText { .. } | Action::Click { .. }) }
     fn is(&self, e: &UiElement) -> bool { e.enabled && e.role == self.role && e.name == self.name && (e.role != "checkbox" || e.value == self.state) }
@@ -182,6 +182,9 @@ mod tests {
         ] { assert_eq!(address_said(url, request), want, "{url}"); }
         assert!(!said("299792458*60=", "how far does light go in a minute"));
         assert!(!said("", "anything"));
+        let t = Target::default();
+        assert!(keep(&Action::OpenPath { path: r"C:\a\notes.txt".into() }, &t, &[], None, "open the notes file", false).is_none());
+        assert!(keep(&Action::OpenUrl { url: "https://en.wikipedia.org/wiki/Lion".into() }, &t, &[], None, "open the lion page on wikipedia", false).is_some());
     }
 
     #[test]
