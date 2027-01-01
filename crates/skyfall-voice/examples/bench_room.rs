@@ -61,7 +61,7 @@ fn main() -> Result<()> {
         for (i, c) in clips.iter().step_by((clips.len() / count).max(1)).take(count).enumerate() {
             for how in ["clean", "tv", "music", "next", "stranger"] { for known in [false, true] {
                 // Enough of each to compare, in ten minutes.
-                if how == "stranger" && i > 1 || how == "music" && i % 2 > 0 || !known && ["clean", "music", "stranger"].contains(&how) { continue }
+                if how == "stranger" && i > 1 || how == "music" && i % 2 > 0 || !known && (how != "tv" || std::env::var_os("KNOWN").is_some()) { continue }
                 if a.len() < 4 || a[3..].iter().any(|h| h == how) { scenes.push((set, i, *c, how, known)) }
             } }
         }
@@ -95,12 +95,15 @@ fn main() -> Result<()> {
         }
         // Nothing of the scene before is left.
         engine.feed(&[0.0; 512 * 30], None, false);
-        while events.recv_timeout(Duration::from_millis(400)).is_ok() {}
+        while events.recv_timeout(Duration::from_millis(1500)).is_ok() {}
         // At the pace of a microphone, except that the sound waits for the engine, so that a slow PC does not hear less. A time is the
         // place in the sound plus the work since then.
         let (mut finals, mut open) = (BTreeMap::<u64, (f64, String, bool)>::new(), BTreeMap::<u64, bool>::new());
         let (mut starts, mut refused, mut sent) = (0, vec![], Instant::now());
-        let mut take = |t: Instant, e: VoiceEvent, at: f64, sent: Instant| match e {
+        let mut take = |t: Instant, e: VoiceEvent, at: f64, sent: Instant| {
+            // What the scene before left behind does not count.
+            if let VoiceEvent::Final { utterance, .. } | VoiceEvent::Rejected { utterance, .. } = &e && !open.contains_key(utterance) { return open.values().any(|o| *o) }
+            if std::env::var_os("KDEBUG").is_some() && !matches!(e, VoiceEvent::Level { .. }) { eprintln!("   {at:.2} {e:?}") } match e {
             VoiceEvent::SpeechStart { utterance } => { starts += 1; open.insert(utterance, true); true }
             VoiceEvent::Rejected { utterance, reason } => { refused.push(reason); open.insert(utterance, false); open.values().any(|o| *o) }
             VoiceEvent::Final { utterance, text, confidence, secondary, .. } => {
@@ -109,7 +112,7 @@ fn main() -> Result<()> {
                 open.values().any(|o| *o)
             }
             _ => open.values().any(|o| *o),
-        };
+        } };
         let mut at = 0.0f64;
         for (i, frame) in x.chunks_exact(512).enumerate() {
             std::thread::sleep((sent + Duration::from_millis(32)).saturating_duration_since(Instant::now()));

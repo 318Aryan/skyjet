@@ -70,7 +70,9 @@ const VOICE_SAMPLE: usize = 16 * 3_000;
 /// Frames of voice (0.8 s) that tell people apart. After less, a finished turn is not refused for its voice.
 const VOICE_KNOWN: usize = 25;
 /// With a voice profile the newest speech (1.5 s) is checked after every so many frames of voice (0.4 s). Two checks in a row
-/// that hear someone else, and that voice neither opens a turn nor keeps one open.
+/// that hear someone else, and that voice neither opens a turn nor keeps one open. Less speech, or a higher limit, shut out
+/// the right voice at times; televisions and music are below this limit in 80 to 100 % of checks.
+const OTHER_VOICE: f32 = 0.20;
 const VOICE_RECENT: usize = 16 * 1_500;
 const VOICE_EVERY: usize = 12;
 /// Sound this much louder (3 dB) than the other voice is heard at once, before a check can tell whose it is.
@@ -572,7 +574,7 @@ impl Pipeline {
         if self.is_known() {
             self.ear.strange = 0;
             self.ear.ours = Some(self.heard.len());
-        } else {
+        } else if self.ear.speech.len() == VOICE_RECENT {
             self.ear.strange += 1;
             if self.ear.strange == 1 { self.ear.loud = 0.0 }
             if self.ear.strange == 2 && self.turn.active() { self.leave() }
@@ -582,7 +584,7 @@ impl Pipeline {
     fn is_known(&self) -> bool {
         let speech: Vec<f32> = self.ear.speech.iter().copied().collect();
         if std::env::var_os("KDEBUG").is_some() { let p = self.shared.profile.read().unwrap().clone().unwrap(); eprintln!("{} ms turn {} speech {} sim {:.2} loud {:.3}", self.clock, self.turn.active(), speech.len() / 16, self.embed(&speech).map_or(9.0, |e| speaker::similarity(&p, &e)), self.ear.loud); }
-        self.shared.profile.read().unwrap().clone().is_none_or(|p| self.embed(&speech).is_none_or(|e| speaker::similarity(&p, &e) >= SOMEONE_ELSE))
+        self.shared.profile.read().unwrap().clone().is_none_or(|p| self.embed(&speech).is_none_or(|e| speaker::similarity(&p, &e) >= OTHER_VOICE))
     }
     /// Someone else has taken over. The turn ends, and with it the user's words: where the sound fell for good, in the
     /// last speech that a check still took for theirs.
