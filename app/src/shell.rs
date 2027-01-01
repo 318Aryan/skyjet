@@ -9,7 +9,7 @@ use skyfall_win::taskbar::Press;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
-use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_TRANSPARENT, GW_HWNDNEXT, GetClassNameW, GetCursorPos, GetSystemMetrics, GetWindow, GetWindowRect, HWND_BOTTOM, IsWindowVisible, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, HWND_TOPMOST, SM_SWAPBUTTON, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow};
+use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_TRANSPARENT, GW_HWNDNEXT, GetClassNameW, GetCursorPos, GetSystemMetrics, GetWindow, GetWindowRect, HWND_BOTTOM, IsIconic, IsWindowVisible, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, HWND_TOPMOST, SM_SWAPBUTTON, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow};
 
 /// Until the page reports its real size. Mirrors `ui/src/bar.tsx`.
 const WIDTH: f64 = 640.0;
@@ -520,13 +520,15 @@ pub fn on_event(app: &AppHandle, e: &UiEvent) {
 
 fn pages(app: &AppHandle) -> impl Iterator<Item = WebviewWindow> { ["settings", "setup"].into_iter().filter_map(|l| app.get_webview_window(l)) }
 
-/// Nothing but the desktop is behind it.
+/// Nothing that can be seen is behind it but the desktop. A window that is minimized later lands there too, and so do empty ones of consoles.
 fn hindmost(h: HWND) -> bool {
     let mut next = h;
     while let Ok(n) = unsafe { GetWindow(next, GW_HWNDNEXT) } {
         let mut class = [0u16; 16];
         let len = unsafe { GetClassNameW(n, &mut class) }.max(0) as usize;
-        if unsafe { IsWindowVisible(n) }.as_bool() && !matches!(String::from_utf16_lossy(&class[..len]).as_str(), "Progman" | "WorkerW") { return false; }
+        let mut r = RECT::default();
+        let seen = unsafe { IsWindowVisible(n).as_bool() && !IsIconic(n).as_bool() && GetWindowRect(n, &mut r).is_ok() } && r.right > r.left && r.bottom > r.top;
+        if seen && !matches!(String::from_utf16_lossy(&class[..len]).as_str(), "Progman" | "WorkerW") { return false; }
         next = n;
     }
     true
