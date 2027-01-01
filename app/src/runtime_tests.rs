@@ -2411,11 +2411,16 @@ fn a_wrong_route_is_not_borrowed_again_from_a_request_like_it() {
     r.rt.say("user", "that was wrong");
     r.rt.note_wrong();
     assert_eq!(r.rt.store.list(ROUTE).unwrap().len(), 1);
-    // What worked for the yoga mat is also known in other words.
-    let acts = r.acts();
+}
+#[test]
+fn what_worked_is_known_in_other_words() {
+    let r = rig();
+    let p = on_plan(&r, "claude_code");
+    done_by_ai(&r, "search amazon for yoga mat", &[json!({"kind": "open_url", "url": "https://www.amazon.in/s?k=yoga+mat"})], "ok");
     again(&r, "amazon pe kettle dikhao");
-    until("done from memory", || r.acts() == acts + 1 && done(&r));
+    until("done from memory", || r.acts() == 2 && done(&r));
     assert!(matches!(lock(&r.fake.log).last(), Some(Action::OpenUrl { url }) if url == "https://www.amazon.in/s?k=kettle"));
+    assert_eq!(lock(&p.sent).len(), 1, "the AI was not asked");
 }
 #[test]
 fn the_ai_goes_on_where_its_judgement_was_needed() {
