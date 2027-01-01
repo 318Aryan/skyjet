@@ -356,7 +356,7 @@ struct Pipeline {
     /// Decode of everything said, valid until the voice returns.
     seen: Option<Hypothesis>,
     /// Newest decode that was clearly speech. The model sometimes returns nothing for one particular length of a clip.
-    good: Option<Hypothesis>, confirmed: bool, next_look: usize,
+    good: Option<Hypothesis>, /** Length of the turn then. */ good_at: usize, confirmed: bool, next_look: usize,
     /// The first model is unsure, so the second one listens along; `sent` samples of `heard` have gone to it.
     doubt: bool, unsure: usize, sent: usize,
     /// Loudest frame of the turn, and frames since the sound last rose above the hush.
@@ -388,7 +388,7 @@ impl Pipeline {
         thread::Builder::new().name("voice-second".into()).spawn(move || second_opinion(&sh, &em, &jobs))?;
         let _ = second.send(second_model(&cfg));
         let me = Self { shared, emit, cloud, clouded: 0, ours: false, asked: false, owed: false, words: None, wanted: false, hold: false, ignored: 0, waiting: None, second, vad, model, speaker: OnceLock::new(), hotwords: String::new(), vocabulary: vec![], busy: false, pending: vec![], clock: 0, floor: 0.002, loud: 0.0,
-            recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, confirmed: false, next_look: 0, doubt: false, unsure: 0, sent: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, near: Near::default(), ear: Ear::default(), training: None };
+            recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, good_at: 0, confirmed: false, next_look: 0, doubt: false, unsure: 0, sent: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, near: Near::default(), ear: Ear::default(), training: None };
         // Needed at once: a broken file should show now, not as commands that nobody accepts.
         if cfg.verify_speaker && me.shared.profile.read().unwrap().is_some() { let _ = me.speaker.set(Speaker::load(&Path::new(&cfg.model_dir).join("speaker.onnx"))?); }
         Ok(me)
@@ -571,9 +571,10 @@ impl Pipeline {
         while ear.speech.len() > VOICE_RECENT { ear.speech.pop_front(); }
         if ear.due < VOICE_EVERY || ear.speech.len() < VOICE_KNOWN * FRAME { return !ear.shut() }
         ear.due = 0;
-        if self.is_known() {
+        let like = self.likeness(&self.ear.speech.iter().copied().collect::<Vec<_>>());
+        if like >= OTHER_VOICE {
             self.ear.strange = 0;
-            self.ear.ours = Some(self.heard.len());
+            if like >= SOMEONE_ELSE { self.ear.ours = Some(self.heard.len()) }
         } else if self.ear.speech.len() == VOICE_RECENT {
             self.ear.strange += 1;
             if self.ear.strange == 1 { self.ear.loud = 0.0 }
@@ -581,10 +582,10 @@ impl Pipeline {
         }
         !self.ear.shut()
     }
-    fn is_known(&self) -> bool {
-        let speech: Vec<f32> = self.ear.speech.iter().copied().collect();
-        if std::env::var_os("KDEBUG").is_some() { let p = self.shared.profile.read().unwrap().clone().unwrap(); eprintln!("{} ms turn {} speech {} sim {:.2} loud {:.3}", self.clock, self.turn.active(), speech.len() / 16, self.embed(&speech).map_or(9.0, |e| speaker::similarity(&p, &e)), self.ear.loud); }
-        self.shared.profile.read().unwrap().clone().is_none_or(|p| self.embed(&speech).is_none_or(|e| speaker::similarity(&p, &e) >= OTHER_VOICE))
+    /// How much this sounds like the user. Certain without a profile, and when there is too little to tell.
+    fn likeness(&self, speech: &[f32]) -> f32 {
+        let Some(p) = self.shared.profile.read().unwrap().clone() else { return 1.0 };
+        self.embed(speech).map_or(1.0, |e| speaker::similarity(&p, &e))
     }
     /// Someone else has taken over. The turn ends, and with it the user's words: where the sound fell for good, in the
     /// last speech that a check still took for theirs.
@@ -593,7 +594,8 @@ impl Pipeline {
             let cut = took_over(&self.heard, ours.saturating_sub(VOICE_RECENT), ours);
             let late = (self.heard.len() - cut) as u64 / 16;
             self.heard.truncate(cut + CONTEXT / 8);
-            (self.seen, self.good) = (None, None);
+            self.seen = None;
+            if self.good_at > self.heard.len() { self.good = None }
             if self.fixed.settled.1 > self.heard.len() { self.fixed = Fixed::default() }
             // The second model heard the other voice too, so it begins again.
             if self.sent > self.heard.len() { self.sent = 0; let _ = self.second.send(Second::Hear { utterance: 0, pcm: vec![] }); }
@@ -683,7 +685,7 @@ impl Pipeline {
             self.fixed.grow(&now, &self.reading, self.heard.len());
             self.reading = now;
         }
-        if !is_noise(&whole.text, whole.confidence) && !whole.text.is_empty() { self.good = Some(whole.clone()) }
+        if !is_noise(&whole.text, whole.confidence) && !whole.text.is_empty() { (self.good, self.good_at) = (Some(whole.clone()), self.heard.len()) }
         else if over && let Some(good) = &self.good { whole = self.recover(good) }
         self.playback = echo::follows(&self.mic, &self.speakers) > PLAYBACK;
         // Half a sentence is often hesitant in English too, so it takes two bad looks in a row. A video is nobody's command.
@@ -756,7 +758,7 @@ impl Pipeline {
         if self.training.is_some() { return true }
         let Some(p) = self.shared.profile.read().unwrap().clone() else { return true };
         if self.shared.config.read().unwrap().verify_speaker { return self.embed(&self.heard).is_some_and(|e| speaker::similarity(&p, &e) >= SAME_SPEAKER) }
-        self.embed(&self.heard[self.heard.len().saturating_sub(VOICE_SAMPLE)..]).is_none_or(|e| speaker::similarity(&p, &e) >= SOMEONE_ELSE)
+        self.ear.ours.is_some() || self.likeness(&self.heard[self.heard.len().saturating_sub(VOICE_SAMPLE)..]) >= SOMEONE_ELSE
     }
 
     fn interrupt(&self, at: Instant) {
@@ -894,14 +896,17 @@ fn second_opinion(shared: &Shared, emit: &Emit, jobs: &mpsc::Receiver<Second>) {
                 if helper.ready(Duration::ZERO, emit) { helper.decode(&|| newest(utterance)); }
             }
             Second::Decode { utterance, pcm, slight, first, voice_end, asked } => {
-                if !newest(utterance) { continue }
+                // The user's words that nobody has read yet are not lost because a television goes on after them.
+                let owed = first.is_none() && shared.profile.read().unwrap().is_some();
+                let wanted = || newest(utterance) || owed && !shared.quit.load(SeqCst);
+                if !wanted() { continue }
                 helper.hear(utterance, &pcm, slight);
-                let in_time = || asked.elapsed() < LATE && newest(utterance);
+                let in_time = || (owed || asked.elapsed() < LATE) && wanted();
                 let heard = helper.ready(LATE.saturating_sub(asked.elapsed()), emit) && helper.decode(&in_time);
                 let better = helper.stream.take().filter(|_| heard).map(Stream::finish).filter(plausible)
                     // Where the first model heard nothing, one word is more likely a laugh than a sentence.
                     .filter(|h| first.is_some() || h.text.split_whitespace().count() > 1);
-                if !newest(utterance) { continue }
+                if !wanted() { continue }
                 let alternatives = first.iter().map(|h| h.text.clone()).collect();
                 match better.or(first) {
                     Some(h) => emit(VoiceEvent::Final { utterance, text: canonical(h.text), confidence: h.confidence, alternatives, since_speech_end_ms: ms(voice_end.elapsed()), secondary: true }),

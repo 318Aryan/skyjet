@@ -93,8 +93,8 @@ fn main() -> Result<()> {
             "stranger" => add(&to(talk, 0.07), 0),
             _ => {}
         }
-        // Nothing of the scene before is left.
-        engine.feed(&[0.0; 512 * 30], None, false);
+        // Nothing of the scene before is left, also no turn that its last sound opened.
+        engine.feed(&[0.0; 512 * 94], None, false);
         while events.recv_timeout(Duration::from_millis(1500)).is_ok() {}
         // At the pace of a microphone, except that the sound waits for the engine, so that a slow PC does not hear less. A time is the
         // place in the sound plus the work since then.
