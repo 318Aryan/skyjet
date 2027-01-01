@@ -1,6 +1,6 @@
 //! Compares recognisers on this machine. Each model runs in its own child process so its memory is its own.
 //!   bench_voice eval <tune|held> <label> [section]  the whole engine on one split
-//!   bench_voice say <clip>...                     every event for clips in bench/audio
+//!   bench_voice say <clip>...                     every event for clips in bench/audio; VOICE=<clip> as after voice training with that one
 //!   bench_voice memory                             memory at each stage; WAIT=1 also waits for the second model to unload
 //!   bench_voice faint <tune|held> <label> <dBFS>... what quiet noise and distant talk set off
 //!   bench_voice second <tune|held>                 false loads of the second model and its delay when it is not loaded
@@ -14,7 +14,7 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use skyfall_core::{VoiceConfig, VoiceEvent, metrics::summarize};
-use skyfall_voice::{UNCERTAIN, VoiceEngine, asr::*};
+use skyfall_voice::{UNCERTAIN, VoiceEngine, asr::*, speaker::{Speaker, average, similarity}};
 use std::{cell::Cell, collections::BTreeMap, path::{Path, PathBuf}, sync::{Arc, Mutex, OnceLock, Weak, mpsc::{Receiver, channel}}, time::{Duration, Instant}};
 
 #[derive(Deserialize, Clone)]
@@ -693,6 +693,10 @@ fn engine_memory() -> Result<()> {
 /// Prints everything the engine says about some clips.
 fn say(files: &[String]) -> Result<()> {
     let rig = Rig::new()?;
+    if let Ok(v) = std::env::var("VOICE") {
+        let m = Speaker::load(&root().join("models/speaker.onnx"))?;
+        rig.engine.set_speaker(average(&load(&v)?.chunks(24_000).filter_map(|x| m.embed(x)).collect::<Vec<_>>(), -1.0));
+    }
     for f in files {
         let x = load(f)?;
         let (start, ev) = rig.play(&x, None, true);
@@ -756,7 +760,6 @@ fn decode() -> Result<()> {
 /// Profiles of 12 s of English; tried on other sentences of the same voice, also in noise and in Hindi, and on everybody else.
 /// HINDI_AUDIO adds the clips of hindi.py: synthetic Hindi and Hinglish voices, and real FLEURS speakers as strangers.
 fn speakers(model: &Path) -> Result<Value> {
-    use skyfall_voice::speaker::{Speaker, similarity};
     let m = Speaker::load(model)?;
     let mut by: BTreeMap<String, Vec<(&str, Vec<f32>)>> = BTreeMap::new();
     for c in clips()?.into_iter().filter(|c| ["indian_english", "synthetic"].contains(&c.set.as_str())) { by.entry(c.speaker.clone()).or_default().push(("english", load(&c.file)?)) }
