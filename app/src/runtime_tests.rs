@@ -3,7 +3,10 @@ use std::sync::atomic::AtomicBool;
 
 /// Records what would have happened to the computer.
 #[derive(Default)]
-struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool, photos: AtomicU32, links: Mutex<Vec<(String, String)>> }
+struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool, photos: AtomicU32, links: Mutex<Vec<(String, String)>>, site: Mutex<Option<Site>>, tabs: Mutex<Vec<OpenTab>> }
+/// A page with a search field, element 3, perhaps behind a button, element 2. `deaf`: what does nothing: "open", "text", "focus" or "enter".
+#[derive(Clone, Default)]
+struct Site { address: String, opens: bool, deaf: &'static str }
 
 impl Desktop for Fake {
     fn context(&self) -> DesktopContext { DesktopContext { windows: lock(&self.windows).clone() } }
@@ -12,6 +15,16 @@ impl Desktop for Fake {
         if self.slow.load(SeqCst) { for _ in 0..200 { p.check()?; std::thread::sleep(Duration::from_millis(5)); } }
         p.check()?;
         lock(&self.log).push(a.clone());
+        if let Some(s) = &mut *lock(&self.site) {
+            let mut screen = lock(&self.screen);
+            match a {
+                Action::InvokeElement { element: 2, .. } if s.deaf != "open" => s.opens = false,
+                Action::InvokeElement { element: 3, .. } if s.deaf != "focus" => screen.iter_mut().filter(|e| e.id == 3).for_each(|e| e.focused = true),
+                Action::SetElementText { text, .. } if s.deaf != "text" => screen.iter_mut().filter(|e| e.id == 3).for_each(|e| e.value = Some(text.clone())),
+                Action::Hotkey { .. } if s.deaf != "enter" => s.address += "results",
+                _ => {}
+            }
+        }
         Ok(Outcome { verified: !self.unverified.load(SeqCst), detail: lock(&self.detail).clone(), ..Default::default() })
     }
     fn inspect(&self, _: i64) -> Result<Vec<UiElement>> { Ok(lock(&self.screen).clone()) }
@@ -20,6 +33,8 @@ impl Desktop for Fake {
     fn selected_text(&self) -> Result<Option<String>> { Ok(None) }
     fn page_text(&self, _: i64) -> Result<String> { Ok("Opening hours\n9 to 5".into()) }
     fn links(&self, _: i64) -> Result<Vec<(String, String)>> { Ok(lock(&self.links).clone()) }
+    fn search_field(&self, _: i64, _: bool) -> Option<SearchField> { lock(&self.site).as_ref().map(|s| SearchField { address: s.address.clone(), element: if s.opens { 2 } else { 3 }, opens: s.opens }) }
+    fn tabs(&self) -> Vec<OpenTab> { lock(&self.tabs).clone() }
     fn monitors(&self) -> Vec<Monitor> { screens() }
     fn screenshot(&self, _: ShotTarget, _: u32, _: &[String]) -> Result<Screenshot> {
         anyhow::ensure!(self.camera.load(SeqCst), "no screen");
@@ -1892,6 +1907,81 @@ fn a_search_from_the_listening_service_goes_where_the_words_say() {
     for heard in ["mr beast search karo", "yaha se mr beast search karo", "search mr beast in canva search"] { assert!(url("mr beast", heard, None).starts_with("Escalate"), "{heard}"); }
     title("New Tab - Google Chrome");
     assert_eq!(url("mr beast", "mr beast search karo", None), google);
+}
+#[test]
+fn a_plain_search_uses_the_field_of_the_page_without_the_ai() {
+    let begin = |opens, deaf| {
+        let r = rig();
+        let el = |id, role: &str, name: &str| UiElement { id, role: role.into(), name: name.into(), enabled: true, ..Default::default() };
+        *lock(&r.fake.screen) = vec![el(1, "document", "Canva"), el(2, "button", "Search"), el(3, "edit", "Search templates")];
+        *lock(&r.fake.site) = Some(Site { address: "https://www.canva.com/".into(), opens, deaf });
+        lock(&r.fake.windows)[0].title = "Home - Canva - Google Chrome".into();
+        let ai = Arc::new(Notes::default());
+        *lock(&r.rt.session) = Some(ai.clone());
+        (r, ai)
+    };
+    let (press, fill, enter) = (|element| Action::InvokeElement { hwnd: 7, element }, || Action::SetElementText { hwnd: 7, element: 3, text: "mr beast".into() }, || hotkey("enter"));
+    let hear = |r: &Rig, heard: &str| r.rt.on_voice(VoiceEvent::Request { utterance: 1, actions: vec![Wish { action: "web_search".into(), target: "mr beast".into() }], ask: None, heard: heard.into(), since_speech_end_ms: 1.0 });
+    for (text, service) in [("search mr beast in canva search", false), ("search mr beast", false), ("search mr beast in canva search", true), ("canva pe mr beast search karo", true), ("yaha mr beast search karo", true)] {
+        let (r, ai) = begin(false, "");
+        if service { hear(&r, text) } else { r.rt.submit(text) }
+        until(text, || r.acts() == 3);
+        assert_eq!(*lock(&r.fake.log), [press(3), fill(), enter()], "{text}");
+        until("done", || lock(&r.rt.inner).state == TaskState::Completed);
+        assert!(lock(&ai.sent).is_empty() && lock(&r.events).iter().any(|e| matches!(e, UiEvent::Pointer { .. })), "{text}: the user sees where");
+    }
+    let (r, _) = begin(true, "");
+    r.rt.submit("search mr beast");
+    until("through the button", || r.acts() == 4);
+    assert_eq!(*lock(&r.fake.log), [press(2), press(3), fill(), enter()]);
+    // What fails before the Enter goes to the AI, once and whole.
+    for deaf in ["open", "focus", "text"] {
+        let (r, ai) = begin(deaf == "open", deaf);
+        r.rt.submit("search mr beast");
+        until(deaf, || !lock(&ai.sent).is_empty());
+        assert!(lock(&ai.sent)[0].contains("search mr beast") && !lock(&r.fake.log).contains(&enter()), "{deaf}");
+    }
+    // After the Enter nobody tries again.
+    let (r, ai) = begin(false, "enter");
+    r.rt.submit("search mr beast");
+    until("told", || lock(&r.rt.inner).messages.iter().any(|m| m.text.contains("did not change")));
+    assert!(lock(&ai.sent).is_empty() && r.acts() == 3);
+    // Another site, an unknown place and a private browser are not searched here.
+    for (text, service) in [("search mr beast in myntra", false), ("myntra pe mr beast search karo", true), ("search mr beast on some shop", true)] {
+        let (r, ai) = begin(false, "");
+        if service { hear(&r, text) } else { r.rt.submit(text) }
+        until(text, || !lock(&ai.sent).is_empty());
+        assert_eq!(r.acts(), 0, "{text}");
+    }
+    let (r, _) = begin(false, "");
+    lock(&r.rt.inner).settings.private_apps = vec!["chrome".into()];
+    assert!(r.rt.page_search("search mr beast", None).is_none());
+    // A stop in the middle sends nothing, also not to the AI.
+    let (r, ai) = begin(true, "open");
+    r.rt.submit("search mr beast");
+    until("waiting for the field", || r.acts() == 1);
+    r.rt.stop();
+    std::thread::sleep(Duration::from_millis(150));
+    assert!(r.acts() == 1 && lock(&ai.sent).is_empty());
+}
+#[test]
+fn a_tab_that_is_open_is_found_by_its_name() {
+    let r = rig();
+    let tab = |title: &str, address: &str, active| OpenTab { hwnd: 7, title: title.into(), address: address.into(), active };
+    *lock(&r.fake.tabs) = vec![tab("Shop", "https://shop.example/", true), tab("Poster - Canva", "https://www.canva.com/design/2", false), tab("Home - Canva", "https://www.canva.com/", false), tab("Invoices 2026", "https://docs.example/1", false),
+        tab("Notes one", "https://docs.example/2", false), tab("Notes two", "https://docs.example/3", false)];
+    let to = |text: &str| r.rt.named_tab(text).map(|(a, _)| match &a[..] { [Action::FocusWindow { hwnd: 7, title }] => title.clone(), a => format!("{a:?}") });
+    for text in ["switch to the canva tab", "go to my Canva tab", "canva wala tab kholo", "canva tab pe jao"] { assert_eq!(to(text).as_deref(), Some("Poster - Canva"), "{text}: the one used last"); }
+    assert_eq!(to("open the invoices tab").as_deref(), Some("Invoices 2026"));
+    for text in ["switch to the notes tab", "switch to the youtube tab", "open a new tab", "next tab", "close the canva tab", "switch to canva"] { assert_eq!(to(text), None, "{text}"); }
+    r.rt.submit("switch to the canva tab");
+    until("switched", || r.acts() == 1);
+    // The AI gets titles and sites, no addresses, and nothing of a private browser.
+    r.turn();
+    let all = text(&r.rt.tool("windows", json!({})).unwrap());
+    assert!(all.contains("[\"Poster - Canva\",\"canva.com\"]") && !all.contains("design/2") && !all.contains("[\"Shop\""), "{all}");
+    lock(&r.rt.inner).settings.private_apps = vec!["chrome".into()];
+    assert!(!text(&r.rt.tool("windows", json!({})).unwrap()).contains("Canva") && to("switch to the canva tab").is_none());
 }
 #[test]
 fn what_the_page_in_front_offers_is_opened_there() {

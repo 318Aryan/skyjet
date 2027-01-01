@@ -24,6 +24,21 @@ function rest() {
   followed = null
 }
 
+/** The tabs that are open, as their pages name themselves: an extension without the right "tabs" is not told. Sleeping tabs do not answer. */
+async function tabs() {
+  const all = (await chrome.tabs.query({ windowType: 'normal' })).filter((t) => !t.incognito && !t.discarded && !t.frozen)
+  const told = await Promise.all(all.map((t) => Promise.race([chrome.tabs.sendMessage(t.id, { op: 'who' }, { frameId: 0 }).catch(() => null), new Promise((r) => setTimeout(r, 200))])))
+  return all.flatMap((t, i) => told[i] ? [{ tab: t.id, window: t.windowId, index: t.index, active: t.active, used: t.lastAccessed ?? 0, ...told[i] }] : [])
+}
+/** Shows a tab, if it still has the page that was meant. */
+async function go(m) {
+  const now = await chrome.tabs.sendMessage(m.tab, { op: 'who' }, { frameId: 0 })
+  if (now.url !== m.url || Date.now() > m.by) return { error: 'it shows something else by now' }
+  const t = await chrome.tabs.update(m.tab, { active: true })
+  await chrome.windows.update(t.windowId, { focused: true })
+  return now
+}
+
 async function ask(m) {
   if (m.op === 'rest') return rest()
   let answer
@@ -36,7 +51,9 @@ async function ask(m) {
       // The frames send what they have by themselves.
       tell(tab.id, { op: 'follow' })
       answer = { page: await chrome.tabs.sendMessage(tab.id, { op: 'look' }, { frameId: 0 }), tab: tab.id, frame: 0 }
-    } else answer = await chrome.tabs.sendMessage(m.tab, m, { frameId: m.frame })
+    } else if (m.op === 'tabs') answer = { tabs: await tabs() }
+    else if (m.op === 'go') answer = await go(m)
+    else answer = await chrome.tabs.sendMessage(m.tab, m, { frameId: m.frame })
   } catch { /* no page of ours, or it is gone */ }
   port?.postMessage({ id: m.id, ...(answer ?? { gone: true }) })
 }

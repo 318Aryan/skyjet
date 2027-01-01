@@ -291,10 +291,28 @@ impl WinDesktop {
         Ok(None)
     }
 
+    /// The same through the browser extension, which knows the address of every tab and also finds the very page of a longer link.
+    /// None without it, and for tabs it cannot see.
+    fn open_tab(&self, url: &str, browser: &str, permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
+        let tabs = web::web().tabs();
+        let front = win::id(win::foreground());
+        let Some(tab) = pick_tab(tabs.iter().filter(|t| t.app() == browser).map(|t| (t.address.as_str(), t.active && t.hwnd == Some(front))), url).and_then(|n| tabs.iter().filter(|t| t.app() == browser).nth(n)) else { return Ok(None) };
+        self.show_tab(tab, &tabs, permit).or_else(|_| { permit.check()?; Ok(None) })
+    }
+    fn show_tab(&self, tab: &web::Tab, all: &[web::Tab], permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
+        let _one = lock(&self.input);
+        let front = win::id(win::foreground());
+        let Some(hwnd) = web::web().go(tab, permit)? else { return Ok(None) };
+        // As in `existing_tab`; 0 if the tab it leaves is not known.
+        let was = (hwnd == front).then(|| all.iter().find(|t| t.active && t.beside(tab)).map_or(0, |t| t.index + 1));
+        Ok(Some((win::focus(win::hwnd(hwnd), permit)?, serde_json::json!({"hwnd": hwnd, "opened_in": "existing_tab", "was": was}))))
+    }
+
     /// Verified only once a browser shows the address in a tab or window that was not showing it before.
     fn open_url(&self, url: &str, permit: &Permit) -> Result<(bool, serde_json::Value)> {
         if let Some(done) = self.same_tab(url, permit)? { return Ok(done); }
         let browser = browser();
+        if let Some(b) = &browser && let Some(done) = self.open_tab(url, b, permit)? { return Ok(done); }
         if let Some(b) = &browser && let Some(done) = self.existing_tab(url, b, permit)? { return Ok(done); }
         if let Some(done) = self.new_tab(url, browser.as_deref(), permit)? { return Ok(done); }
         let Some(browser) = browser else {
@@ -446,6 +464,14 @@ fn front_page(address: &str) -> bool {
 /// Whether what an address bar shows is the site of a link to a front page. Google's host has other things on it, such as Maps.
 fn on_site(now: &str, url: &str) -> bool { host(now) == host(url) && (!host(url).starts_with("google.") || front_page(now)) }
 
+/// Which of these tabs, used last first, a link goes to: one of the site, or for a longer link one with that very page.
+/// None also if the site is in front already. The flag says that a tab is the one in front.
+fn pick_tab<'a>(tabs: impl Iterator<Item = (&'a str, bool)>, url: &str) -> Option<usize> {
+    let bare = |a: &str| { let a = a.trim(); let a = a.split_once("://").map_or(a, |(_, r)| r); a.strip_prefix("www.").unwrap_or(a).trim_end_matches('/').to_owned() };
+    let fits: Vec<(usize, bool)> = tabs.enumerate().filter(|(_, (a, _))| if front_page(url) { on_site(a, url) } else { bare(a) == bare(url) }).map(|(n, (_, front))| (n, front)).collect();
+    fits.first().filter(|_| !fits.iter().any(|f| f.1)).map(|f| f.0)
+}
+
 /// Whether a tab's title looks like a page of the site: its name stands last ("lofi - YouTube"), or first before a slogan.
 /// shortcut: sites whose titles do not have the name of their address are missed; add theirs to `names`.
 fn titled(title: &str, url: &str) -> bool {
@@ -569,7 +595,17 @@ impl Desktop for WinDesktop {
                 (detail, data) = files::search(query, permit)?;
                 (true, detail)
             }
-            Action::FocusWindow { hwnd, title } => (win::focus(win::hwnd(*hwnd), permit)?, format!("Switched to {title}")),
+            Action::FocusWindow { hwnd, title } => {
+                // With the title of another of its tabs, that one is meant. Long ones were cut off for the AI.
+                let meant = |t: &web::Tab| t.hwnd == Some(*hwnd) && !t.active && title.strip_suffix('…').map_or(t.title == *title, |cut| t.title.starts_with(cut));
+                let tabs = if title.is_empty() || !win::is_chromium(win::hwnd(*hwnd)) { vec![] } else { web::web().tabs() };
+                let ok;
+                (ok, data) = match tabs.iter().find(|t| meant(t)) {
+                    Some(t) if !win::title(win::hwnd(*hwnd)).starts_with(title) => { win::ensure_user_window(win::hwnd(*hwnd))?; self.show_tab(t, &tabs, permit)?.ok_or_else(|| anyhow!("could not tell whether that tab came to the front"))? }
+                    _ => (win::focus(win::hwnd(*hwnd), permit)?, serde_json::Value::Null),
+                };
+                (ok, format!("Switched to {title}"))
+            }
             Action::PreviousWindow => self.previous_window(permit)?,
             Action::Window { op, hwnd } => {
                 let _one = matches!(op, WindowOp::SnapLeft | WindowOp::SnapRight).then(one_at_a_time);
@@ -666,6 +702,18 @@ impl Desktop for WinDesktop {
     }
     fn page_text(&self, hwnd: i64) -> Result<String> { win::ensure_user_window(win::hwnd(hwnd))?; self.uia.page_text(hwnd) }
     fn links(&self, hwnd: i64) -> Result<Vec<(String, String)>> { win::ensure_user_window(win::hwnd(hwnd))?; self.uia.links(hwnd) }
+    fn search_field(&self, hwnd: i64, show: bool) -> Option<SearchField> {
+        win::ensure_user_window(win::hwnd(hwnd)).ok()?;
+        let (id, address, opens) = web::web().search_field(hwnd, show)?;
+        if !show { return Some(SearchField { address, opens, ..Default::default() }); }
+        let element = std::cell::Cell::new(None);
+        // What was just brought into view is told a moment later.
+        poll(Duration::from_millis(700), || { let _ = self.inspect(hwnd); element.set(self.uia.book.number_of(hwnd, &id)); element.get().is_some() });
+        Some(SearchField { address, element: element.get()?, opens })
+    }
+    fn tabs(&self) -> Vec<OpenTab> {
+        web::web().tabs().into_iter().filter_map(|t| Some(OpenTab { hwnd: t.hwnd?, title: t.title, address: t.address, active: t.active })).collect()
+    }
     fn photo(&self, max_edge: u32, permit: &Permit) -> Result<Screenshot> { camera::take(max_edge, permit) }
     fn changes(&self, since: u64, private: &[String], wait: Duration) -> Result<Changes> { self.scene.person_touched(self.person.outside()); Ok(self.scene.changes(since, private, wait)) }
     fn release_inputs(&self) { input::release_all(); }
@@ -718,6 +766,14 @@ mod tests {
         assert!(!["https://a.com/b", "https://a.com?q=1", "https://a.com/#x"].iter().any(|u| front_page(u)));
         assert!(on_site("youtube.com/watch?v=1", yt) && !on_site("youtube.com.evil.example", yt) && !on_site("google.com/search?q=youtube", yt));
         assert!(on_site("google.com", "https://www.google.com") && !on_site("google.com/maps", "https://www.google.com"));
+    }
+
+    #[test]
+    fn a_link_goes_to_the_tab_used_last_that_has_it() {
+        let tabs = [("https://www.canva.com/design/2", false), ("https://mail.google.com/mail/u/0/#inbox", false), ("https://www.canva.com/", false), ("https://a.example/x?q=1", false), ("https://canva.com.evil.example/", false), ("https://docs.google.com/document/d/1/edit", true)];
+        let pick = |url: &str| pick_tab(tabs.iter().copied(), url);
+        assert_eq!((pick("https://www.canva.com"), pick("https://mail.google.com"), pick("http://a.example/x?q=1")), (Some(0), Some(1), Some(3)));
+        for url in ["https://www.youtube.com", "https://a.example/x?q=2", "https://a.example/y", "https://www.canva.com#", "https://docs.google.com", "https://docs.google.com/document/d/1/edit"] { assert_eq!(pick(url), None, "{url}"); }
     }
 
     #[test]

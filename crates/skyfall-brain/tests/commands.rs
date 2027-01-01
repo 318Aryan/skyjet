@@ -194,6 +194,24 @@ fn guesses_stay_harmless() {
     for t in ["this means that", "that means", "be used", "passed to the", "under the", "the amount", "to python", "quite a", "skip to", "it reloads"] { assert!(!acts(&signature(&say(&b, t))), "{t}"); }
 }
 
+/// For the search field of the page in front, which the browser extension finds.
+#[test]
+fn a_plain_search_on_an_unknown_site_says_what_to_type_there() {
+    let b = brain();
+    let on = |address: &str, text: &str| b.page_search(text, &DesktopContext { windows: vec![window(1, "chrome", "Home - Canva - Google Chrome")] }, address);
+    let canva = "https://www.canva.com/design/x";
+    for text in ["search mr beast", "search for mr beast", "yaha se mr beast search karo", "mr beast search karo", "search mr beast in canva search", "search for mr beast in the canva search bar", "search mr beast in canva", "search canva for mr beast",
+        "search for mr beast in the search bar", "search mr beast on this site", "canva par mr beast search karo", "find mr beast on canva"] { assert_eq!(on(canva, text).as_deref(), Some("mr beast"), "{text}"); }
+    // Another site, the web, a new tab, more than a search, or something only the AI can see.
+    for text in ["search mr beast in myntra", "search myntra for mr beast", "search mr beast on youtube", "google mr beast", "search the web for mr beast", "search mr beast in a new tab", "search for mr beast and open the first one", "search for cats, click the first one",
+        "search for this", "search on etsy for rings", "search rings on some shop", "play mr beast on canva", "open canva", "type mr beast", "how do i search", "search"] { assert_eq!(on(canva, text), None, "{text}"); }
+    assert_eq!(on("https://www.myntra.com/", "search mr beast in canva search"), None, "Canva is not in front");
+    assert_eq!(on("https://shop.example/", "search hotels in paris").as_deref(), Some("hotels in paris"));
+    assert_eq!(on("https://shop.example/", "search Red Shoes").as_deref(), Some("Red Shoes"));
+    for (name, address, yes) in [("gmail", "https://mail.google.com/mail/u/0/#inbox", true), ("my gmail", "mail.google.com", true), ("canva", "canva.com", true), ("chess dot com", "https://www.chess.com/home", true), ("book my show", "https://in.bookmyshow.com/", true),
+        ("canva", "https://example.com/canva", false), ("com", "https://www.canva.com", false), ("", "https://www.canva.com", false), ("canva", "", false), ("google docs", "https://drive.google.com", false)] { assert_eq!(skyfall_brain::is_site(name, address), yes, "{name} {address}"); }
+}
+
 #[test]
 fn dictation_is_literal_and_case_survives() {
     let b = brain();

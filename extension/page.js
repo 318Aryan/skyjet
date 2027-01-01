@@ -262,6 +262,70 @@
     watched = new WeakSet()
   }
 
+  // ---- The search field of the site
+
+  const SEARCH = /(?<!\p{L})(search(?!\p{L})|searchb|such(e|en|feld|begriff)(?!\p{L})|(re)?cherche[rz]?(?!\p{L})|busca|búsqueda|buscar|pesquis|cerca(?!\p{L})|ricerca|zoek|szukaj|wyszukaj|sök(?!\p{L})|søk(?!\p{L})|søg(?!\p{L})|hae(?!\p{L})|hledat|keres|caută|ara(?!\p{L})|cari(?!\p{L})|tìm|поиск|найти|искать|пошук|αναζήτηση|חיפוש|بحث|खोज|सर्च|ढूंढ|ढूँढ)|검색|検索|搜索|搜尋|搜寻|ค้นหา/iu
+  /** Looks through a list, a table or the results, not through the site; or asks for a place. */
+  const PART = /(?<!\p{L})(filter|refine|narrow|find in|within|in (this|these|the) |this (page|list|table|folder|chat|channel|conversation)|by brand|brands|pin ?code|postcode|zip|city|locality|location|address|filtern|filtrar|filtrer)(?!\p{L})/iu
+  /** What a button that only brings out the field says besides "search". */
+  const AROUND = /(?<!\p{L})(open|toggle|show|expand|the|this|site|website|button|icon|menu|bar|box|field|form|input|here|for|ctrl|cmd|command|k|s)(?!\p{L})|[^\p{L}\p{M}]/giu
+  const split = (s) => (s ?? '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_.:/]+/g, ' ')
+  /** What an element says of itself, and what its makers called it. */
+  const said = (e) => `${nameOf(e, roleOf(e))} ${e.getAttribute('placeholder') ?? ''} ${e.getAttribute('aria-placeholder') ?? ''} ${e.getAttribute('title') ?? ''}`
+  const called = (e) => split(`${e.getAttribute('name') ?? ''} ${e.id} ${e.getAttribute('data-testid') ?? ''}`)
+
+  function* everything(root) {
+    for (const e of root.querySelectorAll('*')) { yield e; const s = shadow(e); if (s) yield* everything(s) }
+  }
+  function around(e, css) { for (; e; e = parent(e)) if (e.matches?.(css)) return e; return null }
+
+  /** False if something covers it. What is out of view is not known yet, and counts as reachable. */
+  function reachable(e) {
+    const r = e.getBoundingClientRect()
+    if (r.bottom <= 0 || r.top >= innerHeight) return true
+    return [.5, .2, .8].some((f) => within(under(r.left + r.width * f, r.top + r.height / 2), e))
+  }
+
+  /** The one field that searches this whole site, or else the one button that brings it out. Null if it is not clear which. */
+  function searcher() {
+    const fields = [], buttons = [], top = scrollY
+    for (const e of everything(document)) {
+      const input = e.localName === 'input', role = e.getAttribute('role')
+      const types = input ? ['text', 'search'].includes(e.type) : e.localName === 'textarea' || e.isContentEditable && !e.parentElement?.isContentEditable && ['textbox', 'searchbox', 'combobox'].includes(role)
+      const presses = !types && (e.localName === 'button' || e.localName === 'summary' || role === 'button' || e.localName === 'a' && e.hasAttribute('href') && e.origin === location.origin)
+      if (!types && !presses || !able(e) || e.closest('[aria-hidden=true], [inert]') || !e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+      const r = e.getBoundingClientRect()
+      if (r.height < 10 || r.width < (types ? 40 : 10) || r.right <= 0 || r.left >= innerWidth || r.bottom + top <= 0) continue
+      const name = nameOf(e, roleOf(e))
+      if (presses || e.readOnly) {
+        // In the middle of a page such a button sends what was filled in around it, such as the dates of a flight.
+        const head = around(e, 'header, [role=banner], nav, [role=search], search')
+        if (presses && !head && r.top + top > 120 && !e.matches('[aria-haspopup], [aria-expanded], [aria-controls], [aria-keyshortcuts]')) continue
+        if (presses && e.type === 'submit' && e.form && [...e.form.elements].some((x) => !['hidden', 'submit', 'button', 'fieldset'].includes(x.type) && x.checkVisibility())) continue
+        // "Search" and "Open search Ctrl K", not "Search history". A picture alone goes by what its makers called it.
+        const only = name ? SEARCH.test(name) && !name.replace(SEARCH, '').replace(AROUND, '') : presses && SEARCH.test(split(`${e.id} ${e.getAttribute('class') ?? ''} ${e.getAttribute('data-testid') ?? ''}`))
+        if ((only || e.readOnly && SEARCH.test(said(e))) && reachable(e)) buttons.push({ e, name, opens: true, score: head ? 2 : 0 })
+        continue
+      }
+      if (secret(e)) continue
+      const form = e.form ?? around(e, 'form'), words = said(e), own = called(e)
+      const place = around(e, '[role=search], search'), action = form?.getAttribute('action') ?? ''
+      let score = (place ? 4 : 0) + (e.type === 'search' || role === 'searchbox' ? 3 : 0) + (SEARCH.test(words) ? 3 : 0) + (SEARCH.test(own) ? 2 : 0) + (SEARCH.test(split(action)) ? 2 : 0)
+        + (/^(q|s|k|query|keywords?|term|kw|wd|search_query|_nkw)$/i.test(e.getAttribute('name') ?? '') && form?.method !== 'post' ? 1 : 0)
+      if (!score) continue
+      if (around(e, 'header, [role=banner]')) score += 2
+      if (e === active()) score += 3
+      if (PART.test(`${words} ${own}`) || around(e, 'table, [role=table], [role=grid], [role=listbox], [role=menu], [role=tree], aside, [role=complementary], fieldset')) score -= 5
+      if (score >= 3 && reachable(e)) fields.push({ e, name, opens: false, score, form })
+    }
+    for (const all of [fields, buttons]) {
+      const [a, b] = all.sort((a, b) => b.score - a.score)
+      // The same one twice, in the head and in the middle of the page, is as good as one.
+      if (a) return !b || a.score - b.score >= 2 || a.name && a.name === b.name || !a.opens && a.form?.getAttribute('action') && a.form.action === b.form?.action ? a : null
+    }
+    return null
+  }
+
   // ---- Doing something with exactly one element
 
   /** The element as Skyjet was told of it, only if it is still the same one. */
@@ -297,6 +361,20 @@
 
   const DO = {
     look,
+    who: () => ({ url: location.href, title: clean(document.title) }),
+    /** The search field of the site. With `show` it is brought into view. */
+    async searcher(m) {
+      if (Date.now() > m.by) throw 'too late'
+      const s = searcher()
+      if (!s) return {}
+      const r = s.e.getBoundingClientRect()
+      if (m.show && (r.top < 0 || r.bottom > innerHeight)) {
+        s.e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+        await drawn()
+        if (!reachable(s.e)) return {}
+      }
+      return { doc, el: idOf(s.e), opens: s.opens, url: location.href }
+    },
     /** Gets ready for a press that Windows makes, because pages trust only those. */
     press(m) {
       const e = find(m)

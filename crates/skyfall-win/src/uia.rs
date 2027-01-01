@@ -67,6 +67,11 @@ impl Book {
         match &**self.open().get(&hwnd)?.told.get(&id)? { Seen { thing: Thing::Web(r), name, .. } => Some((r.clone(), name.clone())), _ => None }
     }
 
+    /// The number under which the caller was shown this.
+    pub fn number_of(&self, hwnd: i64, runtime_id: &[i32]) -> Option<u32> {
+        self.open().get(&hwnd)?.told.iter().find(|(_, s)| s.runtime_id == runtime_id).map(|(id, _)| *id)
+    }
+
     /// Records what the caller is shown. Only that can be acted on, and only while it still has the name it was shown with.
     pub fn tell(&self, hwnd: i64, rows: &[Row]) -> Vec<UiElement> {
         self.open().entry(hwnd).or_default().told = rows.iter().map(|(e, s)| (e.id, s.clone())).collect();

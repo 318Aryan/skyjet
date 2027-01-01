@@ -99,6 +99,20 @@ pub struct Outcome {
     pub data: serde_json::Value,
 }
 
+/// The search field of the site that a browser window shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SearchField {
+    pub address: String,
+    /// Its number in `inspect`, if it was brought into view.
+    pub element: u32,
+    /// It is a button that only brings the field out.
+    pub opens: bool,
+}
+
+/// A tab of a browser window. Title and address were written by the page.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpenTab { pub hwnd: i64, pub title: String, pub address: String, pub active: bool }
+
 /// The computer. Implemented by `skyfall-win`; faked in runtime tests.
 /// Every method is synchronous and is called from a worker thread.
 pub trait Desktop: Send + Sync {
@@ -122,6 +136,10 @@ pub trait Desktop: Send + Sync {
     fn page_text(&self, _hwnd: i64) -> Result<String> { anyhow::bail!("its text cannot be read") }
     /// Name and address of every link of the page in this browser window, also of those that are not in view.
     fn links(&self, _hwnd: i64) -> Result<Vec<(String, String)>> { Ok(vec![]) }
+    /// Where this browser window's page is searched, if that is known at once and for sure. `show` brings it into view.
+    fn search_field(&self, _hwnd: i64, _show: bool) -> Option<SearchField> { None }
+    /// Tabs of browsers that tell them, used last first. `FocusWindow` with the title of one shows it.
+    fn tabs(&self) -> Vec<OpenTab> { vec![] }
     /// Saves `target`, or the part of it inside `area`, as a file and names its path. 0 seconds is a still picture.
     /// Ends as soon as the permit is cancelled, and then leaves no file. A pause or a takeover does not end it.
     fn record(&self, target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], permit: &Permit) -> Result<Outcome> {

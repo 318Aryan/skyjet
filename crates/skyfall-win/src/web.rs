@@ -93,6 +93,17 @@ impl Conn {
     }
 }
 
+/// When an answer comes too late, so that it must not act behind the caller's back.
+fn by(limit: Duration) -> u64 { (SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default() + limit).as_millis() as u64 }
+
+/// A tab as its page names itself. Private and sleeping ones are not among them, nor are the browser's own pages.
+#[derive(Clone)]
+pub struct Tab { conn: Arc<Conn>, id: i64, window: i64, pub index: u64, pub active: bool, used: f64, pub address: String, pub title: String, /** None if the window shows a page that does not name itself. */ pub hwnd: Option<i64> }
+impl Tab {
+    pub fn app(&self) -> &str { &self.conn.app }
+    pub fn beside(&self, other: &Tab) -> bool { Arc::ptr_eq(&self.conn, &other.conn) && self.window == other.window }
+}
+
 /// One element of a page, for doing something with exactly that one.
 #[derive(Clone)]
 pub struct Ref { conn: Arc<Conn>, tab: i64, frame: i64, doc: u32, el: u32 }
@@ -190,6 +201,51 @@ impl Web {
         let Layout { rows, spots, .. } = all;
         drop(pages);
         Some(Front { rows, view, conn, spots })
+    }
+
+    /// The search field of the site, or the button that brings it out: its identity, the page's address, and whether it is the button.
+    pub fn search_field(&self, hwnd: i64, show: bool) -> Option<(Vec<i32>, String, bool)> {
+        let front = self.read(hwnd)?;
+        let (tab, limit) = (lock(&front.conn.pages).tab, Duration::from_millis(700));
+        let r = front.conn.ask(json!({"op": "searcher", "tab": tab, "frame": 0, "show": show, "by": by(limit)}), limit).ok()?;
+        Some((vec![-9, r["doc"].as_i64()? as i32, r["el"].as_i64()? as i32], r["url"].as_str()?.to_owned(), r["opens"] == true))
+    }
+
+    /// All tabs of the browsers with the extension, used last first.
+    pub fn tabs(&self) -> Vec<Tab> {
+        let conns = lock(&self.conns).clone();
+        let windows = if conns.is_empty() { return vec![] } else { win::list() };
+        let mut all = vec![];
+        for conn in conns {
+            let Ok(r) = conn.ask(json!({"op": "tabs"}), Duration::from_millis(500)) else { continue };
+            let text = |t: &Value, k: &str| t[k].as_str().unwrap_or_default().to_owned();
+            let told: Vec<Tab> = r["tabs"].as_array().into_iter().flatten().filter_map(|t| Some(Tab { conn: conn.clone(), id: t["tab"].as_i64()?, window: t["window"].as_i64()?, index: t["index"].as_u64()?, active: t["active"] == true,
+                used: t["used"].as_f64().unwrap_or_default(), address: text(t, "url"), title: text(t, "title"), hwnd: None })).collect();
+            let mine: Vec<_> = windows.iter().filter(|w| w.pid == conn.browser).collect();
+            let hwnds: Vec<Option<i64>> = told.iter().map(|t| {
+                let shown = told.iter().find(|a| a.active && a.window == t.window);
+                let mut fit = mine.iter().filter(|w| shown.is_some_and(|a| titled(&w.title, &a.title)));
+                fit.next().filter(|_| fit.next().is_none()).or_else(|| mine.first().filter(|_| mine.len() == 1)).map(|w| w.hwnd)
+            }).collect();
+            all.extend(told.into_iter().zip(hwnds).map(|(t, hwnd)| Tab { hwnd, ..t }));
+        }
+        all.sort_by(|a, b| b.used.total_cmp(&a.used));
+        all
+    }
+
+    /// Shows a tab, unless it has another page by now, and finds its window. None if that cannot be told.
+    pub fn go(&self, tab: &Tab, permit: &Permit) -> Result<Option<i64>> {
+        permit.check()?;
+        let limit = Duration::from_secs(1);
+        let r = tab.conn.ask(json!({"op": "go", "tab": tab.id, "url": tab.address, "by": by(limit)}), limit)?;
+        let Some(title) = r["title"].as_str() else { bail!("that tab is gone or shows something else by now") };
+        let found = std::cell::Cell::new(None);
+        crate::poll(limit, || {
+            let all: Vec<_> = win::list().into_iter().filter(|w| w.pid == tab.conn.browser && titled(&w.title, title)).collect();
+            found.set(all.iter().find(|w| Some(w.hwnd) == tab.hwnd).or_else(|| all.iter().find(|w| w.foreground)).or_else(|| all.first().filter(|_| all.len() == 1)).map(|w| w.hwnd));
+            found.get().is_some() || permit.cancelled()
+        });
+        Ok(found.get())
     }
 
     /// Where a point of an element's page is on the screen now.

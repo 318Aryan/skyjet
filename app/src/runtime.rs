@@ -232,7 +232,9 @@ struct Shot { origin: (i32, i32), scale: f32, size: (u32, u32), /** What was in 
 struct Approvals { waiting: Option<(ApprovalInfo, Option<bool>)>, since: Option<Instant> }
 
 /// `broken`: an earlier command of the same sentence did not work, so the keyboard may be in the wrong window.
-struct Job { actions: Vec<Action>, label: String, permit: Permit, received: Instant, origin: Origin, broken: Arc<AtomicBool> }
+struct Job { actions: Vec<Action>, label: String, permit: Permit, received: Instant, origin: Origin, broken: Arc<AtomicBool>, search: Option<PageSearch> }
+/// A search in the search field of the page in front. `asked`: the whole request, for the AI if that does not work.
+struct PageSearch { hwnd: i64, what: String, asked: String }
 
 /// The question whether these steps are what the user asked for, since when, and the answer. `None` is "nobody knows".
 struct Look { steps: Vec<String>, since: Instant, answer: mpsc::Receiver<Option<bool>>, known: Option<Option<bool>> }
@@ -853,10 +855,22 @@ impl Runtime {
         if !wishes.is_empty() && whole.commands.len() > wishes.len() { (wishes, commands, rest) = (&[], whole.commands, whole.rest); }
         // The service sometimes makes a web search of "open the Learn tab". Nobody asked for one, so the page in front is meant.
         let unsaid = |w: &Wish| w.action == "web_search" && !says_search(heard) && self.view().foreground().is_some_and(|w| skyfall_core::policy::is_browser(&w.app));
-        let named = match wishes { [] if !commands.is_empty() => None, [] => self.on_page(heard, false), [w] if w.action.starts_with("open_") || unsaid(w) => self.on_page(&w.target, true), _ => None };
+        let named = match wishes { [] if !commands.is_empty() => None, [] => self.on_page(heard, false).or_else(|| self.named_tab(heard)), [w] if w.action.starts_with("open_") || unsaid(w) => self.on_page(&w.target, true), _ => None };
         if ran.is_empty() && let Some((actions, label)) = named {
             self.drop_guess();
             self.queue(actions, label, received, Origin::User, &broken);
+            self.release_hold(utterance);
+            return;
+        }
+        let search = match wishes {
+            [] if commands.is_empty() => self.page_search(heard, None),
+            [w] if w.action == "web_search" && rest.is_none() && !unsaid(w) => self.page_search(heard, Some(&w.target)),
+            _ => None,
+        };
+        if ran.is_empty() && let Some(mut search) = search {
+            search.asked += &doubt;
+            self.drop_guess();
+            self.queue_search(search, received);
             self.release_hold(utterance);
             return;
         }
@@ -938,6 +952,48 @@ impl Runtime {
         // The policy judges the press by what is known of the control.
         lock(&self.inner).elements = Some((hwnd, els));
         Some(out)
+    }
+
+    /// "Switch to the Canva tab", "invoices wala tab kholo": a tab that is open in a browser, by the name of its site or else by words of its title.
+    fn named_tab(&self, text: &str) -> Option<(Vec<Action>, String)> {
+        const FIRST: &[&[&str]] = &[&["switch", "to"], &["go", "back", "to"], &["go", "to"], &["jump", "to"], &["take", "me", "to"], &["open"], &["show", "me"], &["show"]];
+        const LAST: &[&[&str]] = &[&["pe", "jao"], &["par", "jao"], &["mein", "jao"], &["me", "jao"], &["pe", "chalo"], &["par", "chalo"], &["kholo"], &["khol", "do"], &["dikhao"]];
+        let all = spoken_words(text);
+        let mut said: Vec<&str> = all.iter().map(String::as_str).filter(|w| !["the", "my", "please", "zara", "wala", "vala"].contains(w)).collect();
+        if let Some(f) = FIRST.iter().find(|f| said.starts_with(f)) { said.drain(..f.len()); } else if let Some(l) = LAST.iter().find(|l| said.ends_with(l)) { said.truncate(said.len() - l.len()); } else { return None; }
+        if said.pop() != Some("tab") || said.is_empty() || said.len() > 5 { return None; }
+        if !self.settings().mode.acts() || !matches!(self.resolve(text, &[], 1.0, false), Resolution::Escalate { .. }) { return None; }
+        let windows = self.view().windows;
+        let tabs: Vec<OpenTab> = self.desktop.tabs().into_iter().filter(|t| windows.iter().any(|w| w.hwnd == t.hwnd && !self.hidden(&w.app))).collect();
+        let name = said.join(" ");
+        // The one used last comes first. A name that only stands in titles has to be in one of them alone.
+        let t = tabs.iter().find(|t| skyfall_brain::is_site(&name, &t.address)).or_else(|| {
+            let mut fit = tabs.iter().filter(|t| spoken_words(&t.title).windows(said.len()).any(|w| w == said));
+            fit.next().filter(|_| fit.next().is_none())
+        })?;
+        Some((vec![Action::FocusWindow { hwnd: t.hwnd, title: t.title.clone() }], format!("Switch to the {name} tab")))
+    }
+
+    /// A plain search while a page is in front that the brain cannot search by its address: what goes into the site's own search field,
+    /// if the browser extension sees one. `what` is from the listening service; then the words around it may only name this site.
+    fn page_search(&self, heard: &str, what: Option<&str>) -> Option<PageSearch> {
+        const AROUND: &[&str] = &["search", "for", "find", "look", "up", "please", "can", "could", "you", "in", "on", "at", "the", "a", "here", "bar", "box", "field", "page", "site", "website", "and", "ok", "okay", "hey", "skyjet",
+            "karo", "kar", "do", "karna", "karke", "ko", "me", "mein", "pe", "par", "se", "ka", "ki", "ke", "is", "isi", "isme", "ismein", "yaha", "yahan", "yahi", "yahin", "idhar", "zara", "dhundo", "dhoondo", "dhundho", "khojo",
+            "सर्च", "करो", "कर", "दो", "करना", "को", "में", "पे", "पर", "से", "का", "की", "के", "इस", "इसी", "इसमें", "यहाँ", "यहां", "यहीं", "इधर", "ज़रा", "ढूंढो", "ढूँढो", "खोजो"];
+        if !self.settings().mode.acts() || !says_search(heard) || about_screen(heard) || self.repeats(heard, &[]) { return None; }
+        let w = self.view().foreground().cloned().filter(|w| skyfall_core::policy::is_browser(&w.app) && !self.hidden(&w.app))?;
+        let phrase = what.map_or_else(|| Some(heard.to_owned()), |what| self.search_words(what, heard, None))?;
+        if !matches!(self.resolve(&phrase, &[], 1.0, false), Resolution::Escalate { .. }) { return None; }
+        let address = self.desktop.search_field(w.hwnd, false)?.address;
+        let what = match what {
+            Some(what) => {
+                let named = spoken_words(what);
+                let rest: Vec<String> = spoken_words(heard).into_iter().filter(|w| !named.contains(w) && !AROUND.iter().any(|a| same_letters(a, w))).collect();
+                (rest.is_empty() || skyfall_brain::is_site(&rest.join(" "), &address)).then(|| what.trim().to_owned())
+            }
+            None => self.brain.read().unwrap_or_else(|e| e.into_inner()).page_search(heard, &self.view(), &address),
+        }.filter(|w| !w.is_empty())?;
+        Some(PageSearch { hwnd: w.hwnd, what, asked: heard.to_owned() })
     }
 
     /// The listening service passes on only what to search for. Where to search is in the words around it, or in the step before: the site it opened, or "" for an empty tab.
@@ -1204,12 +1260,21 @@ impl Runtime {
             i.early.take().filter(|e| Some(e.utterance) == utterance)
         };
         if early.is_none() && (utterance.is_none() || lock(&self.inner).attentive.is_some_and(|t| Instant::now() < t)) && self.declined(text) { self.drop_guess(); return; }
-        if early.is_none() && let Some((actions, label)) = self.on_page(text, false) {
+        if early.is_none() && let Some((actions, label)) = self.on_page(text, false).or_else(|| self.named_tab(text)) {
             self.drop_guess();
             if utterance.is_some() { self.attend(); }
             self.say("user", text);
             self.stop_pointing();
             self.queue(actions, label, received, Origin::User, &Arc::default());
+            return;
+        }
+        if early.is_none() && (utterance.is_none() || self.meant_for_us(text)) && let Some(search) = self.page_search(text, None) {
+            self.drop_guess();
+            if utterance.is_some() { self.attend(); }
+            { let mut i = lock(&self.inner); i.spoken = utterance.is_some(); i.fresh = false; }
+            self.say("user", text);
+            self.stop_pointing();
+            self.queue_search(search, received);
             return;
         }
         if self.confirm_guess(utterance, text, alternatives, confidence) { return; }
@@ -1295,7 +1360,10 @@ impl Runtime {
     // ---- acting -------------------------------------------------------------------------------------
 
     fn queue(&self, actions: Vec<Action>, label: String, received: Instant, origin: Origin, broken: &Arc<AtomicBool>) {
-        let _ = self.jobs.send(Job { actions, label, permit: self.user_gate.permit(), received, origin, broken: broken.clone() });
+        let _ = self.jobs.send(Job { actions, label, permit: self.user_gate.permit(), received, origin, broken: broken.clone(), search: None });
+    }
+    fn queue_search(&self, search: PageSearch, received: Instant) {
+        let _ = self.jobs.send(Job { actions: vec![], label: format!("Search this page for {}", clip(&search.what, 40)), permit: self.user_gate.permit(), received, origin: Origin::User, broken: Arc::default(), search: Some(search) });
     }
 
     fn run_job(self: &Arc<Self>, job: Job) {
@@ -1335,7 +1403,13 @@ impl Runtime {
                 Err(e) => { job.broken.store(true, SeqCst); result = Err(e); break; }
             }
         }
+        let mut to_ai = None;
+        if let Some(s) = job.search {
+            match self.search_page(&s, &job.permit) { Ok(true) => {} Ok(false) => to_ai = Some(s.asked), Err(e) => result = Err(e) }
+        }
         if let Err(e) = &result && !e.is::<Halt>() { self.say("notice", &format!("{e:#}")); }
+        // Nothing was sent, so the AI can do all of it.
+        if let Some(asked) = to_ai { return self.ask_ai(&asked); }
         { let mut i = lock(&self.inner); i.recent.push(job.label.clone(), job.actions); }
         if own_state {
             // The AI may have started on the rest of the sentence meanwhile.
@@ -1383,6 +1457,49 @@ impl Runtime {
             std::thread::sleep(Duration::from_millis(20));
         }
         Ok(false)
+    }
+
+    /// Types into the site's own search field and presses Enter. False if that did not work out before the Enter; afterwards nothing is tried again.
+    fn search_page(self: &Arc<Self>, s: &PageSearch, permit: &Permit) -> Result<bool> {
+        let hwnd = s.hwnd;
+        let in_front = || self.view().foreground().is_some_and(|w| w.hwnd == hwnd);
+        let step = |a: Action, label: String| match self.perform(&a, Origin::User, permit, label, None) {
+            Ok(o) => Ok(o.verified || !matches!(a, Action::SetElementText { .. })),
+            Err(e) if e.is::<Halt>() => Err(e),
+            Err(_) => Ok(false),
+        };
+        // What is acted on is judged by what the page calls it now.
+        let look = || { let els = self.desktop.inspect(hwnd).unwrap_or_default(); lock(&self.inner).elements = Some((hwnd, els.clone())); els };
+        let find = |id: u32| look().into_iter().find(|e| e.id == id);
+        let wait = |limit: u64, ok: &dyn Fn() -> bool| -> Result<bool> {
+            let until = Instant::now() + Duration::from_millis(limit);
+            loop {
+                permit.check()?;
+                if ok() { return Ok(true); }
+                if Instant::now() > until { return Ok(false); }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let field = std::cell::Cell::new(0);
+        let ready = || in_front() && self.desktop.search_field(hwnd, true).is_some_and(|f| { field.set(f.element); !f.opens });
+        if !ready() {
+            if !in_front() || field.get() == 0 || find(field.get()).is_none() || !step(Action::InvokeElement { hwnd, element: field.get() }, "Open the search field".into())? || !wait(2000, &ready)? { return Ok(false); }
+        }
+        // A press shows where it goes, and some fields bring out another one.
+        let Some(e) = find(field.get()) else { return Ok(false) };
+        if !e.focused && (!step(Action::InvokeElement { hwnd, element: e.id }, "Use the search field".into())? || !wait(1000, &ready)?) { return Ok(false); }
+        let id = field.get();
+        if !in_front() || find(id).is_none() || !step(Action::SetElementText { hwnd, element: id, text: s.what.clone() }, format!("Type {:?}", clip(&s.what, 60)))? { return Ok(false); }
+        // Enter goes to what has the keyboard, so that has to be this field with these words.
+        let same = |v: &str| v.split_whitespace().eq(s.what.split_whitespace());
+        if !wait(1000, &|| in_front() && find(id).is_some_and(|e| e.focused && e.value.as_deref().is_some_and(same)))? { return Ok(false); }
+        let title = || self.view().windows.into_iter().find(|w| w.hwnd == hwnd).map(|w| w.title);
+        let address = || self.desktop.search_field(hwnd, false).map(|f| f.address);
+        let (was, at, old) = (title(), address(), look().into_iter().map(|e| e.name).collect::<std::collections::HashSet<_>>());
+        self.perform(&hotkey("enter"), Origin::User, permit, format!("Search for {}", clip(&s.what, 40)), None)?;
+        // Suggestions under the field are only a few.
+        if wait(ARRIVES.as_millis() as u64, &|| title() != was || address().is_some_and(|a| at.as_ref() != Some(&a)) || look().iter().filter(|e| !old.contains(&e.name)).count() >= 10)? { return Ok(true); }
+        bail!("I typed {:?} into the search field and pressed Enter, but the page did not change.", clip(&s.what, 60))
     }
 
     /// Looks up what an action would hit, right now.
@@ -2320,8 +2437,13 @@ impl Runtime {
         let app_of = |h: i64| self.desktop.context().windows.into_iter().find(|w| w.hwnd == h).context("that window is gone; call windows again");
         match name {
             "windows" => {
-                let list: Vec<Value> = self.desktop.context().windows.iter().filter(|w| !self.hidden(&w.app)).take(40)
-                    .map(|w| json!({"hwnd": w.hwnd, "app": w.app, "title": w.title, "front": w.foreground, "minimized": w.minimized})).collect();
+                let tabs = self.desktop.tabs();
+                let list: Vec<Value> = self.desktop.context().windows.iter().filter(|w| !self.hidden(&w.app)).take(40).map(|w| {
+                    let mut v = json!({"hwnd": w.hwnd, "app": w.app, "title": w.title, "front": w.foreground, "minimized": w.minimized});
+                    let others: Vec<Value> = tabs.iter().filter(|t| t.hwnd == w.hwnd && !t.active).take(30).map(|t| json!([clip(&t.title, 60), site(&t.address)])).collect();
+                    if !others.is_empty() { v["other_tabs"] = json!(others); }
+                    v
+                }).collect();
                 text(json!({"windows": list, "monitors": self.desktop.monitors()}).to_string())
             }
             "inspect" => {
