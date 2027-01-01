@@ -28,7 +28,9 @@ Windows 11. Yours will differ.
 
 All of them run on the processor through ONNX Runtime and sherpa-onnx. Nothing is sent anywhere and audio is not saved.
 
-**Listen with Google Gemini** (Settings, AI, off by default) lets Google Gemini hear what you say instead, which is meant for Hindi and Hinglish. Your voice then leaves the PC
+**Listening with ChatGPT** is part of choosing a ChatGPT plan in Settings, AI: OpenAI's Codex then also gets the sound of what Skyjet hears as speech, and its words replace the local ones when they come in time (about a second after you stop). The local model listens along for "stop" and takes over when ChatGPT cannot be reached. Nothing that ChatGPT says is played.
+
+**Listen with Google Gemini** (Settings, AI, off by default, not needed with a ChatGPT plan) lets Google Gemini hear what you say instead, which is meant for Hindi and Hinglish. Your voice then leaves the PC
 while you speak, at about 0.4 cents per spoken command with a paid key and more with people talking nearby, paid with a key of its own. Quick commands and "stop" still use the models on this PC, and so does everything when the answer is late, the
 internet is gone or the daily limit is reached.
 
@@ -92,7 +94,7 @@ Skyjet prefers a control's real identity ("the Save button in this window") to a
 also works for pages in Chrome and Edge, and falls back to mouse and keyboard input. There is no action that runs a command or script.
 
 **Browser extension** (Skyjet Home, Extensions; optional). Browsers tell Windows about a new part of a page only 0.5 to 0.65 s after scrolling. The extension tells Skyjet at once, scrolls, fills
-fields and makes sure that a press lands on exactly the element that was meant, also among many of the same name. It also finds the site's own search field, so that "search for red shoes" on a shop needs no AI, and the tabs that are open, so that "open Canva" or "switch to the invoices tab" goes to the tab you have, in any window of that browser. A new search of a site goes on in a tab that shows its front page or other results, never in one with a product, a mail or a document. Where it is not sure which field is meant, the AI looks; sleeping tabs are found the old way, by their titles. You load it yourself in Chrome or Edge, version 125 or newer. Private windows, the browser's own pages and
+fields and makes sure that a press lands on exactly the element that was meant, also among many of the same name. It also finds the site's own search field, so that "search for red shoes" on a shop needs no AI, and the tabs that are open, so that "open Canva" or "switch to the invoices tab" goes to the tab you have, in any window of that browser. A new search of a site goes on in a tab that shows its front page or other results, never in one with a product, a mail or a document. Where it is not sure which field is meant, the AI looks; sleeping tabs are found the old way, by their titles. When the AI reads a whole page, the extension also tells what is out of view, with a table row or a product on one line. You load it yourself in Chrome or Edge, version 125 or newer; after an update of Skyjet it reloads itself. Private windows, the browser's own pages and
 pages open since before are read the old way, and so is everything if it does not answer.
 
 **Pictures and recordings as files.** "Take a screenshot of this chart" or "make a three second recording of this window" saves a PNG in Pictures\Skyjet or an MP4 in

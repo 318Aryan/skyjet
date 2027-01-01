@@ -120,6 +120,8 @@ pub trait Desktop: Send + Sync {
     fn apps(&self) -> Arc<Vec<AppEntry>>;
     /// Must call `permit.check()` immediately before every input event or state change.
     fn execute(&self, action: &Action, permit: &Permit) -> Result<Outcome>;
+    /// Opens a link in the tab in front, whatever site that shows. None if that would end something or is not possible: then it opens as usual.
+    fn open_here(&self, _url: &str, _permit: &Permit) -> Result<Option<Outcome>> { Ok(None) }
     fn inspect(&self, hwnd: i64) -> Result<Vec<UiElement>>;
     fn element_at(&self, x: i32, y: i32) -> Result<Option<UiElement>>;
     fn focused_element(&self) -> Result<Option<UiElement>>;
@@ -134,6 +136,10 @@ pub trait Desktop: Send + Sync {
     }
     /// The whole text of the page or document in this window, also what is not in view.
     fn page_text(&self, _hwnd: i64) -> Result<String> { anyhow::bail!("its text cannot be read") }
+    /// The same with the address behind each link, if the browser's extension tells it.
+    fn linked_text(&self, _hwnd: i64) -> Option<String> { None }
+    /// The number of the page in this window, if the last action brought it and it is known to be there completely.
+    fn loaded(&self, _hwnd: i64) -> Option<u32> { None }
     /// Name and address of every link of the page in this browser window, also of those that are not in view.
     fn links(&self, _hwnd: i64) -> Result<Vec<(String, String)>> { Ok(vec![]) }
     /// Where this browser window's page is searched, if that is known at once and for sure. `show` brings it into view.

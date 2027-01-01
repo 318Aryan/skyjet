@@ -7,6 +7,7 @@ mod claude;
 mod codex;
 mod commands;
 mod connect;
+mod ear;
 mod mcp;
 mod models;
 mod circles;
@@ -50,13 +51,14 @@ pub struct App {
 }
 
 impl Voice for VoiceEngine {
-    fn set_listening(&self, on: bool) { self.set_listening(on) }
+    fn set_listening(&self, on: bool) { self.set_listening(on); if on { ear::wake(self); } }
     fn set_busy(&self, on: bool) { self.set_busy(on) }
     fn set_vocabulary(&self, words: Vec<String>) { self.set_vocabulary(words) }
     fn set_endpoint_hint(&self, complete: bool) { self.set_endpoint_hint(complete) }
     fn end_utterance(&self) { self.end_utterance() }
     fn verifies_speaker(&self) -> bool { self.verifies_speaker() }
     fn set_cloud(&self, key: Option<String>) { self.set_cloud(key) }
+    fn set_ear(&self, on: bool) { ear::choose(self, on) }
     fn allow_cloud(&self, allowed: bool) { self.allow_cloud(allowed) }
     fn cloud_use(&self) -> (f64, Option<String>) { let s = self.cloud_status(); (s.dollars, s.problem) }
 }
@@ -79,11 +81,11 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
-            commands::snapshot, commands::submit, commands::hear, commands::set_listening, commands::control, commands::approve, commands::set_bar_parts, commands::drag_bar, commands::landed, commands::hide_bar, commands::view, commands::open_settings, commands::setup_status, commands::download_models, commands::cancel_download, providers::provider_status, providers::connect, providers::connecting, providers::claude_allowance, providers::cancel_connect, providers::disconnect, providers::set_api_key, providers::listening_status, providers::openai_models, providers::other_models,
+            ear::ear_page, commands::snapshot, commands::submit, commands::hear, commands::set_listening, commands::control, commands::approve, commands::set_bar_parts, commands::drag_bar, commands::landed, commands::hide_bar, commands::view, commands::open_settings, commands::setup_status, commands::download_models, commands::cancel_download, providers::provider_status, providers::connect, providers::connecting, providers::claude_allowance, providers::cancel_connect, providers::disconnect, providers::set_api_key, providers::listening_status, providers::openai_models, providers::other_models,
             commands::open_page, commands::rehearse, commands::finish_setup, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
             commands::train_voice, commands::keep_voice_line, commands::finish_voice, commands::delete_voice, commands::voice_enrolled,
-            commands::check_shortcut, commands::shortcut_status, commands::new_conversation, commands::browser_status, commands::browser_allow, commands::browser_folder,
+            commands::check_shortcut, commands::shortcut_status, commands::new_conversation, commands::browser_status, commands::browser_allow, commands::browser_show,
             connect::connections, connect::connect_google, connect::cancel_connection, connect::connect_whatsapp, connect::disconnect_service,
         ])
         .on_window_event(|w, e| {
@@ -197,6 +199,7 @@ fn start_voice(app: tauri::AppHandle) {
         Ok(v) => {
             let v = Arc::new(v);
             let _ = st.voice.set(v.clone());
+            ear::start(app.clone(), Arc::downgrade(&v));
             let _ = rt.voice.set(v);
             rt.apply_listening();
             rt.refresh_brain();

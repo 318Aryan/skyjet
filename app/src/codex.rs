@@ -9,10 +9,13 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Stdio};
-use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc};
 use std::time::{Duration, Instant};
 
 const REPLY: Duration = Duration::from_secs(20);
+/// How often and how long to wait when OpenAI wants a pause, which lasts about a minute.
+const PAUSES: u64 = 5;
+const PAUSE: Duration = Duration::from_secs(15);
 /// Codex comes with a shell, a browser, helpers and more. Skyjet's gate must be the only way to act, so all of it is off.
 /// `environments: []` in `thread/start` removes file access as well. Checked against 0.154 and 0.180.
 const OFF: &[&str] = &["shell_tool", "unified_exec", "apps", "plugins", "remote_plugin", "hooks", "browser_use", "browser_use_external", "in_app_browser",
@@ -20,7 +23,12 @@ const OFF: &[&str] = &["shell_tool", "unified_exec", "apps", "plugins", "remote_
     "shell_snapshot", "workspace_dependencies"];
 const CONFIG: &[&str] = &["agents.enabled=false", "web_search=\"disabled\"", "sandbox_mode=\"read-only\"", "approval_policy=\"never\"", "project_doc_max_bytes=0",
     "include_environment_context=false", "include_permissions_instructions=false", "include_apps_instructions=false", "skills.include_instructions=false",
-    "history.persistence=\"none\"", "analytics.enabled=false", "check_for_update_on_startup=false", "model_reasoning_effort=\"low\""];
+    "history.persistence=\"none\"", "analytics.enabled=false", "check_for_update_on_startup=false", "model_reasoning_effort=\"low\"",
+    // Otherwise the tools are only found through a search, which cost every task one more answer: 6.8 s instead of 3.9 s.
+    "features.code_mode.direct_only_tool_namespaces=[\"mcp__skyfall\"]"];
+
+/// GPT-5.6 Luna answered three of three things said to other people in the made-up tasks, or wrote them to Mum. With this it stays out of them, as Claude does.
+const FOR_US: &str = "First decide who the words are for. The microphone picks up everything said in the room, and most of it is said to people: family, a shopkeeper, a colleague, somebody on the phone. Such words are not a request and not a message to write, also when a chat is open that they would fit, and also when they are a question. Then do nothing and reply only: skip. Go on only when the words ask a computer for something.";
 
 /// The real program: npm's `codex` is only a script around it.
 pub fn find_cli() -> Option<PathBuf> {
@@ -40,11 +48,11 @@ pub fn cli_version() -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).trim().trim_start_matches("codex-cli ").to_owned()).filter(|v| !v.is_empty())
 }
 
-struct Rpc { stdin: Mutex<ChildStdin>, child: Mutex<Child>, waiting: Mutex<HashMap<u64, mpsc::Sender<Result<Value>>>>, next: AtomicU64 }
+pub struct Rpc { stdin: Mutex<ChildStdin>, child: Mutex<Child>, waiting: Mutex<HashMap<u64, mpsc::Sender<Result<Value>>>>, next: AtomicU64 }
 
 impl Rpc {
     /// `plan` decides the only kind of sign-in Codex may use, so a plan can never fall back to a key or the other way round.
-    fn open(data: &Path, plan: bool, mcp: Option<&Launch>, on: impl Fn(&str, &Value) + Send + 'static) -> Result<Arc<Self>> {
+    pub fn open(data: &Path, plan: bool, mcp: Option<&Launch>, on: impl Fn(&str, &Value) + Send + 'static) -> Result<Arc<Self>> {
         let exe = find_cli().context("Codex is not installed. Open Settings, AI")?;
         let home = data.join(if plan { "codex" } else { "codex-api" });
         let cwd = home.join("empty");
@@ -57,6 +65,8 @@ impl Rpc {
         // The key itself is kept by Skyjet in Windows Credential Manager, so Codex holds it in memory only.
         set(if plan { "forced_login_method=\"chatgpt\"" } else { "forced_login_method=\"api\"" });
         set(if plan { "cli_auth_credentials_store=\"auto\"" } else { "cli_auth_credentials_store=\"ephemeral\"" });
+        // Half of 21 made-up tasks took 4.3 s this way instead of 6.5 s, and all of them together not one percent of a week. With a key it would cost more.
+        if plan { set("service_tier=\"priority\""); }
         if let Some(l) = mcp {
             // Skyjet's own gate asks for approval, and a step may wait for the user.
             let me = json!(agent::me()?);
@@ -100,18 +110,18 @@ impl Rpc {
         Ok(s.flush()?)
     }
     /// Sends without waiting; the answer arrives on the channel.
-    fn post(&self, method: &str, params: Value) -> Result<mpsc::Receiver<Result<Value>>> {
+    pub fn post(&self, method: &str, params: Value) -> Result<mpsc::Receiver<Result<Value>>> {
         let (id, (tx, rx)) = (self.next.fetch_add(1, SeqCst), mpsc::channel());
         lock(&self.waiting).insert(id, tx);
         self.write(json!({"id": id, "method": method, "params": params}))?;
         Ok(rx)
     }
-    fn ask(&self, method: &str, params: Value) -> Result<Value> {
+    pub fn ask(&self, method: &str, params: Value) -> Result<Value> {
         self.post(method, params)?.recv_timeout(REPLY).map_err(|_| anyhow!("Codex did not answer ({method})"))?
     }
     fn usage(&self) -> Option<Usage> { self.ask("account/rateLimits/read", Value::Null).ok().map(|v| usage(&v)) }
     fn alive(&self) -> bool { matches!(lock(&self.child).try_wait(), Ok(None)) }
-    fn kill(&self) { let _ = lock(&self.child).kill(); }
+    pub fn kill(&self) { let _ = lock(&self.child).kill(); }
 }
 
 fn usage(v: &Value) -> Usage {
@@ -132,20 +142,35 @@ pub struct Session { rpc: Arc<Rpc>, thread: String, turn: Arc<Mutex<Option<Strin
 impl Session {
     pub fn start(l: Launch, plan: bool, on: impl Fn(Event) + Send + 'static) -> Result<Arc<Self>> {
         let turn = Arc::new(Mutex::new(None));
-        let t = turn.clone();
+        let (t, tools) = (turn.clone(), l.tools);
+        let me: Arc<OnceLock<(Weak<Rpc>, String)>> = Arc::default();
+        let (this, pauses) = (me.clone(), Arc::new(AtomicU64::new(0)));
         let rpc = Rpc::open(l.data, plan, l.tools.then_some(&l), move |method, p| {
             match method { "turn/started" => *lock(&t) = p["turn"]["id"].as_str().map(str::to_owned), "turn/completed" => *lock(&t) = None, _ => {} }
             if method == "thread/tokenUsage/updated" { let u = &p["tokenUsage"]["last"]; tracing::info!("codex step: input {}, cached {}, output {}", u["inputTokens"], u["cachedInputTokens"], u["outputTokens"]); }
+            if method == "turn/completed" && !too_fast(p) { pauses.store(0, SeqCst); }
+            // The second look has no time to wait.
+            else if tools && method == "turn/completed" && let Some((rpc, thread)) = this.get().cloned() && let n = pauses.fetch_add(1, SeqCst) + 1 && n <= PAUSES {
+                if n == 1 { on(Event::Waiting("ChatGPT allows only so many steps a minute. Going on shortly…".into())); }
+                let (t, pauses) = (t.clone(), pauses.clone());
+                std::thread::spawn(move || {
+                    std::thread::sleep(PAUSE);
+                    // A stop has closed the session, and new words of the user have started a turn themselves, which may be over by now.
+                    if lock(&t).is_none() && pauses.load(SeqCst) == n && let Some(r) = rpc.upgrade() { let _ = r.post("turn/start", json!({"threadId": thread, "input": [{"type": "text", "text": "Go on with my request."}]})); }
+                });
+                return;
+            }
             if let Some(e) = event(method, p) { on(e); }
         })?;
         let ready = (|| {
             if let Some(k) = &l.api_key { rpc.ask("account/login/start", json!({"type": "apiKey", "apiKey": k}))?; }
             else if rpc.ask("account/read", json!({}))?["account"].is_null() { bail!("ChatGPT is not connected. Open Settings, AI"); }
-            let mut p = json!({"baseInstructions": l.system, "ephemeral": true, "environments": [], "sandbox": "read-only", "approvalPolicy": "never"});
-            if !l.model.is_empty() { p["model"] = json!(l.model); }
+            let mut p = json!({"baseInstructions": if l.tools { format!("{}\n\n{FOR_US}", l.system) } else { l.system.clone() }, "ephemeral": true, "environments": [], "sandbox": "read-only", "approvalPolicy": "never"});
+            let model = if l.model.is_empty() { recommended(&rpc) } else { Some(l.model.to_owned()) };
+            if let Some(m) = model { p["model"] = json!(m); }
             rpc.ask("thread/start", p)?["thread"]["id"].as_str().map(str::to_owned).context("Codex did not start a conversation")
         })();
-        match ready { Ok(thread) => Ok(Arc::new(Self { rpc, thread, turn, plan })), Err(e) => { rpc.kill(); Err(e) } }
+        match ready { Ok(thread) => { let _ = me.set((Arc::downgrade(&rpc), thread.clone())); Ok(Arc::new(Self { rpc, thread, turn, plan })) }, Err(e) => { rpc.kill(); Err(e) } }
     }
 }
 
@@ -166,6 +191,9 @@ impl Agent for Session {
     fn alive(&self) -> bool { self.rpc.alive() }
     fn kill(&self) { self.rpc.kill() }
 }
+
+/// OpenAI takes five requests (not steps) in a minute and then none until it is over. That is not the plan's allowance, which has its own error.
+fn too_fast(p: &Value) -> bool { p["turn"]["error"]["codexErrorInfo"]["responseTooManyFailedAttempts"]["httpStatusCode"] == 429 }
 
 fn event(method: &str, p: &Value) -> Option<Event> {
     Some(match method {
@@ -201,6 +229,11 @@ fn remember_models(rpc: &Rpc) {
     let Ok(v) = rpc.ask("model/list", json!({})) else { return };
     let list = v["data"].as_array().into_iter().flatten().filter_map(|m| Some([m["model"].as_str()?.to_owned(), m["displayName"].as_str()?.to_owned()])).collect();
     *lock(&MODELS) = list;
+}
+/// Codex's own choice (GPT-6 Astra) did as many of the tasks in bench/understanding/steps.mjs, but always refused to play music on YouTube.
+fn recommended(rpc: &Rpc) -> Option<String> {
+    if lock(&MODELS).is_empty() { remember_models(rpc); }
+    lock(&MODELS).iter().map(|m| &m[0]).find(|m| m.ends_with("-luna")).cloned()
 }
 /// Id and name of the models Codex offers.
 pub fn models(data: &Path) -> Vec<[String; 2]> {
@@ -246,6 +279,8 @@ mod tests {
         assert!(event("item/completed", &json!({"item": {"type": "mcpToolCall"}})).is_none());
         assert!(matches!(event("turn/completed", &json!({"turn": {"status": "completed"}})), Some(Event::TurnDone(Ok(())))));
         assert!(matches!(event("turn/completed", &json!({"turn": {"status": "failed", "error": {"message": "limit"}}})), Some(Event::TurnDone(Err(m))) if m == "limit"));
+        let failed = |why: Value| too_fast(&json!({"turn": {"status": "failed", "error": {"message": "x", "codexErrorInfo": why}}}));
+        assert!(failed(json!({"responseTooManyFailedAttempts": {"httpStatusCode": 429}})) && !failed(json!("usageLimitExceeded")) && !failed(json!({"responseTooManyFailedAttempts": {"httpStatusCode": 500}})));
         assert!(event("account/rateLimits/updated", &json!({"rateLimits": {"limitId": "other", "primary": {"usedPercent": 100}}})).is_none());
     }
     #[test]

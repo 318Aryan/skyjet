@@ -3,13 +3,13 @@
 //! The browser starts this same program once more (`host`), which passes messages between the extension and a pipe of the running
 //! Skyjet. Only this Windows account may open the pipe, and both ends make sure that the other one is this very program; the
 //! browser lets nothing but the extension talk to the host. No port is open, so no web page can reach it.
-use crate::{uia::{MAX_ELEMENTS, Row, Seen, Thing}, win};
+use crate::{apps, uia::{MAX_ELEMENTS, Row, Seen, Thing}, win};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use skyfall_core::{Permit, Rect, UiElement, lock};
+use skyfall_core::{Gate, Permit, Rect, UiElement, lock};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
     os::windows::io::AsRawHandle,
     path::{Path, PathBuf},
@@ -24,8 +24,9 @@ use windows::Win32::{
 };
 use windows::core::HSTRING;
 
-/// Follows from the `key` in the manifest, wherever the extension is loaded from.
-const ORIGIN: &str = "chrome-extension://kbooepfinfbmojnccpacpbeidabipdhe/";
+/// The extension's ids, and the only ones that may talk to Skyjet. The first follows from the `key` in the manifest, wherever the
+/// folder is loaded from. Each store gives an id of its own at the first upload: ADD IT HERE, nowhere else (store/STEPS.md).
+const IDS: &[&str] = &["kbooepfinfbmojnccpacpbeidabipdhe"];
 const HOST: &str = "app.skyfall.browser";
 /// Edge, Brave and Vivaldi look here as well.
 const KEY: &str = r"Software\Google\Chrome\NativeMessagingHosts\app.skyfall.browser";
@@ -37,6 +38,9 @@ const MAX_MESSAGE: usize = 8 << 20;
 /// A page that has not answered by then is read the other way, and not asked again for `SULK`.
 const PATIENCE: Duration = Duration::from_millis(300);
 const SULK: Duration = Duration::from_secs(2);
+/// For a whole page with its frames, of which there are at most `FRAMES`.
+const WHOLE: Duration = Duration::from_millis(1500);
+const FRAMES: usize = 10;
 
 /// What a page says of itself. It comes from the extension, but every name in it was written by the page.
 #[derive(Deserialize)]
@@ -86,6 +90,21 @@ impl Conn {
         self.keep(answer.ok()?).map(|_| ())
     }
 
+    /// Adds all of one frame and of those in it. A frame inside that does not answer is left out.
+    fn tell_whole(&self, frame: i64, end: Instant, asked: &mut usize, all: &mut Vec<Piece>) -> Option<()> {
+        *asked += 1;
+        let (tab, doc) = { let pages = lock(&self.pages); (pages.tab, pages.frames.get(&frame)?.doc) };
+        let limit = end.saturating_duration_since(Instant::now());
+        let by = (SystemTime::now().duration_since(UNIX_EPOCH).ok()? + limit).as_millis() as u64;
+        let mut r = self.ask(json!({"op": "whole", "tab": tab, "frame": frame, "doc": doc, "by": by}), limit).ok()?;
+        for p in serde_json::from_value::<Vec<Piece>>(r["whole"].take()).ok()? {
+            let Piece::Frame { frame: i } = p else { all.push(p); continue };
+            let child = { let pages = lock(&self.pages); pages.frames.get(&frame).and_then(|p| pages.child(p.path.as_deref()?, i)).map(|c| c.0) };
+            if let Some(f) = child && *asked < FRAMES { self.tell_whole(f, end, asked, all); }
+        }
+        Some(())
+    }
+
     fn keep(&self, mut m: Value) -> Option<bool> {
         let (tab, frame) = (m["tab"].as_i64()?, m["frame"].as_i64()?);
         let page = serde_json::from_value(m["page"].take()).map_err(|e| tracing::debug!("a page that cannot be read: {e}")).ok()?;
@@ -102,6 +121,34 @@ pub struct Tab { conn: Arc<Conn>, id: i64, window: i64, pub index: u64, pub acti
 impl Tab {
     pub fn app(&self) -> &str { &self.conn.app }
     pub fn beside(&self, other: &Tab) -> bool { Arc::ptr_eq(&self.conn, &other.conn) && self.window == other.window }
+}
+
+/// A piece of a whole page, in the order in which it reads. A link comes after its words.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Piece { Text(String), Link { link: String, to: String }, Field { field: String, value: String, secret: bool }, Frame { frame: u32 } }
+/// Everything a page says, with its frames, wherever it is scrolled to.
+pub struct Whole(Vec<Piece>);
+impl Whole {
+    /// One line for each row of a table and entry of a list. `links`: with the address behind each link, in every line only once.
+    pub fn text(&self, links: bool) -> String {
+        let (mut out, mut told) = (String::new(), HashSet::new());
+        for p in &self.0 {
+            match p {
+                Piece::Text(t) => { if t.contains('\n') { told.clear(); } out += t; }
+                Piece::Link { to, .. } => if links && to.len() < 400 && told.insert(to) { out += &format!(" <{to}>"); },
+                Piece::Field { field, value, secret } => {
+                    // Card numbers and codes, as in pictures.
+                    let hide = skyfall_core::guard::secret_field(&UiElement { role: "edit".into(), name: field.clone(), is_password: *secret, ..Default::default() });
+                    out += &format!("[{field}: {}]", if hide { "(hidden)" } else { value });
+                }
+                Piece::Frame { .. } => {}
+            }
+        }
+        out
+    }
+    /// Name and address of every link.
+    pub fn links(self) -> Vec<(String, String)> { self.0.into_iter().filter_map(|p| match p { Piece::Link { link, to } => Some((link, to)), _ => None }).collect() }
 }
 
 /// One element of a page, for doing something with exactly that one.
@@ -248,6 +295,25 @@ impl Web {
         Ok(found.get())
     }
 
+    /// Everything the page in this window says. None when Windows has to tell it, as for `read`, and when it takes too long.
+    pub fn whole(&self, hwnd: i64) -> Option<Whole> {
+        let conn = self.read(hwnd)?.conn;
+        let (mut all, mut asked, end) = (vec![], 0, Instant::now() + WHOLE);
+        conn.tell_whole(0, end, &mut asked, &mut all)?;
+        let all = Whole(all);
+        // A document shown by the browser itself, or one that is only drawn.
+        (!all.text(false).trim().is_empty()).then_some(all)
+    }
+
+    /// The number of the page in this window, if it began after `since` and is there completely.
+    pub fn loaded(&self, hwnd: i64, since: Instant) -> Option<u32> {
+        let conn = self.conn(hwnd)?;
+        let (tab, now) = (lock(&conn.pages).tab, Instant::now());
+        let r = conn.ask(json!({"op": "loaded", "tab": tab, "frame": 0}), PATIENCE).ok()?;
+        let began = now.checked_sub(Duration::try_from_secs_f64(r["age"].as_f64()? / 1e3).ok()?)?;
+        (r["loaded"] == true && began > since).then(|| r["doc"].as_u64().map(|d| d as u32))?
+    }
+
     /// Where a point of an element's page is on the screen now.
     pub fn on_screen(&self, hwnd: i64, r: &Ref, x: f64, y: f64) -> Result<(i32, i32)> {
         Ok(self.read(hwnd).and_then(|f| f.spots.get(&r.frame).copied()).context("the page is not in front")?.at(x, y))
@@ -373,6 +439,8 @@ async fn client(pipe: NamedPipeServer, web: &'static Web) -> Result<()> {
     let app = win::exe_of(browser).unwrap_or_default();
     let (out, mut queue) = unbounded_channel::<Value>();
     let conn = Arc::new(Conn { browser, app, out, next: AtomicU64::new(1), waiting: Mutex::default(), pages: Mutex::default(), sulking: Mutex::default() });
+    // A copy loaded from our folder then looks whether the files there are newer than itself.
+    let _ = conn.out.send(json!({"op": "hello"}));
     lock(&web.conns).push(conn.clone());
     let (mut r, mut w) = tokio::io::split(pipe);
     let send = async {
@@ -395,12 +463,13 @@ async fn client(pipe: NamedPipeServer, web: &'static Web) -> Result<()> {
     end
 }
 
-/// Whether the browser started this program to talk to the extension.
+fn origins() -> Vec<String> { IDS.iter().map(|id| format!("chrome-extension://{id}/")).collect() }
+/// Whether the browser started this program to talk to an extension. Any extension: a wrong one is refused by `host`, and must not open the app instead.
 pub fn is_host() -> bool { std::env::args().nth(1).is_some_and(|a| a.starts_with("chrome-extension://")) }
 
 /// Passes messages on between the browser and Skyjet, once that runs. The browser ends it with the connection.
 pub fn host() -> Result<()> {
-    ensure!(std::env::args().nth(1).as_deref() == Some(ORIGIN), "only Skyjet's own extension may use this");
+    ensure!(std::env::args().nth(1).is_some_and(|a| origins().contains(&a)), "only Skyjet's own extension may use this");
     let name = pipe_name()?;
     runtime()?.block_on(async {
         let (mut stdin, mut stdout) = (tokio::io::stdin(), tokio::io::stdout());
@@ -420,6 +489,12 @@ pub fn host() -> Result<()> {
     })
 }
 
+/// Opens the browser. Its page of extensions cannot be opened from outside: Chrome and Edge show a new tab instead (tried with version 159).
+pub fn show(browser: &str) -> Result<()> {
+    ensure!(["chrome", "msedge"].contains(&browser), "unknown browser");
+    apps::shell_open(&format!("{browser}.exe"), &Gate::new().permit()).recv()?
+}
+
 /// Where the extension lies for the browser to load.
 pub fn folder(data: &Path) -> PathBuf { data.join("browser-extension") }
 fn host_file(data: &Path) -> PathBuf { data.join("browser-host.json") }
@@ -429,7 +504,7 @@ pub fn allowed(data: &Path) -> bool { host_file(data).exists() }
 fn write(data: &Path) -> Result<()> {
     std::fs::create_dir_all(folder(data))?;
     for (name, bytes) in FILES.map(|(n, t)| (n, t.as_bytes())).into_iter().chain(ICONS) { std::fs::write(folder(data).join(name), bytes)?; }
-    let host = json!({"name": HOST, "description": "Skyjet", "path": std::env::current_exe()?, "type": "stdio", "allowed_origins": [ORIGIN]});
+    let host = json!({"name": HOST, "description": "Skyjet", "path": std::env::current_exe()?, "type": "stdio", "allowed_origins": origins()});
     Ok(std::fs::write(host_file(data), serde_json::to_vec_pretty(&host)?)?)
 }
 
@@ -478,6 +553,16 @@ mod tests {
     }
 
     #[test]
+    fn a_whole_page_keeps_entries_together_and_secrets_out() {
+        let to = "https://a.example/dp/1";
+        let w = Whole(serde_json::from_value(json!(["Dryer", {"link": "Dryer", "to": to}, " | ₹253", {"link": "₹253", "to": to}, "\nMore ", {"field": "Search", "value": "dryer", "secret": false}, {"field": "Card number", "value": "4111", "secret": false},
+            {"field": "Login", "value": "hunter2", "secret": true}, {"frame": 3}, "\nAgain", {"link": "Again", "to": to}])).unwrap());
+        assert_eq!(w.text(false), "Dryer | ₹253\nMore [Search: dryer][Card number: (hidden)][Login: (hidden)]\nAgain");
+        assert!(w.text(true).starts_with(&format!("Dryer <{to}> | ₹253\n")) && w.text(true).ends_with(&format!("\nAgain <{to}>")));
+        assert_eq!(w.links().iter().map(|l| l.0.as_str()).collect::<Vec<_>>(), ["Dryer", "₹253", "Again"]);
+    }
+
+    #[test]
     fn an_older_reading_or_the_frames_of_the_page_before_do_not_stay() {
         let mut p = Pages::default();
         assert!(p.put(1, 0, page(1, &[], 9.0, json!([]))) && p.put(1, 3, page(2, &[0], 9.0, json!([]))) && !p.put(1, 0, page(1, &[], 9.0, json!([]))));
@@ -518,6 +603,8 @@ mod tests {
         assert_eq!(m["incognito"], "not_allowed");
         assert!(m["icons"].as_object().unwrap().values().all(|i| ICONS.iter().any(|(n, _)| i == n)), "an icon that is missing keeps the extension from loading");
         assert_eq!(m["permissions"], json!(["nativeMessaging"]));
+        assert!(IDS.iter().all(|id| id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b))), "a store shows its id as 32 letters from a to p");
+        assert!(origins().contains(&"chrome-extension://kbooepfinfbmojnccpacpbeidabipdhe/".into()), "copies loaded from the folder stay connected");
         assert!(FILES[1].1.contains(&format!("connectNative('{HOST}')")) && KEY.ends_with(HOST));
     }
 }

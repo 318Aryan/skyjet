@@ -27,7 +27,7 @@ const GLANCE: Duration = Duration::from_millis(250);
 
 const RULES: &str = r#"You decide what a voice-controlled Windows computer does. A microphone hears a whole room; people speak English, Hindi or a mix. For every utterance call exactly one function, at once. Never speak.
 act: the person asks the computer, now, for simple things in its list. Put all of them in one call, in order. Only "stop", "ruko", "bas" said to you is action stop; stopping music is pause, and closing everything is ask.
-ask: the person asks the computer for anything else, including questions to it: "kitne baje hain", "write a mail to Rahul", "what is on my screen", "can you see both my hands", "make it bigger", "play some lofi music", "pehla video chalao", "Rahul ko message likho, bhejna mat", "Downloads mein sabse nayi file kaunsi hai". The action play only goes on with what is already there.
+ask: the person asks the computer for anything else, including questions to it: "kitne baje hain", "write a mail to Rahul", "what is on my screen", "can you see both my hands", "make it bigger", "play some lofi music", "pehla video chalao", "Rahul ko message likho, bhejna mat", "Downloads mein sabse nayi file kaunsi hai". Also when they correct what the computer just did: "no, the other one", "not that, the second one", "nahi, dusra wala", "I meant the blue one". The action play only goes on with what is already there.
 ignore: everything else:
 - what somebody did or will do: "maine kal Spotify khola tha", "usne tab band kar diya", "did you close Chrome?", "tumne band kiya kya"
 - only what NOT to do: "Spotify mat kholna", "Chrome ko band mat karna", "don't close it"
@@ -58,13 +58,18 @@ pub enum News {
     Heard(String),
     /// The answer to one `Ask`. Both empty: not meant for the computer.
     Wants(Vec<Wish>, Option<String>),
+    /// All words, from a listener that does not judge what they mean.
+    Said(String),
     /// There will be no answer.
     Lost,
 }
 type Tell = Box<dyn Fn(u64, News) + Send>;
 
+/// A listener that the app runs itself, instead of Gemini.
+pub type Ear = Box<dyn Fn(Order) + Send>;
+
 #[derive(Default)]
-struct Shared { status: Mutex<CloudStatus>, samples: AtomicU64 }
+struct Shared { status: Mutex<CloudStatus>, samples: AtomicU64, ear: Mutex<Option<Ear>> }
 
 #[derive(Clone)]
 pub struct Cloud { orders: Sender<Order>, shared: Arc<Shared> }
@@ -80,14 +85,17 @@ impl Cloud {
         Ok(Self { orders, shared })
     }
     pub fn send(&self, o: Order) {
+        if !matches!(o, Order::Key(..)) && let Some(ear) = &*self.shared.ear.lock().unwrap() { return ear(o) }
         if let Order::Key(key, _) = &o { let mut s = self.shared.status.lock().unwrap(); s.on = key.is_some(); s.problem = None }
         let _ = self.orders.send(o);
     }
+    pub fn set_ear(&self, ear: Option<Ear>) { *self.shared.ear.lock().unwrap() = ear }
+    pub fn has_ear(&self) -> bool { self.usable() && self.shared.ear.lock().unwrap().is_some() }
     pub fn allow(&self, yes: bool) { self.shared.status.lock().unwrap().allowed = yes }
     pub fn usable(&self) -> bool { self.shared.usable() }
     pub fn status(&self) -> CloudStatus { CloudStatus { seconds_sent: self.shared.samples.load(SeqCst) as f64 / f64::from(RATE), ..self.shared.status.lock().unwrap().clone() } }
 }
-impl Shared { fn usable(&self) -> bool { let s = self.status.lock().unwrap(); s.on && s.allowed } }
+impl Shared { fn usable(&self) -> bool { let s = self.status.lock().unwrap(); s.allowed && (s.on || self.ear.lock().unwrap().is_some()) } }
 
 type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 struct Line {

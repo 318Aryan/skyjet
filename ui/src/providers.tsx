@@ -17,7 +17,7 @@ const GROUPS: Group[] = [
   },
   {
     name: 'ChatGPT', maker: 'OpenAI', program: 'Codex', plan: 'chatgpt', key: 'openai_api',
-    hint: 'You sign in with OpenAI in your browser, through OpenAI’s Codex program.',
+    hint: 'You sign in with OpenAI in your browser, through OpenAI’s Codex program. While it is in use ChatGPT also listens, so your voice is sent to OpenAI.',
     signOut: 'Disconnect ChatGPT from Skyjet? Codex elsewhere on this PC stays signed in.',
     keyHint: 'An OpenAI key is separate from a ChatGPT plan and has its own bill.',
     terms: 'OpenAI allows this sign-in in local and open-source apps like this one, not in commercial or hosted ones.',
@@ -117,7 +117,8 @@ export function Providers({ settings, save, run, simple }: Props & { simple?: bo
         </div>
         <Field label="Model" hint="Automatic uses the model that did best in our tests, and thinks longer about big jobs."><ModelPicker settings={settings} save={save} /></Field>
         <Switch label="Go on with paid credits when my plan runs out" hint="When off, Skyjet stops and tells you." more="This is about credits in your Claude or ChatGPT account. Skyjet never moves from a plan to an API key by itself." checked={settings.paid_extra} disabled={!isPlan(used)} onChange={(paid_extra) => save({ paid_extra })} />
-        <CloudListening settings={settings} save={save} run={run} />
+        {used === 'chatgpt' ? <Field label="Listening" hint="Your voice is sent to OpenAI whenever Skyjet hears speech. This PC listens along, so “stop” never waits."><span className="quiet-text">ChatGPT</span></Field>
+          : <CloudListening settings={settings} save={save} run={run} />}
       </section>
       {open && (
         <Dialog key={open} title={NAMES[open]} className="ai" onClose={() => setOpen(null)}>
