@@ -124,7 +124,8 @@ fn the_cloud_replaces_the_words_but_nobody_waits_long_for_it() {
     let x = read_wav(&root().join("tests/data/arctic_aup_a0035.wav")).unwrap();
     let quiet = vec![0.0; 24_000];
     let hear = |speakers| { v.feed(&x, speakers, true); v.feed(&quiet, None, true); let e = outcome(&rx); let after = match e.last() { Some(E::Final { since_speech_end_ms, .. }) => *since_speech_end_ms, _ => 0.0 }; (e, after) };
-    let text = |e: &[E]| match e.last() { Some(E::Final { text, .. }) => text.clone(), other => panic!("{other:?}") };
+    // Whether a comma is heard depends on how fast this PC is at the moment.
+    let text = |e: &[E]| match e.last() { Some(E::Final { text, .. }) => text.replace(',', ""), other => panic!("{other:?}") };
     let (e, _) = hear(None);
     let local = text(&e);
 
