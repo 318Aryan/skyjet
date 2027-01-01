@@ -256,11 +256,12 @@ impl WinDesktop {
             if mine() && ready() { for _ in 0..2 { input::hotkey(&["esc".into()], permit)?; } }
             Ok(None)
         };
-        if !poll(Duration::from_millis(if tabs.is_some() { 1500 } else { 700 }), || permit.cancelled() || ready()) || !mine() { return give_up("before typing"); }
+        // Long, because one look at the browser can take 0.7 s beside a heavy page, and giving up leaves a tab too many.
+        if !poll(Duration::from_secs(3), || permit.cancelled() || !mine() || ready()) || !mine() { return give_up("before typing"); }
         input::type_text(win::hwnd(h), url, permit)?;
         // Takes away what the browser adds from its history.
         input::press_in(win::hwnd(h), VK_DELETE, permit)?;
-        if !poll(Duration::from_millis(700), || self.uia.browser(h).and_then(|b| b.address).is_some_and(|a| a.trim() == url)) || !self.uia.in_address_bar(h) || !mine() { return give_up("after typing"); }
+        if !poll(Duration::from_secs(3), || permit.cancelled() || !mine() || self.uia.browser(h).and_then(|b| b.address).is_some_and(|a| a.trim() == url)) || !self.uia.in_address_bar(h) || !mine() { return give_up("after typing"); }
         let title = win::title(win::hwnd(h));
         input::hotkey(&["enter".into()], permit)?;
         let gone = poll(Duration::from_secs(3), || permit.cancelled() || !self.uia.in_address_bar(h));
@@ -338,6 +339,8 @@ impl WinDesktop {
         if let Some(b) = &browser && let Some(done) = self.open_tab(url, b, permit)? { return Ok(done); }
         if let Some(b) = &browser && let Some(done) = self.existing_tab(url, b, permit)? { return Ok(done); }
         if let Some(done) = self.new_tab(url, browser.as_deref(), permit)? { return Ok(done); }
+        // The new tab may have come too late to be typed into. Then it is in front now, empty, and the link belongs there.
+        if let Some(done) = self.same_tab(url, permit)? { return Ok(done); }
         let Some(browser) = browser else {
             self.open(apps::shell_open(url, permit), Duration::ZERO, permit, |opened| opened)?;
             return Ok((false, serde_json::Value::Null));
