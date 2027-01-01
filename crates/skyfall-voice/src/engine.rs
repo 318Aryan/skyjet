@@ -321,8 +321,8 @@ struct Ear {
     speech: VecDeque<f32>, /** Frames of voice since the last check, and frames without any. */ due: usize, quiet: usize,
     /// Checks in a row that heard someone else, and how loud that one is.
     strange: usize, loud: f32,
-    /// Length of the turn when a check last heard the user in it.
-    ours: Option<usize>,
+    /// Length of the turn when a check last heard the user in it, and how many did. One alone is chance.
+    ours: Option<usize>, same: usize,
 }
 /// Where between `from` and `to` the sound fell for good: the best border between the user and somebody further away.
 fn took_over(heard: &[f32], from: usize, to: usize) -> usize {
@@ -509,7 +509,7 @@ impl Pipeline {
                 let u = self.shared.utterance.fetch_add(1, SeqCst) + 1;
                 (self.emit)(VoiceEvent::SpeechStart { utterance: u });
                 self.heard = self.recent.iter().skip(self.recent.len().saturating_sub(missed)).copied().collect();
-                self.ear.ours = (missed > PRE_ROLL).then_some(self.heard.len());
+                (self.ear.ours, self.ear.same) = ((missed > PRE_ROLL).then_some(self.heard.len()), 0);
                 self.playback = echo::follows(&self.mic, &self.speakers) > PLAYBACK;
                 (self.clouded, self.ours) = (0, self.shared.profile.read().unwrap().is_none());
                 (self.asked, self.owed, self.words, self.wanted, self.hold) = (false, false, None, false, self.ignored >= CLOUD_TALK);
@@ -574,7 +574,7 @@ impl Pipeline {
         let like = self.likeness(&self.ear.speech.iter().copied().collect::<Vec<_>>());
         if like >= OTHER_VOICE {
             self.ear.strange = 0;
-            if like >= SOMEONE_ELSE { self.ear.ours = Some(self.heard.len()) }
+            if like >= SOMEONE_ELSE { (self.ear.ours, self.ear.same) = (Some(self.heard.len()), self.ear.same + 1) }
         } else if self.ear.speech.len() == VOICE_RECENT {
             self.ear.strange += 1;
             if self.ear.strange == 1 { self.ear.loud = 0.0 }
@@ -758,7 +758,7 @@ impl Pipeline {
         if self.training.is_some() { return true }
         let Some(p) = self.shared.profile.read().unwrap().clone() else { return true };
         if self.shared.config.read().unwrap().verify_speaker { return self.embed(&self.heard).is_some_and(|e| speaker::similarity(&p, &e) >= SAME_SPEAKER) }
-        self.ear.ours.is_some() || self.likeness(&self.heard[self.heard.len().saturating_sub(VOICE_SAMPLE)..]) >= SOMEONE_ELSE
+        self.ear.same > 1 || self.likeness(&self.heard[self.heard.len().saturating_sub(VOICE_SAMPLE)..]) >= SOMEONE_ELSE
     }
 
     fn interrupt(&self, at: Instant) {
