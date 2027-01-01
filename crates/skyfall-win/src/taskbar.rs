@@ -7,7 +7,8 @@ use windows::{Win32::{Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM}, Sy
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Press { Open, Close }
 
-thread_local! { static ON: RefCell<Option<Box<dyn Fn(Press)>>> = const { RefCell::new(None) }; }
+type Listener = Box<dyn Fn(Press)>;
+thread_local! { static ON: RefCell<Option<Listener>> = const { RefCell::new(None) }; }
 
 pub struct Button(i64);
 impl Button {
