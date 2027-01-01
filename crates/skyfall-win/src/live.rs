@@ -735,7 +735,7 @@ fn following_many_windows_quickly_is_survived() {
 /// The tabs that addresses leave behind in the browser in front, which is to be one just opened for this test.
 #[test]
 #[ignore = "opens pages of real shops in the browser window in front"]
-fn real_shops_leave_one_tab() {
+fn real_shops_share_one_tab() {
     let _ = tracing_subscriber::fmt().with_test_writer().try_init();
     let (d, p) = (WinDesktop::new().unwrap(), Gate::new().permit());
     let w = win::list().into_iter().find(|w| w.foreground).unwrap();
@@ -754,5 +754,6 @@ fn real_shops_leave_one_tab() {
         println!("{:?}", d.go_on_here(url, &p).unwrap());
         std::thread::sleep(2 * S);
     }
-    assert_eq!(see("end"), 1);
+    // The page that was there before stays, and everything else shares one tab.
+    assert_eq!(see("end"), 2);
 }
