@@ -271,7 +271,7 @@ fn apps_open_through_start() {
 const PAGE: &str = r#"<!doctype html><title>skyfall test page</title><body style="font:20px sans-serif">
 <h1>Heading</h1><p>Paragraph text</p><label>Name <input id=n></label><label>Secret <input type=password value=hunter2></label>
 <label><input type=checkbox>Agree</label><button onclick="this.textContent='Clicked'">Press me</button>
-<div contenteditable role=textbox aria-label=Message style="border:1px solid;min-height:40px">old</div>
+<div contenteditable role=textbox aria-label=Message oninput="heard.textContent='heard '+this.innerText.length" style="border:1px solid;min-height:40px">old</div><p id=heard></p>
 <div role=button aria-label="Fancy" onclick="document.title='fancy done'"><span>icon</span></div>
 <select aria-label=Size><option>Small<option>Large</select><textarea aria-label=Area style="width:90%;height:120px"></textarea><div style="height:4000px"></div><p>Far below</p>"#;
 
@@ -367,7 +367,9 @@ fn browser_page() {
     let again = r.find(e.0, "button", |x| x.name == "Clicked");
     assert!(r.d.execute(&Action::InvokeElement { hwnd: e.0, element: again.id }, &r.gate.permit()).is_ok());
     let msg = r.find(e.0, "message box", |x| x.name == "Message");
-    r.sure(Action::SetElementText { hwnd: e.0, element: msg.id, text: "typed into a rich box".into() });
+    r.sure(Action::SetElementText { hwnd: e.0, element: msg.id, text: "typed into\na rich box".into() });
+    // Mail and chat pages save and send what they were told of, not what stands there.
+    r.find(e.0, "the page was told", |x| x.name == "heard 21");
     let size = r.find(e.0, "drop-down list", |x| x.name == "Size");
     let t = Instant::now();
     r.sure(Action::SetElementText { hwnd: e.0, element: size.id, text: "Large".into() });

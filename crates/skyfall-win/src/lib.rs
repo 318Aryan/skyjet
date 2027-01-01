@@ -34,7 +34,7 @@ use windows::Win32::{
     System::Com::{COINIT_APARTMENTTHREADED, CoIncrementMTAUsage, CoInitializeEx, CoUninitialize},
     UI::{
         HiDpi::{AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetThreadDpiAwarenessContext, SetProcessDpiAwarenessContext},
-        Input::KeyboardAndMouse::VK_DELETE,
+        Input::KeyboardAndMouse::{VK_BACK, VK_DELETE},
         Shell::{ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE, AssocQueryStringW},
     },
 };
@@ -459,7 +459,7 @@ impl WinDesktop {
     fn element(&self, hwnd: i64, acted: uia::Acted, permit: &Permit, by_hand: impl FnOnce((i32, i32)) -> Result<bool>) -> Result<(bool, String)> {
         match acted {
             uia::Acted::Done { verified, detail } => Ok((verified, detail)),
-            uia::Acted::ByHand { at, name } => {
+            uia::Acted::ByHand { at, name, .. } => {
                 ensure!(win::focus(win::hwnd(hwnd), permit)?, "could not bring the window of \"{name}\" to the front");
                 Ok((by_hand(at)?, format!("Used \"{name}\"")))
             }
@@ -698,12 +698,20 @@ impl Desktop for WinDesktop {
                 win::ensure_controllable(win::hwnd(*hwnd))?;
                 if let Some((e, name)) = self.uia.book.on_page(*hwnd, *element) { self.fill_on_page(*hwnd, &e, &name, text, permit)? } else {
                     let acted = self.uia.set_text(*hwnd, *element, text.clone(), permit)?;
+                    let filled = matches!(acted, uia::Acted::ByHand { filled: true, .. });
                     // Typed line breaks press Enter, which may send, and nobody was asked about that.
-                    ensure!(!text.contains(['\n', '\r', '\t']) || matches!(acted, uia::Acted::Done { .. }), "this field only takes typed text, where a line break may send it; click it and use type_text, which asks the user first");
+                    ensure!(!text.contains(['\n', '\r', '\t']) || filled || matches!(acted, uia::Acted::Done { .. }), "this field only takes typed text, where a line break may send it; click it and use type_text, which asks the user first");
                     self.element(*hwnd, acted, permit, |_| {
                         ensure!(self.uia.is_focused(*hwnd, *element), "that field did not accept the keyboard focus");
-                        input::hotkey(&["ctrl".into(), "a".into()], permit)?;
-                        if text.is_empty() { input::press_in(win::hwnd(*hwnd), VK_DELETE, permit)?; } else { input::type_text(win::hwnd(*hwnd), text, permit)?; }
+                        if filled {
+                            // A letter more and less, by real keys.
+                            input::hotkey(&["ctrl".into(), "end".into()], permit)?;
+                            input::type_text(win::hwnd(*hwnd), " ", permit)?;
+                            input::press_in(win::hwnd(*hwnd), VK_BACK, permit)?;
+                        } else {
+                            input::hotkey(&["ctrl".into(), "a".into()], permit)?;
+                            if text.is_empty() { input::press_in(win::hwnd(*hwnd), VK_DELETE, permit)?; } else { input::type_text(win::hwnd(*hwnd), text, permit)?; }
+                        }
                         let uia = &self.uia;
                         Ok(poll(Duration::from_millis(500), || uia.holds(*hwnd, *element, text) || uia.focused_text().is_some_and(|t| uia::same_text(&t, text))))
                     })?

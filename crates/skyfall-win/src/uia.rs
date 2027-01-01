@@ -150,8 +150,8 @@ impl Live {
 /// How an element was operated.
 pub enum Acted {
     Done { verified: bool, detail: String },
-    /// No usable pattern: do it with the mouse or keyboard at this point.
-    ByHand { at: (i32, i32), name: String },
+    /// No usable pattern: do it with the mouse or keyboard at this point. `filled`: the text is in already, but the page was not told.
+    ByHand { at: (i32, i32), name: String, filled: bool },
 }
 
 /// What the frame of a browser window says about itself.
@@ -674,7 +674,7 @@ impl State {
         Ok((element.clone(), s.name.clone()))
     }
 
-    fn by_hand(e: &IUIAutomationElement, name: String) -> Result<Acted> {
+    fn by_hand(e: &IUIAutomationElement, name: String, filled: bool) -> Result<Acted> {
         unsafe {
             let mut p = POINT::default();
             let at = if e.GetClickablePoint(&mut p).is_ok_and(|b| b.as_bool()) { (p.x, p.y) } else {
@@ -682,7 +682,7 @@ impl State {
                 ensure!(r.w > 0 && r.h > 0, "\"{name}\" is not on screen");
                 r.center()
             };
-            Ok(Acted::ByHand { at, name })
+            Ok(Acted::ByHand { at, name, filled })
         }
     }
 
@@ -699,7 +699,7 @@ impl State {
         unsafe {
             let kind = role(e.CurrentControlType()?);
             // The dialog for saving a file takes a typed name only when its field loses the focus, which a real click does.
-            if kind == "button" && win::class(win::hwnd(hwnd)) == "#32770" { live.check()?; return Self::by_hand(e, name); }
+            if kind == "button" && win::class(win::hwnd(hwnd)) == "#32770" { live.check()?; return Self::by_hand(e, name, false); }
             let order: &[u8] = match kind {
                 "listitem" | "tabitem" | "radiobutton" | "treeitem" | "dataitem" => b"site",
                 "combobox" => b"ei",
@@ -733,11 +733,12 @@ impl State {
             }
         }
         live.check()?;
-        Self::by_hand(e, name)
+        Self::by_hand(e, name, false)
     }
 
     fn set_text(&mut self, hwnd: i64, id: u32, text: &str, live: &Live) -> Result<Acted> {
         let (e, name) = self.recheck(hwnd, id)?;
+        let mut filled = false;
         unsafe {
             // The dialog for saving a file shows a name that was set, but saves under the one it had before; only typing counts there.
             let dialog = win::class(win::hwnd(hwnd)) == "#32770";
@@ -749,7 +750,9 @@ impl State {
                     // Drop-down lists in browsers accept a value and ignore it, so they are typed into without a long wait.
                     let patience = if role(e.CurrentControlType()?) == "combobox" { 150 } else { 500 };
                     if crate::poll(Duration::from_millis(patience), || v.CurrentValue().is_ok_and(|now| same_text(&now.to_string(), text))) {
-                        return Ok(Acted::Done { verified: true, detail: format!("Set \"{name}\"") });
+                        // Chromium tells a page nothing when a rich box is set, and a mail or chat page then saves and sends without the text.
+                        filled = e.CurrentFrameworkId()? == "Chrome" && e.CurrentAriaProperties()?.to_string().contains("multiline=true");
+                        if !filled { return Ok(Acted::Done { verified: true, detail: format!("Set \"{name}\"") }); }
                     }
                 }
             }
@@ -757,7 +760,7 @@ impl State {
             ensure!(!win::unseen(), "no focus in this test");
             e.SetFocus()?;
         }
-        Self::by_hand(&e, name)
+        Self::by_hand(&e, name, filled)
     }
 }
 
