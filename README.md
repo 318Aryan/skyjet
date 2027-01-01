@@ -27,7 +27,7 @@ is untested.
 
 ### What setup does
 
-1. **Listening:** on this PC, which downloads the speech models once (515 MB, plus 475 MB for Hindi and Hinglish), or with Google Gemini and a key of yours. You can practise here, and nothing you say is carried out.
+1. **Listening:** on this PC, which downloads the speech models once (515 MB, plus 475 MB for unclear speech, Hindi and Hinglish), or with Google Gemini and a key of yours. You choose what you speak: English, alone or with Hindi, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Russian or Ukrainian. You can practise here, and nothing you say is carried out.
 2. **AI:** connects a Claude or ChatGPT account, an API key (Claude, ChatGPT, Gemini, Grok) or a model on this PC, if you want one. How careful Skyjet is before risky steps is in Settings, Privacy.
 3. **Extension:** makes Skyjet faster in your browser, if you want it.
 

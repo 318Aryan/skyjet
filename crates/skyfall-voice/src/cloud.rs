@@ -25,7 +25,7 @@ const REST_QUOTA: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(10);
 const GLANCE: Duration = Duration::from_millis(250);
 
-const RULES: &str = r#"You decide what a voice-controlled Windows computer does. A microphone hears a whole room; people speak English, Hindi or a mix. For every utterance call exactly one function, at once. Never speak.
+const RULES: &str = r#"You decide what a voice-controlled Windows computer does. A microphone hears a whole room; people speak {LANGUAGES}. For every utterance call exactly one function, at once. Never speak.
 act: the person asks the computer, now, for simple things in its list. Put all of them in one call, in order. Only "stop", "ruko", "bas" said to you is action stop; stopping music is pause, and closing everything is ask.
 ask: the person asks the computer for anything else, including questions to it: "kitne baje hain", "write a mail to Rahul", "what is on my screen", "can you see both my hands", "make it bigger", "play some lofi music", "pehla video chalao", "Rahul ko message likho, bhejna mat", "Downloads mein sabse nayi file kaunsi hai". Also when they correct what the computer just did: "no, the other one", "not that, the second one", "nahi, dusra wala", "I meant the blue one". The action play only goes on with what is already there.
 ignore: everything else:
@@ -69,7 +69,7 @@ type Tell = Box<dyn Fn(u64, News) + Send>;
 pub type Ear = Box<dyn Fn(Order) + Send>;
 
 #[derive(Default)]
-struct Shared { status: Mutex<CloudStatus>, samples: AtomicU64, ear: Mutex<Option<Ear>> }
+struct Shared { status: Mutex<CloudStatus>, samples: AtomicU64, ear: Mutex<Option<Ear>>, /** What the user speaks besides English. */ language: Mutex<String> }
 
 #[derive(Clone)]
 pub struct Cloud { orders: Sender<Order>, shared: Arc<Shared> }
@@ -89,6 +89,8 @@ impl Cloud {
         if let Order::Key(key, _) = &o { let mut s = self.shared.status.lock().unwrap(); s.on = key.is_some(); s.problem = None }
         let _ = self.orders.send(o);
     }
+    /// Counts from the next connection on, and a new key makes one.
+    pub fn speaks(&self, language: &str) { *self.shared.language.lock().unwrap() = language.into() }
     pub fn set_ear(&self, ear: Option<Ear>) { *self.shared.ear.lock().unwrap() = ear }
     pub fn has_ear(&self) -> bool { self.usable() && self.shared.ear.lock().unwrap().is_some() }
     pub fn allow(&self, yes: bool) { self.shared.status.lock().unwrap().allowed = yes }
@@ -215,7 +217,7 @@ impl Worker {
         tcp.set_nodelay(true).and_then(|()| tcp.set_read_timeout(Some(SETUP))).and_then(|()| tcp.set_write_timeout(Some(SETUP))).map_err(|e| other(&e))?;
         let same = tcp.try_clone().map_err(|e| other(&e))?;
         let (mut ws, _) = tungstenite::client_tls(request, tcp).map_err(|e| match e { tungstenite::HandshakeError::Failure(e) => e.into(), _ => other(&"the connection took too long") })?;
-        ws.send(Message::text(setup().to_string()))?;
+        ws.send(Message::text(setup(&self.shared.language.lock().unwrap()).to_string()))?;
         let start = Instant::now();
         while start.elapsed() < SETUP {
             if read(&mut ws)?.is_some_and(|v| !v["setupComplete"].is_null()) { return Ok(Line { ws, tcp: same, ending: false, full: false }) }
@@ -293,7 +295,22 @@ impl Worker {
     }
 }
 
-fn setup() -> Value {
+fn setup(language: &str) -> Value {
+    let (people, codes): (&str, &[&str]) = match language {
+        "en" => ("English", &["en-US"]),
+        "es" => ("English, Spanish or a mix", &["en-US", "es-ES"]),
+        "fr" => ("English, French or a mix", &["en-US", "fr-FR"]),
+        "de" => ("English, German or a mix", &["en-US", "de-DE"]),
+        "it" => ("English, Italian or a mix", &["en-US", "it-IT"]),
+        "pt" => ("English, Portuguese or a mix", &["en-US", "pt-BR"]),
+        "nl" => ("English, Dutch or a mix", &["en-US", "nl-NL"]),
+        "pl" => ("English, Polish or a mix", &["en-US", "pl-PL"]),
+        "ru" => ("English, Russian or a mix", &["en-US", "ru-RU"]),
+        "uk" => ("English, Ukrainian or a mix", &["en-US", "uk-UA"]),
+        _ => ("English, Hindi or a mix", &["en-IN", "hi-IN"]),
+    };
+    let mut hears = json!({ "languageCodes": codes });
+    if codes.contains(&"hi-IN") { hears["customVocabulary"] = json!(["ruko"]); }
     // BLOCKING: otherwise the service repeats a call up to ten times, also during the next utterance.
     let f = |name: &str, what: &str, properties: Value, required: Value| json!({ "name": name, "behavior": "BLOCKING", "description": what, "parameters": { "type": "OBJECT", "properties": properties, "required": required } });
     let target = json!({ "type": "STRING", "description": "App, website, folder, search words or percent, in English" });
@@ -301,7 +318,7 @@ fn setup() -> Value {
     json!({ "setup": {
         "model": MODEL,
         "generationConfig": { "responseModalities": ["AUDIO"] },
-        "systemInstruction": { "parts": [{ "text": RULES }] },
+        "systemInstruction": { "parts": [{ "text": RULES.replace("{LANGUAGES}", people) }] },
         "tools": [{ "functionDeclarations": [
             f("act", "Do simple things on the computer, at once.", list, json!(["actions"])),
             f("ask", "Hand a request to the assistant when act cannot do it.", json!({ "request": { "type": "STRING", "description": "The request in the user's own words" } }), json!(["request"])),
@@ -309,7 +326,7 @@ fn setup() -> Value {
         ] }],
         // Without languages a first short word was heard as Korean. App names as vocabulary turned a "haan" into "Chrome" and
         // opened it; what leans towards this word is only stopped.
-        "inputAudioTranscription": { "languageCodes": ["en-IN", "hi-IN"], "customVocabulary": ["ruko"] },
+        "inputAudioTranscription": hears,
         "contextWindowCompression": { "slidingWindow": {} },
         "realtimeInputConfig": { "automaticActivityDetection": { "disabled": true } },
     } })
@@ -398,6 +415,12 @@ mod tests {
     fn speak(c: &Cloud, u: u64) { for _ in 0..5 { c.send(Order::Audio(u, vec![0.1; 1600])) } c.send(Order::Ask(u)); }
     fn next<T>(r: &Receiver<T>) -> T { r.recv_timeout(Duration::from_secs(10)).unwrap() }
 
+    #[test]
+    fn it_is_told_what_the_user_speaks() {
+        let told = |language| { let s = setup(language)["setup"].take(); (s["inputAudioTranscription"].clone(), s["systemInstruction"]["parts"][0]["text"].as_str().unwrap().contains("speak English, Spanish or a mix.")) };
+        assert_eq!(told("es"), (json!({ "languageCodes": ["en-US", "es-ES"] }), true));
+        assert_eq!(told("hi"), (json!({ "languageCodes": ["en-IN", "hi-IN"], "customVocabulary": ["ruko"] }), false));
+    }
     #[test]
     fn a_turn_gives_its_words_and_what_is_wanted() {
         let s = server(|ws, _| { words(ws, "क्रोम "); words(ws, "खोलो"); act(ws, "open_app", "Chrome"); say(ws, json!({ "usageMetadata": { "promptTokenCount": 1_000_100, "responseTokenCount": 0, "promptTokensDetails": [{ "modality": "AUDIO", "tokenCount": 100 }] } })); true });

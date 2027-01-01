@@ -158,7 +158,7 @@ fn the_cloud_replaces_the_words_but_nobody_waits_long_for_it() {
     // A listener of the app instead, which only gives words.
     let (orders, inbox) = channel();
     v.set_ear(Some(Box::new(move |o| { let _ = orders.send(o); })));
-    v.set_cloud(None);
+    v.set_cloud(None, "hi");
     let voice = &v;
     std::thread::scope(|s| {
         s.spawn(move || while let Ok(o) = inbox.recv_timeout(Duration::from_secs(20)) { if let Order::Ask(u) = o { voice.ear_heard(u, News::Said("Chrome kholo".into())); break } });

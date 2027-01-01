@@ -59,7 +59,7 @@ impl Voice for VoiceEngine {
     fn set_endpoint_hint(&self, complete: bool) { self.set_endpoint_hint(complete) }
     fn end_utterance(&self) { self.end_utterance() }
     fn verifies_speaker(&self) -> bool { self.verifies_speaker() }
-    fn set_cloud(&self, key: Option<String>) { self.set_cloud(key) }
+    fn set_cloud(&self, key: Option<String>, language: &str) { self.set_cloud(key, language) }
     fn set_ear(&self, on: bool) { ear::choose(self, on) }
     fn allow_cloud(&self, allowed: bool) { self.allow_cloud(allowed) }
     fn cloud_use(&self) -> (f64, Option<String>) { let s = self.cloud_status(); (s.dollars, s.problem) }

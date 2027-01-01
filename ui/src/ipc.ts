@@ -18,6 +18,8 @@ export type VoiceConfig = {
   input_device: string | null
   sensitivity: number
   secondary_enabled: boolean
+  /** What the user speaks besides English; `en` for English only. */
+  language: string
   verify_speaker: boolean
   snap: boolean
 }

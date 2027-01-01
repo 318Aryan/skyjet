@@ -191,7 +191,7 @@ impl VoiceEngine {
     }
     /// With a key Gemini Live hears each utterance too: a `Request` says what it wants, and its words become the Final if they
     /// come in time. `None`: only this PC.
-    pub fn set_cloud(&self, key: Option<String>) { self.set_cloud_at(key, cloud::URL) }
+    pub fn set_cloud(&self, key: Option<String>, language: &str) { self.cloud.speaks(language); self.set_cloud_at(key, cloud::URL) }
     #[doc(hidden)]
     pub fn set_cloud_at(&self, key: Option<String>, url: &str) { self.cloud.send(Order::Key(key, url.into())) }
     /// Another listener instead of Gemini. It gets the same orders and answers through `ear_heard`.
@@ -745,9 +745,10 @@ impl Pipeline {
 
 fn ms(d: Duration) -> f32 { d.as_secs_f32() * 1e3 }
 
-/// The model knows 40 languages and drifts into others on short clips; the user speaks English and Hindi.
-fn plausible(h: &Hypothesis) -> bool {
-    !is_noise(&h.text, h.confidence) && h.text.chars().filter(|c| c.is_alphabetic()).all(|c| c.is_ascii() || ('\u{900}'..='\u{97f}').contains(&c))
+/// The model knows 40 languages and drifts into others on short clips; the user speaks English and one more.
+fn plausible(h: &Hypothesis, language: &str) -> bool {
+    let letters = match language { "en" => '\0'..='\0', "hi" => '\u{900}'..='\u{97f}', "ru" | "uk" => '\u{400}'..='\u{4ff}', _ => '\u{c0}'..='\u{17f}' };
+    !is_noise(&h.text, h.confidence) && h.text.chars().filter(|c| c.is_alphabetic()).all(|c| c.is_ascii() || letters.contains(&c))
 }
 
 /// The second model takes about 0.8 GB. Where that is not to be had, its library ends the whole program instead of reporting it.
@@ -818,7 +819,7 @@ fn second_opinion(shared: &Shared, emit: &Emit, jobs: &mpsc::Receiver<Second>) {
                 helper.hear(utterance, &pcm, slight);
                 let in_time = || asked.elapsed() < LATE && newest(utterance);
                 let heard = helper.ready(LATE.saturating_sub(asked.elapsed()), emit) && helper.decode(&in_time);
-                let better = helper.stream.take().filter(|_| heard).map(Stream::finish).filter(plausible)
+                let better = helper.stream.take().filter(|_| heard).map(Stream::finish).filter(|h| plausible(h, &shared.config.read().unwrap().language))
                     // Where the first model heard nothing, one word is more likely a laugh than a sentence.
                     .filter(|h| first.is_some() || h.text.split_whitespace().count() > 1);
                 if !newest(utterance) { continue }
@@ -835,6 +836,15 @@ fn second_opinion(shared: &Shared, emit: &Emit, jobs: &mpsc::Receiver<Second>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_the_languages_of_the_user_are_believed() {
+        let h = |text: &str, language| plausible(&Hypothesis { text: text.into(), confidence: 0.95 }, language);
+        for (text, language) in [("open the browser", "en"), ("ब्राउज़र खोलो", "hi"), ("abre el menú", "es"), ("öffne das Menü", "de"), ("otwórz stronę główną", "pl"), ("открой браузер", "ru"), ("відкрий їхню сторінку", "uk")] {
+            assert!(h(text, language), "{text}");
+            assert!(language == "en" || !h(text, "en"), "{text}");
+        }
+        assert!(!h("открой браузер", "es") && !h("ब्राउज़र खोलो", "es") && !h("브라우저 열어", "hi"));
+    }
     #[test]
     fn a_slight_utterance_loads_nothing_and_never_gets_the_words_before_it() {
         let mut h = Helper { dir: Some("nowhere".into()), ..Helper::default() };

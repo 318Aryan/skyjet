@@ -11,7 +11,7 @@ Object.assign(globalThis, { emit, parts: 0 })
 const settings: Settings = {
   theme: q.get('theme') ?? 'system', mode: 'execute', model: q.get('model') ?? 'claude-opus-5-6', openai_model: '', other_model: '', provider: (q.get('provider') ?? 'claude_code') as Provider, paid_extra: false,
   shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', listen_shortcut: 'Ctrl+Alt+S', listen_mode: q.get('listen') ?? 'toggle', screen_capture: true, camera: false, second_look: true, allow_all: q.has('unasked'), countdown: false, typing: q.has('typing'), instructions: '', pace: 'fast', cloud_listening: q.has('cloud'), cloud_limit: 0.5,
-  voice: { model_dir: '', input_device: null, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, snap: false },
+  voice: { model_dir: '', input_device: null, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, snap: false, language: q.get('speaks') ?? 'hi' },
   blocked_apps: ['1password', 'bitwarden', 'keepass'], private_apps: ['1password', 'bitwarden', 'keepass', 'protonpass'], onboarded: true,
 }
 const steps: Step[] = [

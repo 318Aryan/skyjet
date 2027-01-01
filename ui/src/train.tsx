@@ -1,27 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { call, onUiEvent } from './ipc'
+import { linesIn } from './lines'
 import { said } from './logic'
 import { Dialog, Icon, Problem } from './shared'
-
-const LINES = [
-  'Open YouTube and play some music',
-  'Search for a good restaurant near me',
-  'Write a short message to my best friend',
-  'Turn the volume down a little bit',
-  'What is the weather going to be tomorrow',
-  'Scroll down and click on the first result',
-  'Take a picture of my screen and save it',
-  'Close this window and go back to my work',
-  'Show me the cheapest flight for next week',
-  'Remind me to call my mother this evening',
-  'Read this page and tell me the main points',
-  'Thank you, that is all for today',
-]
 
 const NOTHING = { last: '', all: '' }
 
 /** Learns the user's voice from lines read aloud. `onClose` comes when it is saved, or given up. */
-export function Training({ onClose }: { onClose: () => void }) {
+export function Training({ language, onClose }: { language: string; onClose: () => void }) {
+  const LINES = linesIn(language)
   const [at, setAt] = useState(-1)
   /** What was heard last, and all that was heard for this line: a pause for breath begins a new text. */
   const [heard, setHeard] = useState(NOTHING)
@@ -78,8 +65,8 @@ export function Training({ onClose }: { onClose: () => void }) {
         ) : (
           <>
             <progress aria-label="Lines read" max={LINES.length} value={at + (ticked ? 1 : 0)} />
-            <p className="hint">Say this, {at + 1} of {LINES.length}</p>
-            <p className="read-line" aria-live="polite">{ticked && <Icon name="check" />} {LINES[at]}</p>
+            <p className="count">Say this, {at + 1} of {LINES.length}</p>
+            <p className="read-line" lang={language === 'hi' ? 'en' : language} aria-live="polite">{ticked && <Icon name="check" />} {LINES[at]}</p>
             <div className="row">
               <span className="hint" role="status">{ticked ? 'Correct' : heard.last ? `I heard “${heard.last}”` : 'Listening'}</span>
               <span className="spacer" />

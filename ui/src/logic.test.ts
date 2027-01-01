@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Settings, UiEvent } from './ipc'
-import { entering, fitting, outline, seating, closed, cut, pace, stroke, accelerator, armed, ending, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets, sides, taken, frame, visits, resting, spring, type Body, days, said } from './logic'
+import { LANGUAGES, linesIn } from './lines'
+import { doing, entering, fitting, outline, seating, closed, cut, pace, stroke, accelerator, armed, ending, initial, lengthy, reduce, reading, swell, target, toCss, ms, turns, visible, resets, sides, taken, frame, visits, resting, spring, type Body, days, said } from './logic'
 
 const run = (...events: UiEvent[]) => events.reduce(reduce, initial)
 const step = { type: 'step', id: 1, label: 'Open Gmail', detail: null } as const
@@ -182,5 +183,7 @@ test('joined scripts are never cut inside a word', () => {
 test('a line of the voice training counts once most of it was heard', () => {
   const line = 'Open YouTube and play some music'
   expect([said(line, 'open you tube and play some music.'), said(line, 'Um, open YouTube and play music')]).toEqual([true, true])
+  expect([doing('Open Camera'), doing('Working on it'), doing('What is on my screen?')]).toEqual(['Opening Camera', 'Working on it', 'What is on my screen?'])
+  for (const [l] of LANGUAGES) expect(linesIn(l).every((x) => said(x, x.toUpperCase()) && !said(x, linesIn('en').find((y) => y !== x)!))).toBe(true)
   expect([said(line, ''), said(line, 'open YouTube'), said(line, 'Search for a good restaurant near me')]).toEqual([false, false, false])
 })

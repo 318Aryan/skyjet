@@ -6,7 +6,7 @@ import { RESTING, turns } from './logic'
 import { Burst, Orb } from './orb'
 import { Providers } from './providers'
 import { Extensions } from './browser'
-import { ListeningKey, Microphone, useLoad, type Props } from './settings'
+import { Language, ListeningKey, Microphone, useLoad, type Props } from './settings'
 import { Dialog, Icon, Keys, STATUS, useSkyjet, type State } from './shared'
 import { Training } from './train'
 
@@ -71,7 +71,7 @@ export function Setup() {
       <div className="sky" aria-hidden="true" />
       <header>
         <button className="tool" aria-label="Back" title="Back" disabled={!at} onClick={() => go(at - 1)}><Icon name="back" /></button>
-        <ol className="dots" aria-label="Setup steps">{DOTS.map(([n], i) => <li key={n} data-on={i + 1 === at} aria-current={i + 1 === at ? 'step' : undefined}><span className="sr">{`Step ${i + 1} of ${DOTS.length}, ${n}`}</span></li>)}</ol>
+        <ol className="dots" aria-label="Setup steps">{DOTS.map(([n], i) => <li key={n} data-on={i + 1 === at} aria-current={i + 1 === at ? 'step' : undefined}>{i + 1 < at ? <Icon name="check" /> : <span>{i + 1}</span>}{n}</li>)}</ol>
         <button className="quiet" onClick={finish}>Skip</button>
       </header>
       <main key={name} ref={page}>
@@ -147,8 +147,8 @@ export function Models() {
   return (
     <div className="download">
       {need > 0
-        ? <>{more > 0 && <label className="tick"><input type="checkbox" checked={hindi} onChange={(e) => setHindi(e.target.checked)} />Also get the Hindi and Hinglish model ({size(more)}).</label>}</>
-        : <p>The Hindi and Hinglish model is not downloaded. It also helps with unclear speech.</p>}
+        ? <>{more > 0 && <label className="tick"><input type="checkbox" checked={hindi} onChange={(e) => setHindi(e.target.checked)} />Also get the second model ({size(more)}), for unclear speech and more languages.</label>}</>
+        : <p>The second model is not downloaded. It helps with unclear speech and more languages.</p>}
       <div className="row gap"><button className="primary" onClick={() => call('download_models', { optional: need ? hindi : true })}>Download {size(need + (need && !hindi ? 0 : more))}</button></div>
       {d.error && <p className="why" role="alert"><Icon name="warning" />{d.error}</p>}
     </div>
@@ -175,7 +175,7 @@ function Ears({ settings, save, run }: Props) {
   const use = (on: boolean) => save({ cloud_listening: on } satisfies Partial<Settings>)
   const ways: [string, string, boolean, () => void][] = [
     ['On this PC', 'Free, and works without the internet.', !cloud, () => use(false)],
-    ['Google Gemini', 'Better at Hindi and Hinglish. Your voice goes to Google.', cloud, () => (st?.key ? use(true) : setAsking(true))],
+    ['Google Gemini', 'Better when you mix languages. Your voice goes to Google.', cloud, () => (st?.key ? use(true) : setAsking(true))],
   ]
   return (
     <div className="plans">
@@ -227,8 +227,8 @@ function Listening({ settings, save, run, live, next }: StepProps) {
         </div>
       )}
       {!ready && <div className="go"><button className="quiet" onClick={next}>Continue without voice</button></div>}
-      {ready && !heard && <Microphone settings={settings} save={save} run={run} />}
-      {training && <Training onClose={() => { setTraining(false); reload() }} />}
+      {ready && !heard && <div className="pair"><Language settings={settings} save={save} /><Microphone settings={settings} save={save} run={run} /></div>}
+      {training && <Training language={settings.voice.language} onClose={() => { setTraining(false); reload() }} />}
     </>
   )
 }

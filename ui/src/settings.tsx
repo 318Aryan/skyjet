@@ -6,6 +6,7 @@ import { History, Memory, Usage } from './pages'
 import { Providers } from './providers'
 import { Models } from './setup'
 import { Choice, Confirm, Dialog, Icon, Keys, MODES, type Run } from './shared'
+import { LANGUAGES } from './lines'
 import { Training } from './train'
 
 export type Props = { settings: Settings; save: (p: Partial<Settings>) => void; run: Run }
@@ -164,6 +165,10 @@ function General({ settings, save }: Props) {
   )
 }
 
+export function Language({ settings: { voice: v }, save }: Pick<Props, 'settings' | 'save'>) {
+  return <Field label="I speak"><Choice label="I speak" value={v.language} options={LANGUAGES} onChange={(language) => save({ voice: { ...v, language } })} /></Field>
+}
+
 export function Microphone({ settings: { voice: v }, save, run }: Props) {
   const [devices] = useLoad(run, () => call('input_devices'))
   return (
@@ -187,6 +192,7 @@ function Voice({ settings, save, run }: Props) {
       <section>
         <Switch label="Start with two claps or snaps" hint="Keeps the microphone on in the background." more="Windows shows the microphone as in use. Skyjet only checks how loud and sharp each sound is, on this PC, and saves nothing. A video or a noise can set it off." checked={v.snap} onChange={(snap) => voice({ snap })} />
         <Models />
+        <Language settings={settings} save={save} />
         <Microphone settings={settings} save={save} run={run} />
         <Slider label="Interruption sensitivity" min={0} max={1} low="Harder" high="Easier" value={v.sensitivity} onCommit={(sensitivity) => voice({ sensitivity })} />
         <Switch label="Second recognition pass" hint="Checks unclear speech with a larger model." more="Uses about 700 MB more memory until five minutes after it was last needed." checked={v.secondary_enabled} onChange={(secondary_enabled) => voice({ secondary_enabled })} />
@@ -198,7 +204,7 @@ function Voice({ settings, save, run }: Props) {
         </Field>
         <Switch label="Only accept my voice" hint="Ignores other voices, except for “stop”." more="With this on you can also approve steps by voice. It is strict, and may sometimes not know you either." checked={v.verify_speaker && !!enrolled} disabled={!enrolled} onChange={(verify_speaker) => voice({ verify_speaker })} />
       </section>
-      {training && <Training onClose={() => { setTraining(false); reload() }} />}
+      {training && <Training language={v.language} onClose={() => { setTraining(false); reload() }} />}
     </>
   )
 }
@@ -227,7 +233,7 @@ export function CloudListening({ settings, save, run }: Props) {
   const [st, reload] = useLoad(run, () => call('listening_status'))
   const on = settings.cloud_listening && !!st?.key
   return (
-    <Fold label="Listen with Google Gemini" hint={on ? 'On. Your voice is sent to Google.' : 'Off. Best for Hindi and Hinglish.'}>
+    <Fold label="Listen with Google Gemini" hint={on ? 'On. Your voice is sent to Google.' : 'Off. Better when you mix languages.'}>
       <p className="hint">While this is on, <strong>your voice is sent to Google</strong> whenever Skyjet hears speech, with your own key.</p>
       <More title="Cost and privacy">With a free key it costs nothing, but Google may use what it hears to improve its products. With a paid key it does not, and it costs about 0.4 cents per spoken command, and up to a few dollars for an hour of people talking non-stop nearby. That is Google’s own information from December 2026. Gemini does quick things at once; bigger tasks still go to your chosen AI.</More>
       {!st ? <p className="hint">Checking</p> : !st.key ? <ListeningKey run={run} onSaved={reload} /> : (

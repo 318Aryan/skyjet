@@ -108,7 +108,7 @@ pub trait Voice: Send + Sync {
     /// True when a voice profile exists and every accepted utterance is checked against it.
     fn verifies_speaker(&self) -> bool;
     /// Listening through a paid service: its key, or `None` to keep all speech on this PC.
-    fn set_cloud(&self, _key: Option<String>) {}
+    fn set_cloud(&self, _key: Option<String>, _language: &str) {}
     /// ChatGPT listens along, on the user's plan.
     fn set_ear(&self, _on: bool) {}
     /// Whether speech may be sent at the moment.
@@ -437,7 +437,7 @@ impl Runtime {
             if old.provider == s.provider { self.forget_usage(&s.provider); }
             self.drop_session();
         }
-        if (old.cloud_listening, &old.provider) != (s.cloud_listening, &s.provider) { self.apply_listening(); }
+        if (old.cloud_listening, &old.provider, &old.voice.language) != (s.cloud_listening, &s.provider, &s.voice.language) { self.apply_listening(); }
         self.emit(UiEvent::Settings { settings: Box::new(s) });
         Ok(())
     }
@@ -579,7 +579,7 @@ impl Runtime {
         let s = self.settings();
         // One AI for everything: with a ChatGPT plan it also listens, so Gemini is not needed.
         v.set_ear(s.provider == EAR);
-        v.set_cloud((s.cloud_listening && s.provider != EAR).then(|| (self.hooks.api_key)(crate::providers::LISTENING)).flatten());
+        v.set_cloud((s.cloud_listening && s.provider != EAR).then(|| (self.hooks.api_key)(crate::providers::LISTENING)).flatten(), &s.voice.language);
         self.mind_listening();
     }
     /// Counts what was sent and stops sending at the daily limit, and while the microphone hears only talk that is not for Skyjet.

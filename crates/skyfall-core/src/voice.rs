@@ -38,11 +38,13 @@ pub struct VoiceConfig {
     pub verify_speaker: bool,
     /// Keeps the microphone open while not listening, only to notice two claps or finger snaps.
     pub snap: bool,
+    /// What the user speaks besides English, such as "es"; "en" for English only.
+    pub language: String,
 }
 
 impl Default for VoiceConfig {
     fn default() -> Self {
-        Self { model_dir: String::new(), input_device: None, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, snap: false }
+        Self { model_dir: String::new(), input_device: None, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, snap: false, language: "hi".into() }
     }
 }
 
