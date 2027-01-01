@@ -4,7 +4,7 @@ Edge first: it is free. Chrome takes 5 dollars once. Texts are in LISTING.md, pi
 
 ## Before the first upload
 
-1. Put the Skyjet installer on a page that anyone can open. Reviewers have to install it, and this repository is private.
+1. Put the Skyjet installer on a page that anyone can open. Reviewers have to install it.
 2. Fill in the [BRACKETS] in `privacy.html` and put it online, where anyone can open it.
 3. Fill in the [BRACKETS] in LISTING.md.
 4. Make the package: `powershell -ExecutionPolicy Bypass -File store\pack.ps1`. It writes `target\store\skyjet-extension-….zip`.
