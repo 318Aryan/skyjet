@@ -79,7 +79,7 @@ Without the app: nothing is shown and no page is read. The extension tries to re
 With the app:
 1. Install Skyjet from [DOWNLOAD PAGE]. Windows may warn that the installer is not signed: choose "More info", "Run anyway".
 2. Press "Skip" in the setup. The voice download is not needed.
-3. Open Skyjet Home, Extensions, and press Add next to your browser. This allows the connection. Ignore the steps that appear, because the extension is installed already.
+3. Open Skyjet, Settings, Extensions, and press Add next to your browser. This allows the connection. Ignore the steps that appear, because the extension is installed already.
 4. Wait half a minute, then open any long web page. Skyjet shows "Connected".
 5. With the page in front, press Ctrl+Alt+Space, type "scroll down" and press Enter. The page scrolls.
 

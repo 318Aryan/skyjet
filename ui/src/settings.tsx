@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { call, type Diagnostics as Diag, type Settings, type Which } from './ipc'
 import { accelerator, ms, plain, target } from './logic'
+import { Extensions } from './browser'
+import { History, Memory, Usage } from './pages'
 import { Providers } from './providers'
 import { Models } from './setup'
 import { Choice, Confirm, Dialog, Icon, Keys, MODES, type Run } from './shared'
@@ -8,28 +10,46 @@ import { Training } from './train'
 
 export type Props = { settings: Settings; save: (p: Partial<Settings>) => void; run: Run }
 
-const TABS = [['General', General, 'settings'], ['Voice', Voice, 'mic'], ['AI', Providers, 'ai'], ['Privacy', Privacy, 'lock'], ['Advanced', Diagnostics, 'pulse']] as const
+/** The last column is what people may look for that the name does not say. */
+const TABS = [
+  ['General', General, 'settings', 'appearance theme dark light mode speed text box typing'],
+  ['Voice', Voice, 'mic', 'microphone claps snaps my voice training sensitivity download language'],
+  ['AI', Providers, 'ai', 'claude chatgpt gemini grok local model key account listening'],
+  ['Usage', Usage, 'usage', 'plan limit allowance cost'],
+  ['Extensions', Extensions, 'extension', 'browser chrome edge'],
+  ['Shortcuts', Shortcuts, 'keyboard', 'keys hotkey emergency stop hold to talk'],
+  ['Memory', Memory, 'memory', 'custom instructions aliases websites vocabulary rules learned mistakes start fresh wipe'],
+  ['History', History, 'history', 'actions log clear'],
+  ['Privacy', Privacy, 'lock', 'risky steps ask camera screen capture private blocked apps second look'],
+  ['Advanced', Diagnostics, 'pulse', 'diagnostics response times monitors versions'],
+] as const
 export const SUBS: string[] = TABS.map(([n]) => n)
 
-/** Settings, over whatever page was open. `error` is shown here because the page is behind it. */
+/** Settings, over Home. `error` is shown here because Home is behind it. */
 export function SettingsWindow({ sub, error, onClose, ...props }: Props & { sub: string; error: React.ReactNode; onClose: () => void }) {
-  const [tab, setTab] = useState(Math.max(0, SUBS.indexOf(sub)))
-  const [name, Page] = TABS[tab]!
+  const [at, setAt] = useState(sub)
+  const [find, setFind] = useState('')
+  const shown = TABS.filter(([n, , , words]) => `${n} ${words}`.toLowerCase().includes(find.trim().toLowerCase()))
+  const tab = Math.max(0, shown.findIndex(([n]) => n === at))
+  const [name, Page] = shown[tab] ?? []
 
   function keys(e: React.KeyboardEvent<HTMLElement>) {
-    const next = { ArrowDown: tab + 1, ArrowUp: tab - 1, Home: 0, End: TABS.length - 1 }[e.key]
+    const next = { ArrowDown: tab + 1, ArrowUp: tab - 1, Home: 0, End: shown.length - 1 }[e.key]
     if (next === undefined) return
     e.preventDefault()
-    const i = (next + TABS.length) % TABS.length
-    setTab(i)
+    const i = (next + shown.length) % shown.length
+    setAt(shown[i]![0])
     ;(e.currentTarget.children[i] as HTMLElement).focus()
   }
   return (
     <Dialog title="Settings" className="prefs" onClose={onClose}>
-      <div className="nav" role="tablist" aria-label="Settings" aria-orientation="vertical" onKeyDown={keys}>
-        {TABS.map(([n, , icon], i) => <button key={n} id={`tab-${i}`} role="tab" title={n} aria-selected={i === tab} aria-controls="panel" tabIndex={i === tab ? 0 : -1} onClick={() => setTab(i)}><Icon name={icon} />{n}</button>)}
+      <div className="side">
+        <input type="text" aria-label="Search settings" placeholder="Search" value={find} onChange={(e) => setFind(e.target.value)} />
+        <div className="nav" role="tablist" aria-label="Settings" aria-orientation="vertical" onKeyDown={keys}>
+          {shown.map(([n, , icon], i) => <button key={n} id={`tab-${n}`} role="tab" title={n} aria-selected={i === tab} aria-controls="panel" tabIndex={i === tab ? 0 : -1} onClick={() => setAt(n)}><Icon name={icon} />{n}</button>)}
+        </div>
       </div>
-      <div id="panel" className="pane" role="tabpanel" aria-labelledby={`tab-${tab}`} key={name}><h2 className="pane-title">{name}</h2>{error}<Page {...props} /></div>
+      <div id="panel" className="pane" role="tabpanel" aria-labelledby={`tab-${name}`} key={name}>{Page ? <><h2 className="pane-title">{name}</h2>{error}<Page {...props} go={(page: string) => { setFind(''); setAt(page) }} /></> : <p className="lead">Nothing found.</p>}</div>
     </Dialog>
   )
 }
