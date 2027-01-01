@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 
 /// Records what would have happened to the computer.
 #[derive(Default)]
-struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool, photos: AtomicU32, links: Mutex<Vec<(String, String)>>, site: Mutex<Option<Site>>, tabs: Mutex<Vec<OpenTab>>, opened: Mutex<&'static str>, page: Mutex<Option<u32>> }
+struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool, photos: AtomicU32, links: Mutex<Vec<(String, String)>>, site: Mutex<Option<Site>>, tabs: Mutex<Vec<OpenTab>>, opened: Mutex<&'static str>, page: Mutex<Option<u32>>, touched: AtomicBool }
 /// A page with a search field, element 3, perhaps behind a button, element 2. `deaf`: what does nothing: "open", "text", "focus" or "enter".
 #[derive(Clone, Default)]
 struct Site { address: String, opens: bool, deaf: &'static str }
@@ -86,12 +86,12 @@ fn rig_on(real: Option<Arc<dyn Desktop>>) -> Rig {
     let events = Arc::new(Mutex::new(vec![]));
     let sink = events.clone();
     let own_focused = Arc::new(AtomicBool::new(false));
-    let own = own_focused.clone();
+    let (own, hands) = (own_focused.clone(), fake.clone());
     let hooks = Hooks {
         emit: Box::new(move |e| lock(&sink).push(e)),
         own_rects: Box::new(|| vec![Rect { x: 900, y: 900, w: 100, h: 100 }]),
         own_focused: Box::new(move || own.load(SeqCst)),
-        since_user_input: Box::new(|| None),
+        since_user_input: Box::new(move || hands.touched.load(SeqCst).then_some(Duration::ZERO)),
         api_key: Box::new(|_| None),
         data: dir.clone(),
     };
@@ -2682,7 +2682,10 @@ fn a_task_goes_on_in_the_tab_it_opened() {
     r.rt.save_settings(Settings { allow_all: true, ..r.rt.settings() }).unwrap();
     *lock(&r.fake.opened) = "new_tab";
     r.turn();
-    for n in 0..3 { open(n); }
+    for n in 0..2 { open(n); }
+    // The page went on loading.
+    lock(&r.fake.windows)[0].title = "Shop: mice".into();
+    open(2);
     assert_eq!(here(), [false, true, true], "one tab for the whole task");
     // What was typed and not sent off is not lost.
     go(json!({"actions": [{"kind": "type_text", "text": "half a letter"}]}));
@@ -2690,6 +2693,7 @@ fn a_task_goes_on_in_the_tab_it_opened() {
     assert!(!here()[3]);
     // The user went to another tab.
     lock(&r.fake.windows)[0].title = "Mail".into();
+    r.fake.touched.store(true, SeqCst);
     open(4);
     assert!(!here()[4]);
     // A part that is done keeps its page.

@@ -231,8 +231,8 @@ struct Unsure { utterance: u64, text: String, confidence: f32, alternatives: Vec
 
 /// One Claude turn. Tool calls run under this permit, so calls from a stopped turn can never act.
 struct Turn { permit: Permit, circles: crate::circles::Circles, /** What was not yet so when the AI last said it would be finished. */ unmet: Option<(Value, String)>, /** What the user asked for, one thing each, and whether it was seen to be done. */ parts: Vec<(String, bool)>, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, /** Text that may still turn out to be just `ok`. */ held: String, retried: bool, /** It had nothing to say. */ idle: bool, /** What it showed on the screen may be the answer. */ drew: bool, /** The user said yes to the camera. */ camera: bool, /** The steps so far that can be done again without the AI. */ searched: std::collections::HashMap<String, Vec<Vec<String>>>, route: Vec<routes::Step>, /** One of them was a matter of judgement, so the route ends there. */ judged: bool, /** The browser tab that this task opened, as long as it is in front. */ tab: Option<OwnTab>, /** A remembered route is running, and the AI knows nothing of this task yet. */ replay: bool, /** The second look at the call that is being written. */ coming: Option<Look>, /** What the user added to the request, and how much of that the AI had when it wrote its latest call. */ added: (u32, u32) }
-/// `title`: what the window showed after the latest step. `done`: how many parts of the request were done when it opened. `typed`: text in it was not sent off yet.
-struct OwnTab { hwnd: i64, title: String, done: usize, typed: bool }
+/// `title`: what the window showed after the latest step, which ended `at` this time. `done`: how many parts of the request were done when it opened. `typed`: text in it was not sent off yet.
+struct OwnTab { hwnd: i64, title: String, at: Instant, done: usize, typed: bool }
 
 #[derive(Clone, Copy)]
 struct Shot { origin: (i32, i32), scale: f32, size: (u32, u32), /** What was in the picture, and where that was. */ of: (ShotTarget, Rect), stamp: u64 }
@@ -1586,9 +1586,12 @@ impl Runtime {
     /// Whether the tab in front was opened by this task and holds nothing that the user still wants: then the task goes on in it, or every site it visits would leave a tab.
     fn in_own_tab(&self) -> bool {
         let front = self.desktop.context().foreground().cloned();
+        let touched = (self.hooks.since_user_input)();
         let i = lock(&self.inner);
         let Some((t, own)) = i.turn.as_ref().and_then(|t| Some((t, t.tab.as_ref()?))) else { return false };
-        !own.typed && own.done == t.parts.iter().filter(|p| p.1).count() && front.is_some_and(|w| w.hwnd == own.hwnd && w.title == own.title) && !wants_tabs(&t.request)
+        !own.typed && own.done == t.parts.iter().filter(|p| p.1).count() && front.is_some_and(|w| w.hwnd == own.hwnd
+            // A page that is still loading changes its title. Only the user could have gone to another tab.
+            && (w.title == own.title || touched.is_none_or(|d| d > own.at.elapsed()))) && !wants_tabs(&t.request)
     }
     /// After a step of the AI. `several`: more than one page was asked for at once, and each stays.
     fn note_tab(&self, a: &Action, o: &Outcome, several: bool) {
@@ -1598,7 +1601,7 @@ impl Runtime {
         let Some(t) = &mut i.turn else { return };
         match a {
             Action::OpenUrl { .. } if !several && matches!(o.data["opened_in"].as_str(), Some("new_tab" | "new_window")) =>
-                t.tab = o.data["hwnd"].as_i64().map(|hwnd| OwnTab { hwnd, title: String::new(), done: t.parts.iter().filter(|p| p.1).count(), typed: false }),
+                t.tab = o.data["hwnd"].as_i64().map(|hwnd| OwnTab { hwnd, title: String::new(), at: Instant::now(), done: t.parts.iter().filter(|p| p.1).count(), typed: false }),
             Action::OpenUrl { .. } if !several && o.data["opened_in"] == "same_tab" => if let Some(own) = &mut t.tab { own.typed = false; },
             Action::TypeText { text } | Action::SetElementText { text, .. } => if let Some(own) = &mut t.tab { own.typed = !text.ends_with('\n'); },
             Action::Hotkey { keys } if keys.len() == 1 => if let Some(own) = &mut t.tab { own.typed &= keys[0] != "enter"; },
@@ -1607,7 +1610,7 @@ impl Runtime {
             // Whatever else it was, another tab may be in front now.
             _ => t.tab = None,
         }
-        if let Some(own) = &mut t.tab { match front { Some(w) if w.hwnd == own.hwnd => own.title = w.title, _ => t.tab = None } }
+        if let Some(own) = &mut t.tab { match front { Some(w) if w.hwnd == own.hwnd => (own.title, own.at) = (w.title, Instant::now()), _ => t.tab = None } }
     }
 
     fn rules(&self) -> (Mode, Permissions) { let s = &lock(&self.inner).settings; (s.mode, Permissions { blocked_apps: s.blocked_apps.clone() }) }

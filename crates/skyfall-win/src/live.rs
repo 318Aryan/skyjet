@@ -731,3 +731,28 @@ fn following_many_windows_quickly_is_survived() {
     let turns: usize = all.into_iter().map(|t| t.join().unwrap()).sum();
     println!("{turns} windows followed, {} events", heard.load(std::sync::atomic::Ordering::SeqCst));
 }
+
+/// The tabs that addresses leave behind in the browser in front, which is to be one just opened for this test.
+#[test]
+#[ignore = "opens pages of real shops in the browser window in front"]
+fn real_shops_leave_one_tab() {
+    let _ = tracing_subscriber::fmt().with_test_writer().try_init();
+    let (d, p) = (WinDesktop::new().unwrap(), Gate::new().permit());
+    let w = win::list().into_iter().find(|w| w.foreground).unwrap();
+    let see = |what: &str| { let b = d.uia.browser(w.hwnd).unwrap_or_default(); println!("{what}: {} tabs, {:?}", b.tabs, b.address); b.tabs };
+    assert_eq!(see("start"), 1, "open a new browser window first");
+    assert!(w.title.contains("Wikipedia"), "and go to Wikipedia in it: {}", w.title);
+    let _closed = Mine(w.hwnd, None);
+    for url in ["https://www.amazon.in/s?k=wireless+mouse", "https://www.amazon.in/s?k=wireless+keyboard&s=price-asc-rank", "https://www.amazon.in/s?k=usb+cable"] {
+        let t = Instant::now();
+        let r = d.open_url(url, &p).unwrap();
+        println!("{r:?} in {:?}", t.elapsed());
+        std::thread::sleep(2 * S);
+        see(url);
+    }
+    for url in ["https://www.flipkart.com/search?q=mouse", "https://www.youtube.com/results?search_query=lofi"] {
+        println!("{:?}", d.go_on_here(url, &p).unwrap());
+        std::thread::sleep(2 * S);
+    }
+    assert_eq!(see("end"), 1);
+}

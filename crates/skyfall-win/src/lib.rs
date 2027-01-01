@@ -249,15 +249,18 @@ impl WinDesktop {
         if input::hotkey(&["ctrl".into(), if tabs.is_some() { "t" } else { "l" }.into()], permit).is_err() { permit.check()?; return Ok(None); }
         // Typing before the address bar has the keys would write into the page, and before the new tab is there, into the old one.
         let ready = || tabs.is_none_or(|n| self.uia.browser(h).is_some_and(|b| b.tabs > n)) && self.uia.in_address_bar(h);
-        let give_up = || {
+        let give_up = |at: &str| {
+            let now = self.uia.browser(h);
+            tracing::warn!("the address bar was given up {at}: in front {}, hands still {}, tabs {tabs:?} then {:?}, address bar {}, as typed {}", in_front(), permit.takeovers() == hands, now.as_ref().map(|b| b.tabs),
+                self.uia.in_address_bar(h), now.and_then(|b| b.address).is_some_and(|a| a.trim() == url));
             if mine() && ready() { for _ in 0..2 { input::hotkey(&["esc".into()], permit)?; } }
             Ok(None)
         };
-        if !poll(Duration::from_millis(if tabs.is_some() { 1500 } else { 700 }), || permit.cancelled() || ready()) || !mine() { return give_up(); }
+        if !poll(Duration::from_millis(if tabs.is_some() { 1500 } else { 700 }), || permit.cancelled() || ready()) || !mine() { return give_up("before typing"); }
         input::type_text(win::hwnd(h), url, permit)?;
         // Takes away what the browser adds from its history.
         input::press_in(win::hwnd(h), VK_DELETE, permit)?;
-        if !poll(Duration::from_millis(700), || self.uia.browser(h).and_then(|b| b.address).is_some_and(|a| a.trim() == url)) || !self.uia.in_address_bar(h) || !mine() { return give_up(); }
+        if !poll(Duration::from_millis(700), || self.uia.browser(h).and_then(|b| b.address).is_some_and(|a| a.trim() == url)) || !self.uia.in_address_bar(h) || !mine() { return give_up("after typing"); }
         let title = win::title(win::hwnd(h));
         input::hotkey(&["enter".into()], permit)?;
         let gone = poll(Duration::from_secs(3), || permit.cancelled() || !self.uia.in_address_bar(h));
