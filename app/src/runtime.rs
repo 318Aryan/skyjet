@@ -190,6 +190,8 @@ struct Inner {
     elements: Option<(i64, Vec<UiElement>)>,
     /// The version of the desktop the AI knows.
     seen: u64,
+    /// The page that `wait` has called loaded.
+    loaded: Option<u32>,
     held_by: Option<(u64, Instant)>,
     /// The task froze when a voice started, before it was known whether anyone is talking to Skyjet. Not shown.
     flinch: Option<(u64, Instant)>,
@@ -2358,8 +2360,9 @@ impl Runtime {
                 let w = self.view().foreground().cloned().context("no window is in front")?;
                 if self.hidden(&w.app) { bail!("the user has marked this app private"); }
                 let find = args["find"].as_str().unwrap_or_default();
-                let mut out = crate::circles::passages(&self.desktop.page_text(w.hwnd)?, find, 16_000);
-                if args["links"] == true {
+                let linked = if args["links"] == true { self.desktop.linked_text(w.hwnd) } else { None };
+                let mut out = match &linked { Some(t) => crate::circles::passages(t, find, 40_000), None => crate::circles::passages(&self.desktop.page_text(w.hwnd)?, find, 16_000) };
+                if args["links"] == true && linked.is_none() {
                     let links = self.desktop.links(w.hwnd).unwrap_or_default();
                     let (words, mut seen) = (find.to_lowercase(), std::collections::HashSet::new());
                     out += "Links:\n";
@@ -2465,6 +2468,8 @@ impl Runtime {
                     let left = until.saturating_duration_since(Instant::now());
                     let news = self.news(left.min(Duration::from_millis(100)), NEXT_LOOKS, Duration::from_secs(3)).unwrap_or_default();
                     if !news.is_empty() { return text(news); }
+                    // Only once for each page: whoever waits again knows of something that is still to come.
+                    if left > Duration::from_millis(300) && let Some(page) = self.view().foreground().and_then(|w| self.desktop.loaded(w.hwnd)) && lock(&self.inner).loaded.replace(page) != Some(page) { return text("Nothing changed; the page is loaded.".into()); }
                     if left.is_zero() { return text("Nothing changed.".into()); }
                     // A desktop without news answers at once.
                     std::thread::sleep(left.min(Duration::from_millis(20)));

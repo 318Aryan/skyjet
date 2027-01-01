@@ -542,7 +542,7 @@ impl Desktop for WinDesktop {
 
     fn execute(&self, action: &Action, permit: &Permit) -> Result<Outcome> {
         permit.check()?;
-        let _touch = scene::Touched(&self.scene);
+        let _touch = self.scene.touch();
         let mut data = serde_json::Value::Null;
         let one_at_a_time = || lock(&self.input);
         let (verified, detail) = match action {
@@ -664,8 +664,10 @@ impl Desktop for WinDesktop {
         let fields = if seconds == 0 { guard::secret_places(&self.uia, target, excluded) } else { vec![] };
         record::keep(target, area, seconds, excluded, fields, permit)
     }
-    fn page_text(&self, hwnd: i64) -> Result<String> { win::ensure_user_window(win::hwnd(hwnd))?; self.uia.page_text(hwnd) }
-    fn links(&self, hwnd: i64) -> Result<Vec<(String, String)>> { win::ensure_user_window(win::hwnd(hwnd))?; self.uia.links(hwnd) }
+    fn page_text(&self, hwnd: i64) -> Result<String> { win::ensure_user_window(win::hwnd(hwnd))?; web::web().whole(hwnd).map_or_else(|| self.uia.page_text(hwnd), |w| Ok(w.text(false))) }
+    fn linked_text(&self, hwnd: i64) -> Option<String> { win::ensure_user_window(win::hwnd(hwnd)).ok()?; Some(web::web().whole(hwnd)?.text(true)) }
+    fn links(&self, hwnd: i64) -> Result<Vec<(String, String)>> { win::ensure_user_window(win::hwnd(hwnd))?; web::web().whole(hwnd).map_or_else(|| self.uia.links(hwnd), |w| Ok(w.links())) }
+    fn loaded(&self, hwnd: i64) -> Option<u32> { self.scene.loaded(hwnd) }
     fn photo(&self, max_edge: u32, permit: &Permit) -> Result<Screenshot> { camera::take(max_edge, permit) }
     fn changes(&self, since: u64, private: &[String], wait: Duration) -> Result<Changes> { self.scene.person_touched(self.person.outside()); Ok(self.scene.changes(since, private, wait)) }
     fn release_inputs(&self) { input::release_all(); }

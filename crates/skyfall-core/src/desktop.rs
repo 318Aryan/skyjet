@@ -120,6 +120,10 @@ pub trait Desktop: Send + Sync {
     }
     /// The whole text of the page or document in this window, also what is not in view.
     fn page_text(&self, _hwnd: i64) -> Result<String> { anyhow::bail!("its text cannot be read") }
+    /// The same with the address behind each link, if the browser's extension tells it.
+    fn linked_text(&self, _hwnd: i64) -> Option<String> { None }
+    /// The number of the page in this window, if the last action brought it and it is known to be there completely.
+    fn loaded(&self, _hwnd: i64) -> Option<u32> { None }
     /// Name and address of every link of the page in this browser window, also of those that are not in view.
     fn links(&self, _hwnd: i64) -> Result<Vec<(String, String)>> { Ok(vec![]) }
     /// Saves `target`, or the part of it inside `area`, as a file and names its path. 0 seconds is a still picture.

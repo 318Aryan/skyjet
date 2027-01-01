@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use skyfall_core::{Permit, Rect, UiElement, lock};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
     os::windows::io::AsRawHandle,
     path::{Path, PathBuf},
@@ -37,6 +37,9 @@ const MAX_MESSAGE: usize = 8 << 20;
 /// A page that has not answered by then is read the other way, and not asked again for `SULK`.
 const PATIENCE: Duration = Duration::from_millis(300);
 const SULK: Duration = Duration::from_secs(2);
+/// For a whole page with its frames, of which there are at most `FRAMES`.
+const WHOLE: Duration = Duration::from_millis(1500);
+const FRAMES: usize = 10;
 
 /// What a page says of itself. It comes from the extension, but every name in it was written by the page.
 #[derive(Deserialize)]
@@ -86,11 +89,54 @@ impl Conn {
         self.keep(answer.ok()?).map(|_| ())
     }
 
+    /// Adds all of one frame and of those in it. A frame inside that does not answer is left out.
+    fn tell_whole(&self, frame: i64, end: Instant, asked: &mut usize, all: &mut Vec<Piece>) -> Option<()> {
+        *asked += 1;
+        let (tab, doc) = { let pages = lock(&self.pages); (pages.tab, pages.frames.get(&frame)?.doc) };
+        let limit = end.saturating_duration_since(Instant::now());
+        let by = (SystemTime::now().duration_since(UNIX_EPOCH).ok()? + limit).as_millis() as u64;
+        let mut r = self.ask(json!({"op": "whole", "tab": tab, "frame": frame, "doc": doc, "by": by}), limit).ok()?;
+        for p in serde_json::from_value::<Vec<Piece>>(r["whole"].take()).ok()? {
+            let Piece::Frame { frame: i } = p else { all.push(p); continue };
+            let child = { let pages = lock(&self.pages); pages.frames.get(&frame).and_then(|p| pages.child(p.path.as_deref()?, i)).map(|c| c.0) };
+            if let Some(f) = child && *asked < FRAMES { self.tell_whole(f, end, asked, all); }
+        }
+        Some(())
+    }
+
     fn keep(&self, mut m: Value) -> Option<bool> {
         let (tab, frame) = (m["tab"].as_i64()?, m["frame"].as_i64()?);
         let page = serde_json::from_value(m["page"].take()).map_err(|e| tracing::debug!("a page that cannot be read: {e}")).ok()?;
         Some(lock(&self.pages).put(tab, frame, page))
     }
+}
+
+/// A piece of a whole page, in the order in which it reads. A link comes after its words.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Piece { Text(String), Link { link: String, to: String }, Field { field: String, value: String, secret: bool }, Frame { frame: u32 } }
+/// Everything a page says, with its frames, wherever it is scrolled to.
+pub struct Whole(Vec<Piece>);
+impl Whole {
+    /// One line for each row of a table and entry of a list. `links`: with the address behind each link, in every line only once.
+    pub fn text(&self, links: bool) -> String {
+        let (mut out, mut told) = (String::new(), HashSet::new());
+        for p in &self.0 {
+            match p {
+                Piece::Text(t) => { if t.contains('\n') { told.clear(); } out += t; }
+                Piece::Link { to, .. } => if links && to.len() < 400 && told.insert(to) { out += &format!(" <{to}>"); },
+                Piece::Field { field, value, secret } => {
+                    // Card numbers and codes, as in pictures.
+                    let hide = skyfall_core::guard::secret_field(&UiElement { role: "edit".into(), name: field.clone(), is_password: *secret, ..Default::default() });
+                    out += &format!("[{field}: {}]", if hide { "(hidden)" } else { value });
+                }
+                Piece::Frame { .. } => {}
+            }
+        }
+        out
+    }
+    /// Name and address of every link.
+    pub fn links(self) -> Vec<(String, String)> { self.0.into_iter().filter_map(|p| match p { Piece::Link { link, to } => Some((link, to)), _ => None }).collect() }
 }
 
 /// One element of a page, for doing something with exactly that one.
@@ -190,6 +236,25 @@ impl Web {
         let Layout { rows, spots, .. } = all;
         drop(pages);
         Some(Front { rows, view, conn, spots })
+    }
+
+    /// Everything the page in this window says. None when Windows has to tell it, as for `read`, and when it takes too long.
+    pub fn whole(&self, hwnd: i64) -> Option<Whole> {
+        let conn = self.read(hwnd)?.conn;
+        let (mut all, mut asked, end) = (vec![], 0, Instant::now() + WHOLE);
+        conn.tell_whole(0, end, &mut asked, &mut all)?;
+        let all = Whole(all);
+        // A document shown by the browser itself, or one that is only drawn.
+        (!all.text(false).trim().is_empty()).then_some(all)
+    }
+
+    /// The number of the page in this window, if it began after `since` and is there completely.
+    pub fn loaded(&self, hwnd: i64, since: Instant) -> Option<u32> {
+        let conn = self.conn(hwnd)?;
+        let (tab, now) = (lock(&conn.pages).tab, Instant::now());
+        let r = conn.ask(json!({"op": "loaded", "tab": tab, "frame": 0}), PATIENCE).ok()?;
+        let began = now.checked_sub(Duration::try_from_secs_f64(r["age"].as_f64()? / 1e3).ok()?)?;
+        (r["loaded"] == true && began > since).then(|| r["doc"].as_u64().map(|d| d as u32))?
     }
 
     /// Where a point of an element's page is on the screen now.
@@ -419,6 +484,16 @@ mod tests {
             (2, "hyperlink", "In", Rect { x: 1165, y: 183, w: 30, h: 15 }), (1, "edit", "Code", Rect { x: 1000, y: 235, w: 75, h: 15 })]);
         assert!(out[4].0.is_password && out[4].0.value.is_none(), "even if a value came");
         assert!(out[3].0.focused && out[0].0.value.as_ref().unwrap().ends_with(skyfall_core::MORE_BELOW));
+    }
+
+    #[test]
+    fn a_whole_page_keeps_entries_together_and_secrets_out() {
+        let to = "https://a.example/dp/1";
+        let w = Whole(serde_json::from_value(json!(["Dryer", {"link": "Dryer", "to": to}, " | ₹253", {"link": "₹253", "to": to}, "\nMore ", {"field": "Search", "value": "dryer", "secret": false}, {"field": "Card number", "value": "4111", "secret": false},
+            {"field": "Login", "value": "hunter2", "secret": true}, {"frame": 3}, "\nAgain", {"link": "Again", "to": to}])).unwrap());
+        assert_eq!(w.text(false), "Dryer | ₹253\nMore [Search: dryer][Card number: (hidden)][Login: (hidden)]\nAgain");
+        assert!(w.text(true).starts_with(&format!("Dryer <{to}> | ₹253\n")) && w.text(true).ends_with(&format!("\nAgain <{to}>")));
+        assert_eq!(w.links().iter().map(|l| l.0.as_str()).collect::<Vec<_>>(), ["Dryer", "₹253", "Again"]);
     }
 
     #[test]
