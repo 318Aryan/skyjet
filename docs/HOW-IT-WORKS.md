@@ -68,8 +68,8 @@ When the AI finishes a task well, Skyjet keeps its steps on this PC. The next ti
 - It keeps the steps up to the first one that needed judgement: something the AI found, wrote or pressed in a picture without a name, or anything that asks for your yes. The AI goes on from there and is told what is done. An answer never comes from memory.
 - Buttons are found again by name, app and website. If one is missing, or there are two alike, the AI takes over and that step is not repeated from memory again.
 - Every step passes the same rules as a step of the AI. Only apps and websites you name are opened this way. Requests that point at something, such as "close this" or "do the same again", are never learned.
-- Say "that was wrong" and it forgets the task. What you asked, what was done and what you ask for next is kept on this PC on the Memory page, under Mistakes (the latest 200). From then on the AI gets that note with the same or a similar request, and Skyjet does not do the same words by itself any more. Delete the entry and it is as before. If a private or blocked app was involved, nothing is kept.
-- Learned tasks on the Memory page lists them all; it keeps the latest 200.
+- Say "that was wrong" and it forgets the task. What you asked, what was done and what you ask for next is kept on this PC in Settings, Memory, under Mistakes (the latest 200). From then on the AI gets that note with the same or a similar request, and Skyjet does not do the same words by itself any more. Delete the entry and it is as before. If a private or blocked app was involved, nothing is kept.
+- Learned tasks in Settings, Memory lists them all; it keeps the latest 200.
 
 ChatGPT works the same way through OpenAI's Codex, which Skyjet also keeps running between requests with its own tools switched off.
 
@@ -93,7 +93,7 @@ It uses Media Foundation, a part of Windows, without administrator rights. **It 
 Skyjet prefers a control's real identity ("the Save button in this window") to a position on the screen. It uses Windows UI Automation first, which
 also works for pages in Chrome and Edge, and falls back to mouse and keyboard input. There is no action that runs a command or script.
 
-**Browser extension** (Skyjet Home, Extensions; optional). Browsers tell Windows about a new part of a page only 0.5 to 0.65 s after scrolling. The extension tells Skyjet at once, scrolls, fills
+**Browser extension** (Settings, Extensions; optional). Browsers tell Windows about a new part of a page only 0.5 to 0.65 s after scrolling. The extension tells Skyjet at once, scrolls, fills
 fields and makes sure that a press lands on exactly the element that was meant, also among many of the same name. It also finds the site's own search field, so that "search for red shoes" on a shop needs no AI, and the tabs that are open, so that "open Canva" or "switch to the invoices tab" goes to the tab you have, in any window of that browser. A new search of a site goes on in a tab that shows its front page or other results, never in one with a product, a mail or a document. Where it is not sure which field is meant, the AI looks; sleeping tabs are found the old way, by their titles. When the AI reads a whole page, the extension also tells what is out of view, with a table row or a product on one line. You load it yourself in Chrome or Edge, version 125 or newer; after an update of Skyjet it reloads itself. Private windows, the browser's own pages and
 pages open since before are read the old way, and so is everything if it does not answer.
 

@@ -53,14 +53,14 @@ pub fn build(app: &AppHandle) -> Result<()> {
     let st = app.state::<App>();
     let s = st.rt.settings();
     set_theme(app, &s.theme);
-    let warn = |what: &str, keys: &str, e: anyhow::Error| { st.rt.say("notice", &format!("The {what} shortcut {keys} is not active: {e:#}. Choose another in Skyjet Home, Shortcuts.")); };
+    let warn = |what: &str, keys: &str, e: anyhow::Error| { st.rt.say("notice", &format!("The {what} shortcut {keys} is not active: {e:#}. Choose another in Settings, Shortcuts.")); };
     if let Err(e) = register_listen(app, &s.listen_shortcut) {
         // The keys Skyjet chose are taken on this PC, so choose others. Keys the user chose are never changed.
         let other = (s.listen_shortcut == Settings::default().listen_shortcut).then(|| SPARE.into_iter().find(|k| register_listen(app, k).is_ok())).flatten();
         match other {
             Some(k) => {
                 st.rt.save_settings(Settings { listen_shortcut: k.into(), ..s.clone() })?;
-                st.rt.say("notice", &format!("Another app uses {}, so press {k} to talk. You can change it in Skyjet Home, Shortcuts.", s.listen_shortcut));
+                st.rt.say("notice", &format!("Another app uses {}, so press {k} to talk. You can change it in Settings, Shortcuts.", s.listen_shortcut));
             }
             None => warn("listening", &s.listen_shortcut, e),
         }
@@ -70,7 +70,7 @@ pub fn build(app: &AppHandle) -> Result<()> {
         match (s.shortcut == Settings::default().shortcut).then(|| SPARE.into_iter().find(|k| register_open(app, k).is_ok())).flatten() {
             Some(k) => {
                 st.rt.save_settings(Settings { shortcut: k.into(), ..st.rt.settings() })?;
-                st.rt.say("notice", &format!("Another app uses {}, so press {k} to open Skyjet. You can change it in Skyjet Home, Shortcuts.", s.shortcut));
+                st.rt.say("notice", &format!("Another app uses {}, so press {k} to open Skyjet. You can change it in Settings, Shortcuts.", s.shortcut));
             }
             None => warn("open", &s.shortcut, e),
         }

@@ -73,8 +73,8 @@ Skyjet never sees your passwords, or the sign-in tokens of Claude and ChatGPT. I
 | Microphone, pause, settings | Point at the orb. The buttons leave again 2.5 s after the pointer does |
 | Type instead | Turn on "Text box" in Settings, General |
 | Have it point before it presses | Set "Speed" there to Careful |
-| Tell it how you like things done | "Custom instructions" on the Memory page of the Home window. They go with every task |
-| Teach it a phrase | Say "when I say *good night*, mute the sound" and confirm, or use Memory in the Home window |
+| Tell it how you like things done | "Custom instructions" in Settings, Memory. They go with every task |
+| Teach it a phrase | Say "when I say *good night*, mute the sound" and confirm, or use Settings, Memory |
 | Find a picture or recording it made | Pictures\Skyjet and Videos\Skyjet. OneDrive uploads them if it looks after those folders |
 | Quit | Right-click the tray icon |
 
@@ -107,8 +107,8 @@ There is no Skyjet account, server or telemetry. You can switch screenshots off,
 | Voice is off | Settings, Voice shows what is missing. A stopped download continues where it left off |
 | The download fails | Your network may block `github.com`. Developers can run `scripts\get-models.ps1` elsewhere and copy the folder to `%LOCALAPPDATA%\app.skyfall.desktop\models` |
 | It does not hear me | Choose the right microphone in Settings, Voice. Check Windows Settings, Privacy & security, Microphone, "Let desktop apps access your microphone" |
-| It reacts to other people or a video | Choose hold to talk in Skyjet Home, Shortcuts, or press "Teach my voice" in Settings, Voice and read 12 short lines |
-| A shortcut does nothing | Skyjet Home, Shortcuts says which one is taken |
+| It reacts to other people or a video | Choose hold to talk in Settings, Shortcuts, or press "Teach my voice" in Settings, Voice and read 12 short lines |
+| A shortcut does nothing | Settings, Shortcuts says which one is taken |
 | It cannot click in one window | That app runs as administrator. Windows does not let normal apps control it |
 | It uses a lot of memory | Turn off the second recognition pass in Settings, Voice. This saves about 700 MB for as long as that model is loaded: from the first unclear phrase until five minutes after the last one |
 | Anything else | Look in `%LOCALAPPDATA%\app.skyfall.desktop\skyfall.log`, then [open an issue](../../issues). Remove private details first |
