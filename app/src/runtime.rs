@@ -89,6 +89,8 @@ const FLINCH: Duration = Duration::from_millis(1500);
 const JUMPY: u8 = 3;
 /// Whoever goes on with a long request does so within 0.2 s of the last piece, measured on a real one.
 const BREATH: Duration = Duration::from_millis(1000);
+/// The provider that also listens.
+const EAR: &str = "chatgpt";
 /// A file waits no longer than this for the end of the talking.
 const LISTS: Duration = Duration::from_secs(20);
 const CALM: Duration = Duration::from_secs(20);
@@ -107,6 +109,8 @@ pub trait Voice: Send + Sync {
     fn verifies_speaker(&self) -> bool;
     /// Listening through a paid service: its key, or `None` to keep all speech on this PC.
     fn set_cloud(&self, _key: Option<String>) {}
+    /// ChatGPT listens along, on the user's plan.
+    fn set_ear(&self, _on: bool) {}
     /// Whether speech may be sent at the moment.
     fn allow_cloud(&self, _allowed: bool) {}
     /// Dollars since the engine started, at paid prices, and what is wrong.
@@ -429,6 +433,7 @@ impl Runtime {
             if old.provider == s.provider { self.forget_usage(&s.provider); }
             self.drop_session();
         }
+        if (old.cloud_listening, &old.provider) != (s.cloud_listening, &s.provider) { self.apply_listening(); }
         self.emit(UiEvent::Settings { settings: Box::new(s) });
         Ok(())
     }
@@ -567,28 +572,34 @@ impl Runtime {
     /// Follows the settings; also after the voice engine or the key changed.
     pub fn apply_listening(&self) {
         let Some(v) = self.voice() else { return };
-        v.set_cloud(self.settings().cloud_listening.then(|| (self.hooks.api_key)(crate::providers::LISTENING)).flatten());
+        let s = self.settings();
+        // One AI for everything: with a ChatGPT plan it also listens, so Gemini is not needed.
+        v.set_ear(s.provider == EAR);
+        v.set_cloud((s.cloud_listening && s.provider != EAR).then(|| (self.hooks.api_key)(crate::providers::LISTENING)).flatten());
         self.mind_listening();
     }
     /// Counts what was sent and stops sending at the daily limit, and while the microphone hears only talk that is not for Skyjet.
     fn mind_listening(&self) {
         let Some(v) = self.voice() else { return };
         let s = self.settings();
+        let (gemini, ear) = (s.cloud_listening && s.provider != EAR, s.provider == EAR);
         let sent = v.cloud_use().0;
         let more = { let mut i = lock(&self.inner); let more = sent - i.counted.0; i.counted.0 = sent; more };
-        if !s.cloud_listening && more <= 0.0 { return; }
+        if !gemini && !ear && more <= 0.0 { return; }
         let spent = match self.store.spent_today(more.max(0.0)) {
             Ok(dollars) => dollars,
             // Without a count there is no limit, so nothing is sent.
             Err(e) => { tracing::warn!("listening count: {e:#}"); v.allow_cloud(false); return; }
         };
         // 0 is no limit, for a free key.
-        let over = s.cloud_limit > 0.0 && spent >= s.cloud_limit;
+        let over = !ear && s.cloud_limit > 0.0 && spent >= s.cloud_limit;
         let (for_us, announce) = {
             let mut i = lock(&self.inner);
-            let announce = over && s.cloud_listening && !std::mem::replace(&mut i.counted.1, over);
+            let announce = over && gemini && !std::mem::replace(&mut i.counted.1, over);
             if !over { i.counted.1 = false; }
-            (i.strangers < STRANGERS || i.attentive.is_some_and(|t| Instant::now() < t), announce)
+            // Listening must not be what spends credits the user did not allow.
+            let out = ear && !s.paid_extra && i.money.get(EAR).and_then(|m| m.usage.as_ref()).is_some_and(|u| u.exhausted);
+            (!out && (i.strangers < STRANGERS || i.attentive.is_some_and(|t| Instant::now() < t)), announce)
         };
         v.allow_cloud(!over && for_us);
         if announce { self.say("notice", &format!("Listening with Gemini reached today's limit of ${:.2}. Speech stays on this PC until tomorrow.", s.cloud_limit)); }

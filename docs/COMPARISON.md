@@ -60,7 +60,7 @@ run of an earlier build on 28 December; **parts tested** means the pieces have t
 | | Skydive | Skyjet |
 |---|---|---|
 | Screen | Sent to OpenAI as live video. Not saved, but a transcript, a text summary of the screen and a list of actions may be kept if a check raises an alarm (OpenAI) | Everyday commands send nothing. For the rest, window text and screenshots the AI asks for go to Anthropic or OpenAI, under your account with them |
-| Voice | Sent to OpenAI (OpenAI) | Recognised on your PC. Sent to Google only if you switch on "Listen with Google Gemini" |
+| Voice | Sent to OpenAI (OpenAI) | Recognised on your PC. Sent to OpenAI only while a ChatGPT plan is your chosen AI, to Google only if you switch on "Listen with Google Gemini" |
 | Price | Part of ChatGPT Pro and Business Premium, with 5 to 25 hours of use a week in its default speed (OpenAI). Plans reported at $100 to $500 a month. Free for up to 60 minutes a week until 2 January 2027 (OpenAI) | Free and open source, MIT licence. The AI uses the allowance of a Claude or ChatGPT plan you already have, or an API key that is billed by use |
 | Without the internet | Unknown | Everyday commands and speech recognition work |
 

@@ -90,7 +90,7 @@ If another app already uses the talk keys, Skyjet picks free ones and tells you.
 | Part | Where it runs | Needs |
 |---|---|---|
 | Everyday commands, memory, settings | Your PC | Nothing |
-| Speech recognition | Your PC. Audio is never saved, and never sent unless you switch on "Listen with Google Gemini" | One download |
+| Speech recognition | Your PC. Audio is never saved, and never sent unless you choose a ChatGPT plan, which also listens, or switch on "Listen with Google Gemini" | One download |
 | Listen with Google Gemini (Settings, AI; optional, off) | Your voice goes to Google Gemini, which understands Hindi, Hinglish and English and does quick things at once | Your own Gemini key, separate from every plan above. Free keys let Google use what it hears; paid ones cost about 0.4 US cents per spoken command, more with people talking nearby. Daily limit |
 | Longer tasks | The AI you chose: Anthropic, OpenAI, Google or xAI over the internet, or a model on this PC. It receives your words, the window text the AI reads, screenshots it asks for and, if you switch the camera on, pictures of what you hold up | A plan or an API key |
 
