@@ -110,6 +110,14 @@ fn searchable(name: &str) -> Option<(&'static str, &'static str)> {
     t::SITES.iter().filter(|s| !s.2.is_empty()).find(|s| s.0.split('|').any(|n| norm(n) == name)).map(|s| (s.0.split('|').next().unwrap_or(s.0), s.2))
 }
 
+fn known_site(name: &str) -> bool { t::SITES.iter().any(|s| s.0.split('|').any(|n| norm(n) == name)) }
+
+/// A page that may have a search field of its own, which only the AI can find. Not an empty tab and not the web search itself.
+fn page_in_front(ctx: &DesktopContext) -> bool {
+    let empty = |t: &str| t.is_empty() || ["new tab", "untitled", "about blank", "start page"].iter().any(|e| t.starts_with(e)) || t == "google" || t.split(' ').all(|w| has(plan::BROWSERS, w) || w == "google" || w == "mozilla");
+    browser_in_front(ctx) && ctx.foreground().is_some_and(|w| !empty(&norm(w.title.split(" - ").next().unwrap_or_default())))
+}
+
 /// The searchable site that the browser in front shows, judged by the name at the end of its title: "cats - YouTube - Google Chrome".
 fn site_in_front(ctx: &DesktopContext) -> Option<(&'static str, &'static str)> {
     let browser = |s: &str| s.split(' ').any(|w| has(plan::BROWSERS, w));
@@ -118,8 +126,7 @@ fn site_in_front(ctx: &DesktopContext) -> Option<(&'static str, &'static str)> {
     let mut parts: Vec<String> = title.split(" - ").map(norm).collect();
     // Edge puts the profile before its own name.
     while parts.last().is_some_and(|p| browser(p) || has(&["personal", "work", "inprivate"], p)) { parts.pop(); }
-    let known = |p: &str| t::SITES.iter().any(|s| s.0.split('|').any(|n| norm(n) == p));
-    if w.app == "msedge" && parts.len() > 1 && !parts.last().is_some_and(|p| known(p)) && known(&parts[parts.len() - 2]) { parts.pop(); }
+    if w.app == "msedge" && parts.len() > 1 && !parts.last().is_some_and(|p| known_site(p)) && known_site(&parts[parts.len() - 2]) { parts.pop(); }
     let last = parts.pop()?;
     // "YouTube and 3 more pages", "(3) YouTube"
     let last = last.split_once(" and ").filter(|(_, r)| r.contains("more page")).map_or(last.as_str(), |(site, _)| site).trim_start_matches(|c: char| c.is_ascii_digit() || c == ' ');
@@ -1151,8 +1158,12 @@ impl Brain {
         let question = google && has(t::ASKING, &q[0].norm);
         if !question && let Some(at) = q.iter().rposition(|w| matches!(w.norm.as_str(), "on" | "in" | "at")) && at > 0 && at + 1 < q.len() {
             let place = &q[at + 1..];
+            // "search skyjet in canva search", "search for shoes in the search bar"
+            let field = ["search bar", "search box", "search field", "search"].iter().find_map(|f| ends(place, f)).filter(|_| !has(t::ASKING, &q[0].norm));
+            let place = &place[..field.unwrap_or(place.len())];
             let p = join(after(place, &["my", "the", "this"]).unwrap_or(place));
             if let Some(s) = site_of(place) { site = Some(s); query = &q[..at]; }
+            else if field.is_some() || known_site(&p) { return give_up(); }
             else if p == "downloads" || has(t::ON_DISK, &p) { return self.files(&q[..at], cx); }
             else if p == "page" && !play_only { return find_on_page(&q[..at], cx).or_else(give_up); }
             else if matches!(p.as_str(), "page" | "document" | "file" | "code" | "email" | "inbox" | "tab" | "window" | "contacts" | "calendar" | "notes") || self.known_app(&p) { return give_up(); }
@@ -1160,6 +1171,7 @@ impl Brain {
         if site.is_none() && !play && !google && let Some(at) = q.iter().position(|w| w.norm == "for") && at > 0 && at + 1 < q.len() {
             let place = join(after(&q[..at], &["my", "the"]).unwrap_or(&q[..at]));
             if let Some(s) = site_of(&q[..at]) { site = Some(s); query = &q[at + 1..]; }
+            else if known_site(&place) { return give_up(); }
             else if matches!(place.as_str(), "this page" | "page") { return find_on_page(&q[at + 1..], cx).or_else(give_up); }
             else if has(t::ON_DISK, &place) { return self.files(&q[at + 1..], cx); }
             else if matches!(place.as_str(), "email" | "emails" | "inbox" | "messages" | "calendar" | "document" | "sheet" | "spreadsheet" | "chat" | "folder" | "pdf" | "notes" | "contacts") || self.known_app(&place) { return give_up(); }
@@ -1172,7 +1184,7 @@ impl Brain {
         if site.is_none() && (here || !play && !named_web) {
             site = site_in_front(cx.ctx);
             // Only Claude can find the search field of a page we do not know. A window that is still to open has no title.
-            if site.is_none() && here && cx.ctx.foreground().is_some_and(|w| !w.title.is_empty()) { return give_up(); }
+            if site.is_none() && (here && cx.ctx.foreground().is_some_and(|w| !w.title.is_empty()) || !new_tab && page_in_front(cx.ctx)) { return give_up(); }
         }
         if play && site.is_none() { return if toks[0].norm == "find" { self.files(q, cx) } else { None }; }
         // "google this", "my liked songs": points at something only Claude can look up.

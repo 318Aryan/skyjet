@@ -230,14 +230,19 @@ fn a_search_stays_on_the_site_in_front() {
         assert_eq!(on("YouTube - Google Chrome", text), format!("url:youtube.com/results?search_query={query}"), "{text:?}");
     }
     assert!(on("YouTube - Google Chrome", "search for the budget file").starts_with("files:"));
-    assert_eq!(on("YouTube - Office - Microsoft Edge", "search for mr beast"), google, "only Edge names the profile");
+    assert_eq!(on("YouTube - Office - Microsoft Edge", "search for mr beast"), "escalate", "only Edge names the profile");
     let two = plan("YouTube - Google Chrome", "search youtube for cats and then search youtube for dogs");
     assert!(matches!(two.as_slice(), [Action::OpenUrl { url: a }, Action::Hotkey { keys }, Action::OpenUrl { url: b }] if a.ends_with("=cats") && b.ends_with("=dogs") && keys.join("+") == "ctrl+t"), "{two:?}");
     assert!(!plan("YouTube - Google Chrome", "next tab and search for cats").iter().any(|a| matches!(a, Action::OpenUrl { .. })));
     // The title of a page may only mention a site.
-    for title in ["YouTube explained - Some Blog - Google Chrome", "New Tab - Google Chrome", "cats - Google Search - Google Chrome"] { assert_eq!(on(title, "search for mr beast"), google, "{title:?}"); }
+    assert_eq!(on("YouTube explained - Some Blog - Google Chrome", "search for mr beast"), "escalate");
+    for title in ["New Tab - Google Chrome", "Google - Google Chrome", "Google Chrome", "New tab and 2 more pages - Personal - Microsoft Edge", "cats - Google Search - Google Chrome"] { assert_eq!(on(title, "search for mr beast"), google, "{title:?}"); }
     // Only the AI can use the search field of a site we do not know.
-    assert_eq!(on("Some Shop - Google Chrome", "yaha se mr beast search karo"), "escalate");
+    for text in ["yaha se mr beast search karo", "search mr beast", "search mr beast in canva search", "search for mr beast in the canva search bar", "search mr beast in canva", "search canva for mr beast", "search for mr beast in the search bar"] {
+        for title in ["Some Shop - Google Chrome", "Home - Canva - Google Chrome"] { assert_eq!(on(title, text), "escalate", "{text:?} on {title:?}"); }
+    }
+    assert_eq!(on("Home - Canva - Google Chrome", "google mr beast"), google);
+    assert_eq!(on("Home - Canva - Google Chrome", "search for mr beast in youtube search"), youtube);
 }
 
 #[test]

@@ -21,6 +21,9 @@ const SOUNDS = {
 }
 export type Sound = keyof typeof SOUNDS
 
+/** How loud everything is together. */
+const VOLUME = 0.55
+
 export function play(name: Sound) {
   const ctx = new AudioContext(), t0 = ctx.currentTime + 0.02
   for (const [hz, at, len, loud, to] of SOUNDS[name]) {
@@ -29,7 +32,7 @@ export function play(name: Sound) {
     o.frequency.setValueAtTime(hz, t)
     if (to) o.frequency.exponentialRampToValueAtTime(to, t + len * 0.8)
     g.gain.setValueAtTime(0, t)
-    g.gain.linearRampToValueAtTime(loud, t + 0.012)
+    g.gain.linearRampToValueAtTime(loud * VOLUME, t + 0.012)
     g.gain.exponentialRampToValueAtTime(0.0001, t + len)
     o.connect(g).connect(ctx.destination)
     o.start(t)

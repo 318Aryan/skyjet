@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { call, onNative, type Approval, type Room, type TaskState } from './ipc'
 import { RESTING, armed, cut, ending, lengthy, pace, plain, reading, seating, taken, turns } from './logic'
-import { Burst, Orb } from './orb'
+import { Orb } from './orb'
 import { play, type Sound } from './sound'
 import { Icon, useSkyjet, type Run } from './shared'
 
@@ -81,9 +81,9 @@ export function Bar() {
   const hint = busy ? label : s.listening ? 'Talk or type' : 'What should I do?'
 
   return (
-    <main className="dock" data-gone={gone} data-listening={s.listening && !busy} data-ended={ended} onPointerEnter={stay} onPointerLeave={leave}>
+    <main className="dock" data-gone={gone} data-ended={ended} onPointerEnter={stay} onPointerLeave={leave}>
       <form className="head" data-bar={writing} {...drag} onSubmit={(e) => { e.preventDefault(); submit(text) }}>
-        <button type="button" className="ball" data-part aria-label={s.listening ? 'Stop listening' : 'Start listening'} onClick={() => listen(!s.listening)}><Orb state={busy ? s.state : (ended ?? 'idle')} listening={s.listening} hollow={out} />{settings?.allow_all && <span className="unasked" title="Skyjet does everything without asking (Settings, Privacy)" />}{ended === 'completed' && <Burst />}</button>
+        <button type="button" className="ball" data-part aria-label={s.listening ? 'Stop listening' : 'Start listening'} onClick={() => listen(!s.listening)}><Orb state={busy ? s.state : (ended ?? 'idle')} listening={s.listening} hollow={out} />{settings?.allow_all && <span className="unasked" title="Skyjet does everything without asking (Settings, Privacy)" />}</button>
         <button type="button" className="close hide" data-part data-on={open} tabIndex={open ? 0 : -1} aria-label="Hide Skyjet" title="Hide" onClick={() => run(call('hide_bar'))}><Icon name="close" /></button>
         <div className="pill glass" data-open={open} data-uneven={open && !writing && busy} data-part>
           <Slide on={open && !writing}>{mic}</Slide>
