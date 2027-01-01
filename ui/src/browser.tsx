@@ -48,8 +48,8 @@ export function Extensions({ run, simple }: Pick<Props, 'run'> & { simple?: bool
             )}
           </Fragment>
         ))}
+        {linked.length > 0 && !more && others.length > 0 && <div className="row at"><button className="quiet" onClick={() => setMore(true)}>Add to another browser</button></div>}
       </section>
-      {linked.length > 0 && !more && others.length > 0 && <button className="quiet" onClick={() => setMore(true)}>Add to another browser</button>}
       {!simple && (
         <section>
           <h2>What it does</h2>

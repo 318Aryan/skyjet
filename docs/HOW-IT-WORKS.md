@@ -92,7 +92,7 @@ Skyjet prefers a control's real identity ("the Save button in this window") to a
 also works for pages in Chrome and Edge, and falls back to mouse and keyboard input. There is no action that runs a command or script.
 
 **Browser extension** (Skyjet Home, Extensions; optional). Browsers tell Windows about a new part of a page only 0.5 to 0.65 s after scrolling. The extension tells Skyjet at once, scrolls, fills
-fields and makes sure that a press lands on exactly the element that was meant, also among many of the same name. You load it yourself in Chrome or Edge, version 125 or newer. Private windows, the browser's own pages and
+fields and makes sure that a press lands on exactly the element that was meant, also among many of the same name. You load it yourself in Chrome or Edge, version 125 or newer; after an update of Skyjet it reloads itself. Private windows, the browser's own pages and
 pages open since before are read the old way, and so is everything if it does not answer.
 
 **Pictures and recordings as files.** "Take a screenshot of this chart" or "make a three second recording of this window" saves a PNG in Pictures\Skyjet or an MP4 in

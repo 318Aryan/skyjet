@@ -519,13 +519,13 @@ input[type='radio'], .tick input { accent-color: var(--accent); margin-top: 3px;
 .counts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .counts > div { display: grid; gap: 4px; padding: 18px; border: 1px solid var(--line); border-radius: 16px; }
 .counts strong { min-height: 1.2em; font-size: 34px; font-weight: 600; line-height: 1.2; }
-.ext { margin: 20px 0; padding: 4px 18px; border: 1px solid var(--line); border-radius: 16px; background: color-mix(in srgb, var(--surface) 72%, transparent); }
+.ext { margin: 20px auto; padding: 4px 18px; border: 1px solid var(--line); border-radius: 16px; background: color-mix(in srgb, var(--surface) 72%, transparent); }
 .ext .row { gap: 14px; min-height: 48px; }
 .ext > .row:first-child { padding: 14px 0; }
 .ext .text { flex: 1; display: grid; gap: 2px; }
 .ext .at { border-top: 1px solid var(--line); }
 .ext ol { margin: 0; padding: 0 0 14px 22px; line-height: 1.9; }
-.ext + .quiet { color: var(--quiet); }
+.ext .at > .quiet { margin-left: -7px; color: var(--quiet); }
 .mark { flex: none; width: 48px; height: 48px; }
 .does { display: grid; gap: 14px; margin: 12px 0 0; padding: 0; list-style: none; }
 .does li { display: flex; gap: 14px; }
