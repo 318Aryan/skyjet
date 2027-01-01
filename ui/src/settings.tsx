@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { Browser } from './browser'
 import { call, type Diagnostics as Diag, type Settings, type Which } from './ipc'
 import { accelerator, ms, plain, target } from './logic'
 import { Providers } from './providers'
@@ -9,7 +8,7 @@ import { Training } from './train'
 
 export type Props = { settings: Settings; save: (p: Partial<Settings>) => void; run: Run }
 
-const TABS = [['General', General, 'settings'], ['Voice', Voice, 'mic'], ['AI', Providers, 'ai'], ['Shortcuts', Shortcuts, 'keyboard'], ['Privacy', Privacy, 'lock'], ['Advanced', Diagnostics, 'pulse']] as const
+const TABS = [['General', General, 'settings'], ['Voice', Voice, 'mic'], ['AI', Providers, 'ai'], ['Privacy', Privacy, 'lock'], ['Advanced', Diagnostics, 'pulse']] as const
 export const SUBS: string[] = TABS.map(([n]) => n)
 
 /** Settings, over whatever page was open. `error` is shown here because the page is behind it. */
@@ -115,24 +114,24 @@ export function Shortcut({ label, hint, which, value, active, onChange }: { labe
   )
 }
 
-function Shortcuts({ settings, save, run }: Props) {
+export function Shortcuts({ settings, save, run, simple }: Props & { simple?: boolean }) {
   const { shortcut, listen_shortcut, stop_shortcut, listen_mode } = settings
   const [active] = useLoad(run, () => call('shortcut_status'), [shortcut, listen_shortcut, stop_shortcut].join())
   const hold = listen_mode === 'hold'
   return (
     <>
-      <p className="lead">These work in every app. Select one to change it.</p>
+      {!simple && <p className="lead">These work in every app. Select one to change it.</p>}
       <section>
         <Shortcut which="listen" label="Talk to Skyjet" hint={hold ? 'Hold while you speak.' : 'Press to start listening, press again to stop.'} value={listen_shortcut} active={active?.listen} onChange={(v) => save({ listen_shortcut: v })} />
-        <Field label="How it works"><Choice label="How it works" value={listen_mode} options={[['toggle', 'Press on, press off'], ['hold', 'Hold to talk']]} onChange={(v) => save({ listen_mode: v })} /></Field>
-        <Shortcut which="open" label="Show or hide Skyjet" hint="Shows the orb, or hides it." value={shortcut} active={active?.open} onChange={(v) => save({ shortcut: v })} />
+        {!simple && <Field label="How it works"><Choice label="How it works" value={listen_mode} options={[['toggle', 'Press on, press off'], ['hold', 'Hold to talk']]} onChange={(v) => save({ listen_mode: v })} /></Field>}
+        {!simple && <Shortcut which="open" label="Show or hide Skyjet" hint="Shows the orb, or hides it." value={shortcut} active={active?.open} onChange={(v) => save({ shortcut: v })} />}
         <Shortcut which="stop" label="Emergency stop" hint="Stops everything at once, even if Skyjet is stuck." value={stop_shortcut} active={active?.stop} onChange={(v) => save({ stop_shortcut: v })} />
       </section>
     </>
   )
 }
 
-function General({ settings, save, run }: Props) {
+function General({ settings, save }: Props) {
   return (
     <>
       <section>
@@ -140,7 +139,6 @@ function General({ settings, save, run }: Props) {
         <Field label="Mode" hint={{ ask: 'Only answers you.', guide: 'Points at the screen, you do the clicking.', execute: 'Does it for you.' }[settings.mode]}><Choice label="Mode" value={settings.mode} options={MODES} onChange={(mode) => save({ mode })} /></Field>
         <Field label="Speed" hint={settings.pace === 'careful' ? 'Points at each button for a moment first, so you can stop it.' : undefined}><Choice label="Speed" value={settings.pace} options={[['fast', 'Fast'], ['careful', 'Careful']]} onChange={(pace) => save({ pace })} /></Field>
         <Switch label="Text box" hint="Type to Skyjet as well as talk." checked={settings.typing} onChange={(typing) => save({ typing })} />
-        <Browser run={run} />
       </section>
     </>
   )

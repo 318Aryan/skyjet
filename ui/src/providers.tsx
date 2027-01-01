@@ -17,7 +17,7 @@ const GROUPS: Group[] = [
   },
   {
     name: 'ChatGPT', maker: 'OpenAI', program: 'Codex', plan: 'chatgpt', key: 'openai_api',
-    hint: 'You sign in with OpenAI in your browser, through OpenAI’s Codex program.',
+    hint: 'You sign in with OpenAI in your browser, through OpenAI’s Codex program. While it is in use ChatGPT also listens, so your voice is sent to OpenAI.',
     signOut: 'Disconnect ChatGPT from Skyjet? Codex elsewhere on this PC stays signed in.',
     keyHint: 'An OpenAI key is separate from a ChatGPT plan and has its own bill.',
     terms: 'OpenAI allows this sign-in in local and open-source apps like this one, not in commercial or hosted ones.',
@@ -117,7 +117,8 @@ export function Providers({ settings, save, run, simple }: Props & { simple?: bo
         </div>
         <Field label="Model" hint="Automatic uses the model that did best in our tests, and thinks longer about big jobs."><ModelPicker settings={settings} save={save} /></Field>
         <Switch label="Go on with paid credits when my plan runs out" hint="When off, Skyjet stops and tells you." more="This is about credits in your Claude or ChatGPT account. Skyjet never moves from a plan to an API key by itself." checked={settings.paid_extra} disabled={!isPlan(used)} onChange={(paid_extra) => save({ paid_extra })} />
-        <CloudListening settings={settings} save={save} run={run} />
+        {used === 'chatgpt' ? <Field label="Listening" hint="Your voice is sent to OpenAI whenever Skyjet hears speech. This PC listens along, so “stop” never waits."><span className="quiet-text">ChatGPT</span></Field>
+          : <CloudListening settings={settings} save={save} run={run} />}
       </section>
       {open && (
         <Dialog key={open} title={NAMES[open]} className="ai" onClose={() => setOpen(null)}>
@@ -150,7 +151,7 @@ export function useStatus(run: Run, provider: Provider, now: Connecting | null) 
 type Status = ReturnType<typeof useStatus>
 type PartProps = Props & { g: Group; status: Status; now: Connecting | null; connect: () => void }
 
-const planName = (st: ProviderStatus | null) => st?.plan && `${st.plan[0]!.toUpperCase()}${st.plan.slice(1)} plan`
+export const planName = (st: ProviderStatus | null) => st?.plan && `${st.plan[0]!.toUpperCase()}${st.plan.slice(1)} plan`
 const waitText = (g: Group, stage: Connecting['stage']) => (stage === 'install' ? `Installing ${g.program}. Follow the window that opened.` : `Finish the sign-in ${g.plan === 'chatgpt' ? 'in your browser' : 'in the window that opened'}.`)
 
 /** How the one in use stands, in a few words. */
@@ -292,7 +293,7 @@ export function AiUsage({ st }: { st: ProviderStatus }) {
         <div className="allow" key={w.label}>
           <span>{w.label}</span>
           {w.used_percent !== null && <progress max={100} value={w.used_percent} aria-label={`${w.label}, used`} />}
-          <small>{[w.used_percent !== null && `${Math.round(w.used_percent)}% used`, w.resets_at && resets(w.resets_at)].filter(Boolean).join(', ')}</small>
+          <small>{[w.used_percent !== null && `${Math.round(w.used_percent)}% used`, w.resets_at ? resets(w.resets_at) : w.resets && `resets ${w.resets}`].filter(Boolean).join(', ')}</small>
         </div>
       ))}
       {u?.exhausted && <p className="why"><Icon name="warning" />{u.paid ? 'Your allowance is used up. Your account has paid credits, which Skyjet uses only if you allow it in Settings, AI.' : 'Your allowance is used up.'}</p>}

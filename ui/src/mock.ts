@@ -98,6 +98,7 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
     claude: { found: true, version: '3.0.4', error: null }, codex: '0.180.0',
     monitors: [{ index: 0, rect: { x: 0, y: 0, w: 2560, h: 1440 }, scale: 1.5, primary: true }, { index: 1, rect: { x: -1920, y: 120, w: 1920, h: 1080 }, scale: 1, primary: false }],
   }),
+  claude_allowance: async () => { await wait(300); return [{ label: '5 hours', used_percent: 34, resets_at: soon(3) }, { label: 'Week', used_percent: 21, resets_at: null, resets: 'Jan 2, 2027, 2:30pm' }] },
   browser_status: () => ({ allowed: browser, connected: q.has('linked') ? ['chrome'] : [], folder: 'C:\\Users\\sam\\AppData\\Local\\app.skyfall.desktop\\browser-extension' }),
   browser_allow: ({ on }) => { browser = on }, browser_folder: () => {},
   input_devices: () => [{ id: 'a', name: 'Headset (Jabra Evolve2)' }, { id: 'b', name: 'Microphone Array' }],

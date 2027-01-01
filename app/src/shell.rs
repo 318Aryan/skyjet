@@ -2,7 +2,7 @@
 use crate::App;
 use anyhow::{Context, Result, bail};
 use skyfall_core::{Rect, TaskState, ui::{Settings, UiEvent}, lock};
-use std::{sync::{Mutex, atomic::Ordering::Relaxed}, time::{Duration, Instant}};
+use std::{sync::{Mutex, atomic::{AtomicBool, Ordering::Relaxed}}, time::{Duration, Instant}};
 use tauri::{image::Image, webview::PageLoadEvent, Theme, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri::{menu::{Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -13,6 +13,8 @@ use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, WS
 /// Until the page reports its real size. Mirrors `ui/src/bar.tsx`.
 const WIDTH: f64 = 640.0;
 const HEIGHT: f64 = 1200.0;
+/// How long the orb takes to leave. Mirrors `vanish` in `ui/src/style.css`.
+const VANISH: Duration = Duration::from_millis(260);
 /// From the middle of the orb to where the screen may end.
 const ORB: f64 = 31.0;
 const SPARE: [&str; 4] = ["Ctrl+Alt+K", "Ctrl+Alt+J", "Ctrl+Shift+Space", "Ctrl+Alt+F9"];
@@ -51,14 +53,14 @@ pub fn build(app: &AppHandle) -> Result<()> {
     let st = app.state::<App>();
     let s = st.rt.settings();
     set_theme(app, &s.theme);
-    let warn = |what: &str, keys: &str, e: anyhow::Error| { st.rt.say("notice", &format!("The {what} shortcut {keys} is not active: {e:#}. Choose another in Settings, Shortcuts.")); };
+    let warn = |what: &str, keys: &str, e: anyhow::Error| { st.rt.say("notice", &format!("The {what} shortcut {keys} is not active: {e:#}. Choose another in Skyjet Home, Shortcuts.")); };
     if let Err(e) = register_listen(app, &s.listen_shortcut) {
         // The keys Skyjet chose are taken on this PC, so choose others. Keys the user chose are never changed.
         let other = (s.listen_shortcut == Settings::default().listen_shortcut).then(|| SPARE.into_iter().find(|k| register_listen(app, k).is_ok())).flatten();
         match other {
             Some(k) => {
                 st.rt.save_settings(Settings { listen_shortcut: k.into(), ..s.clone() })?;
-                st.rt.say("notice", &format!("Another app uses {}, so press {k} to talk. You can change it in Settings, Shortcuts.", s.listen_shortcut));
+                st.rt.say("notice", &format!("Another app uses {}, so press {k} to talk. You can change it in Skyjet Home, Shortcuts.", s.listen_shortcut));
             }
             None => warn("listening", &s.listen_shortcut, e),
         }
@@ -68,7 +70,7 @@ pub fn build(app: &AppHandle) -> Result<()> {
         match (s.shortcut == Settings::default().shortcut).then(|| SPARE.into_iter().find(|k| register_open(app, k).is_ok())).flatten() {
             Some(k) => {
                 st.rt.save_settings(Settings { shortcut: k.into(), ..st.rt.settings() })?;
-                st.rt.say("notice", &format!("Another app uses {}, so press {k} to open Skyjet. You can change it in Settings, Shortcuts.", s.shortcut));
+                st.rt.say("notice", &format!("Another app uses {}, so press {k} to open Skyjet. You can change it in Skyjet Home, Shortcuts.", s.shortcut));
             }
             None => warn("open", &s.shortcut, e),
         }
@@ -78,7 +80,14 @@ pub fn build(app: &AppHandle) -> Result<()> {
         Err(e) => warn("EMERGENCY STOP", &s.stop_shortcut, e),
     }
     // `--setup` shows the first start again.
-    if s.onboarded && !std::env::args().any(|a| a == "--setup") { show_bar(app); prepare(app); Ok(()) } else { open_setup(app) }
+    if s.onboarded && !std::env::args().any(|a| a == "--setup") {
+        show_bar(app);
+        prepare(app);
+        // The orb's page is still loading and would not hear the first one.
+        let app = app.clone();
+        std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(1200)); if bar_visible(&app) { chime(&app, "appear"); } });
+        Ok(())
+    } else { open_setup(app) }
 }
 
 pub fn set_theme(app: &AppHandle, theme: &str) {
@@ -100,7 +109,9 @@ pub fn quit(app: &AppHandle) {
     app.state::<App>().rt.halt();
     crate::agent::kill_all();
     crate::models::cancel();
-    app.exit(0);
+    chime(app, if bar_visible(app) { "vanish" } else { "close" });
+    let app = app.clone();
+    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(450)); app.exit(0); });
 }
 
 fn register_open(app: &AppHandle, keys: &str) -> Result<()> {
@@ -183,12 +194,17 @@ pub fn apply_shortcuts(app: &AppHandle, old: &Settings, new: &Settings) -> Resul
 
 fn bar(app: &AppHandle) -> Option<WebviewWindow> { app.get_webview_window("bar") }
 
-fn bar_visible(app: &AppHandle) -> bool { bar(app).is_some_and(|b| b.is_visible().unwrap_or(false)) }
+/// The orb is on its way out: still there, but as good as gone.
+static GOING: AtomicBool = AtomicBool::new(false);
+fn bar_visible(app: &AppHandle) -> bool { !GOING.load(Relaxed) && bar(app).is_some_and(|b| b.is_visible().unwrap_or(false)) }
 
 fn toggle_bar(app: &AppHandle) {
     // A bar the talk key brought up does not have the keyboard yet: give it that before hiding it.
     if bar_visible(app) && !app.state::<App>().summoned.load(Relaxed) { hide_bar(app) } else { show_bar(app) }
 }
+
+/// The orb's page plays it, because that one is always there.
+fn chime(app: &AppHandle, what: &str) { let _ = app.emit("chime", what); }
 
 /// Shows or hides the bar natively: Tauri's own `show` always takes the keyboard.
 fn reveal(b: &WebviewWindow, how: SHOW_WINDOW_CMD) {
@@ -198,7 +214,8 @@ fn reveal(b: &WebviewWindow, how: SHOW_WINDOW_CMD) {
 pub fn show_bar(app: &AppHandle) {
     let Some(b) = bar(app) else { return };
     app.state::<App>().summoned.store(false, Relaxed);
-    if !bar_visible(app) { place(app, &b); }
+    if !bar_visible(app) { place(app, &b); chime(app, "appear"); }
+    GOING.store(false, Relaxed);
     // The first time Tauri has to do it, or it never lets the window have the keyboard.
     if app.state::<App>().shown.swap(true, Relaxed) { reveal(&b, SW_SHOW); } else { let _ = b.show(); }
     let _ = b.set_focus();
@@ -209,6 +226,8 @@ fn peek(app: &AppHandle) -> bool {
     let Some(b) = bar(app) else { return false };
     if bar_visible(app) { return false; }
     place(app, &b);
+    chime(app, "appear");
+    GOING.store(false, Relaxed);
     reveal(&b, SW_SHOWNOACTIVATE);
     true
 }
@@ -216,7 +235,14 @@ fn summon(app: &AppHandle) { if peek(app) { app.state::<App>().summoned.store(tr
 
 pub fn hide_bar(app: &AppHandle) {
     app.state::<App>().summoned.store(false, Relaxed);
-    if let Some(b) = bar(app) { reveal(&b, SW_HIDE); }
+    if bar_visible(app) && let Some(b) = bar(app) {
+        GOING.store(true, Relaxed);
+        chime(app, "vanish");
+        std::thread::spawn(move || {
+            std::thread::sleep(VANISH);
+            if GOING.swap(false, Relaxed) { reveal(&b, SW_HIDE); }
+        });
+    }
     let rt = app.state::<App>().rt.clone();
     std::thread::spawn(move || rt.set_listening(false));
 }
@@ -399,6 +425,7 @@ fn end_training(app: &AppHandle) {
     a.rt.rehearse(false);
 }
 pub fn settings_closed(app: &AppHandle) {
+    chime(app, "close");
     let app = app.clone();
     std::thread::spawn(move || end_training(&app));
 }
@@ -421,7 +448,12 @@ fn page(app: &AppHandle, name: &str, title: &str) -> Result<()> {
     WebviewWindowBuilder::new(app, name, WebviewUrl::App(format!("index.html?w={name}").into()))
         .title(title).inner_size(920.0, 680.0).min_inner_size(680.0, 480.0).prevent_overflow().center()
         // Shown once it has something to show, so it never flashes white.
-        .visible(false).on_page_load(|w, p| if p.event() == PageLoadEvent::Finished { let _ = w.show(); let _ = w.set_focus(); }).build()?;
+        .visible(false).on_page_load(|w, p| if p.event() == PageLoadEvent::Finished {
+            let _ = w.show();
+            let _ = w.set_focus();
+            // The first start has a sound of its own.
+            if w.label() != "setup" { chime(w.app_handle(), "open"); }
+        }).build()?;
     Ok(())
 }
 

@@ -2,6 +2,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import type { Sound } from './sound'
 
 export type TaskState =
   | 'idle' | 'listening' | 'interpreting' | 'preparing' | 'executing' | 'paused'
@@ -119,6 +120,8 @@ export type SetupStatus = {
   download: { active: boolean; done: number; total: number; doing: string; error: string | null }
   voice: Diagnostics['voice']
 }
+/** `resets` is what the provider itself wrote, where there is no time in seconds. */
+export type Window = { label: string; used_percent: number | null; resets_at: number | null; resets?: string | null }
 export type ProviderStatus = {
   installed: boolean
   connected: boolean
@@ -126,7 +129,7 @@ export type ProviderStatus = {
   plan: string | null
   problem: string | null
   /** `resets_at` is Unix seconds. */
-  usage: { windows: { label: string; used_percent: number | null; resets_at: number | null }[]; exhausted: boolean; paid: boolean } | null
+  usage: { windows: Window[]; exhausted: boolean; paid: boolean } | null
   /** Estimated dollars since Skyjet started; only for keys. */
   cost: number | null
   last_limit: [number, string] | null
@@ -206,6 +209,8 @@ export type Commands = {
   rehearse(a: { on: boolean }): void
   finish_setup(): void
   /** `allowed`: browsers may start Skyjet for its extension. `connected`: program names. */
+  /** Null when Claude Code cannot tell. */
+  claude_allowance(): Window[] | null
   browser_status(): { allowed: boolean; connected: string[]; folder: string }
   browser_allow(a: { on: boolean }): void
   browser_folder(): void
@@ -229,7 +234,7 @@ export type Room = { left: number; right: number; top: number; bottom: number }
 /** Whether the AI's pointer is out of the orb, which is at `at` in physical virtual-desktop pixels unless it is hidden. */
 export type Trip = { trip: number; out: boolean; at: [number, number] | null }
 /** `hover`: the mouse is over a drawn part of the bar. */
-type Native = { hover: boolean; room: Room; trip: Trip }
+type Native = { chime: Sound; hover: boolean; room: Room; trip: Trip }
 
 /** What the windows themselves have to say. In a plain browser `dispatchEvent(new CustomEvent('trip', { detail }))` says it. */
 export function onNative<K extends keyof Native>(name: K, fn: (x: Native[K]) => void): () => void {
