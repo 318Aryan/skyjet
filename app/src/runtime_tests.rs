@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 
 /// Records what would have happened to the computer.
 #[derive(Default)]
-struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool, photos: AtomicU32, links: Mutex<Vec<(String, String)>>, site: Mutex<Option<Site>>, tabs: Mutex<Vec<OpenTab>>, opened: Mutex<&'static str>, page: Mutex<Option<u32>>, touched: AtomicBool }
+struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool, photos: AtomicU32, links: Mutex<Vec<(String, String)>>, site: Mutex<Option<Site>>, tabs: Mutex<Vec<OpenTab>>, opened: Mutex<&'static str>, page: Mutex<Option<u32>>, touched: Mutex<Option<Instant>> }
 /// A page with a search field, element 3, perhaps behind a button, element 2. `deaf`: what does nothing: "open", "text", "focus" or "enter".
 #[derive(Clone, Default)]
 struct Site { address: String, opens: bool, deaf: &'static str }
@@ -91,7 +91,7 @@ fn rig_on(real: Option<Arc<dyn Desktop>>) -> Rig {
         emit: Box::new(move |e| lock(&sink).push(e)),
         own_rects: Box::new(|| vec![Rect { x: 900, y: 900, w: 100, h: 100 }]),
         own_focused: Box::new(move || own.load(SeqCst)),
-        since_user_input: Box::new(move || hands.touched.load(SeqCst).then_some(Duration::ZERO)),
+        since_user_input: Box::new(move || lock(&hands.touched).map(|t| t.elapsed())),
         api_key: Box::new(|_| None),
         data: dir.clone(),
     };
@@ -2693,7 +2693,7 @@ fn a_task_goes_on_in_the_tab_it_opened() {
     assert!(!here()[3]);
     // The user went to another tab.
     lock(&r.fake.windows)[0].title = "Mail".into();
-    r.fake.touched.store(true, SeqCst);
+    *lock(&r.fake.touched) = Some(Instant::now());
     open(4);
     assert!(!here()[4]);
     // A part that is done keeps its page.
