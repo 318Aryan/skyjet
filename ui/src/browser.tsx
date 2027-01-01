@@ -41,16 +41,13 @@ export function Extensions({ run, simple }: Pick<Props, 'run'> & { simple?: bool
       )}
       {st?.allowed && (
         <section>
-          <h2>{linked ? 'Add it to another browser' : 'Add it to your browser'}</h2>
+          <div className="row"><h2>{linked ? 'Add it to another browser' : 'Add it to your browser'}</h2><span className="spacer" /><button onClick={() => run(call('browser_folder'))}>Show folder</button></div>
           <ol>
             <li>Open <strong>chrome://extensions</strong> or <strong>edge://extensions</strong>.</li>
             <li>Switch on Developer mode.</li>
             <li>Choose “Load unpacked” and this folder: <strong className="folder">{st.folder}</strong></li>
             <li>Reload the pages that are open already.</li>
           </ol>
-          <div className="row gap">
-            <button onClick={() => run(call('browser_folder'))}>Show folder</button>
-          </div>
         </section>
       )}
     </>
