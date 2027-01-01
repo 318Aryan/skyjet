@@ -126,7 +126,7 @@ fn the_cloud_replaces_the_words_but_nobody_waits_long_for_it() {
     let hear = |speakers| { v.feed(&x, speakers, true); v.feed(&quiet, None, true); let e = outcome(&rx); let after = match e.last() { Some(E::Final { since_speech_end_ms, .. }) => *since_speech_end_ms, _ => 0.0 }; (e, after) };
     // Whether a comma is heard depends on how fast this PC is at the moment.
     let text = |e: &[E]| match e.last() { Some(E::Final { text, .. }) => text.replace(',', ""), other => panic!("{other:?}") };
-    let (e, _) = hear(None);
+    let (e, alone) = hear(None);
     let local = text(&e);
 
     let (url, turns) = pretend_cloud("क्रोम खोलो", Duration::from_millis(100));
@@ -155,7 +155,9 @@ fn the_cloud_replaces_the_words_but_nobody_waits_long_for_it() {
     v.set_cloud_at(Some("sk-test".into()), &slow);
     let (e, after) = hear(None);
     assert_eq!(text(&e), local);
-    assert!(after < 3_500.0, "{after} ms: it waited for the answer");
+    // The reading itself takes longer on a slow PC; the answer would come 4 seconds later.
+    assert!(after < alone + 2_500.0, "{after} ms against {alone} ms alone: it waited for the answer");
+    eprintln!("ended after {after} ms, alone {alone} ms");
     std::thread::sleep(Duration::from_secs(4));
     assert!(!rx.try_iter().any(|e| matches!(e, E::Final { .. } | E::Request { .. })), "the late answer is dropped");
 
