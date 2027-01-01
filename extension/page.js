@@ -52,6 +52,8 @@
     if (e.type === 'password' || /\b(current|new)-password\b/.test(e.autocomplete) || getComputedStyle(e).webkitTextSecurity !== 'none') secrets.add(e)
     return secrets.has(e)
   }
+  // Also one that is made readable before Skyjet first asks.
+  for (const type of ['focusin', 'input']) addEventListener(type, (ev) => { const e = ev.composedPath()[0]; if (e.type === 'password') secrets.add(e) }, { capture: true, passive: true })
 
   const clean = (s) => { s = (s ?? '').replace(/\s+/g, ' ').trim(); return s.length > LONG ? s.slice(0, LONG) + '…' : s }
   const hidden = (e) => e.getAttribute('aria-hidden') === 'true' || e.inert || !e.checkVisibility({ visibilityProperty: true }) && getComputedStyle(e).display !== 'contents'
@@ -222,15 +224,12 @@
 
   /** Whether this is one entry of a list, such as a product with its name, price and link, and not several.
       shortcut: entries that share neither a class nor a role, or hold several long links of their own, stay on lines of their own. */
-  function entry(c, alike) {
-    const key = (x) => `${x.localName} ${x.classList[0] ?? ''}`
-    let many = alike.get(c.parentNode)
-    if (!many) {
-      alike.set(c.parentNode, many = new Map())
-      for (const x of c.parentNode.children) many.set(key(x), (many.get(key(x)) ?? 0) + 1)
-    }
-    const listed = c.matches(LISTED)
-    if (!listed && many.get(key(c)) < 3 || c.textContent.length > 1500) return false
+  function entry(c) {
+    const key = (x) => x && `${x.localName} ${x.classList[0] ?? ''}`
+    const listed = c.matches(LISTED), before = c.previousElementSibling, after = c.nextElementSibling
+    // One of three in a row.
+    const alike = [[before, after], [after, after?.nextElementSibling], [before, before?.previousElementSibling]].some((two) => two.every((x) => key(x) === key(c)))
+    if (!listed && !alike || c.textContent.length > 1500) return false
     const links = [...c.querySelectorAll('a[href]')]
     if (!links.length) return c.matches('a[href]') || listed && !c.querySelector(LISTED)
     const leads = (x) => x.textContent.length >= 30 ? (x.matches('a[href]') ? x : x.querySelector('a[href]'))?.href : undefined
@@ -245,7 +244,7 @@
   /** Puts everything the page says into `out`, also what is out of view: text, and between it links, fields and frames. A row of a
       table is one line with | between its cells, and so is an entry of a list. Stops now and then, so that the page can go on. */
   function* telling(out) {
-    const range = document.createRange(), spans = new WeakMap(), alike = new WeakMap()
+    const range = document.createRange(), spans = new WeakMap()
     let gap = 0, size = 0, weight = 0, turn = performance.now() + 12
 
     const text = (t) => { if (typeof out.at(-1) === 'string') out[out.length - 1] += t; else out.push(t); size += t.length }
@@ -277,7 +276,10 @@
       if (!role || role === 'checkbox' || role === 'radiobutton' || !e.checkVisibility({ visibilityProperty: true })) return
       if (role === 'button') return say(` ${nameOf(e, role)} `)
       const hide = secret(e), value = e.localName === 'select' ? valueOf(e, role) : (e.value ?? e.innerText).slice(0, WHOLE)
-      if (value.trim()) put({ field: nameOf(e, role), value: hide ? '' : value, secret: hide }, hide ? 0 : value.length)
+      if (!value.trim()) return
+      apart(1)
+      put({ field: nameOf(e, role), value: hide ? '' : value, secret: hide }, hide ? 0 : value.length)
+      apart(1)
     }
 
     /** `sep`: what stands for a new line here; within an entry and a cell it is less than one. */
@@ -301,7 +303,7 @@
         else if (c.localName === 'tr' && sep === 3 && c.textContent.length <= 2000 && !c.querySelector('table')) yield* row(c)
         else {
           const before = size
-          yield* walk(c, sep === 3 && around === 3 && entry(c, alike) ? 2 : sep)
+          yield* walk(c, sep === 3 && around === 3 && entry(c) ? 2 : sep)
           if ((c.localName === 'a' || c.localName === 'area') && visibility === 'visible' && /^https?:/.test(c.href) && c.href.length < 4000 && weight < 2e6) {
             const name = nameOf(c, 'hyperlink')
             if (size === before) say(name)
