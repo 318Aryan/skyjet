@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { call } from './ipc'
+import { Orb } from './orb'
 import { type Props, useLoad } from './settings'
 import { Confirm, Icon } from './shared'
 
@@ -17,13 +18,27 @@ export function Extensions({ run, simple }: Pick<Props, 'run'> & { simple?: bool
   const allow = (on: boolean) => run(call('browser_allow', { on })).then(reload)
   return (
     <>
-      {!simple && <p className="lead">Lets Skyjet see a page change at once, not half a second later. Optional.</p>}
       <section className="ext">
+        <div className="row">
+          <span className="mark"><Orb state="idle" listening={false} /></span>
+          <div className="text"><strong>Skyjet for your browser</strong><span className="quiet-text">Skyjet can use web pages without it. With it, it sees and uses them faster.</span></div>
+          {st && !st.allowed && <button className="primary" onClick={() => allow(true)}>Set up</button>}
+          {st?.allowed && <Confirm label="Remove" ask="Stop using the extension?" action="Remove" onConfirm={() => allow(false)} />}
+        </div>
         {['chrome', 'msedge'].map((b) => { const on = st?.connected.includes(b); return (
-          <div key={b} data-on={on}><strong>{NAMES[b]}</strong><span className={on ? 'ok' : 'quiet-text'}>{on && <Icon name="check" />}{!st ? 'Checking' : on ? 'Connected' : 'Not connected'}</span></div>
+          <div key={b} className="row at"><span>{NAMES[b]}</span><span className="spacer" /><span className={on ? 'ok' : 'quiet-text'}>{on && <Icon name="check" />}{!st ? 'Checking' : on ? 'Connected' : 'Not connected'}</span></div>
         ) })}
       </section>
-      {st && !st.allowed && <button className="primary" onClick={() => allow(true)}>Set up the extension</button>}
+      {!simple && (
+        <section>
+          <h2>What it does</h2>
+          <ul className="does">
+            <li><Icon name="pulse" /><span>Tells Skyjet about a change on the page <strong>at once</strong>. Without it, that takes about half a second each time.</span></li>
+            <li><Icon name="check" /><span>Lets Skyjet <strong>scroll, fill in and press</strong> things on the page directly, so long tasks go quicker.</span></li>
+            <li><Icon name="lock" /><span>Works <strong>only while Skyjet looks at that window</strong>. It is off in private windows and never passes on passwords.</span></li>
+          </ul>
+        </section>
+      )}
       {st?.allowed && (
         <section>
           <h2>{linked ? 'Add it to another browser' : 'Add it to your browser'}</h2>
@@ -35,11 +50,9 @@ export function Extensions({ run, simple }: Pick<Props, 'run'> & { simple?: bool
           </ol>
           <div className="row gap">
             <button onClick={() => run(call('browser_folder'))}>Show folder</button>
-            <Confirm label="Remove" ask="Stop using the extension?" action="Remove" onConfirm={() => allow(false)} />
           </div>
         </section>
       )}
-      {!simple && <p className="hint">Works only while Skyjet looks at that window. It leaves out private windows and password fields.</p>}
     </>
   )
 }

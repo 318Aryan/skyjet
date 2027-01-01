@@ -219,7 +219,6 @@ function Extension({ run, next }: StepProps) {
     <>
       <span className="big-orb"><Orb large state="executing" listening={false} /></span>
       <h1 tabIndex={-1}><Fly text="Faster in your browser" /></h1>
-      <p className="under">Skyjet works without this too. With it, web pages go quicker.</p>
       <div className="card"><Extensions run={run} simple /></div>
       <div className="go"><button className="primary" onClick={next}>Continue</button></div>
     </>
