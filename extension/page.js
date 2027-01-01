@@ -52,6 +52,8 @@
     if (e.type === 'password' || /\b(current|new)-password\b/.test(e.autocomplete) || getComputedStyle(e).webkitTextSecurity !== 'none') secrets.add(e)
     return secrets.has(e)
   }
+  // Also one that is made readable before Skyjet first asks.
+  for (const type of ['focusin', 'input']) addEventListener(type, (ev) => { const e = ev.composedPath()[0]; if (e.type === 'password') secrets.add(e) }, { capture: true, passive: true })
 
   const clean = (s) => { s = (s ?? '').replace(/\s+/g, ' ').trim(); return s.length > LONG ? s.slice(0, LONG) + '…' : s }
   const hidden = (e) => e.getAttribute('aria-hidden') === 'true' || e.inert || !e.checkVisibility({ visibilityProperty: true }) && getComputedStyle(e).display !== 'contents'
@@ -214,9 +216,127 @@
       more: !!s && s.scrollHeight > s.clientHeight && s.scrollTop < 0.99 * (s.scrollHeight - s.clientHeight), items }
   }
 
+  // ---- Reading the whole page
+
+  const WHOLE = 100000
+  const LISTED = 'li,article,tr,[role=listitem],[role=article],[role=row],[role=option]'
+  const GAPS = ['', ' ', ' | ', '\n']
+
+  /** Whether this is one entry of a list, such as a product with its name, price and link, and not several.
+      shortcut: entries that share neither a class nor a role, or hold several long links of their own, stay on lines of their own. */
+  function entry(c) {
+    const key = (x) => x && `${x.localName} ${x.classList[0] ?? ''}`
+    const listed = c.matches(LISTED), before = c.previousElementSibling, after = c.nextElementSibling
+    // One of three in a row.
+    const alike = [[before, after], [after, after?.nextElementSibling], [before, before?.previousElementSibling]].some((two) => two.every((x) => key(x) === key(c)))
+    if (!listed && !alike || c.textContent.length > 1500) return false
+    const links = [...c.querySelectorAll('a[href]')]
+    if (!links.length) return c.matches('a[href]') || listed && !c.querySelector(LISTED)
+    const leads = (x) => x.textContent.length >= 30 ? (x.matches('a[href]') ? x : x.querySelector('a[href]'))?.href : undefined
+    return !links.some((a) => {
+      for (let x = a; x !== c; x = x.parentNode) {
+        const y = x.nextElementSibling
+        if (y && key(x) === key(y) && leads(x) && leads(y) && leads(x) !== leads(y)) return true
+      }
+    })
+  }
+
+  /** Puts everything the page says into `out`, also what is out of view: text, and between it links, fields and frames. A row of a
+      table is one line with | between its cells, and so is an entry of a list. Stops now and then, so that the page can go on. */
+  function* telling(out) {
+    const range = document.createRange(), spans = new WeakMap()
+    let gap = 0, size = 0, weight = 0, turn = performance.now() + 12
+
+    const text = (t) => { if (typeof out.at(-1) === 'string') out[out.length - 1] += t; else out.push(t); size += t.length }
+    const apart = (g) => { gap = Math.max(gap, g) }
+    const close = () => { if (gap && size) text(GAPS[gap]); gap = 0 }
+    const say = (t) => {
+      const s = t.replace(/\s+/g, ' '), w = s.trim()
+      if (s[0] === ' ') apart(1)
+      if (!w) return
+      close()
+      text(w.slice(0, WHOLE))
+      if (s.at(-1) === ' ') apart(1)
+    }
+    const put = (x, n) => { close(); out.push(x); size += n + 1 }
+
+    function spoken(c, sep) {
+      if (!c.data.trim()) return say(c.data)
+      let e = c.parentElement ?? c.getRootNode().host
+      while (e && getComputedStyle(e).display === 'contents') e = e.parentElement
+      if (!e?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return
+      range.selectNodeContents(c)
+      const r = range.getBoundingClientRect()
+      if (r.width < 1 || r.height < 1) return
+      if (c.data.includes('\n') && /^(pre|break)/.test(getComputedStyle(e).whiteSpace)) c.data.split('\n').forEach((l, i) => { if (i) apart(sep); say(l) })
+      else say(c.data)
+    }
+    function field(e) {
+      const role = roleOf(e)
+      if (!role || role === 'checkbox' || role === 'radiobutton' || !e.checkVisibility({ visibilityProperty: true })) return
+      if (role === 'button') return say(` ${nameOf(e, role)} `)
+      const hide = secret(e), value = e.localName === 'select' ? valueOf(e, role) : (e.value ?? e.innerText).slice(0, WHOLE)
+      if (!value.trim()) return
+      apart(1)
+      put({ field: nameOf(e, role), value: hide ? '' : value, secret: hide }, hide ? 0 : value.length)
+      apart(1)
+    }
+
+    /** `sep`: what stands for a new line here; within an entry and a cell it is less than one. */
+    function* walk(n, sep) {
+      for (const c of [...kids(n)]) {
+        if (size > WHOLE) return
+        if (performance.now() > turn) { yield; turn = performance.now() + 12 }
+        if (c.nodeType === 3) { spoken(c, sep); continue }
+        if (c.nodeType !== 1 || c.localName === 'script' || c.localName === 'style' || c.inert || c.getAttribute('aria-hidden') === 'true') continue
+        const { display, visibility } = getComputedStyle(c)
+        if (display !== 'contents' && !c.checkVisibility()) continue
+        if (c.localName === 'br') { apart(sep); continue }
+        if (['input', 'textarea', 'select'].includes(c.localName)) { field(c); continue }
+        const around = display === 'table-cell' ? Math.min(sep, 2) : display.startsWith('inline-') ? 1 : /^(inline|contents|ruby)/.test(display) ? 0 : sep
+        apart(around)
+        if (c.localName === 'iframe' || c.localName === 'frame') {
+          const i = [...Array(window.length).keys()].find((i) => window[i] === c.contentWindow)
+          if (i !== undefined && visibility === 'visible' && c.clientWidth >= 30 && c.clientHeight >= 30) { apart(sep); put({ frame: i }, 0); apart(sep) }
+        // What is short may be a code or a card number, which Skyjet judges by the field's name.
+        } else if (c.isContentEditable && !c.parentElement?.isContentEditable && c.innerText.trim().length <= 100) field(c)
+        else if (c.localName === 'tr' && sep === 3 && c.textContent.length <= 2000 && !c.querySelector('table')) yield* row(c)
+        else {
+          const before = size
+          yield* walk(c, sep === 3 && around === 3 && entry(c) ? 2 : sep)
+          if ((c.localName === 'a' || c.localName === 'area') && visibility === 'visible' && /^https?:/.test(c.href) && c.href.length < 4000 && weight < 2e6) {
+            const name = nameOf(c, 'hyperlink')
+            if (size === before) say(name)
+            if (name) { const g = gap; gap = 0; put({ link: name, to: c.href }, 0); gap = g; weight += c.href.length + name.length }
+          }
+        }
+        apart(around)
+      }
+    }
+    function* row(tr) {
+      // What reaches down from the rows above is said again, or the columns would shift.
+      const down = spans.get(tr.parentNode) ?? []
+      spans.set(tr.parentNode, down)
+      let n = 0
+      const cell = () => { if (n++) { gap = 0; text(' | ') } else { apart(3); close() } }
+      const above = () => { for (let d; (d = down[n])?.rows > 0;) { d.rows--; cell(); say(d.text) } }
+      for (const c of [...kids(tr)]) {
+        if (c.localName !== 'td' && c.localName !== 'th' || !c.checkVisibility()) continue
+        above()
+        const at = n
+        cell()
+        if (c.getAttribute('aria-hidden') !== 'true') yield* walk(c, 1)
+        for (let k = 1; k < Math.min(c.colSpan, 20); k++) cell()
+        if (c.rowSpan !== 1) for (let k = at; k < n; k++) down[k] = { rows: (c.rowSpan || 1000) - 1, text: k === at ? clean(words(c)) : '' }
+      }
+      above()
+    }
+    if (document.documentElement) yield* walk(document, 3)
+  }
+
   // ---- Telling Skyjet at once, but not more than a tenth of the time
 
-  let following = false, last = '', timer = 0, sent = 0, cost = 0, count = 0
+  let following = false, last = '', timer = 0, sent = 0, cost = 0, count = 0, changed = 0
   const visible = () => window === top || innerWidth >= 30 && innerHeight >= 30
 
   function look() {
@@ -234,7 +354,7 @@
     const page = look()
     if (last !== before) chrome.runtime.sendMessage(page).catch(rest)
   }
-  function poke() { if (following && !timer) timer = setTimeout(send, Math.max(0, sent + Math.max(100, 9 * cost) - performance.now())) }
+  function poke() { changed = performance.now(); if (following && !timer) timer = setTimeout(send, Math.max(0, sent + Math.max(100, 9 * cost) - performance.now())) }
 
   const observer = new MutationObserver(poke)
   let watched = new WeakSet()
@@ -297,6 +417,19 @@
 
   const DO = {
     look,
+    /** The whole page; not at all rather than in part, when it takes too long. */
+    async whole(m) {
+      if (m.doc !== doc) throw 'it is gone'
+      const whole = [], work = telling(whole)
+      while (!work.next().done) { if (Date.now() > m.by) throw 'it takes too long'; await soon() }
+      return { whole }
+    },
+    /** Whether the page is there and has come to rest, and how old it is.
+        shortcut: what a page still fetches after that is not seen, unless it says that it is busy. */
+    loaded() {
+      const now = performance.now(), busy = [...document.querySelectorAll('[aria-busy=true],[role=progressbar]')].some((e) => e.checkVisibility({ visibilityProperty: true }))
+      return { doc, age: now, loaded: following && !busy && document.readyState === 'complete' && now - Math.max(changed, performance.getEntriesByType('navigation')[0]?.loadEventEnd ?? 0) > 500 }
+    },
     /** Gets ready for a press that Windows makes, because pages trust only those. */
     press(m) {
       const e = find(m)

@@ -89,6 +89,8 @@ struct State {
     news: bool,
     /// When Skyjet last did something itself; what was read before that is out of date.
     touched: Option<Instant>,
+    /// When that began, or the person did something: a page younger than this came of it.
+    acted: Option<Instant>,
 }
 
 struct Shared { state: Mutex<State>, news: Condvar, uia: Uia }
@@ -114,7 +116,7 @@ pub(crate) fn front_of(all: &[WindowInfo]) -> Option<&WindowInfo> {
 }
 
 impl State {
-    fn new() -> Self { Self { asked: None, private: None, allowed: 0, waiting: 0, running: false, version: 1, windows: Track::new(1), front: None, failed: None, dirty: None, news: false, touched: None } }
+    fn new() -> Self { Self { asked: None, private: None, allowed: 0, waiting: 0, running: false, version: 1, windows: Track::new(1), front: None, failed: None, dirty: None, news: false, touched: None, acted: None } }
 
     /// The front window, if it may be read.
     fn target(&self, all: &[WindowInfo]) -> Option<i64> {
@@ -142,7 +144,7 @@ impl State {
 pub struct Scene(Arc<Shared>);
 
 /// Marks the picture as out of date when an action ends, whatever its result.
-pub struct Touched<'a>(pub &'a Scene);
+pub struct Touched<'a>(&'a Scene);
 impl Drop for Touched<'_> {
     fn drop(&mut self) {
         let mut s = self.0.0.lock();
@@ -157,8 +159,17 @@ impl Scene {
         Self(Arc::new(Shared { state: Mutex::new(State::new()), news: Condvar::new(), uia: Uia::new(book) }))
     }
 
+    /// An action begins, and ends when the answer is dropped.
+    pub fn touch(&self) -> Touched<'_> { self.0.lock().acted = Some(Instant::now()); Touched(self) }
+
     /// The person used the mouse or keyboard at this moment, so what was read before may be out of date.
-    pub fn person_touched(&self, at: Option<Instant>) { let mut s = self.0.lock(); s.touched = s.touched.max(at); }
+    pub fn person_touched(&self, at: Option<Instant>) { let mut s = self.0.lock(); (s.touched, s.acted) = (s.touched.max(at), s.acted.max(at)); }
+
+    /// The number of the page in the front window, if the last action brought it and it has come to rest.
+    pub fn loaded(&self, hwnd: i64) -> Option<u32> {
+        let since = { let s = self.0.lock(); s.current(hwnd).filter(|f| f.web)?; s.acted? };
+        web().loaded(hwnd, since)
+    }
 
     fn ask(&self, s: &mut State) {
         s.asked = Some(Instant::now());

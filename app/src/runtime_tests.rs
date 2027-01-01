@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 
 /// Records what would have happened to the computer.
 #[derive(Default)]
-struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool, photos: AtomicU32, links: Mutex<Vec<(String, String)>>, opened: Mutex<&'static str> }
+struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool, photos: AtomicU32, links: Mutex<Vec<(String, String)>>, opened: Mutex<&'static str>, page: Mutex<Option<u32>> }
 
 impl Desktop for Fake {
     fn context(&self) -> DesktopContext { DesktopContext { windows: lock(&self.windows).clone() } }
@@ -24,6 +24,7 @@ impl Desktop for Fake {
     fn focused_element(&self) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
     fn selected_text(&self) -> Result<Option<String>> { Ok(None) }
     fn page_text(&self, _: i64) -> Result<String> { Ok("Opening hours\n9 to 5".into()) }
+    fn loaded(&self, _: i64) -> Option<u32> { *lock(&self.page) }
     fn links(&self, _: i64) -> Result<Vec<(String, String)>> { Ok(lock(&self.links).clone()) }
     fn monitors(&self) -> Vec<Monitor> { screens() }
     fn screenshot(&self, _: ShotTarget, _: u32, _: &[String]) -> Result<Screenshot> {
@@ -2465,6 +2466,18 @@ fn done_means_what_can_be_seen() {
     assert!(unmet().is_none(), "the next step put it right");
     assert!(act(json!({"file": "\\\\elsewhere\\share\\x"})).contains("NOT FINISHED"));
     assert!(text(&r.rt.tool("read", json!({"find": "hours"})).unwrap()).contains("9 to 5"));
+}
+
+#[test]
+fn a_wait_ends_when_the_page_is_loaded_but_only_once_for_each() {
+    let r = rig();
+    r.turn();
+    let wait = || { let t = Instant::now(); let said = text(&r.rt.tool("wait", json!({"ms": 600})).unwrap()); (said, t.elapsed() > Duration::from_millis(590)) };
+    wait();
+    assert_eq!(wait(), ("Nothing changed.".into(), true));
+    *lock(&r.fake.page) = Some(7);
+    assert_eq!(wait(), ("Nothing changed; the page is loaded.".into(), false));
+    assert_eq!(wait(), ("Nothing changed.".into(), true), "something may still be to come");
 }
 
 #[test]
