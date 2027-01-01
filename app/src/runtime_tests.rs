@@ -2404,13 +2404,18 @@ fn a_wrong_route_is_not_borrowed_again_from_a_request_like_it() {
     r.rt.on_agent(Event::TurnDone(Ok(())), 0);
     // The AI had been given other words than the ones that were heard.
     r.rt.say("user", "amazon pe chappal dikhao");
-    r.rt.ask_ai("show slippers on amazon");
+    r.rt.ask_ai("open slippers on amazon");
     r.act(shop("slippers")).join().unwrap().unwrap();
     r.rt.on_agent(Event::TurnDone(Ok(())), 0);
     assert_eq!(r.rt.store.list(ROUTE).unwrap().len(), 2);
     r.rt.say("user", "that was wrong");
     r.rt.note_wrong();
     assert_eq!(r.rt.store.list(ROUTE).unwrap().len(), 1);
+    // What worked for the yoga mat is also known in other words.
+    let acts = r.acts();
+    again(&r, "amazon pe kettle dikhao");
+    until("done from memory", || r.acts() == acts + 1 && done(&r));
+    assert!(matches!(lock(&r.fake.log).last(), Some(Action::OpenUrl { url }) if url == "https://www.amazon.in/s?k=kettle"));
 }
 #[test]
 fn the_ai_goes_on_where_its_judgement_was_needed() {

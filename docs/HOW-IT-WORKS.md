@@ -63,7 +63,7 @@ A new Word, Excel or PowerPoint file is written in one go with headings, lists, 
 
 ### Tasks it has learned
 
-When the AI finishes a task well, Skyjet keeps its steps on this PC. The next time you say the same words it does them itself, at once and in front of you.
+When the AI finishes a task well, Skyjet keeps its steps on this PC. The next time you ask for it, it does them itself, at once and in front of you. What it learned for "search amazon for yoga mat" also works for "find me a desk lamp on amazon" and "amazon pe chappal dikhao".
 
 - It keeps the steps up to the first one that needed judgement: something the AI found, wrote or pressed in a picture without a name, or anything that asks for your yes. The AI goes on from there and is told what is done. An answer never comes from memory.
 - Buttons are found again by name, app and website. If one is missing, or there are two alike, the AI takes over and that step is not repeated from memory again.
