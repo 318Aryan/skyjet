@@ -3,11 +3,11 @@
 //! The browser starts this same program once more (`host`), which passes messages between the extension and a pipe of the running
 //! Skyjet. Only this Windows account may open the pipe, and both ends make sure that the other one is this very program; the
 //! browser lets nothing but the extension talk to the host. No port is open, so no web page can reach it.
-use crate::{uia::{MAX_ELEMENTS, Row, Seen, Thing}, win};
+use crate::{apps, uia::{MAX_ELEMENTS, Row, Seen, Thing}, win};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use skyfall_core::{Permit, Rect, UiElement, lock};
+use skyfall_core::{Gate, Permit, Rect, UiElement, lock};
 use std::{
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
@@ -24,8 +24,9 @@ use windows::Win32::{
 };
 use windows::core::HSTRING;
 
-/// Follows from the `key` in the manifest, wherever the extension is loaded from.
-const ORIGIN: &str = "chrome-extension://kbooepfinfbmojnccpacpbeidabipdhe/";
+/// The extension's ids, and the only ones that may talk to Skyjet. The first follows from the `key` in the manifest, wherever the
+/// folder is loaded from. Each store gives an id of its own at the first upload: ADD IT HERE, nowhere else (store/STEPS.md).
+const IDS: &[&str] = &["kbooepfinfbmojnccpacpbeidabipdhe"];
 const HOST: &str = "app.skyfall.browser";
 /// Edge, Brave and Vivaldi look here as well.
 const KEY: &str = r"Software\Google\Chrome\NativeMessagingHosts\app.skyfall.browser";
@@ -317,6 +318,8 @@ async fn client(pipe: NamedPipeServer, web: &'static Web) -> Result<()> {
     let app = win::exe_of(browser).unwrap_or_default();
     let (out, mut queue) = unbounded_channel::<Value>();
     let conn = Arc::new(Conn { browser, app, out, next: AtomicU64::new(1), waiting: Mutex::default(), pages: Mutex::default(), sulking: Mutex::default() });
+    // A copy loaded from our folder then looks whether the files there are newer than itself.
+    let _ = conn.out.send(json!({"op": "hello"}));
     lock(&web.conns).push(conn.clone());
     let (mut r, mut w) = tokio::io::split(pipe);
     let send = async {
@@ -339,12 +342,13 @@ async fn client(pipe: NamedPipeServer, web: &'static Web) -> Result<()> {
     end
 }
 
-/// Whether the browser started this program to talk to the extension.
+fn origins() -> Vec<String> { IDS.iter().map(|id| format!("chrome-extension://{id}/")).collect() }
+/// Whether the browser started this program to talk to an extension. Any extension: a wrong one is refused by `host`, and must not open the app instead.
 pub fn is_host() -> bool { std::env::args().nth(1).is_some_and(|a| a.starts_with("chrome-extension://")) }
 
 /// Passes messages on between the browser and Skyjet, once that runs. The browser ends it with the connection.
 pub fn host() -> Result<()> {
-    ensure!(std::env::args().nth(1).as_deref() == Some(ORIGIN), "only Skyjet's own extension may use this");
+    ensure!(std::env::args().nth(1).is_some_and(|a| origins().contains(&a)), "only Skyjet's own extension may use this");
     let name = pipe_name()?;
     runtime()?.block_on(async {
         let (mut stdin, mut stdout) = (tokio::io::stdin(), tokio::io::stdout());
@@ -364,6 +368,12 @@ pub fn host() -> Result<()> {
     })
 }
 
+/// Opens the browser. Its page of extensions cannot be opened from outside: Chrome and Edge show a new tab instead (tried with version 159).
+pub fn show(browser: &str) -> Result<()> {
+    ensure!(["chrome", "msedge"].contains(&browser), "unknown browser");
+    apps::shell_open(&format!("{browser}.exe"), &Gate::new().permit()).recv()?
+}
+
 /// Where the extension lies for the browser to load.
 pub fn folder(data: &Path) -> PathBuf { data.join("browser-extension") }
 fn host_file(data: &Path) -> PathBuf { data.join("browser-host.json") }
@@ -373,7 +383,7 @@ pub fn allowed(data: &Path) -> bool { host_file(data).exists() }
 fn write(data: &Path) -> Result<()> {
     std::fs::create_dir_all(folder(data))?;
     for (name, bytes) in FILES.map(|(n, t)| (n, t.as_bytes())).into_iter().chain(ICONS) { std::fs::write(folder(data).join(name), bytes)?; }
-    let host = json!({"name": HOST, "description": "Skyjet", "path": std::env::current_exe()?, "type": "stdio", "allowed_origins": [ORIGIN]});
+    let host = json!({"name": HOST, "description": "Skyjet", "path": std::env::current_exe()?, "type": "stdio", "allowed_origins": origins()});
     Ok(std::fs::write(host_file(data), serde_json::to_vec_pretty(&host)?)?)
 }
 
@@ -462,6 +472,8 @@ mod tests {
         assert_eq!(m["incognito"], "not_allowed");
         assert!(m["icons"].as_object().unwrap().values().all(|i| ICONS.iter().any(|(n, _)| i == n)), "an icon that is missing keeps the extension from loading");
         assert_eq!(m["permissions"], json!(["nativeMessaging"]));
+        assert!(IDS.iter().all(|id| id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b))), "a store shows its id as 32 letters from a to p");
+        assert!(origins().contains(&"chrome-extension://kbooepfinfbmojnccpacpbeidabipdhe/".into()), "copies loaded from the folder stay connected");
         assert!(FILES[1].1.contains(&format!("connectNative('{HOST}')")) && KEY.ends_with(HOST));
     }
 }
