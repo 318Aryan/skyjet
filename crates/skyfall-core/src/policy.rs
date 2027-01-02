@@ -162,10 +162,9 @@ fn cleaned(a: &Action) -> Action {
 fn network_path(p: &str) -> bool { p.replace('/', "\\").starts_with("\\\\") }
 
 /// Folders whose programs Windows starts by itself. A short name such as `STARTU~1` could be one.
-#[cfg(target_os = "macos")]
-fn autostart(p: &str) -> bool { let l = format!("{}/", p.to_lowercase()); l.contains("/library/") || l.contains("/.") }
-#[cfg(not(target_os = "macos"))]
-fn autostart(p: &str) -> bool { let l = p.replace('/', "\\").to_lowercase(); l.contains("\\startup") || l.contains("shell:") || l.contains("\\start menu") || l.split('~').skip(1).any(|x| x.starts_with(|c: char| c.is_ascii_digit())) }
+/// A Mac does so from its Library folders, and reads hidden files such as `.zshrc`.
+fn autostart(p: &str) -> bool { cfg!(target_os = "macos") && { let l = format!("{}/", p.to_lowercase()); l.contains("/library/") || l.contains("/.") } || windows_autostart(p) }
+fn windows_autostart(p: &str) -> bool { let l = p.replace('/', "\\").to_lowercase(); l.contains("\\startup") || l.contains("shell:") || l.contains("\\start menu") || l.split('~').skip(1).any(|x| x.starts_with(|c: char| c.is_ascii_digit())) }
 
 /// A control named after a program file. Endings that are also web addresses or source code are left to `open_path`.
 fn names_program(name: &str) -> bool {

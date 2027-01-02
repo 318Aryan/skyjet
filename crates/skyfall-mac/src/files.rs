@@ -84,7 +84,7 @@ fn copy(from: &Path, to: &Path, permit: &Permit) -> Result<()> {
         copyfile_state_free(state);
         if r == 0 { Ok(()) } else { Err(e) }
     }.map_err(|e| plain(e, from));
-    let r = permit.check().and(done).and_then(|()| rename(&part, to).map_err(|e| plain(e, to)));
+    let r = permit.check().map_err(Into::into).and(done).and_then(|()| rename(&part, to).map_err(|e| plain(e, to)));
     if r.is_err() && let Ok(m) = part.symlink_metadata() { let _ = if m.is_dir() { std::fs::remove_dir_all(&part) } else { std::fs::remove_file(&part) }; }
     r
 }
