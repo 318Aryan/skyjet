@@ -124,7 +124,7 @@ print(out)
         let is_note = || front().is_some_and(|w| w.app == "textedit" && w.title.starts_with("Untitled") && Some(w.hwnd) != first);
         check("a new document", wait(5, is_note), show(&r));
         let Some(note) = front() else { check("a window in front", false, format!("{:?}", d.context())); return 1 };
-        let r = act(Action::TypeText { text: "Hello from Skyjet, नमस्ते 😀.".into() });
+        let r = act(Action::TypeText { text: "Hello from this Mac, नमस्ते 😀.".into() });
         check("type text", r.as_ref().is_ok_and(|o| o.verified), format!("{} {:?}", show(&r), d.focused_element()));
         let rows = d.inspect(note.hwnd).unwrap_or_default();
         let paper = rows.iter().find(|e| e.role == "document").cloned();
