@@ -23,10 +23,10 @@ one ordinary laptop with Windows 11. Yours will differ.
 |---|---|---|
 | Hearing that someone speaks | Silero VAD | Runs on the processor all the time the microphone is on |
 | Speech to text | NVIDIA Parakeet TDT 0.6B v3 | Reads the growing sentence again and again, about ten times a second |
-| Unclear speech, Hindi, Hinglish | NVIDIA Nemotron 3.5 ASR | A second opinion when the first model is unsure. Optional; loaded when needed and dropped after five idle minutes |
+| Unclear speech, Hindi, Hinglish | TinyASR, a small model for English and Hindi, French, Italian, Polish, or Russian and Ukrainian | A second opinion when the first model is unsure. Optional; the [other languages](../BENCHMARKS.md#the-second-model-by-language) gained nothing from it. It cannot tell how sure it is, so a yes that only it heard approves nothing |
 | Who is speaking | WeSpeaker ResNet34 | Used only if you record a voice profile |
 
-All of them run on the processor through ONNX Runtime and sherpa-onnx. Nothing is sent anywhere and audio is not saved.
+All of them run on the processor: TinyASR by itself, the others through ONNX Runtime and sherpa-onnx. Nothing is sent anywhere and audio is not saved.
 
 **Listening with ChatGPT** is part of choosing a ChatGPT plan in Settings, AI: OpenAI's Codex then also gets the sound of what Skyjet hears as speech, and its words replace the local ones when they come in time (about a second after you stop). The local model listens along for "stop" and takes over when ChatGPT cannot be reached. Nothing that ChatGPT says is played.
 
@@ -156,11 +156,10 @@ Measured on 28 December 2026 with an earlier build. Memory of the whole app, inc
 | Without voice (its models not downloaded) | 0.4 GB |
 | Voice ready | 1.1 GB |
 | Voice ready, after a request to Claude | 1.4 GB |
-| The same with the second speech model loaded | 2.1 GB |
 
 The second look keeps one more Claude Code ready after your first request to the AI, about 0.17 GB that is not in this table.
 
-The second speech model leaves memory five minutes after it was last needed. You can switch it off in Settings, Voice.
+The second speech model adds about 0.1 GB (measured on 2 January 2027). You can switch it off in Settings, Voice.
 After a minute without listening, Windows gets the memory of the first one back (about 0.7 GB); it wakes in about 0.4 seconds when listening starts.
 Speech recognition used about half of one processor core on average while clips were played to it. Skyjet can be used about 1.2 s after start.
 

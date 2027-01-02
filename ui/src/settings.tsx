@@ -4,7 +4,7 @@ import { accelerator, ms, plain, target } from './logic'
 import { Extensions } from './browser'
 import { History, Memory, Usage } from './pages'
 import { Providers } from './providers'
-import { Models } from './setup'
+import { Models, useStatus } from './setup'
 import { Choice, Confirm, Dialog, Icon, Keys, MODES, type Run } from './shared'
 import { LANGUAGES } from './lines'
 import { Training } from './train'
@@ -184,6 +184,7 @@ export function Microphone({ settings: { voice: v }, save, run }: Props) {
 
 function Voice({ settings, save, run }: Props) {
   const v = settings.voice
+  const st = useStatus()
   const voice = (p: Partial<Settings['voice']>) => save({ voice: { ...v, ...p } })
   const [enrolled, reload] = useLoad(run, () => call('voice_enrolled'))
   const [training, setTraining] = useState(false)
@@ -195,7 +196,7 @@ function Voice({ settings, save, run }: Props) {
         <Language settings={settings} save={save} />
         <Microphone settings={settings} save={save} run={run} />
         <Slider label="Interruption sensitivity" min={0} max={1} low="Harder" high="Easier" value={v.sensitivity} onCommit={(sensitivity) => voice({ sensitivity })} />
-        <Switch label="Second recognition pass" hint="Checks unclear speech with a larger model." more="Uses about 700 MB more memory until five minutes after it was last needed." checked={v.secondary_enabled} onChange={(secondary_enabled) => voice({ secondary_enabled })} />
+        {st?.second && !st.optional_bytes && <Switch label="Second recognition pass" hint="Checks unclear speech with another model." more="Uses about 100 MB more memory." checked={v.secondary_enabled} onChange={(secondary_enabled) => voice({ secondary_enabled })} />}
         <Field label="Your voice" hint={enrolled ? 'Skyjet knows your voice and ignores clearly different ones.' : 'Read a few lines so Skyjet can ignore other people.'}>
           {enrolled && <Confirm label="Delete" ask="Delete your voice profile?" action="Delete" onConfirm={async () => {
             if (await run(call('delete_voice'))) { if (v.verify_speaker) voice({ verify_speaker: false }); reload() }

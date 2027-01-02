@@ -103,7 +103,7 @@ These are small samples from several builds. [BENCHMARKS.md](BENCHMARKS.md) has 
   <img src="docs/screens/setup.png" width="640" alt="The first step of setup: listen on this PC or with Google Gemini">
 </picture>
 
-**You need** Windows 11 on an x64 PC, 8 GB of memory (16 GB is better), 2.5 GB of free disk while setting up, and a microphone if you want voice. Windows 10 (22H2) should work, but nobody has tried it yet. There is no Mac version. Listening on this PC downloads the speech models once (515 MB, plus 475 MB for unclear speech and Hindi).
+**You need** Windows 11 on an x64 PC, 8 GB of memory (16 GB is better), 2.5 GB of free disk while setting up, and a microphone if you want voice. Windows 10 (22H2) should work, but nobody has tried it yet. There is no Mac version. Listening on this PC downloads the speech models once (515 MB, plus 34 MB for unclear speech and Hindi).
 
 <details>
 <summary><b>Which AI can I use, and who pays?</b></summary>
@@ -165,12 +165,12 @@ If another app already uses the talk keys, Skyjet picks free ones and tells you.
 | Claude Code or Codex was installed but is not found | Open another page in Settings and come back to AI. If it stays that way, restart Skyjet |
 | "Your plan's allowance is used up" | Wait for the reset time shown there, select another provider, or allow paid credits |
 | Voice is off | Settings, Voice shows what is missing. A stopped download continues where it left off |
-| The download fails | Your network may block `github.com`. Developers can run `scripts\get-models.ps1` elsewhere and copy the folder to `%LOCALAPPDATA%\app.skyfall.desktop\models` |
+| The download fails | Your network may block `github.com` or `huggingface.co`. Developers can run `scripts\get-models.ps1` elsewhere and copy the folder to `%LOCALAPPDATA%\app.skyfall.desktop\models` |
 | It does not hear me | Choose the right microphone in Settings, Voice. Check Windows Settings, Privacy & security, Microphone, "Let desktop apps access your microphone" |
 | It reacts to other people or a video | Choose hold to talk in Settings, Shortcuts, or press "Teach my voice" in Settings, Voice and read 12 short lines |
 | A shortcut does nothing | Settings, Shortcuts says which one is taken |
 | It cannot click in one window | That app runs as administrator. Windows does not let normal apps control it |
-| It uses a lot of memory | Turn off the second recognition pass in Settings, Voice. This saves about 700 MB for as long as that model is loaded: from the first unclear phrase until five minutes after the last one |
+| It uses a lot of memory | Turn off the second recognition pass in Settings, Voice. This saves about 100 MB. Without voice Skyjet uses about 0.7 GB less |
 | Anything else | Look in `%LOCALAPPDATA%\app.skyfall.desktop\skyfall.log`, then [open an issue](../../issues). Remove private details first |
 
 **Uninstall** from Windows Settings, Apps. Your settings and models stay in `%LOCALAPPDATA%\app.skyfall.desktop`, unless you tick
@@ -231,5 +231,5 @@ Releases are not signed yet. [Code signing policy](CODE_SIGNING.md)
 ## Licence
 
 [MIT licence](LICENSE). Included software is listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). The speech models are downloaded
-separately under their own licences: Parakeet and WeSpeaker (CC BY 4.0), Nemotron (OpenMDW 1.1), Silero VAD (MIT). Claude and Claude Code are
+separately under their own licences: Parakeet and WeSpeaker (CC BY 4.0), TinyASR (Apache 2.0), Silero VAD (MIT). Claude and Claude Code are
 products of Anthropic; ChatGPT and Codex are products of OpenAI. They need their own accounts.

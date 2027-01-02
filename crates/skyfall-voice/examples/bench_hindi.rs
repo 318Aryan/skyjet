@@ -11,7 +11,7 @@ use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use sherpa_onnx::{OfflineQwen3ASRModelConfig, OfflineRecognizer, OfflineRecognizerConfig};
 use skyfall_core::{VoiceConfig, VoiceEvent, Wish, metrics::summarize};
-use skyfall_voice::{UNCERTAIN, VoiceEngine, asr::*};
+use skyfall_voice::{SECOND_CONFIDENCE, UNCERTAIN, VoiceEngine, asr::*};
 use std::{path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicUsize, Ordering::Relaxed}, mpsc::{Receiver, channel}}, time::{Duration, Instant}};
 
 fn words(s: &str) -> Vec<String> {
@@ -57,7 +57,7 @@ fn peak_mb() -> f64 {
     unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, size_of::<PROCESS_MEMORY_COUNTERS>() as u32) }.ok().ok();
     c.PeakWorkingSetSize as f64 / 1048576.0
 }
-enum Model { Live(Streaming), Whole(Offline), Qwen(OfflineRecognizer), Engine(VoiceEngine, Receiver<VoiceEvent>) }
+enum Model { Second(Box<Tiny>), Whole(Offline), Qwen(OfflineRecognizer), Engine(VoiceEngine, Receiver<VoiceEvent>) }
 
 /// With `BUSY=1` a task is running and speech has to interrupt it.
 static INTERRUPTED: AtomicUsize = AtomicUsize::new(0);
@@ -137,7 +137,7 @@ fn main() -> Result<()> {
         }
         v.set_busy(std::env::var_os("BUSY").is_some());
         Model::Engine(v, rx)
-    } else if dir.join("conv_frontend.onnx").is_file() { Model::Qwen(qwen(dir)?) } else { Streaming::load(dir, 2).map(Model::Live).ok().filter(|_| lang != "-").map_or_else(|| Offline::load(dir, 2, "hi", false).map(Model::Whole), Ok)? };
+    } else if dir.join("conv_frontend.onnx").is_file() { Model::Qwen(qwen(dir)?) } else if dir.join("hindi.tzf").is_file() { Model::Second(Box::new(Tiny::load(&["hindi.tzf", "second_vad.onnx"].map(|f| dir.join(f)), "hi", 2)?)) } else { Model::Whole(Offline::load(dir, 2, "hi", false)?) };
     let tail = std::env::var("TAIL").map_or(Ok(0.3), |v| v.parse::<f32>())?;
     let hear = |file: &Path| -> Result<(Said, f64, f64, Wanted)> {
         let x = [&[0.0; 4800][..], &read_wav(file)?, &vec![0.0; (tail * 16e3) as usize]].concat();
@@ -148,7 +148,7 @@ fn main() -> Result<()> {
         let (mut wanted, mut late) = (None, 0.0);
         let t = Instant::now();
         let h = match &model {
-            Model::Live(m) => { let mut s = m.stream("", Some(lang)); let x = if std::env::var_os("TWICE").is_some() && x.len() < 16000 * 2 { [&x[..], &x[..]].concat() } else { x.clone() }; x.chunks(8000).for_each(|c| { s.accept(c); }); s.finish() }
+            Model::Second(m) => Hypothesis { text: m.decode(&x, &|| true).unwrap_or_default(), confidence: SECOND_CONFIDENCE },
             Model::Whole(m) => m.decode(&x, ""),
             Model::Qwen(m) => { let s = m.create_stream(); s.accept_waveform(RATE, &x); m.decode(&s); Hypothesis { text: s.get_result().map(|r| r.text).unwrap_or_default(), confidence: 1.0 } }
             Model::Engine(v, rx) => { let ((text, confidence, ms), w) = engine(v, rx, &x, &|t| common::acts(&common::signature(&common::say(&brain, t)))); (wanted, late) = (w, ms); Hypothesis { text, confidence } }

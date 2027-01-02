@@ -48,6 +48,22 @@ impl Default for VoiceConfig {
     }
 }
 
+impl VoiceConfig {
+    /// The second speech model for the language, and the detector it needs, by their names in scripts/models.json.
+    /// `None` where it brought no more commands right than the first model alone: see BENCHMARKS.md.
+    pub fn second_files(&self) -> Option<[&'static str; 2]> {
+        let model = match self.language.as_str() {
+            "en" | "hi" => "hindi.tzf",
+            "it" => "italian.tzf",
+            "fr" => "french.tzf",
+            "pl" => "polish.tzf",
+            "ru" | "uk" => "russian_ukrainian.tzf",
+            _ => return None,
+        };
+        Some([model, "second_vad.onnx"])
+    }
+}
+
 /// A quick action by name, such as `open_app`, and what it is about; empty when there is nothing to say.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wish { pub action: String, pub target: String }

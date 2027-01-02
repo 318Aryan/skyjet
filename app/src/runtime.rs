@@ -109,6 +109,8 @@ pub trait Voice: Send + Sync {
     fn end_utterance(&self);
     /// True when a voice profile exists and every accepted utterance is checked against it.
     fn verifies_speaker(&self) -> bool;
+    /// True when a doubtful `Final` is followed by a second one.
+    fn asks_twice(&self) -> bool { true }
     /// Listening through a paid service: its key, or `None` to keep all speech on this PC.
     fn set_cloud(&self, _key: Option<String>, _language: &str) {}
     /// ChatGPT listens along, on the user's plan.
@@ -750,7 +752,7 @@ impl Runtime {
                     self.release_hold(utterance);
                     return;
                 }
-                let doubtful = !secondary && confidence < skyfall_voice::UNCERTAIN && self.settings().voice.secondary_enabled
+                let doubtful = !secondary && confidence < skyfall_voice::UNCERTAIN && self.voice().is_none_or(|v| v.asks_twice())
                     && !matches!(self.resolve(&text, &alternatives, confidence, false), Resolution::Act { .. } | Resolution::Control { .. });
                 if doubtful {
                     self.emit(UiEvent::Partial { text: text.clone() });

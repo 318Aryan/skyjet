@@ -9,7 +9,7 @@ Install the tools listed in the README under "Build from source", then:
 ```powershell
 pnpm --dir ui install --frozen-lockfile
 pnpm --dir ui build          # the app embeds the built interface
-powershell -ExecutionPolicy Bypass -File scripts\get-models.ps1   # optional, for voice: about 1 GB
+powershell -ExecutionPolicy Bypass -File scripts\get-models.ps1   # optional, for voice: about 550 MB
 cargo test --workspace
 ```
 

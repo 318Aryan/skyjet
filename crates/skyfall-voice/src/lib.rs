@@ -10,6 +10,6 @@ mod turn;
 
 pub use audio::{InputDevice, input_devices};
 pub use cloud::{CloudStatus, News, Order};
-pub use engine::{UNCERTAIN, VoiceEngine};
+pub use engine::{SECOND_CONFIDENCE, UNCERTAIN, VoiceEngine};
 
 pub const MODEL_NAME: &str = "Parakeet TDT 0.6B v3";
