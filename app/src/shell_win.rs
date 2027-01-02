@@ -42,7 +42,7 @@ pub fn cover(w: &WebviewWindow, m: &Monitor) -> tauri::Result<()> { w.set_positi
 pub fn to_back(w: &WebviewWindow) { if let Some(h) = handle(w) { let _ = unsafe { SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) }; } }
 pub fn to_top(w: &WebviewWindow) { if let Some(h) = handle(w) { let _ = unsafe { SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) }; } }
 /// Windows sends the mouse past a window only once this style is really set.
-pub fn lets_mouse_through(h: &Handle) -> bool { unsafe { GetWindowLongPtrW(*h, GWL_EXSTYLE) } & WS_EX_TRANSPARENT.0 as isize != 0 }
+pub fn lets_mouse_through(h: &Handle) -> bool { (unsafe { GetWindowLongPtrW(*h, GWL_EXSTYLE) } & WS_EX_TRANSPARENT.0 as isize) != 0 }
 
 /// Nothing that can be seen is behind it but the desktop. A window that is minimized later lands there too, and so do empty ones of consoles.
 pub fn hindmost(h: &Handle) -> bool {
