@@ -110,6 +110,9 @@ fn info(id: i64, pid: i32, app: &str, w: &Ax, minimized: bool) -> WindowInfo {
     WindowInfo { hwnd: id, title: w.text("AXTitle").unwrap_or_default(), app: app.into(), pid: pid as u32, rect: w.frame().map(ax::to_rect).unwrap_or_default(), minimized, foreground: false }
 }
 
+/// The app in front, also while it is too busy to tell its windows.
+pub fn front_app() -> Option<i32> { Ax::front_app().map(|a| a.pid()).or_else(|| drawn().into_iter().find(|d| d.layer == 0 && d.pid != ours()).map(|d| d.pid)) }
+
 /// The number of the window with the keyboard, without the names of all the others.
 pub fn foreground() -> Option<i64> {
     let app = Ax::front_app()?;

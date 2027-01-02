@@ -21,11 +21,13 @@ impl WinDesktop {
             let url = own_shop(&now, url);
             if stays(&now, &url) && let Some(ok) = self.type_address(w.hwnd, &url, permit)? { return done((ok, json!({"hwnd": w.hwnd, "opened_in": "same_tab"}))); }
         }
-        if let Some(b) = front.as_ref().map(|w| w.app.clone()).or_else(apps::browser) {
+        // A browser that is still starting has no window to tell of, and is meant all the same.
+        let pid = front.map(|w| w.pid).or_else(|| win::front_app().filter(|p| is_browser(&win::app_of(*p))).map(|p| p as u32));
+        if let Some(b) = pid.map(|p| win::app_of(p as i32)).or_else(apps::browser) {
             if let Some(there) = self.open_tab(url, &b, permit)? { return done(there); }
             if let Some(there) = self.existing_tab(url, &b, permit)? { return done(there); }
         }
-        apps::open_url(url, front.map(|w| w.pid), permit)
+        apps::open_url(url, pid, permit)
     }
     pub fn go_on_here(&self, url: &str, permit: &Permit) -> Result<Option<Outcome>> {
         permit.check()?;
