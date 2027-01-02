@@ -124,6 +124,13 @@ jobs:
           sleep 20; kill -0 $p || { cat started.log; exit 1; }
           screencapture -x started.png || true
           kill $p; cat started.log
+          # And once more as on a Mac where the setup is done, which shows the bar.
+          data="$HOME/Library/Application Support/app.skyfall.desktop"
+          sqlite3 "$data/skyfall.db" "INSERT OR REPLACE INTO settings VALUES(1, '{\"onboarded\":true}')"
+          "$app/Contents/MacOS/skyjet" > started.again.log 2>&1 & p=$!
+          sleep 15; kill -0 $p
+          screencapture -x started.bar.png || true
+          kill $p; cat started.again.log "$data/skyfall.log"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: started, path: started.*, retention-days: 3, if-no-files-found: ignore }
