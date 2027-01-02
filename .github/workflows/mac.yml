@@ -137,3 +137,50 @@ jobs:
         with: { name: started, path: started.*, retention-days: 3, if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
         with: { name: skyjet-mac-unsigned, path: target/release/bundle/dmg/*.dmg, retention-days: 7 }
+  # Speaks to the built app and lets it do a whole task, with a stand-in for the AI.
+  whole:
+    needs: bundle
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: skyjet-mac-unsigned, path: dmg }
+      # Two sound devices that only pass on what they get. Openly licensed (GPL-3.0), used here and never shipped.
+      - name: Sound devices
+        run: |
+          brew install --cask blackhole-2ch blackhole-16ch
+          brew install switchaudio-osx
+          sudo killall coreaudiod; sleep 5
+          SwitchAudioSource -t input -s "BlackHole 2ch"
+          SwitchAudioSource -t output -s "BlackHole 16ch"
+          SwitchAudioSource -a
+      - uses: actions/cache@v4
+        with:
+          path: ~/models
+          key: mac-models-${{ hashFiles('scripts/models.json') }}
+      - name: Speech models
+        run: |
+          mkdir -p ~/models
+          jq -r '.[] | select(.optional | not) | [.to, .url, .sha256] | @tsv' scripts/models.json | while IFS=$'\t' read -r to url sum; do
+            [ -e ~/models/$to ] && continue
+            curl -fsSL --retry 5 -o part "$url"
+            echo "$sum  part" | shasum -a 256 -c
+            case $url in
+              *.tar.bz2) mkdir ~/models/$to; tar -xf part -C ~/models/$to --strip-components 1 --exclude '*/test_wavs*'; rm part;;
+              *) mv part ~/models/$to;;
+            esac
+          done
+          ls ~/models ~/models/speech
+      - name: Speak to it
+        timeout-minutes: 12
+        run: |
+          hdiutil attach dmg/*.dmg -mountpoint "$RUNNER_TEMP/dmg" -nobrowse -quiet
+          cp -R "$RUNNER_TEMP"/dmg/*.app "$RUNNER_TEMP/"
+          mkdir -p "$RUNNER_TEMP/whole/data"; ln -s ~/models "$RUNNER_TEMP/whole/data/models"
+          bash scripts/mac/whole.sh "$(ls -d "$RUNNER_TEMP"/*.app)" "$RUNNER_TEMP/whole"
+      - if: always()
+        run: cat "$RUNNER_TEMP/whole/data/skyfall.log" "$RUNNER_TEMP/whole/fake.log" || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: whole, path: '${{ runner.temp }}/whole/*.*', retention-days: 3, if-no-files-found: ignore }

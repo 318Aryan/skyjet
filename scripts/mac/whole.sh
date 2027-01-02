@@ -1,0 +1,59 @@
+#!/bin/bash
+# Speaks to the built app on GitHub's Mac and looks at what it does: whole.sh Skyjet.app folder-for-logs
+# "BlackHole 2ch" is the microphone and "BlackHole 16ch" the speakers; both only pass sound on. Nobody signs in anywhere.
+set -u
+app=$1 out=$2 here=$(cd "$(dirname "$0")" && pwd)
+export SKYFALL_DATA_DIR=$out/data SKYFALL_LOG=info,skyfall=trace,skyjet=trace,skyfall_voice=debug
+log=$SKYFALL_DATA_DIR/skyfall.log folder="$HOME/Documents/Skyjet trial" failed=0
+check() { if eval "$2"; then echo "whole: PASS $1"; else echo "whole: FAIL $1"; failed=1; fi; }
+within() { local end=$((SECONDS + $1)); until eval "$2"; do [ $SECONDS -lt $end ] || return 1; sleep 0.2; done; }
+picture() { screencapture -x "$out/$1.png" || true; }
+say_to() { say -v Samantha -a "$1" "$2"; }
+runs() { pgrep -xq "$1"; }
+mkdir -p "$SKYFALL_DATA_DIR"; rm -rf "$folder"
+
+python3 "$here/fake_ai.py" "$folder" > "$out/fake.log" 2>&1 & fake=$!
+"$app/Contents/MacOS/skyjet" > "$out/first.log" 2>&1 & p=$!
+within 30 "[ -n \"\$(sqlite3 '$SKYFALL_DATA_DIR/skyfall.db' \"SELECT name FROM sqlite_master WHERE name='settings'\" 2>/dev/null)\" ]"
+sleep 3; kill $p; wait $p 2>/dev/null
+sqlite3 "$SKYFALL_DATA_DIR/skyfall.db" "INSERT OR REPLACE INTO settings VALUES(1, '{\"onboarded\":true,\"provider\":\"local\"}')"
+"$app/Contents/MacOS/skyjet" > "$out/app.log" 2>&1 & p=$!
+trap 'kill $p $fake 2>/dev/null' EXIT
+# The models take a while to load.
+sleep 40; picture start
+cat > "$out/press.swift" <<'S'
+import CoreGraphics
+import Foundation
+func key(_ c: CGKeyCode, _ d: Bool, _ f: CGEventFlags) { let e = CGEvent(keyboardEventSource: nil, virtualKey: c, keyDown: d); e?.flags = f; e?.post(tap: .cghidEventTap); usleep(20000) }
+key(59, true, .maskControl); key(58, true, [.maskControl, .maskAlternate]); key(1, true, [.maskControl, .maskAlternate]); key(1, false, [.maskControl, .maskAlternate]); key(58, false, .maskControl); key(59, false, [])
+S
+swiftc -o "$out/press" "$out/press.swift" && "$out/press"
+check "the shortcut opens the microphone" "within 15 \"grep -q 'microphone opened' '$log'\""
+sleep 3; picture listening
+
+check "TextEdit is not open yet" "! runs TextEdit"
+t=$SECONDS; say_to "BlackHole 2ch" "Open TextEdit."
+check "\"Open TextEdit\" opens it" "within 20 'runs TextEdit'"; echo "whole: $((SECONDS - t)) s with speaking"
+sleep 4; picture textedit
+
+# What the Mac itself plays is no request: now the speakers are heard by the microphone.
+SwitchAudioSource -t output -s "BlackHole 2ch"; sleep 4
+say "Open Calculator."
+check "the Mac's own sound is not obeyed" "! within 12 'runs Calculator'"
+SwitchAudioSource -t output -s "BlackHole 16ch"; sleep 4
+say_to "BlackHole 2ch" "Open Calculator."
+check "the same words from a person are" "within 20 'runs Calculator'"
+sleep 3; picture calculator
+
+say_to "BlackHole 2ch" "Write a short note about the rain in July and save it in my documents."
+check "the AI task reaches the file" "within 90 \"[ -f '$folder/rain.txt' ]\""
+sleep 8; picture approval
+check "deleting waits for a yes" "[ -f '$folder/rain.txt' ]"
+say_to "BlackHole 2ch" "Yes."
+check "a spoken yes lets it go on" "within 20 \"[ ! -e '$folder/rain.txt' ]\""
+check "into the Trash" "[ -e '$HOME/.Trash/rain.txt' ]"
+check "the AI gets every answer" "within 20 \"[ \$(grep -c '\\\"answer\\\": \\[\\\"' '$out/fake.log') -ge 4 ]\""
+sleep 3; picture end
+check "it still runs" "kill -0 $p"
+cp "$log" "$out/skyfall.txt"
+exit $failed
