@@ -139,6 +139,25 @@ Browsers describe a new place on a page only 0.5–0.65 s after scrolling, so re
 - **Cut off in mid-sentence** in meeting recordings nobody had tuned for: 8 of 25 turns, before the last change 10 of 29.
 - **"Stop" said over other talk** was heard 9 of 16 times.
 
+### The second model, by language
+
+2 January 2027. 30 clips per language: 15 short commands by computer voices, one or two per language, each clean and with noise at 5 dB. The speech models were called directly, not through the whole app.
+"Before" is the second model Skyjet had until then, Nemotron.
+
+| Language | Commands right: first model alone | with TinyASR | before | Wrong words: first model alone | with TinyASR | before |
+|---|---|---|---|---|---|---|
+| French | 20 | 22 | 20 | 20% | 16% | 26% |
+| Italian | 15 | 16 | 15 | 47% | 31% | 38% |
+| Polish | 20 | 21 | 20 | 20% | 15% | 21% |
+| Russian | 20 | 20 | 20 | 33% | 25% | 30% |
+| Ukrainian | 13 | 16 | 13 | 43% | 26% | 39% |
+| Spanish | 18 | 17 | 16 | 26% | 23% | 28% |
+| German | 18 | 18 | 17 | 24% | 25% | 25% |
+| Portuguese | 16 | 16 | 14 | 19% | 19% | 26% |
+| Dutch | 24 | 23 | 24 | 8% | 8% | 11% |
+
+Skyjet uses it for the first five, and for Hindi and English. In the last four it brought no more commands right, so the first model works alone there. One command more or less is chance at this size.
+
 ## Memory of the voice engine
 
 28 December 2026, earlier build.
@@ -147,7 +166,7 @@ Browsers describe a new place on a page only 0.5–0.65 s after scrolling, so re
 |---|---|
 | Idle | 710 MB |
 | Working, English | 734 MB |
-| Working, Hinglish (both models) | 1448 MB |
+| Working, Hinglish (both models; 2 January 2027) | 838 MB |
 
 ## Not measured
 

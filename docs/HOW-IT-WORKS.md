@@ -23,7 +23,7 @@ one ordinary laptop with Windows 11. Yours will differ.
 |---|---|---|
 | Hearing that someone speaks | Silero VAD | Runs on the processor all the time the microphone is on |
 | Speech to text | NVIDIA Parakeet TDT 0.6B v3 | Reads the growing sentence again and again, about ten times a second |
-| Unclear speech, Hindi, Hinglish | TinyASR, one small model per language | A second opinion when the first model is unsure. Optional. It cannot tell how sure it is, so a yes that only it heard approves nothing |
+| Unclear speech, Hindi, Hinglish | TinyASR, a small model for English and Hindi, French, Italian, Polish, or Russian and Ukrainian | A second opinion when the first model is unsure. Optional; the [other languages](../BENCHMARKS.md#the-second-model-by-language) gained nothing from it. It cannot tell how sure it is, so a yes that only it heard approves nothing |
 | Who is speaking | WeSpeaker ResNet34 | Used only if you record a voice profile |
 
 All of them run on the processor: TinyASR by itself, the others through ONNX Runtime and sherpa-onnx. Nothing is sent anywhere and audio is not saved.
