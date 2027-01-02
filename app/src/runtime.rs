@@ -39,6 +39,7 @@ const STALE: Duration = Duration::from_millis(150);
 /// How much of the screen goes along with a request, and with each result, in characters.
 const FIRST_LOOK: usize = 8_000;
 const NEXT_LOOKS: usize = 12_000;
+const MAX_ADDRESS: usize = 80;
 /// After the user lets go of the mouse and keyboard, the task goes on this much later.
 const HANDS_OFF: Duration = Duration::from_secs(1);
 /// Words that have not changed for this long are acted on, even if the microphone still hears something.
@@ -3466,7 +3467,9 @@ fn clip(s: &str, max: usize) -> String {
 
 fn row(e: &UiElement) -> String {
     let mut out = format!("{} {} {:?}", e.id, e.role, clip(&e.name, 160));
-    if let Some(v) = e.value.as_ref().filter(|v| !v.is_empty() && !e.is_password) { out.push_str(&format!(" value={:?}", clip(v, 400))); }
+    // The long address of a link, in a shop several hundred letters, says nothing that its name does not. `read` gives it when it is needed.
+    let long = |v: &str| e.role == "hyperlink" && v.len() > MAX_ADDRESS;
+    if let Some(v) = e.value.as_ref().filter(|v| !v.is_empty() && !e.is_password && !long(v)) { out.push_str(&format!(" value={:?}", clip(v, 400))); }
     if e.is_password { out.push_str(" [password]"); }
     if e.focused { out.push_str(" [focused]"); }
     if !e.enabled { out.push_str(" [disabled]"); }
@@ -3495,8 +3498,14 @@ fn report(hwnd: i64, title: &str, c: &Changes, max: usize) -> String {
         out.push_str(&format!("{sign} {}\n", row(e)));
         if out.len() > max { out.push_str("(cut: too many changes; inspect shows everything)\n"); break; }
     }
-    if !c.removed.is_empty() { out.push_str(&format!("- gone: {:?}\n", &c.removed[..c.removed.len().min(100)])); }
+    if !c.removed.is_empty() { out.push_str(&format!("- gone: {}\n", ranges(&c.removed))); }
     out
+}
+/// 1, 2, 3, 7 as "1-3, 7".
+fn ranges(ids: &[u32]) -> String {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    ids.chunk_by(|a, b| b - a <= 1).take(50).map(|r| if r.len() == 1 { r[0].to_string() } else { format!("{}-{}", r[0], r[r.len() - 1]) }).collect::<Vec<_>>().join(", ")
 }
 
 /// Claude's coordinates are pixels in the screenshot it saw last.

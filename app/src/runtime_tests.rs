@@ -2818,6 +2818,13 @@ fn a_page_that_cannot_be_read_yet_is_not_an_unchanged_one() {
     assert!(!open().contains("could not be read yet"));
 }
 #[test]
+fn a_screen_is_told_without_long_addresses_and_lists_of_numbers() {
+    let link = |v: &str| row(&UiElement { id: 3, role: "hyperlink".into(), name: "Kettle".into(), value: Some(v.into()), enabled: true, ..Default::default() });
+    assert_eq!(link(&format!("https://shop.example/kettle?ref={}", "x".repeat(90))), "3 hyperlink \"Kettle\"");
+    assert!(link("https://shop.example/kettle").contains("shop.example"));
+    assert_eq!((ranges(&[7, 2, 1, 3, 9]), ranges(&[5])), ("1-3, 7, 9".to_owned(), "5".to_owned()));
+}
+#[test]
 fn pages_to_read_come_back_from_one_call() {
     let r = rig();
     r.turn();
