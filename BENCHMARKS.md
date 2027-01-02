@@ -77,6 +77,21 @@ changed until the same situations passed, so this shows that they work now, not 
 Gemini understands far more Hinglish, and also acts wrongly more often. The two delays do not measure the same thing. What Gemini is asked
 to do changed slightly after this test; that change was checked on 4 clips only.
 
+2 January 2027: what the app itself then did. 99 computer-voice clips were heard once before and once after the changes below, on the
+slower cores of this PC. Gemini's answers were then played through the app's code, with the AI replaced by a stand-in.
+
+| | Before | After |
+|---|---|---|
+| Wrong thing done, 24 commands the changes were made with | 2 | 0 |
+| Wrong thing done, 35 other commands | 3 | 3, and 2 after one more fix that one of these clips led to |
+| Acted on no command, 11 clips the changes were made with | 2 | 0 |
+| Acted on no command, 29 other clips | 0 | 0 |
+| P50 from the end of speech to Gemini's answer, tuned / other | 1,658 / 1,680 ms | 1,590 / 1,767 ms |
+
+So the known mistakes are gone, but the clips not used for the changes do not show fewer wrong actions. Gemini can now name the top and
+bottom of a page and a tab by its number, a "mat" (don't) that only the recogniser on this PC heard stops a command, and names of
+Wikipedia pages and places on the map go to the AI. What the AI does with such a sentence was not measured.
+
 ## Targets
 
 Except for the emergency stop, measured on 28 December 2026 with an earlier build.

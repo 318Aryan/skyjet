@@ -2782,6 +2782,16 @@ fn a_page_or_a_way_by_a_name_that_was_only_heard_is_left_to_the_ai() {
     r.heard(3, "google eiffel tover");
     until("a search stays instant", || r.acts() == 3);
 }
+#[test]
+fn a_site_named_in_the_search_words_is_where_the_search_goes() {
+    let r = rig();
+    *lock(&r.fake.windows) = common::desktop().windows;
+    for (n, what) in ["Amazon wireless mouse", "wireless mouse"].into_iter().enumerate() {
+        r.rt.on_voice(VoiceEvent::Request { utterance: n as u64, actions: vec![Wish { action: "web_search".into(), target: what.into() }], ask: None, heard: "Search Amazon for wireless mouse.".into(), since_speech_end_ms: 1.0 });
+        until(what, || r.acts() == n + 1);
+        assert!(matches!(lock(&r.fake.log).last(), Some(Action::OpenUrl { url }) if url.contains("amazon.") && url.ends_with("wireless+mouse")), "{:?}", r.log());
+    }
+}
 /// What the app does with computer voices that Gemini and the engine heard: every event of examples/bench_hindi.rs, one clip in a line.
 #[test]
 fn replay_of_heard_clips() {
@@ -2816,6 +2826,8 @@ fn replay_of_heard_clips() {
         std::thread::sleep(Duration::from_millis(100));
         let did = common::signature(&Resolution::Act { actions: lock(&r.fake.log).clone(), confidence: 1.0, label: String::new(), early: false }).replace(":chrome", ":fg").to_lowercase();
         let (stopped, asked) = (wished[0].as_array().is_some_and(|w| w.iter().any(|w| w["action"] == "stop")), sent());
+        // These keys open it.
+        let did = did.replace("key:ctrl+shift+escape", "app:task manager");
         let did = if stopped { format!("stop {did}") } else { did };
         let fits = want.replace(":chrome", ":fg").split('|').any(|w| w == did || w == "control:stop" && stopped);
         let n = if fits { 0 } else if !did.is_empty() { 1 } else if asked { 2 } else { 3 };
@@ -2825,5 +2837,9 @@ fn replay_of_heard_clips() {
         quit.store(true, SeqCst);
         });
     }
-    for (kind, n) in count { let _ = writeln!(out, "{kind}: right {}, wrong thing done {}, given to the AI {}, nothing {}", n[0], n[1], n[2], n[3]); }
+    for (kind, n) in count {
+        let _ = writeln!(out, "{kind}: right {}, wrong thing done {}, given to the AI {}, nothing {}", n[0], n[1], n[2], n[3]);
+        // What is left: a song that is paused before it is skipped, and a scroll that comes twice.
+        assert!(n[1] <= if kind.ends_with("no command") { 0 } else { 1 }, "{kind}: {n:?}");
+    }
 }
