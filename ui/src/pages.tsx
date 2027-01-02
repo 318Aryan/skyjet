@@ -142,7 +142,7 @@ export function Memory({ settings, save, run }: Props) {
         <Field label="Start fresh" hint="Skyjet forgets what you just talked about. Everything above stays.">
           {fresh ? <span role="status">Started fresh</span> : <button onClick={async () => setFresh(await run(call('new_conversation')))}>Start fresh</button>}
         </Field>
-        <Field label="Wipe memory" hint="Deletes everything Skyjet remembers, your past requests and the history.">
+        <Field label="Wipe memory" hint="Deletes everything Skyjet remembers and the history.">
           {wiped ? <span role="status">Memory wiped</span> : <Confirm label="Wipe memory" ask="Delete all of it? This cannot be undone." action="Wipe" onConfirm={() => run(call('memory_wipe')).then((ok) => { setWiped(ok); reload() })} />}
         </Field>
       </section>
