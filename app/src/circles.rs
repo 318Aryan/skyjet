@@ -69,7 +69,7 @@ mod tests {
         assert_eq!(passages(&text, "opening", 999, 1), "...\nline 98\nline 99\nOpening hours: 9 to 5\n");
         assert!(passages(&text, "", 60, 1).starts_with("line 0\n") && passages(&text, "", 60, 1).contains("read with part 2") && passages("", "x", 9, 1).is_empty());
         // Part after part gives all of it, once, also of a page without line breaks.
-        for long in [text, "नमस्ते दुनिया ".repeat(200)] {
+        for long in [text.repeat(3), "नमस्ते दुनिया ".repeat(200)] {
             let parts: Vec<String> = (1..).map(|n| passages(&long, "", 500, n)).take_while(|p| !p.is_empty()).collect();
             let all: String = parts.iter().flat_map(|p| p.lines()).filter(|l| !l.starts_with("(more follows")).collect();
             assert!(parts.len() > 2 && parts.iter().all(|p| p.len() < 600), "{}", parts.len());
