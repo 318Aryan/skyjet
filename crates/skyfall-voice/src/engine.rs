@@ -30,7 +30,7 @@ const LOOK_EVERY: usize = 16 * 64;
 /// Silence added at the end made "stop" readable 50 ms sooner, but other sentences often came out empty.
 const NEWEST: Duration = Duration::from_millis(50);
 /// But never longer than for this much sound, should a PC not keep up at all.
-const LATEST: usize = 16 * 300;
+const LATEST: usize = 16 * 100;
 /// So far behind the microphone, old sound is not read on the way: one reading once it has caught up has all of it.
 const BEHIND: Duration = Duration::from_millis(1000);
 /// Below this share of the loudest frame (-28 dB) the voice has probably stopped, which shows 60 ms or more before the
