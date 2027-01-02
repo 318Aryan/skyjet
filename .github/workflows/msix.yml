@@ -7,28 +7,6 @@ permissions:
   contents: read
   actions: read
 jobs:
-  try:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: msix, path: msix, run-id: 53269765167, github-token: '${{ github.token }}' }
-      # Windows installs only signed packages. This certificate is made here, trusted here and gone with the machine. The Store puts its own signature on.
-      - shell: pwsh
-        run: |
-          $f = (Get-Item msix/*.msix).FullName
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $zip = [IO.Compression.ZipFile]::OpenRead($f)
-          $publisher = ([xml][IO.StreamReader]::new($zip.GetEntry('AppxManifest.xml').Open()).ReadToEnd()).Package.Identity.Publisher
-          $zip.Dispose()
-          $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject $publisher -CertStoreLocation Cert:\LocalMachine\My
-          Export-Certificate -Cert $c -FilePath cert.cer | Out-Null
-          Import-Certificate cert.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
-          $signtool = Get-Item "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Select-Object -Last 1
-          & $signtool sign /fd SHA256 /sm /sha1 $c.Thumbprint $f
-          if ($LASTEXITCODE) { exit 1 }
-          powershell -ExecutionPolicy Bypass -File scripts/test-install.ps1 -Installer $f -Models
-          exit $LASTEXITCODE
   probe:
     runs-on: windows-latest
     steps:
@@ -49,9 +27,5 @@ jobs:
           $signtool = Get-Item "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Select-Object -Last 1
           & $signtool sign /fd SHA256 /sm /sha1 $c.Thumbprint $f
           if ($LASTEXITCODE) { exit 1 }
-          $k = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
-          & $k reset | Out-Null
-          & $k test -appxpackagepath $f -reportoutputpath "$pwd\wack.xml"
-          [xml]$r = Get-Content wack.xml
-          "overall: $($r.REPORT.OVERALL_RESULT)"
-          $r.SelectNodes('//TEST') | ForEach-Object { "$($_.RESULT.InnerText) | $($_.NAME) | $(($_.MESSAGES.MESSAGE.TEXT | Select-Object -First 8) -join ' // ')" }
+          cargo test -p skyfall-win --locked --no-run
+          powershell -ExecutionPolicy Bypass -File scripts/probe.ps1 $f
