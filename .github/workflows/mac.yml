@@ -27,11 +27,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { crate: skyfall-core }
-          - { crate: skyfall-brain }
           - { crate: skyfall-mac }
-          # Its examples measure on Windows only.
-          - { crate: skyfall-voice, only: --lib --tests }
+          # The examples of the voice measure on Windows only.
+          - { crate: skyfall-core, only: -p skyfall-brain -p skyfall-voice --lib --tests }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
