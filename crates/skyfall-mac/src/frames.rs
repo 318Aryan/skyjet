@@ -1,6 +1,7 @@
 //! Receives the pictures of a running video, from the screen or from the camera, and keeps the newest.
 use anyhow::{Result, ensure};
 use objc2::{AnyThread, DefinedClass, define_class, msg_send, rc::Retained, runtime::NSObject};
+use objc2_av_foundation::{AVCaptureConnection, AVCaptureOutput, AVCaptureVideoDataOutputSampleBufferDelegate};
 use objc2_core_foundation::CFRetained;
 use objc2_core_media::CMSampleBuffer;
 use objc2_core_video::{CVPixelBuffer, CVPixelBufferCreate, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight, CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress, kCVPixelFormatType_32BGRA};
@@ -46,6 +47,10 @@ define_class!(
     unsafe impl SCStreamOutput for Frames {
         #[unsafe(method(stream:didOutputSampleBuffer:ofType:))]
         fn screen(&self, _: &SCStream, buffer: &CMSampleBuffer, _: SCStreamOutputType) { self.keep(buffer); }
+    }
+    unsafe impl AVCaptureVideoDataOutputSampleBufferDelegate for Frames {
+        #[unsafe(method(captureOutput:didOutputSampleBuffer:fromConnection:))]
+        fn camera(&self, _: &AVCaptureOutput, buffer: &CMSampleBuffer, _: &AVCaptureConnection) { self.keep(buffer); }
     }
     unsafe impl SCStreamDelegate for Frames {
         #[unsafe(method(stream:didStopWithError:))]

@@ -1,8 +1,9 @@
 //! The computer: Skyjet's macOS implementation of `Desktop`. It has the same surface as `skyfall-win`, and the app uses it under that name.
-//! Whatever is missing says so with `NOT_YET`; nothing here pretends to have worked.
+//! What macOS does not offer says so; nothing here pretends to have worked.
 #![cfg(target_os = "macos")]
 mod apps;
 mod ax;
+mod camera;
 mod files;
 #[path = "../../skyfall-win/src/find.rs"]
 mod find;
@@ -37,8 +38,6 @@ use objc2_core_graphics::{CGDirectDisplayID, CGDisplayBounds, CGDisplayCopyDispl
 use objc2_foundation::MainThreadMarker;
 use skyfall_core::*;
 use std::{sync::{Arc, Mutex, RwLock, mpsc::channel}, time::{Duration, Instant}};
-
-pub(crate) const NOT_YET: &str = "not available on Mac yet";
 
 /// Asks until `ok` or the time is up.
 pub(crate) fn poll(limit: Duration, ok: impl Fn() -> bool) -> bool {
@@ -244,7 +243,7 @@ impl Desktop for WinDesktop {
     fn monitors(&self) -> Vec<Monitor> { screens() }
     fn screenshot(&self, target: ShotTarget, max_edge: u32, excluded: &[String]) -> Result<Screenshot> { shot::take(target, max_edge, excluded) }
     fn record(&self, target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], permit: &Permit) -> Result<Outcome> { record::keep(target, area, seconds, excluded, permit) }
-    fn photo(&self, _: u32, _: &Permit) -> Result<Screenshot> { bail!("the camera is {NOT_YET}") }
+    fn photo(&self, max_edge: u32, permit: &Permit) -> Result<Screenshot> { camera::take(max_edge, permit) }
     fn open_here(&self, url: &str, permit: &Permit) -> Result<Option<Outcome>> { let _touch = self.scene.touch(); self.go_on_here(url, permit) }
     fn tabs(&self) -> Vec<OpenTab> { self.open_tabs() }
     fn page_text(&self, hwnd: i64) -> Result<String> { let t = self.whole(hwnd)?.text(false); ensure!(!t.trim().is_empty(), "its text cannot be read"); Ok(t) }

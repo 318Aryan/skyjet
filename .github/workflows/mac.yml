@@ -123,7 +123,7 @@ jobs:
         run: |
           app=$(ls -d target/release/bundle/macos/*.app)
           codesign --verify --deep --strict --verbose=2 "$app"
-          for k in NSMicrophoneUsageDescription NSAudioCaptureUsageDescription NSScreenCaptureUsageDescription NSAccessibilityUsageDescription LSMinimumSystemVersion; do
+          for k in NSMicrophoneUsageDescription NSCameraUsageDescription NSAudioCaptureUsageDescription NSScreenCaptureUsageDescription NSAccessibilityUsageDescription LSMinimumSystemVersion; do
             /usr/libexec/PlistBuddy -c "Print $k" "$app/Contents/Info.plist"
           done
           otool -L "$app/Contents/MacOS/skyjet"

@@ -286,7 +286,8 @@ print(out)
         let r = act(Action::PreviousWindow);
         check("the window before", front().is_some_and(|w| w.app == "textedit"), show(&r));
         let r = d.photo(100, &gate.permit());
-        check("what is missing says so", r.as_ref().is_err_and(|e| e.to_string().contains("not available on Mac yet")), String::new());
+        // GitHub's Mac has none.
+        check("without a camera it says so", r.as_ref().is_err_and(|e| e.to_string().contains("no camera is connected")), r.as_ref().err().map_or(String::new(), |e| format!("{e:#}")));
         failed.load(SeqCst)
     }
 }

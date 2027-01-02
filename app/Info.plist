@@ -4,6 +4,8 @@
 <dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>Skyjet listens to what you ask it to do.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Skyjet takes one picture when you want to show it something and have said yes.</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>Skyjet compares the sound this Mac plays with what the microphone hears, so that it does not take a video for you.</string>
   <key>NSScreenCaptureUsageDescription</key>

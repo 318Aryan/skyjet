@@ -53,7 +53,7 @@ pub fn take(target: ShotTarget, max_edge: u32, excluded: &[String]) -> Result<Sc
     allowed(target, excluded)?;
     let (wanted, black) = (place(target)?, secrets(target, excluded));
     let p = picture(wanted, max_edge, excluded, &black)?;
-    Ok(Screenshot { jpeg: p.jpeg(80)?, width: p.w as u32, height: p.h as u32, origin: (p.shown.x, p.shown.y), scale: p.shown.w as f32 / p.w as f32 })
+    Ok(Screenshot { jpeg: jpeg(&p.bgra, p.w, p.h, 80)?, width: p.w as u32, height: p.h as u32, origin: (p.shown.x, p.shown.y), scale: p.shown.w as f32 / p.w as f32 })
 }
 
 /// The screen as it is, for the overlay to enlarge for a moment.
@@ -65,7 +65,7 @@ pub fn view(area: Rect, excluded: Vec<String>) -> Result<Vec<u8>> {
     fit()?;
     let p = picture(area, u32::MAX, &excluded, &[])?;
     fit()?;
-    let jpeg = p.jpeg(92)?;
+    let jpeg = jpeg(&p.bgra, p.w, p.h, 92)?;
     tracing::debug!("a closer look at {}x{} after {} ms", p.w, p.h, begun.elapsed().as_millis());
     Ok(jpeg)
 }
@@ -105,12 +105,10 @@ fn without(all: &SCShareableContent, wanted: Rect, excluded: &[String]) -> Resul
 
 /// Top-down BGRA without gaps. `shown`: which part of the desktop it is.
 struct Picture { bgra: Vec<u8>, w: usize, h: usize, shown: Rect }
-impl Picture {
-    fn jpeg(&self, quality: u8) -> Result<Vec<u8>> {
-        let mut jpeg = vec![];
-        jpeg_encoder::Encoder::new(&mut jpeg, quality).encode(&self.bgra, u16::try_from(self.w)?, u16::try_from(self.h)?, jpeg_encoder::ColorType::Bgra)?;
-        Ok(jpeg)
-    }
+pub fn jpeg(bgra: &[u8], w: usize, h: usize, quality: u8) -> Result<Vec<u8>> {
+    let mut out = vec![];
+    jpeg_encoder::Encoder::new(&mut out, quality).encode(bgra, u16::try_from(w)?, u16::try_from(h)?, jpeg_encoder::ColorType::Bgra)?;
+    Ok(out)
 }
 fn picture(wanted: Rect, max_edge: u32, excluded: &[String], black: &[Rect]) -> Result<Picture> {
     let (x, y, w, h) = points(wanted);
