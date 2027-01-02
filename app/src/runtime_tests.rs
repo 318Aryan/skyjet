@@ -1338,6 +1338,28 @@ fn in_every_state_what_is_said_counts_and_listening_stays_on() {
     }
 }
 #[test]
+fn a_task_is_replaced_while_the_session_is_renewed() {
+    for late in [false, true] {
+        let r = rig();
+        let ai = r.worker();
+        let old: Arc<dyn Agent> = ai.clone();
+        r.turn();
+        r.rt.say("user", "find flights to Delhi");
+        let ended = lock(&r.rt.inner).ended;
+        let fresh = Arc::new(Notes::default());
+        // A new session that gets ready during the work is not taken; one that gets ready right after the task was cut off is.
+        if late { r.rt.stop(); until("over", || lock(&r.rt.inner).turn.is_none()); }
+        r.rt.replace_session(&old, fresh.clone(), r.rt.id(), ended);
+        r.heard(1, "no, summarise this page in three points");
+        let (to, other) = if late { (&fresh, &ai) } else { (&ai, &fresh) };
+        until("asked", || lock(&to.sent).len() == 1);
+        assert!(lock(&other.sent).is_empty());
+        let said = lock(&to.sent)[0].clone();
+        assert!(said.split("<earlier").next().is_some_and(|s| !s.contains("Delhi")), "{said}");
+        assert!(!lock(&r.rt.inner).turn.as_ref().unwrap().request.contains("Delhi"));
+    }
+}
+#[test]
 fn a_command_of_this_pc_replaces_a_task_too_and_small_things_leave_it_running() {
     for cloud in [false, true] {
         let r = rig();

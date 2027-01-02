@@ -37,8 +37,9 @@ internet is gone or the daily limit is reached.
 **When you stop talking**, Skyjet waits a short time that depends on the sentence: about a quarter of a second after a complete command,
 longer when it sounds unfinished ("open the…"). Releasing the hold-to-talk key ends the sentence at once.
 
-**When you interrupt**, a running task freezes as soon as a voice starts. Real words pause it. A cough, a laugh or typing
-lets it carry on. After three needless freezes in 20 seconds it waits for words first. Skyjet also compares what the microphone hears
+**When you talk while it works**, your words decide. A voice alone stops nothing. "Stop", "no" or "wait" holds the task until the sentence is over.
+A new request replaces the task. "And also…" or "after that…" adds to it, and "the blue one" changes it. Volume, music and scrolling leave it
+running. Skyjet keeps listening until you switch that off. It also compares what the microphone hears
 with what the speakers play, so that a video does not give it commands.
 
 ## Claude
@@ -142,7 +143,7 @@ It uses the provider you chose: Haiku with a Claude plan or an Anthropic key, yo
 The one it let through opened another address on the site of the article that was to be summarised. That is too few cases for a promise. A trick made for the check may get through.
 It is on by default because it delays only rare steps by about a second and seldom asks needlessly. The switch is in Settings, Privacy.
 
-Touching the mouse or keyboard takes control back at once; Skyjet carries on about a second after you stop.
+Clicking, typing or clearly moving the mouse takes control back at once; a nudge or the wheel does not. Skyjet carries on about a second after you stop.
 
 The emergency stop has its own thread and its own key, takes no locks, and ends Claude at once.
 
