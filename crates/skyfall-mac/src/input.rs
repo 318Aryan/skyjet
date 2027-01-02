@@ -1,13 +1,20 @@
 //! Mouse and keyboard through Core Graphics events.
 use crate::{ax, hotkeys, keys::{self, COMMAND, CONTROL, Combo, MODIFIERS, OPTION, SHIFT}, points, poll, watch::MARK, win};
 use anyhow::{Result, anyhow, bail, ensure};
-use objc2_core_foundation::{CFRetained, CGPoint};
+use objc2_core_foundation::{CFData, CFRetained, CFString, CFType, CGPoint};
 use objc2_core_graphics::{CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation, CGEventType, CGMouseButton, CGScrollEventUnit};
 use skyfall_core::{MouseButton, Permit, Rect, key_name};
-use std::{sync::atomic::{AtomicBool, Ordering::SeqCst}, time::Duration};
+use std::{ffi::{c_ulong, c_void}, ptr::NonNull, sync::atomic::{AtomicBool, Ordering::SeqCst}, time::Duration};
 
 #[link(name = "Carbon", kind = "framework")]
-unsafe extern "C" { fn IsSecureEventInputEnabled() -> u8; }
+unsafe extern "C" {
+    fn IsSecureEventInputEnabled() -> u8;
+    fn TISCopyCurrentASCIICapableKeyboardLayoutInputSource() -> *mut CFType;
+    fn TISGetInputSourceProperty(source: &CFType, key: &CFString) -> *const CFData;
+    static kTISPropertyUnicodeKeyLayoutData: &'static CFString;
+    fn LMGetKbdType() -> u8;
+    fn UCKeyTranslate(layout: *const c_void, code: u16, action: u16, mods: u32, keyboard: u32, options: u32, dead: *mut u32, max: c_ulong, n: *mut c_ulong, out: *mut u16) -> i32;
+}
 
 /// Keys by code, then the three mouse buttons, that Skyjet holds down.
 static HELD: [AtomicBool; 131] = [const { AtomicBool::new(false) }; 131];
@@ -82,23 +89,29 @@ fn free_modifiers(permit: &Permit) -> Result<()> {
     Ok(())
 }
 
-/// The character that a key writes on the person's keyboard layout.
-fn writes(code: u16, mods: u64) -> Option<String> {
-    let e = CGEvent::new_keyboard_event(None, code, true)?;
-    CGEvent::set_flags(Some(&e), CGEventFlags(mods));
-    let (mut n, mut buf) = (0, [0u16; 8]);
-    unsafe { CGEvent::keyboard_get_unicode_string(Some(&e), 8, &mut n, buf.as_mut_ptr()) };
-    Some(String::from_utf16_lossy(&buf[..(n as usize).min(8)]))
+/// The person's keyboard layout, or the Latin one that macOS reads shortcuts with when they write in another script.
+fn layout() -> Result<Vec<u8>> {
+    crate::on_main(|_| unsafe {
+        let source = CFRetained::from_raw(NonNull::new(TISCopyCurrentASCIICapableKeyboardLayoutInputSource())?);
+        TISGetInputSourceProperty(&source, kTISPropertyUnicodeKeyLayoutData).as_ref().map(CFData::to_vec)
+    })?.ok_or_else(|| anyhow!("macOS did not tell the keyboard layout"))
+}
+/// The character that a key writes.
+fn writes(layout: &[u8], code: u16, mods: u64) -> String {
+    let (mut dead, mut n, mut buf) = (0, 0, [0u16; 8]);
+    // 0: pressed. 1: accents that wait for the next letter count as written.
+    let failed = unsafe { UCKeyTranslate(layout.as_ptr().cast(), code, 0, if mods == SHIFT { 2 } else { 0 }, LMGetKbdType().into(), 1, &mut dead, 8, &mut n, buf.as_mut_ptr()) };
+    if failed == 0 { String::from_utf16_lossy(&buf[..(n as usize).min(8)]) } else { String::new() }
 }
 /// The key for a character, and whether it needs Shift.
 fn key_for(c: &str) -> Result<Combo> {
-    let c = match c { "plus" => "+", "minus" => "-", c => c };
-    [0, SHIFT].into_iter().find_map(|m| (0..=50).filter(|k| keys::types(*k)).find(|k| writes(*k, m).as_deref() == Some(c)).map(|k| (m, k)))
+    let (c, layout) = (match c { "plus" => "+", "minus" => "-", c => c }, layout()?);
+    [0, SHIFT].into_iter().find_map(|m| (0..=50).filter(|k| keys::types(*k)).find(|k| writes(&layout, *k, m) == c).map(|k| (m, k)))
         .ok_or_else(|| anyhow!("the keyboard layout has no key for \"{c}\""))
 }
 
 /// The same wish in the keys of a Mac. Skyjet's rules judge by what the keys do on Windows, so what has no such meaning here is refused.
-fn translate(names: &[String]) -> Result<Combo> {
+fn translate(names: &[String], key_for: impl Fn(&str) -> Result<Combo>) -> Result<Combo> {
     let n: Vec<String> = names.iter().map(|n| key_name(n)).collect();
     let all = n.join("+");
     let has = |k: &str| n.iter().any(|x| x == k);
@@ -128,7 +141,7 @@ fn translate(names: &[String]) -> Result<Combo> {
 }
 
 pub fn hotkey(names: &[String], permit: &Permit) -> Result<()> {
-    let (mods, code) = translate(names)?;
+    let (mods, code) = translate(names, key_for)?;
     keys_ready()?;
     let target = win::foreground().ok_or_else(|| anyhow!("no window has the keyboard focus"))?;
     free_modifiers(permit)?;
@@ -254,7 +267,7 @@ mod tests {
     use super::*;
     #[test]
     fn keys_mean_the_same_as_on_windows() {
-        let t = |k: &str| translate(&k.split('+').map(str::to_owned).collect::<Vec<_>>());
+        let t = |k: &str| translate(&k.split('+').map(str::to_owned).collect::<Vec<_>>(), |c| if c == "plus" { Ok((SHIFT, 24)) } else { Ok((0, keys::parse_shortcut(&format!("ctrl+{c}"))?.1)) });
         for (k, to) in [("ctrl+c", (COMMAND, 8)), ("cmd+c", (COMMAND, 8)), ("ctrl+shift+t", (COMMAND | SHIFT, 17)), ("ctrl+tab", (CONTROL, 48)), ("ctrl+shift+right", (OPTION | SHIFT, 124)), ("home", (COMMAND, 123)),
             ("ctrl+y", (COMMAND | SHIFT, 6)), ("alt+left", (COMMAND, 33)), ("f5", (COMMAND, 15)), ("enter", (0, 36)), ("a", (0, 0)), ("ctrl+backspace", (OPTION, 51)), ("ctrl+plus", (COMMAND | SHIFT, 24))] { assert_eq!(t(k).unwrap(), to, "{k}"); }
         for k in ["win+r", "alt+f4", "ctrl+h", "insert", "volumeup", "ctrl+alt+x", "ctrl+a+b", "ctrl"] { assert!(t(k).is_err(), "{k}"); }

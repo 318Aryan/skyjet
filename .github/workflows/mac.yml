@@ -104,6 +104,7 @@ jobs:
             target
           key: mac-bundle-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: mac-bundle-
+      - run: node scripts/notices.mjs
       - run: ../ui/node_modules/.bin/tauri build
         working-directory: app
         env: { CI: true }

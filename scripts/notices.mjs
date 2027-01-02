@@ -1,14 +1,16 @@
 // node scripts/notices.mjs : writes THIRD-PARTY-NOTICES.txt from what is really compiled in, and fails on a licence nobody has reviewed.
+// The file in the repository is the one for Windows. The Mac package writes its own while it is built.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+const mac = process.platform === 'darwin'
 const root = join(import.meta.dirname, '..')
 const OK = new Set(['MIT', 'MIT-0', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', 'Zlib', '0BSD', 'Unlicense', 'CC0-1.0', 'Unicode-3.0', 'IJG', 'MPL-2.0', 'BSL-1.0', 'Apache-2.0 WITH LLVM-exception'])
 /** Every AND part must be accepted, and at least one side of every OR. */
 const accepted = (e) => e.replace(/[()]/g, ' ').split(/\s+AND\s+/).every((p) => p.split(/\s+OR\s+|\s*\/\s*/).some((l) => OK.has(l.trim())))
 
-const meta = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--locked', '--filter-platform', 'x86_64-pc-windows-msvc'], { cwd: root, maxBuffer: 1 << 28 }))
+const meta = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--locked', '--filter-platform', mac ? 'aarch64-apple-darwin' : 'x86_64-pc-windows-msvc'], { cwd: root, maxBuffer: 1 << 28 }))
 const pkgs = new Map(meta.packages.map((p) => [p.id, p])), nodes = new Map(meta.resolve.nodes.map((n) => [n.id, n]))
 const seen = new Set(), todo = [...meta.workspace_members]
 while (todo.length) {
@@ -47,7 +49,7 @@ const inside = [
 ]
 const also = [
   ['Rust standard library', 'MIT OR Apache-2.0', 'https://github.com/rust-lang/rust'], ['SQLite', 'public domain', 'https://www.sqlite.org'],
-  ['Microsoft Edge WebView2 loader', 'BSD-3-Clause', 'https://www.nuget.org/packages/Microsoft.Web.WebView2'],
+  ...(mac ? [] : [['Microsoft Edge WebView2 loader', 'BSD-3-Clause', 'https://www.nuget.org/packages/Microsoft.Web.WebView2']]),
 ]
 const bad = list.filter((p) => !accepted(p.licence))
 if (bad.length) { console.error('Review these licences first:\n' + bad.map((p) => `  ${p.name} ${p.version}: ${p.licence}`).join('\n')); process.exit(1) }
