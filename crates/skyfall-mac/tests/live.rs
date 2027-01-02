@@ -119,8 +119,9 @@ print(out)
         std::thread::sleep(Duration::from_secs(2));
         println!("live: windows {:?}", d.context().windows);
         if std::env::var("SKYJET_LIVE").is_ok_and(|v| v == "cost") { cost(&d); return failed.load(SeqCst); }
+        let first = front().map(|w| w.hwnd);
         let r = keys("cmd+n");
-        let is_note = || front().is_some_and(|w| w.app == "textedit" && w.title.starts_with("Untitled"));
+        let is_note = || front().is_some_and(|w| w.app == "textedit" && w.title.starts_with("Untitled") && Some(w.hwnd) != first);
         check("a new document", wait(5, is_note), show(&r));
         let Some(note) = front() else { check("a window in front", false, format!("{:?}", d.context())); return 1 };
         let r = act(Action::TypeText { text: "Hello from Skyjet, नमस्ते 😀.".into() });

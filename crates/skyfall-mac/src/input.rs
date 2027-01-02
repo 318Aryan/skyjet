@@ -155,7 +155,7 @@ pub fn hotkey(names: &[String], permit: &Permit) -> Result<()> {
     keys_ready()?;
     let target = win::foreground().ok_or_else(|| anyhow!("no window has the keyboard focus"))?;
     free_modifiers(permit)?;
-    ensure!(in_front(target), "another window came to the front, so no key was pressed; look again");
+    ensure!(win::foreground() == Some(target), "another window came to the front, so no key was pressed; look again");
     permit.check()?;
     keys_ready()?;
     let _guard = Release;
@@ -170,20 +170,13 @@ pub fn hotkey(names: &[String], permit: &Permit) -> Result<()> {
     Ok(())
 }
 
-/// An app that is busy for a moment does not tell its window. Another window ends it at once.
-fn in_front(target: i64) -> bool {
-    let now = std::cell::Cell::new(None);
-    poll(Duration::from_millis(200), || { now.set(win::foreground()); now.get().is_some() });
-    now.get() == Some(target)
-}
-
 /// Types only into `target`, which the caller has looked at.
 pub fn type_text(target: i64, text: &str, permit: &Permit) -> Result<()> {
     keys_ready()?;
     let hands = permit.takeovers();
     free_modifiers(permit)?;
     for c in text.replace("\r\n", "\n").chars() {
-        ensure!(in_front(target), "the focus moved to another window while typing, so Skyjet stopped");
+        ensure!(win::foreground() == Some(target), "the focus moved to another window while typing, so Skyjet stopped");
         permit.check()?;
         keys_ready()?;
         ensure!(permit.takeovers() == hands, "the person took over while Skyjet was typing, so it stopped; look at the text before going on");
