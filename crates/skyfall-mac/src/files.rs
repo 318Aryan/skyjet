@@ -132,7 +132,7 @@ pub fn transfer(from: &str, to: &str, copying: bool, permit: &Permit) -> Result<
     if !copying { ensure_expendable(&from)?; }
     let id = |p: &Path| p.symlink_metadata().ok().map(|m| (m.dev(), m.ino()));
     // "Move it to Documents" means into that folder. Another spelling of the same name is a rename.
-    let same = id(&from) == id(&to) && from.as_os_str().to_ascii_lowercase() == to.as_os_str().to_ascii_lowercase();
+    let same = id(&from) == id(&to) && from.as_os_str().eq_ignore_ascii_case(to.as_os_str());
     if to.is_dir() && !same { to.push(from.file_name().ok_or_else(|| anyhow!("{} cannot be copied", from.display()))?); }
     ensure!(!exists(&to)? || (same && !copying && from != to), "{} already exists", to.display());
     ensure_folder(&to)?;
