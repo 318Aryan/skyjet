@@ -109,7 +109,7 @@ mod mac {
         } else { check("find a button", false, String::new()); }
         let far = format!("{notes}far");
         let r = open(&far);
-        check("the same site goes on in its tab", went(&r, "same_tab") && wait(5, || shows(&far)) && told().len() == 2, format!("{} {:?}", show(&r), all()));
+        check("the same site goes on in its tab", went(&r, "same_tab") && wait(5, || shows(&far) && told().len() == 2), format!("{} {:?}", show(&r), all()));
         let r = keys("ctrl+w");
         check("close a tab", r.is_ok() && wait(5, || told().len() == 1 && shows(&shop)), format!("{} {:?}", show(&r), all()));
 
