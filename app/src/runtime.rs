@@ -814,6 +814,7 @@ impl Runtime {
             // "Write to Rahul, but don't send it": only the AI can tell what is to be left out.
             if !wishes.is_empty() || ask.is_some() { (wishes, ask) = (&[], Some(heard.to_owned())); }
         }
+        if self.redirects(heard) && !wishes.is_empty() && !wishes.iter().any(|w| w.action == "stop") { (wishes, ask) = (&[], Some(heard.to_owned())); }
         let begun = lock(&self.inner).begun.as_ref().is_some_and(|b| b.0 == utterance);
         if begun && !wishes.iter().any(|w| w.action == "stop") {
             lock(&self.inner).served = Some((utterance, true));
@@ -1237,11 +1238,15 @@ impl Runtime {
         let r = self.brain.read().unwrap_or_else(|e| e.into_inner())
             .resolve(&Input { text, alternatives, partial, asr_confidence, ctx: &ctx, recent: &recent });
         self.metrics.record("intent", t.elapsed());
+        // "No, open Gmail" changes what the AI is doing. A command of its own would run beside it, and the AI would go on with the old request.
+        if !matches!(r, Resolution::Control { .. }) && self.redirects(text) { return Resolution::Escalate { text: text.trim().to_owned() }; }
         // "Search how to factor the numerator": only the AI can put in what stands on the screen.
         // What was done here for these words was wrong, so the AI does it, knowing that.
         if !matches!(r, Resolution::Control { .. }) && about_screen(text) || match &r { Resolution::Act { label, .. } => self.repeats(text, &[label]), Resolution::Clarify { .. } => self.repeats(text, &[]), _ => false } { return Resolution::Escalate { text: text.trim().to_owned() }; }
         r
     }
+    /// Said into a running task, about that task.
+    fn redirects(&self, text: &str) -> bool { corrects(text) && lock(&self.inner).turn.as_ref().is_some_and(|t| !t.permit.cancelled()) }
     /// The window in front in words, kept for the AI before a command covers it.
     fn in_front(&self) -> String {
         let Some(w) = self.view().foreground().filter(|w| !self.hidden(&w.app)).cloned() else { return String::new() };
@@ -1252,7 +1257,7 @@ impl Runtime {
 
     /// The commands in a sentence, and what is left for the AI.
     fn plan(&self, text: &str, asr_confidence: f32, partial: bool) -> Plan {
-        if about_screen(text) { return Plan::default(); }
+        if about_screen(text) || self.redirects(text) { return Plan::default(); }
         let ctx = self.view();
         let recent = lock(&self.inner).recent.clone();
         let plan = self.brain.read().unwrap_or_else(|e| e.into_inner()).plan(&Input { text, alternatives: &[], partial, asr_confidence, ctx: &ctx, recent: &recent });
@@ -3157,6 +3162,8 @@ pub fn corrects(text: &str) -> bool {
     let rest: Vec<&String> = w.iter().copied().skip_while(|w| any(NO, w)).collect();
     if rest.is_empty() { return false; }
     let starts = |p: &[&str]| rest.len() >= p.len() && p.iter().zip(&rest).all(|(p, w)| same_letters(p, w));
+    // "Nahi, wo nahi". With more after it, it tells of somebody: "wo nahi aaya".
+    if rest.len() == 2 && (starts(&["ye", "nahi"]) || starts(&["wo", "nahi"]) || starts(&["woh", "nahi"]) || starts(&["ये", "नहीं"]) || starts(&["वो", "नहीं"]) || starts(&["वह", "नहीं"])) { return true; }
     if rest.len() < w.len() {
         let asked = rest.iter().map(|w| w.as_str()).collect::<Vec<_>>().join(" ");
         return !starts(&["one"]) && rest.iter().take(6).any(|w| any(OTHER, w)) || rest.len() < 15 && sounds_like_a_request(&asked);

@@ -1275,6 +1275,30 @@ impl Agent for Notes {
     fn kill(&self) {}
 }
 #[test]
+fn a_correction_changes_the_running_task_and_a_stop_in_a_sentence_does_not_end_it() {
+    let r = rig();
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    r.turn();
+    let frozen = || r.rt.agent_gate.is_paused();
+    let cancelled = || lock(&r.rt.inner).turn.as_ref().unwrap().permit.cancelled();
+    let hear = |utterance, text: &str| r.rt.on_voice(VoiceEvent::Partial { utterance, text: text.into(), audio_lag_ms: 0.0, paused: true });
+    let end = |utterance, text: &str| r.rt.on_voice(VoiceEvent::Final { utterance, text: text.into(), confidence: 0.95, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false });
+    for (n, said) in ["no, open Gmail", "nahi, wo nahi", "no, not that"].into_iter().enumerate() {
+        let u = n as u64 + 1;
+        hear(u, said);
+        assert!(frozen(), "{said}");
+        end(u, said);
+        assert!(!frozen() && !cancelled() && lock(&ai.sent).len() == n + 1 && lock(&ai.sent)[n].starts_with(said), "{said}");
+    }
+    r.rt.on_voice(VoiceEvent::Request { utterance: 4, actions: vec![Wish { action: "open_app".into(), target: "Gmail".into() }], ask: None, heard: "nahi, Gmail kholo".into(), since_speech_end_ms: 1.0 });
+    assert_eq!(lock(&ai.sent).len(), 4);
+    std::thread::sleep(Duration::from_millis(60));
+    assert_eq!(r.acts(), 0, "nothing ran beside the task");
+    for (u, said) in [(5, "the bus stop is near the station"), (6, "play some non-stop party songs")] { hear(u, said); end(u, said); assert!(!frozen() && !cancelled(), "{said}"); }
+    for (u, said) in [(7, "nahi ruko")] { hear(u, said); assert!(frozen()); end(u, said); assert!(cancelled(), "{said}"); }
+}
+#[test]
 fn the_ai_starts_in_the_pause_but_does_nothing_until_the_words_are_final() {
     let r = rig();
     let ai = Arc::new(Notes::default());
@@ -2726,8 +2750,8 @@ fn a_task_goes_on_in_the_tab_it_opened() {
 }
 #[test]
 fn a_correction_comes_with_what_it_corrects() {
-    for t in ["no, the other one", "No not that, the second one", "nahi, dusra wala", "नहीं, दूसरा वाला", "I meant Notepad", "not that one", "the other tab", "wrong video", "sorry, no, I mean the blue one", "no, open Gmail", "arre ye nahi", "nahi pehla wala kholo"] { assert!(corrects(t), "{t}"); }
-    for t in ["no", "nahi", "no thanks", "no problem", "not now", "open the other tab", "the other day we met", "open youtube", "nahi yaar", "no one is home", ""] { assert!(!corrects(t), "{t}"); }
+    for t in ["no, the other one", "No not that, the second one", "nahi, dusra wala", "नहीं, दूसरा वाला", "I meant Notepad", "not that one", "the other tab", "wrong video", "sorry, no, I mean the blue one", "no, open Gmail", "arre ye nahi", "nahi pehla wala kholo", "nahi, wo nahi", "वो नहीं"] { assert!(corrects(t), "{t}"); }
+    for t in ["no", "nahi", "no thanks", "no problem", "not now", "open the other tab", "the other day we met", "open youtube", "nahi yaar", "no one is home", "wo nahi aaya", ""] { assert!(!corrects(t), "{t}"); }
     let r = rig();
     r.rt.say("user", "open the first video");
     let id = r.rt.id();
