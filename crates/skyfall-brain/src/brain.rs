@@ -1138,7 +1138,7 @@ impl Brain {
         if let Some(rest) = after(toks, &["show me", "pull up", "bring up"]) {
             let at = rest.iter().rposition(|w| w.norm == "on").filter(|at| *at > 0)?;
             let place = join(&rest[at + 1..]);
-            if rest[0].norm == "how" { return None; }
+            if rest[0].norm == "how" || page_of_a_site(toks).is_some() { return None; }
             if rest[..at].iter().any(|w| has(t::POINTING, &w.norm)) || searchable(&place).is_none() { return None; }
             return self.search(&[&[Tok::new("find")], rest].concat(), cx);
         }
