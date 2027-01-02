@@ -89,8 +89,15 @@ impl Ax {
     pub fn set_frame(&self, r: CGRect) -> Result<()> {
         let size = unsafe { AXValue::new(AXValueType::CGSize, NonNull::from(&r.size).cast()) }.ok_or_else(|| anyhow!("no size"))?;
         let at = unsafe { AXValue::new(AXValueType::CGPoint, NonNull::from(&r.origin).cast()) }.ok_or_else(|| anyhow!("no position"))?;
-        // Twice, because the size is limited by the screen that it is on before the move.
-        self.set("AXSize", &size)?; self.set("AXPosition", &at)?; self.set("AXSize", &size)
+        let near = |a: f64, b: f64| (a - b).abs() < 2.0;
+        // Each waits for the one before, which is lost otherwise. Again, because the size is limited by where the window is, and the place by its size.
+        for _ in 0..3 {
+            self.set("AXPosition", &at)?;
+            let there = crate::poll(Duration::from_millis(300), || self.frame().is_some_and(|f| near(f.origin.x, r.origin.x) && near(f.origin.y, r.origin.y)));
+            self.set("AXSize", &size)?;
+            if crate::poll(Duration::from_millis(300), || self.frame().is_some_and(|f| near(f.size.width, r.size.width) && near(f.size.height, r.size.height))) && there { break; }
+        }
+        Ok(())
     }
     fn actions(&self) -> Vec<String> {
         let mut v = std::ptr::null();

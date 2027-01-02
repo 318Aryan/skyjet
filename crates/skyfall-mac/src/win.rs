@@ -106,7 +106,8 @@ pub fn foreground() -> Option<i64> {
 pub fn open(id: i64) -> Result<Ax> {
     ax::allowed()?;
     let gone = || anyhow!("that window no longer exists");
-    let d = listed(CGWindowListOption::OptionIncludingWindow, u32::try_from(id).map_err(|_| gone())?).into_iter().next().ok_or_else(gone)?;
+    // All, because asking for one number leaves out minimized windows.
+    let d = listed(CGWindowListOption::OptionAll, 0).into_iter().find(|d| d.id == id).ok_or_else(gone)?;
     ensure!(d.pid != ours(), "Skyjet does not operate its own windows; focus the target window first");
     // While a window moves, the two sides tell different places for a moment.
     (0..20).find_map(|n| {

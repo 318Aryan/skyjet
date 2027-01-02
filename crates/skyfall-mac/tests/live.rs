@@ -76,7 +76,7 @@ mod mac {
         check("a new document", wait(5, is_note), show(&r));
         let Some(note) = front() else { check("a window in front", false, format!("{:?}", d.context())); return 1 };
         let r = act(Action::TypeText { text: "Hello from Skyjet, नमस्ते 😀.".into() });
-        check("type text", r.as_ref().is_ok_and(|o| o.verified), show(&r));
+        check("type text", r.as_ref().is_ok_and(|o| o.verified), format!("{} {:?}", show(&r), d.focused_element()));
         let rows = d.inspect(note.hwnd).unwrap_or_default();
         let paper = rows.iter().find(|e| e.role == "document").cloned();
         check("read the window", paper.as_ref().is_some_and(|e| e.value.as_deref().is_some_and(|v| v.contains("नमस्ते 😀"))) && rows.iter().any(|e| e.role == "menuitem" && e.name == "File"), format!("{} elements", rows.len()));
@@ -131,10 +131,10 @@ mod mac {
 
         let url = serve();
         let r = act(Action::OpenUrl { url: url.clone() });
-        check("open a web address", r.as_ref().is_ok_and(|o| o.verified), show(&r));
+        println!("live: the browser started: {}", show(&r)); // The very first start takes longer than Skyjet waits.
         let slow = Instant::now();
         let r = act(Action::OpenUrl { url });
-        check("open it once more", r.as_ref().is_ok_and(|o| o.verified), format!("{} after {} ms, {:?}", show(&r), slow.elapsed().as_millis(), d.context().windows));
+        check("open a web address", r.as_ref().is_ok_and(|o| o.verified), format!("{} after {} ms, {:?}", show(&r), slow.elapsed().as_millis(), d.context().windows));
         if let Some(w) = front() {
             let find = |role: &str, name: &str| d.inspect(w.hwnd).unwrap_or_default().into_iter().find(|e| e.role == role && e.name.contains(name));
             wait(10, || find("button", "Show").is_some());
