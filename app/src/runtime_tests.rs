@@ -73,7 +73,9 @@ impl Desktop for Fake {
     }
 }
 
-pub(super) struct Rig { own_focused: Arc<AtomicBool>, pub(super) rt: Arc<Runtime>, fake: Arc<Fake>, events: Arc<Mutex<Vec<UiEvent>>>, _dir: Dir }
+/// The clocks of a test, which stand still until it moves them.
+pub(super) struct Wall { pub(super) now: i64, pub(super) at: Instant, pub(super) here: bool, /** The user types or clicks. */ pub(super) busy: bool }
+pub(super) struct Rig { pub(super) wall: Arc<Mutex<Wall>>, own_focused: Arc<AtomicBool>, pub(super) rt: Arc<Runtime>, fake: Arc<Fake>, events: Arc<Mutex<Vec<UiEvent>>>, _dir: Dir }
 struct Dir(std::path::PathBuf);
 impl Drop for Dir { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
 
@@ -88,19 +90,23 @@ fn rig_on(real: Option<Arc<dyn Desktop>>) -> Rig {
     let sink = events.clone();
     let own_focused = Arc::new(AtomicBool::new(false));
     let (own, hands) = (own_focused.clone(), fake.clone());
+    let wall = Arc::new(Mutex::new(Wall { now: 0, at: Instant::now(), here: true, busy: false }));
+    let (w1, w2, w3) = (wall.clone(), wall.clone(), wall.clone());
     let hooks = Hooks {
         emit: Box::new(move |e| lock(&sink).push(e)),
         own_rects: Box::new(|| vec![Rect { x: 900, y: 900, w: 100, h: 100 }]),
         own_focused: Box::new(move || own.load(SeqCst)),
-        since_user_input: Box::new(move || lock(&hands.touched).map(|t| t.elapsed())),
+        since_user_input: Box::new(move || if lock(&w3).busy { Some(Duration::ZERO) } else { lock(&hands.touched).map(|t| t.elapsed()) }),
         api_key: Box::new(|_| None),
+        clock: Box::new(move || { let w = lock(&w1); (w.now, w.at) }),
+        here: Box::new(move || lock(&w2).here),
         data: dir.clone(),
     };
     let store = Arc::new(Store::open(dir.join("t.db")).unwrap());
     // It would start real programs; its own tests switch it on.
     store.save_settings(&Settings { second_look: false, ..Default::default() }).unwrap();
     let rt = Runtime::new(real.unwrap_or_else(|| fake.clone()), store, Arc::new(crate::mcp::Endpoint::random().unwrap()), hooks).unwrap();
-    Rig { own_focused, rt, fake, events, _dir: Dir(dir) }
+    Rig { wall, own_focused, rt, fake, events, _dir: Dir(dir) }
 }
 pub(super) fn until(what: &str, f: impl Fn() -> bool) {
     let t = Instant::now();
@@ -120,7 +126,7 @@ impl Rig {
         self.rt.begin("t");
         lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
     }
-    fn acts(&self) -> usize { lock(&self.fake.log).len() }
+    pub(super) fn acts(&self) -> usize { lock(&self.fake.log).len() }
     pub(super) fn approval(&self) -> Option<u64> { lock(&self.rt.approvals).waiting.as_ref().map(|w| w.0.id) }
     fn act(&self, v: Value) -> std::thread::JoinHandle<Result<Vec<Value>>> {
         let rt = self.rt.clone();
@@ -2314,6 +2320,23 @@ fn a_countdown_goes_ahead_only_with_harmless_steps_and_a_no_stops_it() {
     assert!(r.approval().is_some());
     r.rt.stop();
     assert!(h.join().unwrap().is_err());
+}
+
+#[test]
+fn a_scheduled_task_ends_without_the_step_when_nobody_answers() {
+    let r = rig();
+    // Also where silence is a yes for a task that was just asked for.
+    r.rt.save_settings(Settings { countdown: true, ..r.rt.settings() }).unwrap();
+    r.turn();
+    lock(&r.rt.inner).unattended = true;
+    *lock(&r.fake.element) = button("Send");
+    let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
+    until("approval", || r.approval().is_some());
+    assert_eq!(lock(&r.rt.approvals).waiting.as_ref().unwrap().0.seconds, None);
+    lock(&r.wall).at += Duration::from_secs(301);
+    let _ = h.join().unwrap();
+    assert!(r.acts() == 0 && r.approval().is_none() && lock(&r.rt.inner).turn.as_ref().is_none_or(|t| t.permit.cancelled()));
+    assert!(lock(&r.rt.inner).messages.iter().any(|m| m.text.contains("nobody answered")));
 }
 
 #[test]

@@ -64,6 +64,12 @@ test('shapes from few numbers, and text that fits', () => {
   expect([fitting('Hi', 40, 1000, 800), fitting('Hi', 4000, 1000, 800) < 700, fitting('extraordinary', 300, 1000, 800) < 120]).toEqual([40, true, true])
 })
 
+test('a scheduled task is no step to approve', () => {
+  const e = { type: 'approval', id: 2, reason: 'Scheduled for 9:00 am', detail: 'open Gmail', at: null, seconds: 10, task: true } as const
+  expect(run(e).approval?.task).toBe(true)
+  expect(run(e, { ...e, seconds: null }).approval?.seconds).toBeNull()
+})
+
 test('approval ignores clicks for the first 400 ms', () => {
   expect([armed(1000, 1000), armed(1000, 1399), armed(1000, 1400)]).toEqual([false, false, true])
 })

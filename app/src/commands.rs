@@ -60,6 +60,8 @@ pub fn check_shortcut(app: AppHandle, a: State<App>, which: String, keys: String
 pub fn memory_list(a: State<App>, kind: String) -> R<Vec<skyfall_brain::Item>> { a.rt.store.list(&kind).map_err(e) }
 #[tauri::command(async)]
 pub fn memory_put(a: State<App>, kind: String, key: String, value: String) -> R<i64> {
+    // Only said, so that the time is understood and confirmed.
+    if kind == "schedule" { return Err("say or type what to schedule".into()) }
     let id = a.rt.store.put(&kind, &key, &value).map_err(e)?;
     a.rt.refresh_brain();
     Ok(id)

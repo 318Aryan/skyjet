@@ -367,10 +367,11 @@ function ApprovalCard({ approval, answer, paused }: { approval: Approval; answer
     <div ref={card} className="approval glass" data-part role="alertdialog" aria-labelledby="why" aria-describedby={long ? undefined : 'what'} tabIndex={-1}>
       <h2 id="why">{approval.reason}</h2>
       <p id="what" {...(long && { className: 'long', role: 'region', 'aria-label': 'What you are approving', tabIndex: 0 })}>{approval.detail}</p>
-      {approval.seconds && <div className="soon" data-paused={paused} style={{ '--s': `${approval.seconds}s` } as CSSProperties}>Goes ahead in {approval.seconds} seconds unless you say no<i /></div>}
+      {approval.task && !approval.seconds && <div className="soon">Waits while you type, click or talk</div>}
+      {approval.seconds && <div className="soon" data-paused={paused} style={{ '--s': `${approval.seconds}s` } as CSSProperties}>{approval.task ? 'Starts' : 'Goes ahead'} in {approval.seconds} seconds unless you say {approval.task ? '"not now"' : 'no'}<i /></div>}
       <div className="row">
-        <button onClick={() => click(false)}>Deny</button>
-        <button className="primary" onClick={() => click(true)}>Allow</button>
+        <button onClick={() => click(false)}>{approval.task ? 'Not now' : 'Deny'}</button>
+        <button className="primary" onClick={() => click(true)}>{approval.task ? 'Start now' : 'Allow'}</button>
       </div>
     </div>
   )

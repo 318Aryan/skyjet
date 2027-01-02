@@ -15,7 +15,7 @@ pub enum UiEvent {
     /// Same `id` again means the step changed status.
     Step { id: u64, label: String, status: StepStatus, detail: Option<String>, ms: Option<f64> },
     /// `at`: the button that sends, where Tab is offered.
-    Approval { id: u64, reason: String, detail: String, at: Option<Rect>, /** Goes ahead by itself after this many seconds without a no. */ seconds: Option<u32> },
+    Approval { id: u64, reason: String, detail: String, at: Option<Rect>, /** Goes ahead by itself after this many seconds without a no. */ seconds: Option<u32>, /** A scheduled task is about to start; not a step. */ task: bool },
     ApprovalClosed { id: u64 },
     Clarify { question: String, options: Vec<String> },
     Level { rms: f32 },

@@ -137,6 +137,9 @@ impl Store {
             params![kind, key, value], |r| r.get(0))?)
     }
 
+    /// Changes the value of an item that is still there.
+    pub fn change(&self, id: i64, value: &str) -> Result<bool> { Ok(self.db().execute("UPDATE memory SET value = ? WHERE id = ?", params![value, id])? > 0) }
+
     pub fn delete(&self, id: i64) -> Result<bool> {
         let db = self.db();
         let n = db.execute("DELETE FROM memory WHERE id = ?", [id])?;

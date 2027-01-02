@@ -19,7 +19,7 @@ const TABS = [
   ['Usage', Usage, 'usage', 'plan limit allowance cost'],
   ['Extensions', Extensions, 'extension', 'browser chrome edge'],
   ['Shortcuts', Shortcuts, 'keyboard', 'keys hotkey emergency stop hold to talk'],
-  ['Memory', Memory, 'memory', 'custom instructions aliases websites vocabulary rules learned mistakes start fresh wipe'],
+  ['Memory', Memory, 'memory', 'custom instructions aliases websites vocabulary rules scheduled tasks every day learned mistakes start fresh wipe'],
   ['History', History, 'history', 'actions log clear'],
   ['Privacy', Privacy, 'lock', 'risky steps ask camera screen capture private blocked apps second look'],
   ['Advanced', Diagnostics, 'pulse', 'diagnostics response times monitors versions'],

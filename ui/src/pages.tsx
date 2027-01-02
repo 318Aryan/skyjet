@@ -73,6 +73,7 @@ const KINDS: [string, string, string, string][] = [
   ['preference', 'Preferences', 'Name', 'Value'],
   ['workflow', 'Workflows', 'Name', ''],
   ['rule', 'Rules', 'When I say', 'Do this'],
+  ['schedule', 'Scheduled', 'When and what', ''],
   ['route', 'Learned tasks', 'When I say', ''],
   ['mistake', 'Mistakes', 'What I asked', ''],
 ]
@@ -123,7 +124,7 @@ export function Memory({ settings, save, run }: Props) {
               </tr>
             ))}</tbody>
           </table>
-        ) : <p className="hint">{!items ? 'Loading' : workflow ? 'No workflows yet.' : learned ? 'Nothing learned yet. When a task works, Skyjet keeps its steps here and does it faster the next time.' : kind === 'mistake' ? 'Nothing here. Say "that was wrong" after a mistake, and Skyjet keeps it here so that it is not made again.' : 'Nothing saved yet. Add the first one below.'}</p>}
+        ) : <p className="hint">{!items ? 'Loading' : workflow ? 'No workflows yet.' : learned ? 'Nothing learned yet. When a task works, Skyjet keeps its steps here and does it faster the next time.' : kind === 'schedule' ? 'Nothing scheduled. Say "every day at 9 open Gmail", and it stands here.' : kind === 'mistake' ? 'Nothing here. Say "that was wrong" after a mistake, and Skyjet keeps it here so that it is not made again.' : 'Nothing saved yet. Add the first one below.'}</p>}
         {workflow && (
           <form className="row add" onSubmit={async (e) => { e.preventDefault(); if (await run(call('save_workflow', { name: key.trim() }))) { setKey(''); reload() } }}>
             <input type="text" aria-label="Name for the last task" placeholder="Name for the last task" value={key} onChange={(e) => setKey(e.target.value)} />

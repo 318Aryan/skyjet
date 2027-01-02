@@ -59,7 +59,7 @@ export function reduce(s: State, e: UiEvent | { type: 'snapshot'; snapshot: Snap
       return { ...s, steps: upsert(s.steps, step) }
     }
     case 'approval':
-      return { ...s, approval: { id: e.id, reason: e.reason, detail: e.detail, at: e.at, seconds: e.seconds } }
+      return { ...s, approval: { id: e.id, reason: e.reason, detail: e.detail, at: e.at, seconds: e.seconds, task: e.task } }
     case 'approval_closed':
       return s.approval?.id === e.id ? { ...s, approval: null } : s
     case 'clarify':

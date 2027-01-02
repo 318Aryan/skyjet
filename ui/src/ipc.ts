@@ -68,7 +68,7 @@ export type Settings = {
 export type Message = { id: number; role: 'user' | 'assistant' | 'notice'; text: string }
 export type Step = { id: number; label: string; status: StepStatus; detail: string | null; ms: number | null }
 /** `at`: the button that sends, where Tab is offered. */
-export type Approval = { id: number; reason: string; detail: string; at: Rect | null; /** Goes ahead by itself after this many seconds without a no. */ seconds: number | null }
+export type Approval = { id: number; reason: string; detail: string; at: Rect | null; /** Goes ahead by itself after this many seconds without a no. */ seconds: number | null; /** A scheduled task that is about to start. */ task?: boolean }
 export type Clarify = { question: string; options: string[] }
 
 export type UiEvent =

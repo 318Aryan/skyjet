@@ -2,7 +2,7 @@ use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use skyfall_core::Action;
 
-pub const KINDS: [&str; 9] = ["alias", "website", "vocabulary", "preference", "correction", "workflow", "rule", "route", "mistake"];
+pub const KINDS: [&str; 10] = ["alias", "website", "vocabulary", "preference", "correction", "workflow", "rule", "route", "mistake", "schedule"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Item { pub id: i64, pub key: String, pub value: String }
@@ -49,11 +49,11 @@ pub fn validate(kind: &str, key: &str, value: &str) -> Result<(String, String)> 
     let (key, value) = (key.trim(), value.trim());
     ensure!(KINDS.contains(&kind), "unknown memory kind {kind}");
     ensure!(!key.is_empty(), "the name is empty");
-    ensure!(key.chars().count() <= 200, "the name is too long");
+    ensure!(key.chars().count() <= if kind == "schedule" { 1000 } else { 200 }, "the name is too long");
     match kind {
         "website" => ensure!(is_web_url(value), "a website must start with http:// or https://"),
         "workflow" => { parse_workflow(value)?; }
-        "alias" | "correction" | "preference" | "rule" | "route" | "mistake" => ensure!(!value.is_empty(), "the value is empty"),
+        "alias" | "correction" | "preference" | "rule" | "route" | "mistake" | "schedule" => ensure!(!value.is_empty(), "the value is empty"),
         _ => {}
     }
     Ok((key.into(), value.into()))

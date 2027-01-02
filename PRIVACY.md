@@ -60,7 +60,7 @@ What the app does with a page is described above. Without the extension, Skyjet 
 | What | Where | How to delete it |
 |---|---|---|
 | Settings and custom instructions | `%LOCALAPPDATA%\app.skyfall.desktop\skyfall.db` | Uninstall with "Delete the application data" |
-| What Skyjet remembers: your own words and websites, rules, workflows, up to 200 learned tasks and up to 200 mistakes, with the words of those requests | The same file | Settings, Memory: one by one, or "Wipe memory" |
+| What Skyjet remembers: your own words and websites, rules, workflows, scheduled tasks with their times, up to 200 learned tasks and up to 200 mistakes, with the words of those requests | The same file | Settings, Memory: one by one, or "Wipe memory" |
 | The last 10,000 actions, with names of apps, files and pages, without the text you typed | The same file | Settings, History, "Clear", or "Wipe memory" |
 | What listening with Gemini cost each day | The same file | Uninstall with "Delete the application data" |
 | An error log of this start and the one before | `skyfall.log` and `skyfall.old.log` in the same folder | Delete the files |

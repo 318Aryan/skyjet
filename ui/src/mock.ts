@@ -40,6 +40,7 @@ const snapshot: Snapshot = {
 let memory = [
   { kind: 'alias', id: 1, key: 'the deck', value: 'C:\\Work\\Q3 review.pptx' }, { kind: 'alias', id: 2, key: 'music', value: 'Spotify' },
   { kind: 'workflow', id: 3, key: 'Morning setup', value: '[]' },
+  { kind: 'schedule', id: 5, key: 'Every day at 9:00 am: open Gmail and check my messages', value: '{}' },
   { kind: 'mistake', id: 4, key: 'open the calendar', value: '{"did":["Open Calculator"],"wanted":"open Google Calendar"}' },
 ]
 let browser = q.has('linked'), gemini = q.has('cloud')

@@ -34,8 +34,9 @@ What works today. Anything planned or known to be weak is listed at the end, and
 - **Drawing on top of any app:** shapes, arrows, text at any size, routes, notes and checklists, in the colour you ask for. It stays until you ask to change or remove it, say stop or press Esc twice.
 - **Show it something (off by default, not yet tried with a real camera):** hold it up and ask. After your yes and a short countdown the AI gets one still picture.
 - **Three modes:** Ask answers, Guide points at the screen, Execute acts.
-- **Memory you can edit:** aliases, websites, vocabulary, corrections, preferences, workflows and rules.
+- **Memory you can edit:** aliases, websites, vocabulary, corrections, preferences, workflows, rules and scheduled tasks.
 - **Your own rules:** "when I say *good night*, mute the sound". Skyjet asks before it keeps one. It listens for the exact words, and "stop" always means stop.
+- **Scheduled tasks:** "every day at 9 open Gmail and check my messages", "every Monday at 10 …", "at 6 pm …" (once), also in Hindi ("roz subah 9 baje Gmail kholo"). Begin with the time. Skyjet shows the exact time and asks if it is unclear. "What is scheduled" lists them, "stop the 9 o'clock one" or the Memory page deletes one. They run only while Skyjet is open and the PC is on and unlocked. Before one starts, a card counts down 10 seconds; "not now", a click or `Esc` skips it. It waits until you have not typed or clicked for a while and never interrupts a running task. What was missed runs once if it is still the same day, otherwise it is skipped and you are told. Only your own words can schedule or delete, not the AI or a page. A step that needs your yes waits five minutes and then the task ends without it. Not there: "in ten minutes", dates and "every two weeks".
 - **Your own instructions:** a text on the Memory page that goes with every task, such as "write in British English".
 
 ## Staying in control

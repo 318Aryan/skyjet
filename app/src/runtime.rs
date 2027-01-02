@@ -131,7 +131,8 @@ pub struct Msg { pub id: u64, pub role: &'static str, pub text: String }
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Step { pub id: u64, pub label: String, pub status: StepStatus, pub detail: Option<String>, pub ms: Option<f64> }
 #[derive(Clone, Debug, serde::Serialize)]
-pub struct ApprovalInfo { pub id: u64, pub reason: String, pub detail: String, pub at: Option<Rect>, pub seconds: Option<u32> }
+pub struct ApprovalInfo { pub id: u64, pub reason: String, pub detail: String, pub at: Option<Rect>, pub seconds: Option<u32>, /** Not a step but a scheduled task that is about to start. */ pub task: bool }
+impl ApprovalInfo { fn event(&self) -> UiEvent { let i = self.clone(); UiEvent::Approval { id: i.id, reason: i.reason, detail: i.detail, at: i.at, seconds: i.seconds, task: i.task } } }
 
 #[derive(Default)]
 struct Inner {
@@ -210,6 +211,10 @@ struct Inner {
     /// A new task took the place of a running one, which the AI still has to be told.
     replaced: bool,
     clarify: Option<(String, Vec<String>)>,
+    /// What that question is about, if it is about a schedule.
+    open: Option<schedule::Open>,
+    /// What runs was started by a schedule, so perhaps nobody is there: then silence is never a yes.
+    unattended: bool,
     /// Words the recogniser doubted and that are not a local command. Its second opinion follows, so Claude is not asked yet.
     unsure: Option<Unsure>,
     /// Latest utterance that was dealt with; a second opinion about it comes too late.
@@ -272,6 +277,10 @@ pub struct Hooks {
     pub since_user_input: Box<dyn Fn() -> Option<Duration> + Send + Sync>,
     /// The saved key of a provider.
     pub api_key: KeyLookup,
+    /// Minutes on the wall clock since 1970, and a clock that only goes forward.
+    pub clock: Box<dyn Fn() -> (i64, Instant) + Send + Sync>,
+    /// The PC is unlocked.
+    pub here: Box<dyn Fn() -> bool + Send + Sync>,
     pub data: std::path::PathBuf,
 }
 
@@ -290,6 +299,7 @@ pub struct Runtime {
     /// Agent actions run one at a time, so nothing can act while an approval is open.
     agent_lane: Mutex<()>,
     approvals: Mutex<Approvals>,
+    clerk: Mutex<schedule::Clerk>,
     answered: Condvar,
     session: Mutex<Option<Arc<dyn Agent>>>,
     /// Started ahead, because starting takes as long as answering.
@@ -321,7 +331,7 @@ impl Runtime {
             desktop, store, metrics: Metrics::default(), connect: Connections::load(), endpoint, brain: RwLock::new(brain),
             user_gate: Gate::new(), agent_gate: Gate::new(), hooks,
             inner: Mutex::new(Inner { settings, ..Default::default() }),
-            agent_lane: Mutex::new(()), approvals: Mutex::default(), answered: Condvar::new(),
+            agent_lane: Mutex::new(()), approvals: Mutex::default(), clerk: Mutex::default(), answered: Condvar::new(),
             session: Mutex::new(None), checker: Mutex::default(), look: Mutex::default(), voice: OnceLock::new(), jobs, ids: AtomicU64::new(1), talks: AtomicU64::new(0), switching: Mutex::default(), warming: AtomicBool::new(false), rehearsal: AtomicBool::new(false), listened: AtomicBool::new(false), acting: AtomicU32::new(0), looking: AtomicBool::new(false), screen: Mutex::default(),
         });
         let weak = Arc::downgrade(&rt);
@@ -633,6 +643,7 @@ impl Runtime {
         }
         if lock(&self.inner).unsure.as_ref().is_some_and(|u| u.since.elapsed() > SECOND_OPINION) { self.settle_unsure(); }
         self.go_ahead();
+        self.tend_schedules();
         let pointing = lock(&self.inner).pointing;
         if let Some((hwnd, rect, since)) = pointing
             && (since.elapsed() > POINT || !self.view().windows.iter().any(|w| w.hwnd == hwnd && w.foreground && w.rect == rect)) { self.stop_pointing(); }
@@ -771,7 +782,7 @@ impl Runtime {
         { let mut i = lock(&self.inner); (i.unsure, i.dealt_with, i.talk) = (None, Some(utterance), Some((true, Instant::now()))); }
         self.emit(UiEvent::Partial { text: String::new() });
         if self.went_on(utterance, text) { self.release_hold(utterance); return; }
-        self.handle(text, alternatives, confidence, Some(utterance));
+        self.handle(text, alternatives, confidence, Some(utterance), false);
         self.release_hold(utterance);
     }
     /// Words the listening service does not judge: yes and no, stop, the user's own rules, an answer to a question, and Skyjet's name.
@@ -789,6 +800,12 @@ impl Runtime {
             self.emit(UiEvent::Partial { text: String::new() });
             self.say("user", heard);
             self.control(Control::Wrong, true);
+            self.release_hold(utterance);
+            return;
+        }
+        if self.about_schedules(heard, true) {
+            lock(&self.inner).served = Some((utterance, true));
+            self.emit(UiEvent::Partial { text: String::new() });
             self.release_hold(utterance);
             return;
         }
@@ -860,7 +877,7 @@ impl Runtime {
         self.emit(UiEvent::Partial { text: String::new() });
         match shown { Some(id) => self.restate(id, "user", said), None => { self.say("user", said); } }
         self.stop_pointing();
-        lock(&self.inner).spoken = true;
+        { let mut i = lock(&self.inner); (i.spoken, i.unattended) = (true, i.unattended && i.running()); }
         let received = Instant::now();
         if about_screen(heard) || self.repeats(heard, &[]) {
             if !ran.is_empty() || !self.confirm_guess(Some(utterance), heard, &[], 1.0) {
@@ -1074,6 +1091,8 @@ impl Runtime {
         else if !matches!(r, Resolution::Control { .. }) { self.release_hold(utterance); }
         if lock(&self.inner).begun.as_ref().is_some_and(|b| b.0 == utterance) { lock(&self.inner).heard_here(utterance, text); return; }
         if matches!(r, Resolution::Escalate { .. }) { self.prewarm(); }
+        // For later, so nothing of it starts now.
+        if schedule::begins(text) { self.drop_guess(); lock(&self.inner).heard_here(utterance, text); return; }
         // Whether the page has it is looked up once the words are final.
         if self.page_name(text, false).is_some_and(|(name, _)| on_most_sites(&name)) { return; }
         let plan = self.plan(text, 1.0, true);
@@ -1187,7 +1206,7 @@ impl Runtime {
         let right = lock(&self.inner).guess.as_ref().is_some_and(|g| Some(g.utterance) == utterance && same_words(&g.text, text))
             && matches!(self.resolve(text, alternatives, confidence, false), Resolution::Escalate { .. }) && self.plan(text, confidence, false).commands.is_empty();
         if !right { self.drop_guess(); return false; }
-        lock(&self.inner).spoken = true;
+        { let mut i = lock(&self.inner); (i.spoken, i.unattended) = (true, false); }
         self.say("user", text);
         self.stop_pointing();
         self.begin(""); // What was said is not shown; the AI names the task.
@@ -1307,13 +1326,17 @@ impl Runtime {
         if !steps.is_empty() && self.repeats(text, &steps) { Plan::default() } else { plan }
     }
 
-    pub fn submit(self: &Arc<Self>, text: &str) { self.handle(text, &[], 1.0, None) }
+    pub fn submit(self: &Arc<Self>, text: &str) { self.handle(text, &[], 1.0, None, false) }
 
-    fn handle(self: &Arc<Self>, text: &str, alternatives: &[String], confidence: f32, utterance: Option<u64>) {
+    /// `scheduled`: the words are the user's, but from earlier.
+    fn handle(self: &Arc<Self>, text: &str, alternatives: &[String], confidence: f32, utterance: Option<u64>, scheduled: bool) {
         let received = Instant::now();
         let text = text.trim();
         if text.is_empty() { return; }
         if lock(&self.inner).recording.is_some() && ends_recording(text) { self.say("user", text); self.stop(); return; }
+        // Before the rules, because the AI can propose one.
+        if !scheduled && self.about_schedules(text, utterance.is_some()) { return; }
+        let attended = || { let mut i = lock(&self.inner); i.unattended = scheduled || i.unattended && i.running(); };
         let ruled = self.rule_for(text);
         if ruled.is_some() { self.drop_guess(); self.attend(); }
         let text = ruled.as_deref().unwrap_or(text);
@@ -1334,6 +1357,7 @@ impl Runtime {
         if early.is_none() && let Some((actions, label)) = self.on_page(text, false).or_else(|| self.named_tab(text)) {
             self.drop_guess();
             if utterance.is_some() { self.attend(); }
+            attended();
             self.say("user", text);
             self.stop_pointing();
             self.queue(actions, label, received, Origin::User, &Arc::default());
@@ -1342,6 +1366,7 @@ impl Runtime {
         if early.is_none() && (utterance.is_none() || self.meant_for_us(text)) && let Some(search) = self.page_search(text, None) {
             self.drop_guess();
             if utterance.is_some() { self.attend(); }
+            attended();
             { let mut i = lock(&self.inner); i.spoken = utterance.is_some(); i.fresh = false; }
             self.say("user", text);
             self.stop_pointing();
@@ -1358,6 +1383,7 @@ impl Runtime {
             return;
         }
         let r = if unsure { Resolution::Escalate { text: text.to_owned() } } else { r };
+        attended();
         { let mut i = lock(&self.inner); i.spoken = utterance.is_some(); i.fresh = false; }
         match shown { Some(id) => self.restate(id, "user", text), None if !matches!(r, Resolution::Nothing) => { self.say("user", text); } None => {} }
         if matches!(r, Resolution::Nothing) {
@@ -1423,7 +1449,8 @@ impl Runtime {
                 let verified = self.voice().is_some_and(|v| v.verifies_speaker());
                 // A "yes" on its way when the question appeared was meant for something else.
                 if lock(&self.approvals).since.is_some_and(|t| t.elapsed() < READ_FIRST) { return; }
-                if !spoken || verified { self.close_approval(true) }
+                let task = lock(&self.approvals).waiting.as_ref().is_some_and(|w| w.0.task);
+                if !spoken || verified || task { self.close_approval(true) }
                 else if lock(&self.approvals).waiting.is_some() { self.say("notice", "Press Allow to confirm. Turn on voice verification to approve by voice."); }
             }
         }
@@ -1717,7 +1744,7 @@ impl Runtime {
             let unsent = before.element.as_ref().is_some_and(|e| sends(&e.name)) && matches!(a, Action::Click { .. } | Action::InvokeElement { .. }) && origin == Origin::Agent && only_write(&own_words(self.wanted()["request"].as_str().unwrap_or_default()));
             if unsent && self.settings().allow_all { return Err(Denied("the user asked to write this, not to send it; leave it unsent".into()).into()); }
             // A step the second AI doubts always waits, and so does sending what was only to be written.
-            let patience = (approved && !unsent && self.settings().countdown && may_go_ahead(&judged, &before)).then(|| 5 + (detail.chars().count() / 25).min(10) as u32);
+            let patience = (approved && !unsent && self.settings().countdown && !lock(&self.inner).unattended && may_go_ahead(&judged, &before)).then(|| 5 + (detail.chars().count() / 25).min(10) as u32);
             self.ask_approval(reason, detail, at, patience, permit)?;
             looked = None;
             if origin == Origin::Agent { self.wait_for_user_hands(permit)?; }
@@ -1966,21 +1993,23 @@ impl Runtime {
     fn ask_approval(&self, reason: String, detail: String, at: Option<Rect>, seconds: Option<u32>, permit: &Permit) -> Result<()> {
         if self.settings().allow_all { return permit.check().map_err(Into::into); }
         let id = self.id();
-        let info = ApprovalInfo { id, reason: reason.clone(), detail: detail.clone(), at, seconds };
+        let info = ApprovalInfo { id, reason: reason.clone(), detail, at, seconds, task: false };
         let mut g = lock(&self.approvals);
-        if g.waiting.is_some() { return Err(Denied("another approval is already open".into()).into()); }
+        // A scheduled task that has not started gives way.
+        if g.waiting.as_ref().is_some_and(|w| !w.0.task) { return Err(Denied("another approval is already open".into()).into()); }
+        let event = info.event();
         (g.waiting, g.since) = (Some((info, None)), Some(Instant::now()));
         drop(g);
         self.set_state(TaskState::AwaitingApproval);
-        self.emit(UiEvent::Approval { id, reason: reason.clone(), detail, at, seconds });
-        let deadline = Instant::now() + Duration::from_secs(300);
+        self.emit(event);
+        let deadline = (self.hooks.clock)().1 + Duration::from_secs(300);
         let (mut silent, mut last) = (Duration::ZERO, Instant::now());
         let answer = loop {
             // Before the other lock: elsewhere they are taken in this order.
             let talking = lock(&self.inner).talk.is_some_and(|(talking, _)| talking);
             let g = lock(&self.approvals);
             if let Some((_, Some(a))) = &g.waiting { break Some(*a); }
-            if permit.cancelled() || Instant::now() > deadline { break None; }
+            if permit.cancelled() || (self.hooks.clock)().1 > deadline { break None; }
             // A voice freezes the task, and it may be saying no.
             if !self.agent_gate.is_paused() && !talking { silent += last.elapsed(); }
             last = Instant::now();
@@ -1994,6 +2023,11 @@ impl Runtime {
         match answer {
             Some(true) => Ok(()),
             Some(false) => Err(Denied("the user said no".into()).into()),
+            None if lock(&self.inner).unattended => {
+                self.stop();
+                self.say("notice", &format!("The scheduled task was ended, because nobody answered: {reason}"));
+                Err(Halt::Cancelled.into())
+            }
             None => Err(Denied("nobody answered within five minutes".into()).into()),
         }
     }
@@ -3217,6 +3251,9 @@ impl Runtime {
 mod connect_tools;
 #[path = "unread.rs"]
 mod unread;
+#[path = "schedule.rs"]
+mod schedule;
+pub use schedule::{clock, here};
 
 /// While it lives, the user sees that the screen is being recorded.
 struct Sign<'a>(&'a Runtime);

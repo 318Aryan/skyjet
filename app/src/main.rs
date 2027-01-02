@@ -140,6 +140,8 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
         own_focused: Box::new(move || shell::own_focused(&h3)),
         since_user_input: Box::new(move || d2.since_user_input()),
         api_key: Box::new(providers::read_key),
+        clock: Box::new(runtime::clock),
+        here: Box::new(runtime::here),
         data: data.clone(),
     };
     let endpoint = Arc::new(mcp::Endpoint::random()?);
@@ -153,7 +155,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
         Touch::Esc => {
             // Twice within a second stops everything, whichever app has the keyboard.
             let twice = lock(&esc).replace(std::time::Instant::now()).is_some_and(|t| t.elapsed().as_secs_f32() < 1.0);
-            if twice { let rt = r1.clone(); std::thread::spawn(move || rt.stop_if_busy()); } else { r1.hands(); }
+            if twice { let rt = r1.clone(); std::thread::spawn(move || rt.stop_if_busy()); } else if !r1.not_now() { r1.hands(); }
         }
         _ => r1.hands(),
     });
