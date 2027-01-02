@@ -4,10 +4,10 @@ use anyhow::{Result, anyhow, bail, ensure};
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect};
 use objc2_core_graphics::{CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowName, kCGWindowNumber, kCGWindowOwnerPID};
 use skyfall_core::{Permit, WindowInfo, WindowOp, lock};
-use std::{collections::HashMap, sync::Mutex, time::Duration};
+use std::{collections::HashMap, sync::Mutex, time::{Duration, Instant}};
 
 /// A window as the system draws it, front first.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Drawn { pub id: i64, pub pid: i32, pub layer: i64, pub frame: CGRect, pub alpha: f64, /** Only with the permission to see the screen. */ pub title: String }
 
 type Info = CFDictionary<CFString, CFType>;
@@ -66,12 +66,20 @@ fn pair(drawn: &[Drawn], windows: Vec<Ax>) -> Vec<(i64, Ax)> {
     }).collect()
 }
 
+/// The last answer of `list`, and what the system drew then. Asking every app for its windows costs many times more than that.
+struct Known { at: Instant, keep: Duration, front: Option<i32>, drawn: Vec<Drawn>, list: Vec<WindowInfo> }
+static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+
 /// Windows of apps, front first, without Skyjet's own.
 pub fn list() -> Vec<WindowInfo> {
     if ax::allowed().is_err() { return vec![]; }
     let ordinary = |v: Vec<Drawn>| v.into_iter().filter(|d| d.layer == 0 && d.pid != ours() && d.frame.size.width >= 40.0 && d.frame.size.height >= 40.0).collect::<Vec<_>>();
     let all = ordinary(drawn());
     let front = Ax::front_app().map(|a| a.pid()).or(all.first().map(|d| d.pid));
+    // Kept while it is read, so that two who ask at once cause one reading.
+    let mut known = lock(&KNOWN);
+    if let Some(k) = known.as_ref().filter(|k| k.at.elapsed() < k.keep && k.front == front && k.drawn == all) { return k.list.clone(); }
+    let at = Instant::now();
     let (mut out, mut hidden) = (vec![], vec![]);
     let (mut seen, mut pids) = (HashMap::new(), vec![]);
     for d in &all { if !pids.contains(&d.pid) { pids.push(d.pid); } }
@@ -93,6 +101,9 @@ pub fn list() -> Vec<WindowInfo> {
     let focused = front.filter(|p| *p != ours()).and_then(|p| Ax::app(p).child("AXFocusedWindow"));
     for d in &all { if let Some((app, w)) = seen.get(&d.id) { let mut i = info(d.id, d.pid, app, w, false); i.foreground = focused.as_ref() == Some(w); out.push(i); } }
     out.extend(hidden);
+    // Not for long if an app is still starting, or if titles can change unseen because the screen may not be captured.
+    let sure = all.iter().all(|d| seen.contains_key(&d.id)) && all.iter().any(|d| !d.title.is_empty());
+    *known = Some(Known { at, keep: Duration::from_millis(if sure { 2000 } else { 200 }), front, drawn: all, list: out.clone() });
     out
 }
 fn info(id: i64, pid: i32, app: &str, w: &Ax, minimized: bool) -> WindowInfo {

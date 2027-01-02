@@ -10,7 +10,7 @@ fn main() {
     std::thread::spawn(|| std::process::exit(match std::panic::catch_unwind(mac::run) { Ok(0) => 0, _ => 1 }));
     // Says where it hangs instead of running into the limit of the job.
     std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_secs(420));
+        std::thread::sleep(std::time::Duration::from_secs(480));
         println!("live: FAIL it hangs");
         let _ = std::process::Command::new("sample").args([&std::process::id().to_string(), "1"]).status();
         std::process::exit(1);
@@ -75,6 +75,26 @@ print(out)
         String::from_utf8_lossy(&o.stdout).split_whitespace().filter_map(|n| n.parse().ok()).collect()
     }
 
+    /// Milliseconds of processor time that this process has used.
+    fn used() -> f64 {
+        let mut u = unsafe { std::mem::zeroed::<libc::rusage>() };
+        unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) };
+        let ms = |t: libc::timeval| t.tv_sec as f64 * 1000.0 + f64::from(t.tv_usec) / 1000.0;
+        ms(u.ru_utime) + ms(u.ru_stime)
+    }
+    /// What watching costs while nothing happens. Only tells something in a release build.
+    fn cost(d: &Arc<WinDesktop>) {
+        let each = |n: u32, f: &dyn Fn()| { let (t, c) = (Instant::now(), used()); for _ in 0..n { f(); } (t.elapsed().as_secs_f64() * 1000.0 / f64::from(n), (used() - c) / f64::from(n)) };
+        println!("live: cost: {} windows", d.context().windows.len());
+        let (ms, cpu) = each(1, &|| { std::thread::sleep(Duration::from_millis(2100)); d.context(); });
+        println!("live: cost: a full list {:.1} ms, {cpu:.1} ms of processor", ms - 2100.0);
+        let (ms, cpu) = each(50, &|| { d.context(); });
+        println!("live: cost: a list while nothing changes {ms:.2} ms, {cpu:.2} ms of processor");
+        let over = |what: &str, f: &dyn Fn()| { let (ms, cpu) = each(1, f); println!("live: cost: {what}: {:.2} % of one core", cpu / ms * 100.0); };
+        over("idle", &|| std::thread::sleep(Duration::from_secs(20)));
+        over("followed", &|| { let t = Instant::now(); let mut v = 0; while t.elapsed().as_secs() < 20 { v = d.changes(v, &[], Duration::from_secs(5)).map_or(v, |c| c.version); } });
+    }
+
     pub fn run() -> u32 {
         let failed = AtomicU32::new(0);
         let check = |what: &str, ok: bool, more: String| { println!("live: {} {what} {more}", if ok { "PASS" } else { failed.fetch_add(1, SeqCst); "FAIL" }); ok };
@@ -129,6 +149,9 @@ print(out)
         }
         let r = act(Action::FocusWindow { hwnd: note.hwnd, title: note.title.clone() });
         check("bring it back", r.as_ref().is_ok_and(|o| o.verified), show(&r));
+
+        cost(&d);
+        if std::env::var("SKYJET_LIVE").is_ok_and(|v| v == "cost") { return failed.load(SeqCst); }
 
         // Somebody else changes the window, and waiting for that ends when it happens.
         let t = Instant::now();
