@@ -426,14 +426,17 @@ fn rejection(rig: &Rig, all: &[Clip]) -> Result<Value> {
             if let (Some(a), Some(b)) = (started(&ev), first(&ev, |e| matches!(e, VoiceEvent::Rejected { .. }))) { freeze.push((b - a).as_secs_f64() * 1e3) }
         }
     }
-    let (mut n, mut heard) = (0, 0);
-    for (i, c) in all.iter().filter(|c| c.set == "real_stop").take(16).enumerate() {
+    // In real time: an engine that is fed faster lags behind and looks less often. `heard` counts any words, mostly those of the talk.
+    let (mut n, mut heard, mut as_stop) = (0, 0, 0);
+    for (i, c) in all.iter().filter(|c| c.set == "real_stop").enumerate() {
         let x = load(&c.file)?;
         let talk = load(&english[i % english.len()].file)?;
-        n += 1; heard += interrupted(&rig.play(&mix(&x, &talk[4000..], 10.0), None, false).1).is_some() as usize;
+        let (_, ev) = rig.play(&mix(&x, &talk[4000..], 10.0), None, true);
+        n += 1; heard += interrupted(&ev).is_some() as usize;
+        as_stop += ev.iter().any(|(_, e)| matches!(e, VoiceEvent::Partial { text, .. } | VoiceEvent::Final { text, .. } if words(text) == ["stop"])) as usize;
     }
     let sum = |i: usize| by.values().map(|v| v[i]).sum::<usize>();
-    let out = json!({ "clips": sum(0), "speech_start": sum(1), "interruptions": sum(2), "false_commands_when_idle": false_commands, "hold_until_rejected_ms": summarize("ms", freeze), "stop_over_talk_-10dB": { "clips": n, "heard": heard },
+    let out = json!({ "clips": sum(0), "speech_start": sum(1), "interruptions": sum(2), "false_commands_when_idle": false_commands, "hold_until_rejected_ms": summarize("ms", freeze), "stop_over_talk_-10dB": { "clips": n, "heard": heard, "as_stop": as_stop },
         "by_sound": (by.iter().map(|(k, v)| (k.clone(), json!({ "clips": v[0], "speech_start": v[1], "interruptions": v[2] }))).collect::<BTreeMap<_, _>>()) });
     println!("  {out}");
     Ok(out)

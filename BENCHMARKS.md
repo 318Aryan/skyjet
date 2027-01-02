@@ -127,7 +127,7 @@ Except for the emergency stop, measured on 28 December 2026 with an earlier buil
 | Emergency stop | under 100 ms | 31 ms on 29 December; 28–60 ms in 11 earlier runs | Yes |
 | First words recognised | under 300 ms | 264 ms P50 Indian English, 296 ms synthetic; P95 558 and 400 ms | On average only |
 | Final text after you stop | 500 ms for the whole command | 266 ms P50 synthetic commands, 477 ms Indian English; P95 358 and 742 ms | On average only |
-| Interrupting by voice | 150–350 ms | 464 ms P50, 957 ms P95 until words confirm it; the task already freezes 261 ms P50 after a voice starts | **No** |
+| Interrupting by voice | 150–350 ms | "Stop" holds the task after 520 ms P50, 1,256 ms P95 (real voices, 19 of 24 heard) and 458 / 1,181 ms (computer voices, 20 of 20); a correction after 677 / 1,257 ms (10 clips). No false stop in 58 other clips. 2 January 2027, recordings in real time on the slow cores of the PC, so not comparable with the 464 / 957 ms measured earlier; the version before took 629 / 1,236, 658 / 1,109 and 660 / 1,443 ms there | **No** |
 
 ## Controlling Windows
 
@@ -162,11 +162,11 @@ Browsers describe a new place on a page only 0.5–0.65 s after scrolling, so re
 | Single words, clear | 12 | 8.3% |
 | Single words, muffled | 12 | 100% |
 
-- **Other sounds:** clicks, coughs, fans, knocks, sneezes and typing interrupted a task 0 times in 48; laughs 1 time in 8.
-- **Other people talking interrupted a task every time** (24 of 24).
+- **Other sounds:** clicks, fans, knocks, sneezes and typing were taken for words 0 times in 40, coughs 1 time in 8, laughs 2 times in 8, each time for "yeah", which does not pause a task.
+- **Other people talking** was heard as words every time (24 of 24). Since January 2027 words alone do not pause a task, but a sentence that sounds like a request can still replace it.
 - **With a voice profile** (recordings, not a real microphone): the owner was never refused in 56 checks on real voices; 11 of 17 clips of strangers were ignored. Under 0.8 s of voice is never refused.
 - **Cut off in mid-sentence** in meeting recordings nobody had tuned for: 8 of 25 turns, before the last change 10 of 29.
-- **"Stop" said over other talk** was heard 9 of 16 times.
+- **"Stop" said over other talk** at the same moment, 10 dB quieter, is mostly lost: read as "stop" 5 of 48 times (24 clips, two rounds, in real time). In 29 of 48 some words were heard, mostly those of the other talk; the "9 of 16" given here before counted those too. The version before read it as "stop" 8 of 72 times.
 
 ### The second model, by language
 
