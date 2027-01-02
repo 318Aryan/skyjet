@@ -115,6 +115,16 @@ try {
       $null = Call 'browser_allow' '{on:false}'
       Check 'the entry can be removed' (-not (Test-Path $hosts))
 
+      foreach ($who in 'claude_code', 'chatgpt') {
+        "before: $(Call 'provider_status' "{provider:'$who'}" | ConvertTo-Json -Compress)"
+        $null = Call 'connect' "{provider:'$who'}"
+        for ($i = 0; $i -lt 150; $i++) { Start-Sleep 2; $c = Call 'connecting'; if ($c.stage -ne 'install') { break } }
+        "$who after $($i * 2) s: $($c | ConvertTo-Json -Compress)"; Start-Sleep 8
+        "then: $(Call 'connecting' | ConvertTo-Json -Compress) $(Get-Process claude, codex* -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Path) [$(Family $_)]" })"
+        "status: $(Call 'provider_status' "{provider:'$who'}" | ConvertTo-Json -Compress)"
+        $null = Call 'cancel_connect'; Start-Sleep 4; Get-Process claude, codex*, msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+      }
+      Get-ChildItem $data | ForEach-Object Name
       function Press($keys) { foreach ($k in $keys) { [Win.Api]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }; foreach ($k in $keys[-1..-$keys.Count]) { [Win.Api]::keybd_event($k, 0, 2, [UIntPtr]::Zero) } }
       function Shown { [Win.Api]::IsWindowVisible([Win.Api]::FindWindow('Tauri Window', 'Skyjet')) }
       Press 0x11, 0x12, 0x20; $gone = Soon { -not (Shown) }
