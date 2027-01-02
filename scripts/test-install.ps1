@@ -10,6 +10,13 @@ $memory = 'HKCU:\Software\Skyjet contributors\Skyjet'; $before = (Get-ItemProper
 New-Item -ItemType Directory -Force $Work | Out-Null
 $app = Join-Path $Work 'app'; $failed = 0
 function Check($name, $ok, $more = '') { if ($ok) { "PASS $name $more" } else { "FAIL $name $more"; $script:failed++ } }
+Add-Type -Namespace Win -Name Api -MemberDefinition '[DllImport("user32", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr h);'
+# A page also answers while its window is hidden, so the window itself is looked at.
+function Visible($title) { for ($i = 0; $i -lt 50; $i++) { if ([Win.Api]::IsWindowVisible([Win.Api]::FindWindow('Tauri Window', $title))) { return $true }; Start-Sleep -Milliseconds 100 }; $false }
+$port = '--remote-debugging-port=9334'
+# WebView2 ignores the variable below when it runs as administrator, as on GitHub's machines. It still reads this policy.
+$policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'; $newKey = $false
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $p = $null
 try {
   $t = Get-Date
@@ -21,7 +28,11 @@ try {
   $env:SKYFALL_DATA_DIR = "$Work\data"; $env:WEBVIEW2_USER_DATA_FOLDER = "$Work\web"
   # A new user has neither developer tools nor Claude Code on the PATH.
   $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9334'
+  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $port
+  if ($admin) {
+    if (-not (Test-Path $policy)) { New-Item -Force $policy | Out-Null; $newKey = $true }
+    Set-ItemProperty $policy 'skyjet.exe' $port
+  }
   $t = Get-Date
   $p = Start-Process "$app\skyjet.exe" -PassThru
   $page = $null
@@ -30,6 +41,7 @@ try {
     try { $page = Invoke-RestMethod http://127.0.0.1:9334/json | ForEach-Object { $_ } | Where-Object { $_.url -like '*w=setup*' } | Select-Object -First 1 } catch { }
   }
   Check 'first start opens setup' ($null -ne $page) "$([math]::Round(((Get-Date) - $t).TotalSeconds, 1)) s"
+  Check 'the setup window is on the screen' (Visible 'Set up Skyjet')
   if ($page) {
     $ws = New-Object Net.WebSockets.ClientWebSocket
     $none = [Threading.CancellationToken]::None
@@ -44,13 +56,17 @@ try {
       ($text | ConvertFrom-Json).result.result.value
     }
     function Call($cmd, $arg = '{}') { Js "return JSON.stringify(await window.__TAURI_INTERNALS__.invoke('$cmd',$arg))" | ConvertFrom-Json }
-    $title = Js "for(let i=0;i<50&&!document.querySelector('h1');i++)await new Promise(r=>setTimeout(r,100));return document.querySelector('h1')?.textContent"
-    Check 'welcome page is shown' ($title -eq 'Tell your PC what to do') $title
+    # Presses a button as the user would, if one is given, and waits for the page with this heading.
+    function Page($heading, $press = '') {
+      Js "const h=()=>document.querySelector('h1 .sr')?.textContent,b=[...document.querySelectorAll('button')].find(b=>'$press'&&b.textContent.trim()==='$press');if('$press'&&!b)return 'no button $press | '+h();b?.click();for(let i=0;i<50&&h()!=='$heading';i++)await new Promise(r=>setTimeout(r,100));await new Promise(r=>setTimeout(r,600));return h()+' | '+(document.querySelector('.error')?.textContent??'')"
+    }
+    $h = Page 'Say it. Skyjet does it.'
+    Check 'welcome page is shown' ($h -eq 'Say it. Skyjet does it. | ') $h
     $s = Call 'setup_status'
     Check 'asks for the voice models' ($s.required_bytes -gt 400MB)
-    foreach ($n in 'AI', 'Voice', 'Shortcuts', 'Ready') {
-      $h = Js "[...document.querySelectorAll('nav button')].find(b=>b.textContent.includes('$n')).click();await new Promise(r=>setTimeout(r,600));return document.querySelector('h1').textContent+' | '+(document.querySelector('.error')?.textContent??'')"
-      Check "page $n opens without an error" ($h -match '\| $') $h
+    foreach ($n in @('Listening', 'Get started', 'How should it listen?'), @('AI', 'Continue without voice', 'Give it a brain'), @('Extension', 'Continue', 'Faster in your browser'), @('Try', 'Continue', 'Now for real')) {
+      $h = Page $n[2] $n[1]
+      Check "page $($n[0]) opens without an error" ($h -eq "$($n[2]) | ") $h
     }
     if ($Models) {
       $t = Get-Date
@@ -58,9 +74,10 @@ try {
       do { Start-Sleep 2; $s = Call 'setup_status' } while (($s.download.active -or (-not $s.voice.ready -and -not $s.voice.error)) -and ((Get-Date) - $t).TotalMinutes -lt 20)
       Check 'models download and voice starts' $s.voice.ready "$([int]((Get-Date) - $t).TotalSeconds) s $($s.download.error) $($s.voice.error)"
     }
-    $null = Js "window.__TAURI_INTERNALS__.invoke('finish_setup');return 1"
-    Start-Sleep 2
-    Check 'the bar opens after setup' ((Invoke-RestMethod http://127.0.0.1:9334/json | ForEach-Object { $_.url }) -notmatch 'w=setup')
+    $null = Js "[...document.querySelectorAll('button')].find(b=>b.textContent==='Skip').click()"
+    Check 'the bar opens after setup' (Visible 'Skyjet')
+    $left = Invoke-RestMethod http://127.0.0.1:9334/json | ForEach-Object { $_.url }
+    Check 'setup is closed' (($left -like '*w=bar*') -and -not ($left -like '*w=setup*')) "$left"
   }
   Check 'still running' (-not $p.HasExited)
 } finally {
@@ -70,6 +87,7 @@ try {
     Start-Process "$app\uninstall.exe" "/S _?=$app" -Wait
     Check 'uninstall removes the program' (-not (Test-Path "$app\skyjet.exe") -and -not (Test-Path $uninstall))
   }
+  if ($newKey) { Remove-Item $policy } elseif ($admin) { Remove-ItemProperty $policy 'skyjet.exe' -ErrorAction SilentlyContinue }
   if ($before) { Set-Item $memory $before }
   elseif (Test-Path $memory) {
     Remove-Item $memory
