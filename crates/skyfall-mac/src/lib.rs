@@ -7,9 +7,12 @@ pub mod hotkeys;
 mod input;
 mod keys;
 mod shot;
+mod tabs;
 mod tap;
 pub mod watch;
+#[path = "../../skyfall-win/src/web.rs"]
 pub mod web;
+mod web_os;
 mod win;
 pub mod window;
 
@@ -112,6 +115,7 @@ pub struct WinDesktop {
 
 impl WinDesktop {
     pub fn new() -> Result<Arc<Self>> {
+        web::web();
         let d = Arc::new(Self { person: watch::UserInput::watch()?, book: Default::default(), apps: RwLock::new(Arc::new(apps::installed())), told: Mutex::default(), input: Mutex::default(), history: Mutex::default() });
         let weak = Arc::downgrade(&d);
         std::thread::Builder::new().name("skyfall-apps".into()).spawn(move || for n in 1u64.. {
@@ -171,12 +175,12 @@ impl Desktop for WinDesktop {
         let mut data = serde_json::Value::Null;
         let one_at_a_time = || lock(&self.input);
         let (verified, detail) = match action {
-            Action::OpenUrl { url } => { let (ok, detail); (ok, detail, data) = apps::open_url(url, permit)?; (ok, detail) }
+            Action::OpenUrl { url } => { let (ok, detail); (ok, detail, data) = self.open_url(url, permit)?; (ok, detail) }
             Action::LaunchApp { app_id, .. } => {
                 let apps = self.apps();
                 apps::launch(apps.iter().find(|a| a.id == *app_id).ok_or_else(|| anyhow!("that app is not installed"))?, permit)?
             }
-            Action::FocusWindow { hwnd, title } => (win::focus(*hwnd, permit)?, format!("Switched to {title}")),
+            Action::FocusWindow { hwnd, title } => { let ok; (ok, data) = self.focus(*hwnd, title, permit)?; (ok, format!("Switched to {title}")) }
             Action::PreviousWindow => self.previous(permit)?,
             Action::Window { op, hwnd } => win::operate(*op, *hwnd, permit)?,
             Action::Volume { op } => apps::volume(*op, permit)?,
@@ -185,7 +189,7 @@ impl Desktop for WinDesktop {
             Action::InvokeElement { hwnd, element } => {
                 let _one = one_at_a_time();
                 let window = win::open(*hwnd)?;
-                match self.book.press(*hwnd, *element, win::editor(&win::app_of(window.pid())), permit)? {
+                if let Some((e, name)) = self.book.on_page(*hwnd, *element) { self.press_on_page(*hwnd, &e, &name, permit)? } else { match self.book.press(*hwnd, *element, win::editor(&win::app_of(window.pid())), permit)? {
                     Ok(done) => done,
                     Err(at) => {
                         ensure!(win::focus(*hwnd, permit)?, "could not bring that window to the front");
@@ -194,9 +198,9 @@ impl Desktop for WinDesktop {
                         input::click(x, y, MouseButton::Left, 1, permit)?;
                         (false, format!("Clicked at ({x}, {y})"))
                     }
-                }
+                } }
             }
-            Action::SetElementText { hwnd, element, text } => { let _one = one_at_a_time(); self.fill(*hwnd, *element, text, permit)? }
+            Action::SetElementText { hwnd, element, text } => { let _one = one_at_a_time(); match self.book.on_page(*hwnd, *element) { Some((e, name)) => self.fill_on_page(*hwnd, &e, &name, text, permit)?, None => self.fill(*hwnd, *element, text, permit)? } }
             Action::Click { x, y, button, count } => { let _one = one_at_a_time(); input::click(*x, *y, *button, *count, permit)?; (false, format!("Clicked at ({x}, {y})")) }
             Action::MoveCursor { x, y } => { let _one = one_at_a_time(); (input::move_to(*x, *y, permit)?, format!("Moved the pointer to ({x}, {y})")) }
             Action::Scroll { x, y, dx, dy } => { let _one = one_at_a_time(); input::scroll(*x, *y, *dx, *dy, permit)?; (false, "Scrolled".into()) }
@@ -211,7 +215,7 @@ impl Desktop for WinDesktop {
 
     fn inspect(&self, hwnd: i64) -> Result<Vec<UiElement>> {
         let w = win::open(hwnd)?;
-        let seen = ax::read(&w, win::editor(&win::app_of(w.pid())), Duration::MAX);
+        let seen = ax::read_around(&w, win::editor(&win::app_of(w.pid())), Duration::MAX, web::web().read(hwnd));
         Ok(self.book.tell(hwnd, seen))
     }
     fn element_at(&self, x: i32, y: i32) -> Result<Option<UiElement>> {
@@ -228,7 +232,11 @@ impl Desktop for WinDesktop {
     fn screenshot(&self, target: ShotTarget, max_edge: u32, excluded: &[String]) -> Result<Screenshot> { shot::take(target, max_edge, excluded) }
     fn record(&self, _: ShotTarget, _: Option<Rect>, _: u32, _: &[String], _: &Permit) -> Result<Outcome> { bail!("recording the screen is {NOT_YET}") }
     fn photo(&self, _: u32, _: &Permit) -> Result<Screenshot> { bail!("the camera is {NOT_YET}") }
-    fn page_text(&self, _: i64) -> Result<String> { bail!("reading a whole page at once is {NOT_YET}; inspect the window and scroll") }
+    fn open_here(&self, url: &str, permit: &Permit) -> Result<Option<Outcome>> { self.go_on_here(url, permit) }
+    fn tabs(&self) -> Vec<OpenTab> { self.open_tabs() }
+    fn page_text(&self, hwnd: i64) -> Result<String> { let t = self.whole(hwnd)?.text(false); ensure!(!t.trim().is_empty(), "its text cannot be read"); Ok(t) }
+    fn linked_text(&self, hwnd: i64) -> Option<String> { Some(self.whole(hwnd).ok()?.text(true)) }
+    fn links(&self, hwnd: i64) -> Result<Vec<(String, String)>> { Ok(self.whole(hwnd)?.links()) }
     fn changes(&self, _: u64, _: &[String], _: Duration) -> Result<Changes> { bail!("following changes is {NOT_YET}; inspect the window again") }
     fn release_inputs(&self) { input::release_all() }
 }

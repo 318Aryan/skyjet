@@ -1,5 +1,5 @@
 //! UI Automation on a worker thread that is abandoned and replaced when an app hangs it.
-use crate::{web, win};
+use crate::{web::{self, MAX_ELEMENTS}, win};
 use anyhow::{Result, anyhow, bail, ensure};
 use skyfall_core::{Permit, Rect, UiElement, guard::secret_field, lock};
 use std::{
@@ -18,7 +18,6 @@ use windows::Win32::{
 };
 use windows::core::{BSTR, ComObject, Interface, Ref, implement};
 
-pub(crate) const MAX_ELEMENTS: usize = 400;
 /// Stops very large pages; what was found so far is still returned.
 const INSPECT_BUDGET: Duration = Duration::from_millis(1500);
 const PAGE_BUDGET: Duration = Duration::from_millis(2200);
@@ -30,12 +29,13 @@ struct Worker { jobs: Sender<Job>, generation: u64 }
 pub struct Uia { worker: Mutex<Worker>, pub book: Book }
 
 /// What a row stands for: something Windows describes, or an element of a page that the browser extension told of.
-pub enum Thing { Windows(IUIAutomationElement), Web(web::Ref), #[cfg(test)] None }
+pub enum Thing { Windows(IUIAutomationElement), Web(web::Ref) }
 pub struct Seen { pub thing: Thing, pub runtime_id: Vec<i32>, pub name: String }
 // UI Automation's client objects may be used from any thread of the multithreaded apartment, where all of ours are.
 unsafe impl Send for Seen {}
 unsafe impl Sync for Seen {}
 pub type Row = (UiElement, Arc<Seen>);
+pub fn of_page((e, r): (UiElement, web::Ref)) -> Row { let seen = Seen { runtime_id: r.identity().into(), name: e.name.clone(), thing: Thing::Web(r) }; (e, Arc::new(seen)) }
 
 /// Numbers for the elements of each window. An element keeps its number for as long as it exists.
 #[derive(Default)]

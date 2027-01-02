@@ -1,5 +1,6 @@
 //! Types and rules shared by every Skyjet component. No OS calls live here.
 pub mod action;
+pub mod address;
 pub mod desktop;
 pub mod gate;
 pub mod guard;

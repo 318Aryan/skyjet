@@ -1,39 +1,31 @@
 //! The page in front, as the browser extension in `extension/` tells it: at once, where Windows says it 0.6 s later.
 //!
 //! The browser starts this same program once more (`host`), which passes messages between the extension and a pipe of the running
-//! Skyjet. Only this Windows account may open the pipe, and both ends make sure that the other one is this very program; the
+//! Skyjet. Only this account may open the pipe, and both ends make sure that the other one is this very program; the
 //! browser lets nothing but the extension talk to the host. No port is open, so no web page can reach it.
-use crate::{apps, uia::{MAX_ELEMENTS, Row, Seen, Thing}, win};
+//!
+//! `skyfall-mac` has this same file as its own module. What differs between the systems is in `web_os` of each.
+use crate::{web_os as os, win};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use skyfall_core::{Gate, Permit, Rect, UiElement, lock};
+use skyfall_core::{Permit, Rect, UiElement, lock};
 use std::{
     collections::{HashMap, HashSet},
     hash::{DefaultHasher, Hash, Hasher},
-    os::windows::io::AsRawHandle,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock, atomic::{AtomicU64, Ordering::SeqCst}, mpsc::{Sender, channel}},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::windows::named_pipe::{ClientOptions, NamedPipeServer, ServerOptions}, sync::mpsc::{UnboundedSender, unbounded_channel}};
-use windows::Win32::{
-    Foundation::{HANDLE, HLOCAL, LocalFree},
-    Security::{Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1}, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES},
-    System::{Diagnostics::ToolHelp::*, Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId}, Registry::*},
-};
-use windows::core::HSTRING;
+use tokio::{io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt}, sync::mpsc::{UnboundedSender, unbounded_channel}};
 
 /// The extension's ids, and the only ones that may talk to Skyjet. The first follows from the `key` in the manifest, wherever the
 /// folder is loaded from. Each store gives an id of its own at the first upload: ADD IT HERE, nowhere else (store/STEPS.md).
 const IDS: &[&str] = &["kbooepfinfbmojnccpacpbeidabipdhe"];
-const HOST: &str = "app.skyfall.browser";
-/// Edge, Brave and Vivaldi look here as well.
-const KEY: &str = r"Software\Google\Chrome\NativeMessagingHosts\app.skyfall.browser";
+pub(crate) const HOST: &str = "app.skyfall.browser";
 const ICONS: [(&str, &[u8]); 2] = [("icon32.png", include_bytes!("../../../extension/icon32.png")), ("icon128.png", include_bytes!("../../../extension/icon128.png"))];
 const FILES: [(&str, &str); 3] = [("manifest.json", include_str!("../../../extension/manifest.json")), ("background.js", include_str!("../../../extension/background.js")), ("page.js", include_str!("../../../extension/page.js"))];
-/// Browsers of Chromium, whose extensions these are.
-const BROWSERS: &[&str] = &["chrome", "msedge", "brave", "vivaldi", "opera", "chromium"];
+pub(crate) const MAX_ELEMENTS: usize = 400;
 const MAX_MESSAGE: usize = 8 << 20;
 /// A page that has not answered by then is read the other way, and not asked again for `SULK`.
 const PATIENCE: Duration = Duration::from_millis(300);
@@ -126,9 +118,9 @@ impl Tab {
 /// A piece of a whole page, in the order in which it reads. A link comes after its words.
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum Piece { Text(String), Link { link: String, to: String }, Field { field: String, value: String, secret: bool }, Frame { frame: u32 } }
+pub(crate) enum Piece { Text(String), Link { link: String, to: String }, Field { field: String, value: String, secret: bool }, Frame { frame: u32 } }
 /// Everything a page says, with its frames, wherever it is scrolled to.
-pub struct Whole(Vec<Piece>);
+pub struct Whole(pub(crate) Vec<Piece>);
 impl Whole {
     /// One line for each row of a table and entry of a list. `links`: with the address behind each link, in every line only once.
     pub fn text(&self, links: bool) -> String {
@@ -165,6 +157,8 @@ impl Ref {
         if let Some(why) = r["error"].as_str() { bail!("\"{name}\" was not used: {why}; inspect the window again"); }
         Ok(r)
     }
+    /// The same for as long as the element exists.
+    pub fn identity(&self) -> [i32; 3] { [-9, self.doc as i32, self.el as i32] }
     pub fn in_frame(&self) -> bool { self.frame != 0 }
 }
 
@@ -175,14 +169,14 @@ impl Spot {
     fn at(&self, x: f64, y: f64) -> (i32, i32) { ((self.x + x * self.scale).round() as i32, (self.y + y * self.scale).round() as i32) }
 }
 
-/// The whole page as rows, frames in their places. `make` ties a row to its frame and element.
-struct Layout<'a> { pages: &'a Pages, make: &'a dyn Fn(i64, u32, u32, &str) -> Seen, rows: Vec<Row>, spots: HashMap<i64, Spot> }
-impl Layout<'_> {
+/// The whole page as rows, frames in their places. `make` ties a row to its frame, page and element.
+struct Layout<'a, T> { pages: &'a Pages, make: &'a dyn Fn(i64, u32, u32) -> T, rows: Vec<(UiElement, T)>, spots: HashMap<i64, Spot> }
+impl<T> Layout<'_, T> {
     fn lay(&mut self, frame: i64, page: &Page, spot: Spot, clip: Rect, depth: u32) {
         const ROLES: &[&str] = &["button", "hyperlink", "checkbox", "menuitem", "radiobutton", "edit", "combobox", "listitem", "list", "tabitem", "treeitem", "slider", "spinner", "dataitem", "text", "image", "group"];
         if self.spots.insert(frame, spot).is_some() { return; }
         let whole = UiElement { depth: depth.min(255) as u8, role: "document".into(), name: page.title.clone(), value: Some(format!("{}{}", page.url, if page.more { skyfall_core::MORE_BELOW } else { "" })), rect: clip, enabled: true, ..Default::default() };
-        self.rows.push((whole, Arc::new((self.make)(frame, page.doc, 0, &page.title))));
+        self.rows.push((whole, (self.make)(frame, page.doc, 0)));
         for Item(el, d, role, name, value, x, y, w, h, flags) in &page.items {
             if self.rows.len() >= MAX_ELEMENTS { return; }
             let ((left, top), (right, bottom)) = (spot.at(*x, *y), spot.at(x + w, y + h));
@@ -198,7 +192,7 @@ impl Layout<'_> {
                 let mut e = UiElement { id: 0, depth: depth.saturating_add(*d).min(255) as u8, role: role.clone(), name: name.clone(), value: Some(value.clone()).filter(|v| !v.is_empty() && !is_password), rect, enabled: flags & 1 != 0, focused: flags & 2 != 0, is_password };
                 // Card numbers and codes, as in pictures.
                 if skyfall_core::guard::secret_field(&e) { e.value = None; }
-                self.rows.push((e, Arc::new((self.make)(frame, page.doc, *el, name))));
+                self.rows.push((e, (self.make)(frame, page.doc, *el)));
             }
         }
     }
@@ -213,21 +207,15 @@ fn titled(window: &str, page: &str) -> bool {
     page.chars().count() == 200 && !window.contains(" - ") || !rest.contains(['(', '[']) && !rest.to_lowercase().contains("inprivate")
 }
 
-/// The part of a browser window that shows the page.
-fn view(hwnd: i64, w: f64, h: f64) -> Option<Rect> {
-    win::children(win::hwnd(hwnd)).into_iter().filter(|c| win::class(*c) == "Chrome_RenderWidgetHostHWND" && win::shown(*c)).map(win::raw_rect)
-        .find(|r| (f64::from(r.w) - w).abs() <= 2.0 && (f64::from(r.h) - h).abs() <= 2.0)
-}
-
 type News = Box<dyn Fn() + Send + Sync>;
 #[derive(Default)]
 pub struct Web { conns: Mutex<Vec<Arc<Conn>>>, listener: Mutex<Option<(u32, News)>> }
 /// What was read, and where the page is.
-pub struct Front { pub rows: Vec<Row>, pub view: Rect, conn: Arc<Conn>, spots: HashMap<i64, Spot> }
+pub struct Front { pub rows: Vec<(UiElement, Ref)>, pub view: Rect, conn: Arc<Conn>, spots: HashMap<i64, Spot> }
 
 impl Web {
     fn conn(&self, hwnd: i64) -> Option<Arc<Conn>> {
-        let pid = win::pid_of(win::hwnd(hwnd));
+        let pid = os::pid_of(hwnd);
         lock(&self.conns).iter().rev().find(|c| c.browser == pid).cloned()
     }
     /// Browsers whose extension is connected.
@@ -240,11 +228,11 @@ impl Web {
         let pages = lock(&conn.pages);
         let page = pages.frames.get(&0)?;
         // Fingers can enlarge a page beyond its window; that is rare, and positions would be wrong.
-        if page.zoom != 1.0 || !titled(&win::title(win::hwnd(hwnd)), &page.title) { return None; }
-        let view = view(hwnd, page.w * page.dpr, page.h * page.dpr)?;
-        let make = |frame, doc, el, name: &str| Seen { thing: Thing::Web(Ref { conn: conn.clone(), tab: pages.tab, frame, doc, el }), runtime_id: vec![-9, doc as i32, el as i32], name: name.into() };
+        if page.zoom != 1.0 || !titled(&os::title(hwnd), &page.title) { return None; }
+        let (view, scale) = os::view(hwnd, &page.url, (page.w, page.h), page.dpr)?;
+        let make = |frame, doc, el| Ref { conn: conn.clone(), tab: pages.tab, frame, doc, el };
         let mut all = Layout { pages: &pages, make: &make, rows: vec![], spots: HashMap::new() };
-        all.lay(0, page, Spot { x: view.x.into(), y: view.y.into(), scale: page.dpr }, view, 0);
+        all.lay(0, page, Spot { x: view.x.into(), y: view.y.into(), scale }, view, 0);
         let Layout { rows, spots, .. } = all;
         drop(pages);
         Some(Front { rows, view, conn, spots })
@@ -340,7 +328,7 @@ impl Web {
 
     /// `f` runs when a page of the browser that this window belongs to changes. None: nobody needs any page, and the extension goes quiet.
     pub fn follow(&self, target: Option<(i64, News)>) {
-        *lock(&self.listener) = target.map(|(h, f)| (win::pid_of(win::hwnd(h)), f));
+        *lock(&self.listener) = target.map(|(h, f)| (os::pid_of(h), f));
         for c in lock(&self.conns).iter() { let _ = c.out.send(json!({"op": "rest"})); *lock(&c.pages) = Pages::default(); }
     }
 
@@ -353,14 +341,13 @@ impl Web {
 
 /// For the benchmark, whose browser has no window that anyone could see.
 #[doc(hidden)]
+#[cfg(windows)]
 pub mod unseen {
     use super::*;
     /// From here on this process cannot focus, click or type.
     pub fn start() { crate::set_dpi_aware(); win::UNSEEN.store(true, SeqCst); }
     pub fn window(title: &str) -> Option<i64> { win::top_level().into_iter().find(|h| win::class(*h) == "Chrome_WidgetWin_1" && win::title(*h).starts_with(title)).map(win::id) }
-    pub fn rows(hwnd: i64) -> Option<Vec<(UiElement, Ref)>> {
-        Some(web().read(hwnd)?.rows.into_iter().filter_map(|(e, s)| match &s.thing { Thing::Web(r) => Some((e, r.clone())), _ => None }).collect())
-    }
+    pub fn rows(hwnd: i64) -> Option<Vec<(UiElement, Ref)>> { Some(web().read(hwnd)?.rows) }
 }
 
 /// One for the process, listening from the first call on.
@@ -380,63 +367,39 @@ fn runtime() -> Result<tokio::runtime::Runtime> { Ok(tokio::runtime::Builder::ne
 fn pipe_name() -> Result<String> {
     let me = std::process::id();
     let mut h = DefaultHasher::new();
-    (win::user_of(me), win::program(me).context("no path of this program")?.to_lowercase()).hash(&mut h);
-    Ok(format!(r"\\.\pipe\skyfall-browser-{:016x}", h.finish()))
+    (os::user_of(me), os::program(me).context("no path of this program")?.to_lowercase()).hash(&mut h);
+    os::pipe(h.finish())
 }
 
 /// Whether a process is this program, run by the same person.
 fn ours(pid: u32) -> bool {
     let me = std::process::id();
     let same = |f: fn(u32) -> Option<String>| f(pid).zip(f(me)).is_some_and(|(a, b)| a.eq_ignore_ascii_case(&b));
-    same(win::program) && same(win::user_of)
+    same(os::program) && same(os::user_of)
 }
 
 /// The browser that started a process, perhaps through a command prompt.
 fn browser_of(pid: u32) -> Option<u32> {
-    let mut parents = HashMap::new();
-    unsafe {
-        let all = win::Handle(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?);
-        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
-        let mut more = Process32FirstW(all.0, &mut e);
-        while more.is_ok() { parents.insert(e.th32ProcessID, e.th32ParentProcessID); more = Process32NextW(all.0, &mut e); }
-    }
+    let parents = os::parents(pid)?;
     let mut p = pid;
-    (0..3).find_map(|_| { p = *parents.get(&p)?; win::exe_of(p).is_some_and(|n| BROWSERS.contains(&n.as_str())).then_some(p) })
-}
-
-/// A pipe that only this account can open, and only on this PC.
-fn listen(name: &str, first: bool) -> Result<NamedPipeServer> {
-    let sddl = HSTRING::from(format!("D:P(A;;GA;;;{})", win::user_of(std::process::id()).context("no account")?));
-    let mut sd = PSECURITY_DESCRIPTOR::default();
-    unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, SDDL_REVISION_1, &mut sd, None)?;
-        let mut a = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd.0, bInheritHandle: false.into() };
-        let r = ServerOptions::new().first_pipe_instance(first).reject_remote_clients(true).create_with_security_attributes_raw(name, (&raw mut a).cast());
-        LocalFree(Some(HLOCAL(sd.0)));
-        Ok(r?)
-    }
+    (0..3).find_map(|_| { p = *parents.get(&p)?; os::exe_of(p).is_some_and(|n| os::BROWSERS.contains(&n.as_str())).then_some(p) })
 }
 
 async fn serve(web: &'static Web) -> Result<()> {
     let name = pipe_name()?;
-    let mut server = listen(&name, true)?;
+    let mut server = os::listen(&name, true)?;
     tokio::task::LocalSet::new().run_until(async move {
         loop {
             // A program that is gone before it was connected must not end this for all browsers.
-            let ok = server.connect().await.is_ok();
-            let next = loop { match listen(&name, false) { Ok(s) => break s, Err(e) => { tracing::warn!("browser: {e:#}"); tokio::time::sleep(Duration::from_secs(1)).await } } };
-            let conn = std::mem::replace(&mut server, next);
-            if !ok { continue; }
-            tokio::task::spawn_local(async move { if let Err(e) = client(conn, web).await { tracing::debug!("browser: {e:#}"); } });
+            let Some((pipe, pid)) = os::accept(&mut server, &name).await else { continue };
+            tokio::task::spawn_local(async move { if let Err(e) = client(pipe, pid, web).await { tracing::debug!("browser: {e:#}"); } });
         }
     }).await
 }
 
-async fn client(pipe: NamedPipeServer, web: &'static Web) -> Result<()> {
-    let mut pid = 0;
-    unsafe { GetNamedPipeClientProcessId(HANDLE(pipe.as_raw_handle()), &mut pid) }?;
+async fn client(pipe: impl AsyncRead + AsyncWrite, pid: u32, web: &'static Web) -> Result<()> {
     let browser = ours(pid).then(|| browser_of(pid)).flatten().context("rejected a program that no browser started")?;
-    let app = win::exe_of(browser).unwrap_or_default();
+    let app = os::exe_of(browser).unwrap_or_default();
     let (out, mut queue) = unbounded_channel::<Value>();
     let conn = Arc::new(Conn { browser, app, out, next: AtomicU64::new(1), waiting: Mutex::default(), pages: Mutex::default(), sulking: Mutex::default() });
     // A copy loaded from our folder then looks whether the files there are newer than itself.
@@ -474,11 +437,7 @@ pub fn host() -> Result<()> {
     runtime()?.block_on(async {
         let (mut stdin, mut stdout) = (tokio::io::stdin(), tokio::io::stdout());
         let pipe = loop {
-            if let Ok(p) = ClientOptions::new().open(&name) {
-                let mut pid = 0;
-                unsafe { GetNamedPipeServerProcessId(HANDLE(p.as_raw_handle()), &mut pid) }?;
-                if ours(pid) { break p; }
-            }
+            if let Some((p, pid)) = os::connect(&name).await? && ours(pid) { break p; }
             // Nothing is sent before Skyjet asks, so whatever comes here is the end.
             tokio::select! { _ = stdin.read_u8() => std::process::exit(0), () = tokio::time::sleep(Duration::from_secs(1)) => {} }
         };
@@ -492,7 +451,7 @@ pub fn host() -> Result<()> {
 /// Opens the browser. Its page of extensions cannot be opened from outside: Chrome and Edge show a new tab instead (tried with version 159).
 pub fn show(browser: &str) -> Result<()> {
     ensure!(["chrome", "msedge"].contains(&browser), "unknown browser");
-    apps::shell_open(&format!("{browser}.exe"), &Gate::new().permit()).recv()?
+    os::show(browser)
 }
 
 /// Where the extension lies for the browser to load.
@@ -508,23 +467,21 @@ fn write(data: &Path) -> Result<()> {
     Ok(std::fs::write(host_file(data), serde_json::to_vec_pretty(&host)?)?)
 }
 
-/// Lets browsers of this Windows account start Skyjet for the extension.
+/// Lets browsers of this account start Skyjet for the extension.
 pub fn allow(data: &Path) -> Result<()> {
     write(data)?;
-    let path = HSTRING::from(host_file(data).as_os_str());
-    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(KEY), None, REG_SZ.0, Some(path.as_ptr().cast()), (path.len() as u32 + 1) * 2) }.ok()?;
-    Ok(())
+    os::register(&host_file(data))
 }
 pub fn forbid(data: &Path) -> Result<()> {
-    let r = unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, &HSTRING::from(KEY)) };
-    ensure!(r.is_ok() || r == windows::Win32::Foundation::ERROR_FILE_NOT_FOUND, "Windows did not remove the entry: {}", r.0);
+    os::unregister()?;
     // Ends the connections there are.
     for c in lock(&web().conns).iter() { let _ = c.out.send(json!({"op": "rest"})); let _ = c.out.send(Value::Null); }
     let _ = std::fs::remove_dir_all(folder(data));
     Ok(std::fs::remove_file(host_file(data))?)
 }
 /// After an update: the new program and its extension, if the user has allowed the connection before.
-pub fn refresh(data: &Path) { if allowed(data) && let Err(e) = write(data) { tracing::warn!("browser extension: {e:#}"); } }
+/// macOS has a copy for each browser, also for those that came later.
+pub fn refresh(data: &Path) { if allowed(data) && let Err(e) = if cfg!(windows) { write(data) } else { allow(data) } { tracing::warn!("browser extension: {e:#}"); } }
 
 #[cfg(test)]
 mod tests {
@@ -539,7 +496,7 @@ mod tests {
         let mut p = Pages::default();
         p.put(7, 0, page(1, &[], 200.0, json!([[1, 1, "button", "Buy", "", 10, 20, 30, 10, 1], [2, 1, "frame", "0", "", 100, 50, 100, 40, 1], [3, 1, "evil", "x", "", 0, 0, 9, 9, 1], [4, 1, "edit", "Code", "hunter2", 0, 90, 50, 30, 5]])));
         p.put(7, 5, page(2, &[0], 200.0, json!([[1, 1, "hyperlink", "In", "https://b.example/", 20, 10, 40, 20, 3], [2, 1, "text", "Cut off", "", 0, 500, 9, 9, 1]])));
-        let make = |_, _, el, name: &str| Seen { thing: Thing::None, runtime_id: vec![el as i32], name: name.into() };
+        let make = |_, _, el| el;
         let view = Rect { x: 1000, y: 100, w: 300, h: 150 };
         let mut all = Layout { pages: &p, make: &make, rows: vec![], spots: HashMap::new() };
         all.lay(0, &p.frames[&0], Spot { x: 1000.0, y: 100.0, scale: 1.5 }, view, 0);
@@ -580,20 +537,20 @@ mod tests {
     #[test]
     fn the_pipe_is_for_this_program_only() {
         let me = std::process::id();
-        assert!(ours(me) && !ours(4) && browser_of(me).is_none());
-        let mut other = std::process::Command::new("cmd").args(["/c", "pause"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().unwrap();
+        assert!(ours(me) && !ours(if cfg!(windows) { 4 } else { 1 }) && browser_of(me).is_none());
+        let (program, arg) = if cfg!(windows) { ("cmd", vec!["/c", "pause"]) } else { ("cat", vec![]) };
+        let mut other = std::process::Command::new(program).args(arg).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().unwrap();
         let theirs = ours(other.id());
         other.kill().and_then(|()| other.wait()).unwrap();
         assert!(!theirs, "another program of the same account");
         runtime().unwrap().block_on(async {
             let name = format!("{}-test-{me}", pipe_name().unwrap());
-            let server = listen(&name, true).unwrap();
-            assert!(listen(&name, true).is_err(), "nobody else can sit on the name");
-            let client = ClientOptions::new().open(&name).unwrap();
-            let mut pid = 0;
-            unsafe { GetNamedPipeServerProcessId(HANDLE(client.as_raw_handle()), &mut pid) }.unwrap();
-            assert_eq!(pid, me);
+            let server = os::listen(&name, true).unwrap();
+            assert!(os::listen(&name, true).is_err(), "nobody else can sit on the name");
+            assert_eq!(os::connect(&name).await.unwrap().unwrap().1, me);
             drop(server);
+            #[cfg(unix)]
+            std::fs::remove_file(&name).unwrap();
         });
     }
 
@@ -605,6 +562,6 @@ mod tests {
         assert_eq!(m["permissions"], json!(["nativeMessaging"]));
         assert!(IDS.iter().all(|id| id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b))), "a store shows its id as 32 letters from a to p");
         assert!(origins().contains(&"chrome-extension://kbooepfinfbmojnccpacpbeidabipdhe/".into()), "copies loaded from the folder stay connected");
-        assert!(FILES[1].1.contains(&format!("connectNative('{HOST}')")) && KEY.ends_with(HOST));
+        assert!(FILES[1].1.contains(&format!("connectNative('{HOST}')")));
     }
 }

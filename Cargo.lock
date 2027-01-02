@@ -3909,8 +3909,10 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation",
  "objc2-screen-capture-kit",
+ "serde",
  "serde_json",
  "skyfall-core",
+ "tokio",
  "tracing",
 ]
 

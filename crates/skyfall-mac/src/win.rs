@@ -27,6 +27,9 @@ fn listed(option: CGWindowListOption, id: u32) -> Vec<Drawn> {
 /// Everything on the screen, also menus and Skyjet's own windows.
 pub fn drawn() -> Vec<Drawn> { listed(CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements, 0) }
 
+/// This window, if it still exists.
+pub fn drawn_as(id: i64) -> Option<Drawn> { listed(CGWindowListOption::OptionAll, 0).into_iter().find(|d| d.id == id) }
+
 fn ours() -> i32 { std::process::id() as i32 }
 
 /// The name by which Skyjet's rules know an app: that of its bundle in small letters, and the ones Windows uses for a few that both have.
@@ -38,11 +41,12 @@ pub fn app_name(path: &str) -> String {
         "finder" => "explorer", "system settings" | "system preferences" => "systemsettings", "microsoft teams" => "teams", "microsoft outlook" => "outlook", n => n,
     }.into()
 }
-pub fn app_of(pid: i32) -> String {
+pub fn program(pid: u32) -> Option<String> {
     let mut buf = [0u8; 4096];
-    let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
-    app_name(&String::from_utf8_lossy(&buf[..n.max(0) as usize]))
+    let n = unsafe { libc::proc_pidpath(pid as i32, buf.as_mut_ptr().cast(), buf.len() as u32) };
+    (n > 0).then(|| String::from_utf8_lossy(&buf[..n as usize]).into_owned())
 }
+pub fn app_of(pid: i32) -> String { app_name(&program(pid as u32).unwrap_or_default()) }
 /// Programs whose big text field is a page to write on.
 pub fn editor(app: &str) -> bool { matches!(app, "textedit" | "notes") }
 
@@ -111,7 +115,7 @@ pub fn open(id: i64) -> Result<Ax> {
     ax::allowed()?;
     let gone = || anyhow!("that window no longer exists");
     // All, because asking for one number leaves out minimized windows.
-    let d = listed(CGWindowListOption::OptionAll, 0).into_iter().find(|d| d.id == id).ok_or_else(gone)?;
+    let d = drawn_as(id).ok_or_else(gone)?;
     ensure!(d.pid != ours(), "Skyjet does not operate its own windows; focus the target window first");
     // While a window moves, the two sides tell different places for a moment.
     (0..20).find_map(|n| {

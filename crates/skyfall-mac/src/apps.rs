@@ -1,7 +1,7 @@
 //! Installed apps, web addresses and the volume, through the tools that come with macOS.
 use crate::{ax, poll, win};
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use skyfall_core::{AppEntry, Permit, VolumeOp, policy::is_browser};
+use skyfall_core::{AppEntry, Permit, VolumeOp, address::{host, valid_url}, policy::is_browser};
 use std::{path::{Path, PathBuf}, process::{Command, Stdio}, time::Duration};
 
 pub fn installed() -> Vec<AppEntry> {
@@ -21,7 +21,7 @@ fn entry(p: PathBuf) -> Option<AppEntry> {
 }
 
 /// Runs one of Apple's own tools. What it prints comes back.
-fn tool(path: &str, args: &[&str]) -> Result<String> {
+pub fn tool(path: &str, args: &[&str]) -> Result<String> {
     let o = Command::new(path).args(args).stdin(Stdio::null()).output().with_context(|| format!("{path} did not start"))?;
     ensure!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr).trim());
     Ok(String::from_utf8_lossy(&o.stdout).trim().to_owned())
@@ -38,16 +38,16 @@ pub fn launch(app: &AppEntry, permit: &Permit) -> Result<(bool, String)> {
     Ok((ok, format!("Opened {}", app.name)))
 }
 
-fn host(address: &str) -> String {
-    let a = address.trim().to_lowercase();
-    let a = a.split_once("://").map_or(a.as_str(), |(_, rest)| rest).split(['/', '?', '#']).next().unwrap_or_default();
-    a.strip_prefix("www.").unwrap_or(a).to_owned()
+/// The browser that links open in.
+pub fn browser() -> Option<String> {
+    crate::on_main(|_| {
+        let any = objc2_foundation::NSURL::URLWithString(&objc2_foundation::NSString::from_str("https://example.com"))?;
+        Some(win::app_name(&objc2_app_kit::NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&any)?.path()?.to_string()))
+    }).ok().flatten()
 }
 /// Verified once a browser in front shows a page of that site.
 pub fn open_url(url: &str, permit: &Permit) -> Result<(bool, String, serde_json::Value)> {
-    let url = url.trim();
-    let l = url.to_ascii_lowercase();
-    ensure!((l.starts_with("https://") || l.starts_with("http://")) && !host(url).is_empty() && !url.contains(|c: char| c.is_control() || c.is_whitespace() || c == '"'), "only complete http and https links can be opened");
+    let url = valid_url(url)?;
     permit.check()?;
     tool("/usr/bin/open", &[url])?;
     let shown = || front().filter(|w| is_browser(&w.app)).filter(|w| win::open(w.hwnd).ok().and_then(|w| ax::page_address(&w)).is_some_and(|a| host(&a) == host(url)));

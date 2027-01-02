@@ -2,14 +2,24 @@
 use anyhow::{Result, anyhow, bail, ensure};
 use objc2_application_services::{AXCopyMultipleAttributeOptions, AXError, AXIsProcessTrusted, AXUIElement, AXValue, AXValueType};
 use objc2_core_foundation::{CFArray, CFBoolean, CFNumber, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize};
+use crate::web::{self, Piece, Whole};
 use skyfall_core::{Permit, Rect, UiElement, lock};
-use std::{collections::HashMap, ptr::NonNull, sync::{Mutex, Once}, time::{Duration, Instant}};
+use std::{collections::HashMap, hash::{Hash, Hasher}, ptr::NonNull, sync::{Mutex, Once}, time::{Duration, Instant}};
 
 /// An element of some app. macOS answers questions about it from any thread.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Ax(CFRetained<AXUIElement>);
 unsafe impl Send for Ax {}
 unsafe impl Sync for Ax {}
+
+/// What a row stands for: an element that macOS describes, or one of a page that the browser extension told of.
+#[derive(Clone)]
+pub enum Thing { App(Ax), Page(web::Ref) }
+impl PartialEq for Thing {
+    fn eq(&self, other: &Self) -> bool { match (self, other) { (Self::App(a), Self::App(b)) => a == b, (Self::Page(a), Self::Page(b)) => a.identity() == b.identity(), _ => false } }
+}
+impl Eq for Thing {}
+impl Hash for Thing { fn hash<H: Hasher>(&self, h: &mut H) { match self { Self::App(a) => a.hash(h), Self::Page(r) => r.identity().hash(h) } } }
 
 /// How long an app may take for one answer.
 const PATIENCE: f32 = 1.0;
@@ -163,31 +173,39 @@ fn apart(a: CGRect, b: CGRect) -> bool {
     a.origin.x + a.size.width <= b.origin.x || b.origin.x + b.size.width <= a.origin.x || a.origin.y + a.size.height <= b.origin.y || b.origin.y + b.size.height <= a.origin.y
 }
 
+/// Apps drawn by Chromium describe their page only once they are asked to.
+fn wake(window: &Ax) -> Ax {
+    let app = Ax::app(window.pid());
+    for wish in ["AXManualAccessibility", "AXEnhancedUserInterface"] { if !app.is(wish) { let _ = app.set_bool(wish, true); } }
+    app
+}
+
 /// What is in view in this window, in reading order, and the menus of its app.
 /// shortcut: what does not fit into `MOST` or `READING` is missing; read big pages through their own search when that is not enough.
-pub fn read(window: &Ax, editor: bool, limit: Duration) -> Vec<(UiElement, Ax)> {
+pub fn read(window: &Ax, editor: bool, limit: Duration) -> Vec<(UiElement, Thing)> { read_around(window, editor, limit, None) }
+/// The same with the page as the browser extension tells it.
+pub fn read_around(window: &Ax, editor: bool, limit: Duration, mut page: Option<web::Front>) -> Vec<(UiElement, Thing)> {
     let (names, until, view) = (asked(), Instant::now() + limit.min(READING), window.frame());
     let mut out = vec![];
-    let app = Ax::app(window.pid());
-    // Apps drawn by Chromium describe their page only once they are asked to.
-    for wish in ["AXManualAccessibility", "AXEnhancedUserInterface"] { if !app.is(wish) { let _ = app.set_bool(wish, true); } }
+    let app = wake(window);
     let mut todo = vec![(window.clone(), 0u8, true)];
     while let Some((e, depth, clipped)) = todo.pop() {
         if out.len() >= MOST || Instant::now() > until { tracing::info!(elements = out.len(), "the window has more than was read"); break; }
         let Some((row, rect, inside)) = describe(&e, &names, depth, editor) else { continue };
         if clipped && let (Some(r), Some(v)) = (rect, view) && r.size.width > 0.0 && r.size.height > 0.0 && apart(r, v) { continue; }
+        if let Some(p) = page.take_if(|p| row.role == "document" && row.rect == p.view) { out.extend(p.rows.into_iter().map(|(r, e)| (UiElement { depth: r.depth.saturating_add(depth), ..r }, Thing::Page(e)))); continue; }
         let known = !frame_only(&row.role) || !row.name.is_empty();
         // A closed menu lists everything it would show.
         if row.role != "menuitem" || row.focused { todo.extend(inside.into_iter().rev().map(|c| (c, depth.saturating_add(u8::from(known)), clipped))); }
-        if known { out.push((row, e)); }
+        if known { out.push((row, Thing::App(e))); }
     }
     if let Some(bar) = app.child("AXMenuBar") {
         for item in bar.children("AXChildren") {
             let open = item.is("AXSelected");
             let Some((row, ..)) = describe(&item, &names, 1, editor) else { continue };
-            out.push((row, item.clone()));
+            out.push((row, Thing::App(item.clone())));
             if !open { continue; }
-            for menu in item.children("AXChildren") { for i in menu.children("AXChildren") { if let Some((row, ..)) = describe(&i, &names, 2, editor).filter(|d| !d.0.name.is_empty()) { out.push((row, i)); } } }
+            for menu in item.children("AXChildren") { for i in menu.children("AXChildren") { if let Some((row, ..)) = describe(&i, &names, 2, editor).filter(|d| !d.0.name.is_empty()) { out.push((row, Thing::App(i))); } } }
         }
     }
     out
@@ -209,12 +227,12 @@ pub fn selected_text() -> Option<String> { let e = focused()?; if e.secure() { N
 /// Numbers for elements. The same element keeps its number, and a number is never given twice.
 #[derive(Default)]
 #[allow(clippy::type_complexity)]
-pub struct Book(Mutex<(u32, HashMap<Ax, u32>, HashMap<u32, Entry>)>);
+pub struct Book(Mutex<(u32, HashMap<Thing, u32>, HashMap<u32, Entry>)>);
 #[derive(Clone)]
-struct Entry { window: i64, e: Ax, role: String, name: String }
+struct Entry { window: i64, e: Thing, role: String, name: String }
 
 impl Book {
-    pub fn tell(&self, window: i64, seen: Vec<(UiElement, Ax)>) -> Vec<UiElement> {
+    pub fn tell(&self, window: i64, seen: Vec<(UiElement, Thing)>) -> Vec<UiElement> {
         let mut b = lock(&self.0);
         let (last, ids, entries) = &mut *b;
         let out: Vec<UiElement> = seen.into_iter().map(|(mut row, e)| {
@@ -227,13 +245,18 @@ impl Book {
         ids.retain(|_, id| entries.contains_key(id));
         out
     }
+    /// The element of a page that the browser extension told of, and its name.
+    pub fn on_page(&self, window: i64, id: u32) -> Option<(web::Ref, String)> {
+        match lock(&self.0).2.get(&id).filter(|e| e.window == window)? { Entry { e: Thing::Page(r), name, .. } => Some((r.clone(), name.clone())), _ => None }
+    }
     /// The element, if it is still what was told.
     fn get(&self, window: i64, id: u32, editor: bool) -> Result<(Ax, UiElement)> {
         let entry = lock(&self.0).2.get(&id).filter(|e| e.window == window).cloned().ok_or_else(|| anyhow!("no element {id} in that window; inspect it again"))?;
-        let now = one(&entry.e, editor).filter(|n| n.role == entry.role && n.name == entry.name).ok_or_else(|| anyhow!("\"{}\" is not there any more; inspect the window again", entry.name))?;
+        let Thing::App(e) = entry.e else { bail!("\"{}\" belongs to a page", entry.name) };
+        let now = one(&e, editor).filter(|n| n.role == entry.role && n.name == entry.name).ok_or_else(|| anyhow!("\"{}\" is not there any more; inspect the window again", entry.name))?;
         ensure!(!now.is_password, "Skyjet never types into or operates password fields");
         ensure!(now.enabled, "\"{}\" is switched off", now.name);
-        Ok((entry.e, now))
+        Ok((e, now))
     }
 
     /// Presses it. `Err` of the inner result: it takes only the mouse, at this place.
@@ -262,18 +285,76 @@ impl Book {
         ensure!(crate::poll(Duration::from_millis(500), || e.is("AXFocused")), "\"{}\" did not accept the keyboard focus", was.name);
         Ok((false, was.name))
     }
-    pub fn holds(&self, window: i64, id: u32, text: &str) -> bool { lock(&self.0).2.get(&id).filter(|e| e.window == window).cloned().is_some_and(|e| !e.e.secure() && e.e.text("AXValue").unwrap_or_default().trim() == text.trim()) }
+    pub fn holds(&self, window: i64, id: u32, text: &str) -> bool { {
+        let e = lock(&self.0).2.get(&id).filter(|e| e.window == window).map(|e| e.e.clone());
+        matches!(e, Some(Thing::App(e)) if !e.secure() && e.text("AXValue").unwrap_or_default().trim() == text.trim())
+    } }
 }
 
-/// The address of the page in a browser window, from the page itself.
-pub fn page_address(window: &Ax) -> Option<String> {
+/// The page in a browser window.
+pub fn page(window: &Ax) -> Option<Ax> {
+    wake(window);
     let (mut todo, until) = (std::collections::VecDeque::from([window.clone()]), Instant::now() + Duration::from_millis(700));
     while let Some(e) = todo.pop_front() {
         if Instant::now() > until { return None; }
-        if e.text("AXRole").as_deref() == Some("AXWebArea") { return e.text("AXURL"); }
+        if e.text("AXRole").as_deref() == Some("AXWebArea") { return Some(e); }
         todo.extend(e.children("AXChildren"));
     }
     None
+}
+/// The address of the page in a browser window, from the page itself.
+pub fn page_address(window: &Ax) -> Option<String> { page(window)?.text("AXURL") }
+/// Whether the keyboard is in a field of the browser itself, as after its key for the address bar, and not in one of the page.
+pub fn in_address_bar() -> bool {
+    let Some(e) = focused().filter(|e| matches!(e.text("AXRole").as_deref(), Some("AXTextField" | "AXComboBox"))) else { return false };
+    !std::iter::successors(e.child("AXParent"), |e| e.child("AXParent")).take(60).any(|e| e.text("AXRole").as_deref() == Some("AXWebArea"))
+}
+
+/// A tab of a browser window as macOS describes it. Its address is known only while it is shown.
+pub struct Tab { pub e: Ax, pub title: String, pub active: bool }
+pub fn tabs(window: &Ax) -> Vec<Tab> {
+    let (mut todo, mut out, until) = (vec![window.clone()], vec![], Instant::now() + Duration::from_millis(700));
+    while let Some(e) = todo.pop() {
+        if Instant::now() > until { break; }
+        if e.text("AXSubrole").as_deref() == Some("AXTabButton") {
+            if let Some(title) = e.text("AXTitle").or_else(|| e.text("AXDescription")) { out.push(Tab { active: e.text("AXValue").as_deref() == Some("1") || e.is("AXValue"), e, title }); }
+        } else if e.text("AXRole").as_deref() != Some("AXWebArea") { todo.extend(e.children("AXChildren").into_iter().rev()); }
+    }
+    out
+}
+
+/// Everything that the page in this window says, or the window itself if it has no page, wherever it is scrolled to.
+pub fn whole(window: &Ax, editor: bool) -> Whole {
+    enum Step { Read(Ax), Say(&'static str), Link { to: String, name: String, from: usize } }
+    let (names, until) = (asked(), Instant::now() + Duration::from_secs(4));
+    let (mut out, mut todo) = (vec![], vec![Step::Read(page(window).unwrap_or_else(|| window.clone()))]);
+    let line = |out: &mut Vec<Piece>| if !matches!(out.last(), None | Some(Piece::Text(_))) || matches!(out.last(), Some(Piece::Text(t)) if !t.ends_with('\n')) { out.push(Piece::Text("\n".into())); };
+    while let Some(step) = todo.pop() {
+        let e = match step {
+            Step::Read(e) => e,
+            Step::Say(t) => { if t == "\n" { line(&mut out); } else { out.push(Piece::Text(t.into())); } continue }
+            Step::Link { to, name, from } => {
+                let said = || out[from..].iter().filter_map(|p| match p { Piece::Text(t) => Some(t.trim()), _ => None }).collect::<Vec<_>>().join(" ").trim().to_owned();
+                let link = if name.is_empty() { said() } else { name };
+                out.push(Piece::Link { link, to });
+                continue
+            }
+        };
+        if Instant::now() > until { line(&mut out); out.push(Piece::Text("(there is more, which was not read in time)".into())); break; }
+        let Some((row, _, inside)) = describe(&e, &names, 0, editor) else { continue };
+        let mut enter = |last: Option<Step>| { todo.extend(last); todo.extend(inside.iter().cloned().rev().map(Step::Read)); };
+        match row.role.as_str() {
+            "document" if editor => out.push(Piece::Text(row.value.unwrap_or_default())),
+            "edit" | "combobox" | "spinner" => out.push(Piece::Field { field: row.name, value: row.value.unwrap_or_default(), secret: row.is_password }),
+            "text" if inside.is_empty() => out.push(Piece::Text(format!("{} ", row.name))),
+            "hyperlink" => { let (to, from) = (e.text("AXURL").unwrap_or_default(), out.len()); if inside.is_empty() { out.push(Piece::Text(format!("{} ", row.name))); } enter(Some(Step::Link { to, name: row.name, from })) }
+            "button" | "checkbox" | "radiobutton" | "menuitem" | "tabitem" => out.push(Piece::Text(format!("{} ", row.name))),
+            "image" | "scrollbar" | "slider" => {}
+            "dataitem" if e.text("AXRole").as_deref() == Some("AXCell") => enter(Some(Step::Say("| "))),
+            _ => { line(&mut out); enter(Some(Step::Say("\n"))) }
+        }
+    }
+    Whole(out)
 }
 
 #[cfg(test)]
@@ -287,10 +368,10 @@ mod tests {
     }
     #[test]
     fn an_element_keeps_its_number_and_an_unknown_one_is_refused() {
-        let (b, e) = (Book::default(), Ax::app(1));
+        let (b, e) = (Book::default(), Thing::App(Ax::app(1)));
         let row = || UiElement { role: "button".into(), name: "Go".into(), ..Default::default() };
         let first = b.tell(7, vec![(row(), e.clone())])[0].id;
-        assert_eq!(b.tell(7, vec![(row(), e.clone()), (row(), Ax::app(2))]).iter().map(|r| r.id).collect::<Vec<_>>(), [first, first + 1]);
+        assert_eq!(b.tell(7, vec![(row(), e.clone()), (row(), Thing::App(Ax::app(2)))]).iter().map(|r| r.id).collect::<Vec<_>>(), [first, first + 1]);
         b.tell(7, vec![]);
         assert!(b.get(7, first, false).is_err());
         assert!(b.tell(7, vec![(row(), e)])[0].id > first + 1, "a number is never given twice");

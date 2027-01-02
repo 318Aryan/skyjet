@@ -1,6 +1,6 @@
 //! A live picture of the desktop: the windows, and the elements of the one in front.
 //! A thread re-reads the front window when it reports a change. It runs only while somebody keeps asking.
-use crate::{uia::{Book, Row, Signal, Uia}, web::web, win};
+use crate::{uia::{Book, Row, Signal, Uia, of_page}, web::web, win};
 use skyfall_core::{Changes, UiElement, WindowInfo, lock};
 use std::{
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
@@ -100,7 +100,7 @@ impl Shared {
     fn read(&self, hwnd: i64) -> anyhow::Result<(Vec<Row>, bool)> {
         let Some(page) = web().read(hwnd) else { return Ok((self.uia.inspect(hwnd)?, false)) };
         let (mut rows, place) = self.uia.frame(hwnd, page.view)?;
-        rows.splice(place..place, page.rows);
+        rows.splice(place..place, page.rows.into_iter().map(of_page));
         self.uia.book.number(hwnd, &mut rows);
         Ok((rows, true))
     }

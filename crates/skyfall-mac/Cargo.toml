@@ -8,10 +8,12 @@ license.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 skyfall-core.workspace = true
 anyhow.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 libc = "0.2"
+tokio = { version = "1", features = ["net", "io-util", "io-std", "rt", "macros", "sync", "time"] }
 block2 = "0.6"
 dispatch2 = "0.3"
 objc2 = "0.6"
@@ -25,4 +27,8 @@ objc2-screen-capture-kit = "0.3"
 # On a real desktop, which it uses for a minute: SKYJET_LIVE=1 cargo test -p skyfall-mac --test live
 [[test]]
 name = "live"
+harness = false
+# The same with Chromium at SKYJET_CHROMIUM.
+[[test]]
+name = "web"
 harness = false

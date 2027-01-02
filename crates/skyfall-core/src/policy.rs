@@ -397,7 +397,7 @@ fn harmless_enter(t: &Target, typed: &str) -> bool {
         || (browser && PRESSABLE.contains(&e.role.as_str()) && presses(t, false).is_none())
 }
 const EDITORS: &[&str] = &["notepad", "wordpad", "winword", "excel", "powerpnt", "onenote", "soffice", "notepad++", "obsidian", #[cfg(target_os = "macos")] "textedit", #[cfg(target_os = "macos")] "notes"];
-const BROWSERS: &[&str] = &["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", #[cfg(target_os = "macos")] "safari"];
+const BROWSERS: &[&str] = &["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", #[cfg(target_os = "macos")] "safari", #[cfg(target_os = "macos")] "chromium"];
 pub fn is_browser(app: &str) -> bool { BROWSERS.contains(&app) }
 
 fn judge_hotkey(keys: &[String], t: &Target, on: &str) -> Verdict {

@@ -1,11 +1,11 @@
 # The Mac version is built and tried here only. Nothing is published.
 name: Mac
 on:
-  push: { branches: [mac] }
+  push: { branches: [mac, mac-web] }
 permissions:
   contents: read
 concurrency:
-  group: mac
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   ui:
@@ -65,6 +65,13 @@ jobs:
       - run: cargo test -p skyfall-mac --test live
         timeout-minutes: 15
         env: { SKYJET_LIVE_PICTURES: '${{ runner.temp }}' }
+      # Chrome itself no longer loads an extension from a folder by command.
+      - if: always()
+        run: |
+          npx --yes @puppeteer/browsers install chromium@latest --path "$RUNNER_TEMP/browser"
+          export SKYJET_CHROMIUM="$(ls -d "$RUNNER_TEMP"/browser/chromium/*/*/Chromium.app)/Contents/MacOS/Chromium"
+          cargo test -p skyfall-mac --test web || { screencapture -x "$RUNNER_TEMP/web.jpg"; exit 1; }
+        timeout-minutes: 15
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: live, path: '${{ runner.temp }}/*.jpg', retention-days: 3, if-no-files-found: ignore }
@@ -131,6 +138,22 @@ jobs:
           sleep 15; kill -0 $p
           screencapture -x started.bar.png || true
           kill $p; cat started.again.log "$data/skyfall.log"
+      - name: A browser starts the host inside the app
+        run: |
+          app=$(ls -d "$PWD"/target/release/bundle/macos/*.app); exe="$app/Contents/MacOS/skyjet"; id=chrome-extension://kbooepfinfbmojnccpacpbeidabipdhe/
+          ! "$exe" chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ < /dev/null
+          npx --yes @puppeteer/browsers install chromium@latest --path "$RUNNER_TEMP/browser"
+          mkdir -p "$HOME/Library/Application Support/Chromium"
+          # As after the button in the settings; the app then writes the rest when it starts.
+          echo '{}' > "$HOME/Library/Application Support/app.skyfall.desktop/browser-host.json"
+          "$exe" & p=$!
+          sleep 10
+          cat "$HOME/Library/Application Support/Chromium/NativeMessagingHosts/app.skyfall.browser.json"
+          "$(ls -d "$RUNNER_TEMP"/browser/chromium/*/*/Chromium.app)/Contents/MacOS/Chromium" --no-first-run --use-mock-keychain --load-extension="$HOME/Library/Application Support/app.skyfall.desktop/browser-extension" about:blank > /dev/null 2>&1 & b=$!
+          for i in $(seq 30); do h=$(pgrep -f "^$exe $id") && break; sleep 1; done
+          sleep 3; ps -o pid,ppid,command -p $h
+          lsof -p $p | grep skyfall-browser
+          kill $b $p
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: started, path: started.*, retention-days: 3, if-no-files-found: ignore }
