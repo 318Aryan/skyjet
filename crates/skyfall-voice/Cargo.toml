@@ -12,7 +12,7 @@ serde_json.workspace = true
 tracing.workspace = true
 base64 = "0.22"
 sherpa-onnx = "2.0.4"
-sherpa-onnx-sys = "=2.0.4"
+tinyasr = { path = "../../vendor/tinyasr" }
 tungstenite = { version = "0.30", features = ["native-tls"] }
 
 [dev-dependencies]
@@ -21,7 +21,7 @@ strsim = "0.11"
 
 [target.'cfg(windows)'.dependencies]
 wasapi = "0.23"
-windows = { version = "0.62", features = ["Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows = { version = "0.62", features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 cpal = "0.18"

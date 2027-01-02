@@ -1,5 +1,5 @@
 # Installs, starts and removes Skyjet as a new user would, with its own empty data folder.
-#   -Models also downloads the speech models through the app (about 1 GB).
+#   -Models also downloads the speech models through the app (about 550 MB).
 # A package for the Store (.msix) uses the real folders of this account, so it is only tried on a throw-away machine.
 param([Parameter(Mandatory)][string]$Installer, [switch]$Models, [string]$Work = (Join-Path $env:TEMP "skyfall-install-test-$PID"))
 $ErrorActionPreference = 'Stop'

@@ -101,6 +101,12 @@ pub fn products(links: &[(String, String)]) -> Vec<Product> {
     out
 }
 
+/// Whether the name has every word that was searched for. Sorted by price, shops put wired mice before the first wireless one.
+pub fn named_so(name: &str, query: &str) -> bool {
+    let name = name.to_lowercase();
+    query.to_lowercase().split(|c: char| !c.is_alphanumeric()).all(|w| name.contains(w.strip_suffix('s').unwrap_or(w)))
+}
+
 /// The shop's own search, cheapest first. `front` is the address of the page in front, `amazon` the one of the user's country.
 pub fn search_shop(query: &str, front: &str, amazon: &str, least: Option<u32>, most: Option<u32>) -> String {
     let shop = site(front);
@@ -118,6 +124,11 @@ pub fn search_shop(query: &str, front: &str, amazon: &str, least: Option<u32>, m
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_wired_mouse_is_no_wireless_one() {
+        assert!(named_so("HP 150 Wireless Optical Mouse", "wireless mouse") && named_so("Over-Ear Headphone", "over ear headphones") && named_so("Anything", ""));
+        assert!(!named_so("Zeb wired USB mouse", "wireless mouse"));
+    }
     #[test]
     fn a_page_of_results_becomes_one_list_with_the_cheapest_first() {
         let l = |text: &str, to: &str| (text.to_string(), to.to_string());

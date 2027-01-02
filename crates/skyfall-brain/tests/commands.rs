@@ -354,7 +354,7 @@ fn frequent_requests_need_no_ai() {
         (code, "key:ctrl+n", &["make a new file", "nayi file banao"]), (code, "key:ctrl+/", &["comment out this line", "is line ko comment karo"]),
         (notes, "vol:unmute", &["awaaz chalu karo", "sound on karo", "आवाज़ चालू करो"]),
         (page, "nothing", &["nothing", "haan theek hai"]), (page, "control:stop", &["kuch mat karo"]),
-        (page, "url:google.com/maps/dir/delhi/agra", &["show me the way from delhi to agra", "directions from delhi to agra", "delhi se agra ka rasta dikhao"]),
+        (page, "url:google.com/maps/dir/delhi/agra", &["show me the way from delhi to agra", "show me the way from delhi to agra on google maps", "directions from delhi to agra", "delhi se agra ka rasta dikhao"]),
     ] { for said in said { assert_eq!(on(front.0, front.1, said), want, "{said}"); } }
     for said in ["wikipedia pe chandrayaan 3 ka article kholo", "open the wikipedia article about chandrayaan 3", "open chandrayaan 3 on wikipedia"] { assert_eq!(on(page.0, page.1, said), wiki("chandrayaan+3"), "{said}"); }
     // The phrases of one program do not change what is guessed elsewhere.

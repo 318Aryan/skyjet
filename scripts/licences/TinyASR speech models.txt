@@ -1,0 +1,6 @@
+TinyASR speech models (.tzf), https://huggingface.co/TelegramMessenger/TinyASR
+Apache License 2.0; the licence text is printed with the library "tinyasr". Unpacked by Skyjet, otherwise unchanged.
+
+Its publisher trained them primarily on YODAS v3 (ESPnet, Creative Commons Attribution 3.0,
+https://creativecommons.org/licenses/by/3.0/), a collection of Creative Commons audio from YouTube. Who made which
+recording: https://huggingface.co/datasets/espnet/yodas3

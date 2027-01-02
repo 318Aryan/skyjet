@@ -81,7 +81,7 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   shortcut_status: () => ({ open: true, listen: !q.has('taken'), stop: true }),
   permissions: () => allowed, ask_permission: ({ which }) => { setTimeout(() => { allowed = { ...allowed, [which]: true } }, 1500) },
   open_page: () => {}, finish_setup: () => { document.title = 'finished' }, rehearse: ({ on: go }) => { if (go) setTimeout(() => emit({ type: 'partial', text: 'open calculator' }), 300) },
-  setup_status: () => ({ required_bytes: models === 'none' ? 515315391 : 0, optional_bytes: models === 'none' ? 475271763 : 0, download: { active: models === 'busy', done: 310e6, total: 990587154, doing: 'Downloading', error: null }, voice: { ready: models === 'done', model: null, error: null } }),
+  setup_status: () => ({ required_bytes: models === 'none' ? 515315391 : 0, optional_bytes: models === 'none' ? 33782443 : 0, second: true, download: { active: models === 'busy', done: 310e6, total: 549097834, doing: 'Downloading', error: null }, voice: { ready: models === 'done', model: null, error: null } }),
   download_models: () => { models = 'busy'; setTimeout(() => { models = 'done' }, 2500) }, cancel_download: () => { models = 'none' },
   set_bar_parts: (a) => { Object.assign(globalThis, { parts: (globalThis as any).parts + 1, drawn: a.parts }); const [left, right, top, bottom] = (q.get('room') ?? '960,960,35,1005').split(',').map(Number) as [number, number, number, number]; return { left, right, top, bottom } },
   drag_bar: () => { document.title = 'drag' }, landed: ({ trip }) => { Object.assign(globalThis, { landed: performance.now() }); dispatchEvent(new CustomEvent('trip', { detail: { trip, out: false, at: null } })) },

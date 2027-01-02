@@ -61,7 +61,7 @@ pub(crate) fn start_history() -> Result<()> {
 
 /// How the person took over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Touch { Mouse, Key, Esc, /** `quiet`: how long the mouse and keyboard had rested before it. */ Tab { quiet: Option<Duration> } }
+pub enum Touch { Mouse, /** Turns what is under the pointer, which is no reason to let go. */ Wheel, Key, Esc, /** `quiet`: how long the mouse and keyboard had rested before it. */ Tab { quiet: Option<Duration> } }
 
 type Listener = Box<dyn Fn(Touch) + Send + Sync>;
 
@@ -78,15 +78,16 @@ struct Shared {
 
 impl Shared {
     fn note(&self, touch: Touch, now: Instant, in_ours: bool) {
-        *lock(&self.last) = Some(now);
         // The wheel turns whatever is under the pointer.
-        if touch == Touch::Mouse || !in_ours { *lock(&self.outside) = Some(now); }
+        if matches!(touch, Touch::Mouse | Touch::Wheel) || !in_ours { *lock(&self.outside) = Some(now); }
+        if touch == Touch::Wheel { return; }
+        *lock(&self.last) = Some(now);
         if touch != Touch::Mouse { self.keys.fetch_add(1, SeqCst); }
     }
 }
 
-/// Net movement in mouse counts that means a hand is steering. A knock on the desk mostly cancels itself out.
-const STEER: i32 = 40;
+/// Net movement in mouse counts that means a hand is steering, about 5 mm with an ordinary mouse. A nudge is less, and a knock on the desk mostly cancels itself out.
+const STEER: i32 = 150;
 /// Movement with a longer gap than this starts counting afresh.
 const REST: Duration = Duration::from_millis(200);
 const TELL_EVERY: Duration = Duration::from_millis(100);
@@ -108,7 +109,7 @@ impl Judge {
         }
         self.moved = (self.moved.0.saturating_add(x), self.moved.1.saturating_add(y));
         self.steering |= self.moved.0.saturating_abs().max(self.moved.1.saturating_abs()) >= STEER;
-        self.steering || unsafe { m.Anonymous.Anonymous.usButtonFlags } != 0
+        self.steering || u32::from(unsafe { m.Anonymous.Anonymous.usButtonFlags }) & !(RI_MOUSE_WHEEL | RI_MOUSE_HWHEEL) != 0
     }
 
     fn key(&mut self, k: &RAWKEYBOARD, own: &[(u32, u32)], modifiers: impl Fn() -> u32) -> bool {
@@ -140,7 +141,10 @@ fn read(msg: &MSG, judge: &mut Judge, shared: &Shared) -> Option<Touch> {
     let n = unsafe { GetRawInputData(HRAWINPUT(msg.lParam.0 as _), RID_INPUT, Some((&raw mut raw).cast()), &mut size, size_of::<RAWINPUTHEADER>() as u32) };
     if n == u32::MAX { return None; }
     unsafe {
-        if raw.header.dwType == RIM_TYPEMOUSE.0 { return judge.mouse(&raw.data.mouse, Instant::now()).then_some(Touch::Mouse); }
+        if raw.header.dwType == RIM_TYPEMOUSE.0 { let m = &raw.data.mouse;
+            let wheel = m.ulExtraInformation as usize != TAG && u32::from(m.Anonymous.Anonymous.usButtonFlags) & (RI_MOUSE_WHEEL | RI_MOUSE_HWHEEL) != 0;
+            return if judge.mouse(m, Instant::now()) { Some(Touch::Mouse) } else { wheel.then_some(Touch::Wheel) };
+        }
         // A key without a device was sent by a program.
         let real = raw.header.dwType == RIM_TYPEKEYBOARD.0 && !raw.header.hDevice.is_invalid();
         if !real { return None; }
@@ -203,7 +207,7 @@ fn listen(shared: &Shared) {
             if let Some(touch) = read(&msg, &mut judge, shared) {
                 let now = Instant::now();
                 shared.note(touch, now, crate::win::pid_of(unsafe { GetForegroundWindow() }) == std::process::id());
-                if let Some(f) = shared.listener.get() && (matches!(touch, Touch::Esc | Touch::Tab { .. }) || told.is_none_or(|t| now - t > TELL_EVERY)) {
+                if touch != Touch::Wheel && let Some(f) = shared.listener.get() && (matches!(touch, Touch::Esc | Touch::Tab { .. }) || told.is_none_or(|t| now - t > TELL_EVERY)) {
                     told = Some(now);
                     let _ = catch_unwind(AssertUnwindSafe(|| f(touch)));
                 }
@@ -240,11 +244,12 @@ mod tests {
         let at = |ms| t + Duration::from_millis(ms);
         assert!(!j.mouse(&mouse(500, TAG, 1), at(0)), "our own");
         for (i, x) in [12, -9, 15, -14, 6].into_iter().enumerate() { assert!(!j.mouse(&mouse(x, 0, 0), at(i as u64 * 8)), "a knock"); }
-        assert!(!j.mouse(&mouse(30, 0, 0), at(1000)) && !j.mouse(&mouse(30, 0, 0), at(2000)), "two small ones far apart");
-        assert!(j.mouse(&mouse(15, 0, 0), at(2008)) && j.mouse(&mouse(-30, 0, 0), at(2016)), "steering goes on until the hand rests");
+        assert!(!j.mouse(&mouse(120, 0, 0), at(1000)) && !j.mouse(&mouse(120, 0, 0), at(2000)), "two nudges far apart");
+        assert!(j.mouse(&mouse(40, 0, 0), at(2008)) && j.mouse(&mouse(-30, 0, 0), at(2016)), "steering goes on until the hand rests");
         assert!(!j.mouse(&mouse(1, 0, 0), at(3000)) && j.mouse(&mouse(0, 0, 1), at(4000)), "a button at once");
+        assert!(!j.mouse(&mouse(0, 0, RI_MOUSE_WHEEL as u16), at(4500)), "the wheel is no takeover");
         let touch = |x| RAWMOUSE { usFlags: MOUSE_MOVE_ABSOLUTE, ..mouse(x, 0, 0) };
-        assert!(!j.mouse(&touch(30_000), at(5000)) && !j.mouse(&touch(30_100), at(5008)) && j.mouse(&touch(34_000), at(5016)));
+        assert!(!j.mouse(&touch(30_000), at(5000)) && !j.mouse(&touch(30_100), at(5008)) && j.mouse(&touch(36_000), at(5016)));
     }
 
     #[test]
@@ -256,6 +261,9 @@ mod tests {
         assert_eq!((*lock(&s.last), *lock(&s.outside), s.keys.load(SeqCst)), (Some(later), Some(t), 2));
         s.note(Touch::Mouse, later, true);
         assert_eq!(*lock(&s.outside), Some(later));
+        let wheel = later + Duration::from_millis(5);
+        s.note(Touch::Wheel, wheel, false);
+        assert_eq!((*lock(&s.last), *lock(&s.outside)), (Some(later), Some(wheel)), "what is under the pointer moved, but nobody took over");
     }
 
     #[test]

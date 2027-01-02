@@ -11,8 +11,8 @@ use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use sherpa_onnx::{OfflineQwen3ASRModelConfig, OfflineRecognizer, OfflineRecognizerConfig};
 use skyfall_core::{VoiceConfig, VoiceEvent, Wish, metrics::summarize};
-use skyfall_voice::{UNCERTAIN, VoiceEngine, asr::*};
-use std::{path::{Path, PathBuf}, sync::{atomic::{AtomicUsize, Ordering::Relaxed}, mpsc::{Receiver, channel}}, time::{Duration, Instant}};
+use skyfall_voice::{SECOND_CONFIDENCE, UNCERTAIN, VoiceEngine, asr::*};
+use std::{path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicUsize, Ordering::Relaxed}, mpsc::{Receiver, channel}}, time::{Duration, Instant}};
 
 fn words(s: &str) -> Vec<String> {
     s.to_lowercase().replace(['\'', '’', '\u{93c}', '\u{200c}', '\u{200d}'], "").replace("\u{95c}", "ड").replace("\u{95d}", "ढ")
@@ -57,10 +57,12 @@ fn peak_mb() -> f64 {
     unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, size_of::<PROCESS_MEMORY_COUNTERS>() as u32) }.ok().ok();
     c.PeakWorkingSetSize as f64 / 1048576.0
 }
-enum Model { Live(Streaming), Whole(Offline), Qwen(OfflineRecognizer), Engine(VoiceEngine, Receiver<VoiceEvent>) }
+enum Model { Second(Box<Tiny>), Whole(Offline), Qwen(OfflineRecognizer), Engine(VoiceEngine, Receiver<VoiceEvent>) }
 
 /// With `BUSY=1` a task is running and speech has to interrupt it.
 static INTERRUPTED: AtomicUsize = AtomicUsize::new(0);
+/// Everything the engine told about one clip, for the replay in app/src/runtime_tests.rs.
+static EVENTS: Mutex<Vec<Value>> = Mutex::new(vec![]);
 /// What Gemini wanted for one clip: all quick actions, or a request for the assistant, and how long after the voice.
 type Wanted = Option<(Vec<Wish>, Option<String>, f32)>;
 /// The words, how sure, and how long after the voice they came first.
@@ -80,7 +82,7 @@ fn fits(want: &str, w: &Wish) -> bool {
         ("scroll", a) => a == format!("scroll_{what}"),
         ("min", "minimize") | ("max", "maximize") | ("control", "stop") => kind != "control" || what == "stop",
         ("close", "close_tab") => what == "fg",
-        ("key", a) => a == match what { "ctrl+t" => "new_tab", "ctrl+w" => "close_tab", "ctrl+tab" => "next_tab", "ctrl+shift+tab" => "previous_tab", "alt+left" => "back", "f5" => "refresh", "win+printscreen" => "screenshot", "ctrl+c" => "copy", "ctrl+v" => "paste", "ctrl+s" => "save", "ctrl+z" => "undo", _ => return false },
+        ("key", a) => a == match what { "ctrl+t" => "new_tab", "ctrl+w" => "close_tab", "ctrl+tab" => "next_tab", "ctrl+shift+tab" => "previous_tab", "alt+left" => "back", "f5" => "refresh", "win+printscreen" => "screenshot", "ctrl+c" => "copy", "ctrl+v" => "paste", "ctrl+s" => "save", "ctrl+z" => "undo", "ctrl+home" => "scroll_top", "ctrl+end" => "scroll_bottom", n if n.strip_prefix("ctrl+").is_some_and(|n| t.contains(n)) => "go_to_tab", _ => return false },
         _ => false,
     }
 }
@@ -94,6 +96,7 @@ fn engine(v: &VoiceEngine, events: &Receiver<VoiceEvent>, x: &[f32], good: &dyn 
     let (mut said, mut open): (Vec<(u64, String, f32)>, _) = (vec![], false);
     let (mut wanted, mut late): (Wanted, _) = (None, 0.0);
     while let Ok(e) = events.recv_timeout(Duration::from_millis(if open { 6000 } else { 300 })) {
+        EVENTS.lock().unwrap().push(json!(e));
         match e {
             VoiceEvent::SpeechStart { .. } => open = true,
             VoiceEvent::Rejected { .. } => open = false,
@@ -134,18 +137,18 @@ fn main() -> Result<()> {
         }
         v.set_busy(std::env::var_os("BUSY").is_some());
         Model::Engine(v, rx)
-    } else if dir.join("conv_frontend.onnx").is_file() { Model::Qwen(qwen(dir)?) } else { Streaming::load(dir, 2).map(Model::Live).ok().filter(|_| lang != "-").map_or_else(|| Offline::load(dir, 2, "hi", false).map(Model::Whole), Ok)? };
+    } else if dir.join("conv_frontend.onnx").is_file() { Model::Qwen(qwen(dir)?) } else if dir.join("hindi.tzf").is_file() { Model::Second(Box::new(Tiny::load(&["hindi.tzf", "second_vad.onnx"].map(|f| dir.join(f)), "hi", 2)?)) } else { Model::Whole(Offline::load(dir, 2, "hi", false)?) };
     let tail = std::env::var("TAIL").map_or(Ok(0.3), |v| v.parse::<f32>())?;
     let hear = |file: &Path| -> Result<(Said, f64, f64, Wanted)> {
         let x = [&[0.0; 4800][..], &read_wav(file)?, &vec![0.0; (tail * 16e3) as usize]].concat();
-        if cloud && let Model::Engine(v, _) = &model && v.cloud_status().dollars + TURN > most {
-            if !spent.replace(true) { println!("stopped: {most} dollars would be passed") }
+        if cloud && let Model::Engine(v, _) = &model && (v.cloud_status().dollars + TURN > most || v.cloud_status().problem.is_some()) {
+            if !spent.replace(true) { println!("stopped at {most} dollars or because of a problem: {:?}", v.cloud_status().problem) }
             return Ok(Default::default());
         }
         let (mut wanted, mut late) = (None, 0.0);
         let t = Instant::now();
         let h = match &model {
-            Model::Live(m) => { let mut s = m.stream("", Some(lang)); let x = if std::env::var_os("TWICE").is_some() && x.len() < 16000 * 2 { [&x[..], &x[..]].concat() } else { x.clone() }; x.chunks(8000).for_each(|c| { s.accept(c); }); s.finish() }
+            Model::Second(m) => Hypothesis { text: m.decode(&x, &|| true).unwrap_or_default(), confidence: SECOND_CONFIDENCE },
             Model::Whole(m) => m.decode(&x, ""),
             Model::Qwen(m) => { let s = m.create_stream(); s.accept_waveform(RATE, &x); m.decode(&s); Hypothesis { text: s.get_result().map(|r| r.text).unwrap_or_default(), confidence: 1.0 } }
             Model::Engine(v, rx) => { let ((text, confidence, ms), w) = engine(v, rx, &x, &|t| common::acts(&common::signature(&common::say(&brain, t)))); (wanted, late) = (w, ms); Hypothesis { text, confidence } }
@@ -193,7 +196,7 @@ fn main() -> Result<()> {
                     n += 1; right += ok as usize; wrong += (!ok && acts) as usize; ideal += judge(text).0 as usize; took += t; length += s;
                     let saved = !ok && !acts && match &wanted { Some((_, ask, _)) => ask.as_ref().is_some_and(|a| recoverable(text, a) || recoverable(text, &heard)), None => recoverable(text, &heard) };
                     still += saved as usize; silent += heard.trim().is_empty() as usize;
-                    readings.push(json!([kind, split, v, text, heard, want, got, if ok { "right" } else if acts { "wrong" } else if saved { "recoverable" } else { "lost" }]));
+                    readings.push(json!([kind, split, v, text, heard, want, got, if ok { "right" } else if acts { "wrong" } else if saved { "recoverable" } else { "lost" }, std::mem::take(&mut *EVENTS.lock().unwrap())]));
                     let (r, h) = (words(text), words(&heard));
                     e += strsim::generic_levenshtein(&r, &h); total += r.len();
                     if show && !ok && split == "dev" { println!("  {text} | {p:.2} {heard} | want {want}, got {got}") }

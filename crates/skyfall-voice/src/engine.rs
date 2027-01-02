@@ -1,9 +1,9 @@
-use crate::{asr::{self, Hypothesis, Offline, Stream, Streaming, Word, read}, audio, cloud::{self, Cloud, CloudStatus, News, Order}, echo::{self, rms}, speaker::{self, Speaker}, snap::Snaps, turn::{Near, canonical, is_noise, only_stop, real_words, words, Edge, Scene, Turn, VAD_HANGOVER_MS}};
+use crate::{asr::{self, Hypothesis, Offline, Tiny, Word, read}, audio, cloud::{self, Cloud, CloudStatus, News, Order}, echo::{self, rms}, speaker::{self, Speaker}, snap::Snaps, turn::{Near, canonical, is_noise, only_stop, real_words, words, Edge, Scene, Turn, VAD_HANGOVER_MS}};
 use anyhow::{Context, Result, bail};
 use sherpa_onnx::{SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 use skyfall_core::{VoiceConfig, VoiceEvent};
 use std::{collections::VecDeque, path::{Path, PathBuf}, sync::{Arc, Mutex, OnceLock, RwLock, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc}, thread::{self, JoinHandle}, time::{Duration, Instant}};
-use crate::system::{calm, free_memory, give_back};
+use crate::system::{calm, give_back};
 
 /// Silero's window: 32 ms.
 const FRAME: usize = 512;
@@ -18,12 +18,18 @@ const MOST_GAIN: f32 = 10.0;
 const FAINT_VOICE: f32 = 0.006;
 /// Per frame, so that the gain returns within a second or two after something loud.
 const LOUDNESS_FADES: f32 = 0.98;
-/// The detector needs this much speech before it opens.
-const VAD_ONSET_MS: u64 = 50;
+/// The detector needs this much speech before it opens. It counts whole frames, so this is two of them; 50 would be three.
+const VAD_ONSET_MS: u64 = 30;
 
 /// Speech after the detector opened before the first decode, and between decodes.
 const FIRST_LOOK: usize = 16 * 64;
 const LOOK_EVERY: usize = 16 * 64;
+/// While a task runs and it is not certain yet that the user is talking to it, every look counts, for it may find a "stop". So
+/// it waits until no newer sound than this is there. On a slow PC a look takes 300 ms, and the next one would begin with old sound.
+/// Silence added at the end made "stop" readable 50 ms sooner, but other sentences often came out empty.
+const NEWEST: Duration = Duration::from_millis(50);
+/// But never longer than for this much sound, should a PC not keep up at all.
+const LATEST: usize = 16 * 100;
 /// So far behind the microphone, old sound is not read on the way: one reading once it has caught up has all of it.
 const BEHIND: Duration = Duration::from_millis(1000);
 /// Below this share of the loudest frame (-28 dB) the voice has probably stopped, which shows 60 ms or more before the
@@ -53,10 +59,11 @@ const JITTER: usize = 16 * 120;
 /// Below this a Final is uncertain: with the secondary model on, exactly one more Final with `secondary: true` follows
 /// for the same utterance, unless the user speaks again first.
 pub const UNCERTAIN: f32 = 0.80;
-/// Two looks below this, and the second model starts to listen while the user is still talking.
-const DOUBT: f32 = 0.6;
-/// A turn that never got louder than this (-38 dBFS) is hardly meant for us, so it does not load the second model.
-const WORTH_LOADING: f32 = 0.012;
+/// The second model does not say how sure it is, and it can write "haan" for a cough or a "stop". The brain takes a yes, and
+/// an order to close something, only from 0.5 on, so from this model they are at most a question.
+pub const SECOND_CONFIDENCE: f32 = 0.49;
+/// A turn that never got louder than this (-38 dBFS) is hardly meant for us, so without words it is nothing.
+const FAR_OFF: f32 = 0.012;
 /// Frames of voice (0.8 s) that are worth a second opinion although no words came out.
 const HINDI: usize = 25;
 /// Cosine similarity needed to count as the enrolled speaker, who alone may command when the user wants that.
@@ -84,14 +91,10 @@ const SWITCH: usize = 16 * 300;
 
 /// More made decoding no faster on a laptop with four fast cores.
 const THREADS: i32 = 2;
-/// The second model listens along in pieces of this size.
-const PIECE: usize = 16 * 250;
-/// It takes 0.7 GB, so it is loaded when the first model is in doubt and dropped after this long without use.
-const KEEP: Duration = Duration::from_secs(300);
 /// Not listening for this long, the speech model (0.7 GB) need not stay in memory. Windows gets it back and reads it from the disk
 /// only if it needed the room meanwhile. Loading it anew would take 3 s, and using it straight from its file made decoding slower.
 const REST: Duration = Duration::from_secs(60);
-/// Past this long after the first Final its words stand: the model may still be loading, and the runtime waits 4 s.
+/// Past this long after the first Final its words stand: the runtime waits 4 s. A minute of speech can take longer.
 const LATE: Duration = Duration::from_millis(3_200);
 
 /// After the end of a turn the local words are used if the cloud has not answered by then.
@@ -127,12 +130,12 @@ enum Msg {
     Quit,
 }
 
+/// Files of the second model and the language it is to read.
+type Pack = ([PathBuf; 2], String);
+
 enum Second {
-    Model(Option<PathBuf>),
-    /// More of an utterance that the first model is unsure about, while it is still being spoken.
-    Hear { utterance: u64, pcm: Vec<f32> },
-    /// The part of it that was not sent yet, and now the answer is wanted.
-    Decode { utterance: u64, pcm: Vec<f32>, /** Too short or too faint to load the model for. */ slight: bool, first: Option<Hypothesis>, voice_end: Instant, asked: Instant },
+    Model(Option<Pack>),
+    Decode { utterance: u64, pcm: Vec<f32>, first: Option<Hypothesis>, voice_end: Instant, asked: Instant },
 }
 
 struct Shared {
@@ -148,6 +151,8 @@ struct Shared {
     hint: Mutex<Option<bool>>,
     /// Newest utterance; an older secondary decode is stale.
     utterance: AtomicU64,
+    /// The second model in use, if any.
+    pack: RwLock<Option<Pack>>,
 }
 
 pub struct VoiceEngine { shared: Arc<Shared>, cloud: Cloud, pipeline: mpsc::Sender<Msg>, captures: Vec<JoinHandle<()>>, worker: Option<JoinHandle<()>> }
@@ -161,7 +166,7 @@ impl VoiceEngine {
             if !dir.join(f).is_file() { bail!("{f} is missing from {}; run scripts/get-models.ps1", dir.display()) }
         }
         let emit: Emit = Arc::new(on_event);
-        let shared = Arc::new(Shared { snap: cfg.snap.into(), config: RwLock::new(cfg), profile: RwLock::new(speaker::load_profile()), listening: false.into(), quit: false.into(), device: 0.into(), hint: Mutex::default(), utterance: 0.into() });
+        let shared = Arc::new(Shared { snap: cfg.snap.into(), pack: RwLock::new(second_model(&cfg)), config: RwLock::new(cfg), profile: RwLock::new(speaker::load_profile()), listening: false.into(), quit: false.into(), device: 0.into(), hint: Mutex::default(), utterance: 0.into() });
         let (pipeline, inbox) = mpsc::channel();
         let (answers, em) = (pipeline.clone(), emit.clone());
         let cloud = Cloud::start(move |u, news| { let _ = answers.send(Msg::Cloud(u, news)); }, move |message| em(VoiceEvent::Error { message }))?;
@@ -234,6 +239,8 @@ impl VoiceEngine {
     pub fn set_speaker(&self, voice: Option<Vec<f32>>) { *self.shared.profile.write().unwrap() = voice }
     pub fn speaker_enrolled(&self) -> bool { self.shared.profile.read().unwrap().is_some() }
     /// True only while every Final has been matched against the enrolled voice.
+    /// Whether doubtful sentences are read a second time.
+    pub fn asks_twice(&self) -> bool { self.shared.pack.read().unwrap().is_some() }
     pub fn verifies_speaker(&self) -> bool { self.shared.config.read().unwrap().verify_speaker && self.speaker_enrolled() }
 
     /// Tests and benchmarks: sends 16 kHz mono audio through the same pipeline as the microphone. `speakers` is what the
@@ -364,8 +371,6 @@ struct Pipeline {
     seen: Option<Hypothesis>,
     /// Newest decode that was clearly speech. The model sometimes returns nothing for one particular length of a clip.
     good: Option<Hypothesis>, /** Length of the turn then. */ good_at: usize, confirmed: bool, next_look: usize,
-    /// The first model is unsure, so the second one listens along; `sent` samples of `heard` have gone to it.
-    doubt: bool, unsure: usize, sent: usize,
     /// Loudest frame of the turn, and frames since the sound last rose above the hush.
     peak: f32, hush: usize,
     /// At the last look the microphone was following the speakers.
@@ -384,7 +389,11 @@ fn load(dir: &Path) -> Result<(VoiceActivityDetector, Offline)> {
     Ok((vad, model))
 }
 
-fn second_model(cfg: &VoiceConfig) -> Second { Second::Model(cfg.secondary_enabled.then(|| Path::new(&cfg.model_dir).join("hinglish"))) }
+/// `None` when it is not wanted, not downloaded, or there is none for the language.
+fn second_model(cfg: &VoiceConfig) -> Option<Pack> {
+    let files = cfg.second_files().filter(|_| cfg.secondary_enabled)?.map(|f| Path::new(&cfg.model_dir).join(f));
+    files.iter().all(|f| f.is_file()).then(|| (files, cfg.language.clone()))
+}
 
 impl Pipeline {
     fn new(shared: Arc<Shared>, emit: Emit, cloud: Cloud) -> Result<Self> {
@@ -393,9 +402,9 @@ impl Pipeline {
         let (second, jobs) = mpsc::channel();
         let (sh, em) = (shared.clone(), emit.clone());
         thread::Builder::new().name("voice-second".into()).spawn(move || second_opinion(&sh, &em, &jobs))?;
-        let _ = second.send(second_model(&cfg));
+        let _ = second.send(Second::Model(shared.pack.read().unwrap().clone()));
         let me = Self { shared, emit, cloud, clouded: 0, ours: false, asked: false, owed: false, words: None, wanted: false, hold: false, ignored: 0, waiting: None, second, vad, model, speaker: OnceLock::new(), hotwords: String::new(), vocabulary: vec![], busy: false, pending: vec![], clock: 0, floor: 0.002, loud: 0.0,
-            recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, good_at: 0, confirmed: false, next_look: 0, doubt: false, unsure: 0, sent: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, near: Near::default(), ear: Ear::default(), training: None };
+            recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, good_at: 0, confirmed: false, next_look: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, near: Near::default(), ear: Ear::default(), training: None };
         // Needed at once: a broken file should show now, not as commands that nobody accepts.
         if cfg.verify_speaker && me.shared.profile.read().unwrap().is_some() { let _ = me.speaker.set(Speaker::load(&Path::new(&cfg.model_dir).join("speaker.onnx"))?); }
         Ok(me)
@@ -459,7 +468,8 @@ impl Pipeline {
                 Err(e) => return (self.emit)(VoiceEvent::Error { message: format!("kept the old voice settings: {e:#}") }),
             }
         }
-        if (cfg.secondary_enabled, &cfg.model_dir) != (old.secondary_enabled, &old.model_dir) { let _ = self.second.send(second_model(&cfg)); }
+        let wanted = second_model(&cfg);
+        if wanted != *self.shared.pack.read().unwrap() { self.shared.pack.write().unwrap().clone_from(&wanted); let _ = self.second.send(Second::Model(wanted)); }
         let moved = cfg.input_device != old.input_device;
         *self.shared.config.write().unwrap() = cfg;
         if moved { self.shared.device.fetch_add(1, SeqCst); }
@@ -523,9 +533,8 @@ impl Pipeline {
                 self.mic.drain(..self.mic.len().saturating_sub(PRE_ROLL / FRAME));
                 (self.fixed, self.reading) = (Fixed::default(), vec![]);
                 (self.seen, self.good) = (None, None);
-                (self.doubt, self.unsure, self.sent) = (false, 0, 0);
                 (self.voiced, self.peak, self.hush) = (0, loudest, 0);
-                self.next_look = self.heard.len() + FIRST_LOOK;
+                self.next_look = self.heard.len() + if self.eager() { 0 } else { FIRST_LOOK };
             }
             Some(Edge::End) => { self.heard.extend_from_slice(f); self.finish(at) }
             None if self.turn.active() => {
@@ -538,7 +547,7 @@ impl Pipeline {
                 let short = self.heard.len() - self.fixed.settled.1 < SHORT;
                 let over = voice && self.hush == 2 && short || paused && (self.seen.is_none() || self.hush > FAINT);
                 let behind = at.elapsed() > BEHIND;
-                if !behind && (over || voice && self.hush < 2 && self.heard.len() >= self.next_look) { self.look(at, over) }
+                if !behind && (over || voice && self.hush < 2 && self.heard.len() >= self.next_look && (!self.eager() || at.elapsed() < NEWEST || self.heard.len() >= self.next_look + LATEST)) { self.look(at, over) }
                 else if !behind && !voice && !self.confirmed && self.clock - self.turn.last_voice() + VAD_HANGOVER_MS >= CONFIRM_MS && self.turn.may_settle() {
                     self.confirmed = true;
                     if self.hypothesis(&self.decode(true, 0)).text == self.turn.text() { self.turn.settle() }
@@ -547,10 +556,6 @@ impl Pipeline {
                 if paused && !behind && self.heard.len() - self.fixed.settled.1 > SETTLE { self.fixed.settle(&self.reading, self.heard.len()) }
             }
             None => { let extra = self.mic.len().saturating_sub(64); self.mic.drain(..extra); }
-        }
-        if self.doubt && self.turn.active() && self.heard.len() >= self.sent + PIECE {
-            let _ = self.second.send(Second::Hear { utterance: self.shared.utterance.load(SeqCst), pcm: self.heard[self.sent..].to_vec() });
-            self.sent = self.heard.len();
         }
         if self.turn.active() {
             // Going on after a pause: the silence between is left out.
@@ -604,8 +609,6 @@ impl Pipeline {
             self.seen = None;
             if self.good_at > self.heard.len() { self.good = None }
             if self.fixed.settled.1 > self.heard.len() { self.fixed = Fixed::default() }
-            // The second model heard the other voice too, so it begins again.
-            if self.sent > self.heard.len() { self.sent = 0; let _ = self.second.send(Second::Hear { utterance: 0, pcm: vec![] }); }
             self.turn.over(self.clock - late);
         } else { self.turn.over(self.clock) }
     }
@@ -619,7 +622,7 @@ impl Pipeline {
         // Known once, true for the whole utterance: MAX means never. A voice that is not checked yet can still turn out to be ours.
         if self.playback || !self.ours && self.clouded > 0 { self.cloud.send(Order::Drop(u)); self.clouded = usize::MAX }
         if !self.ours { return }
-        if self.peak >= WORTH_LOADING && self.heard.len() >= self.clouded.saturating_add(least) {
+        if self.peak >= FAR_OFF && self.heard.len() >= self.clouded.saturating_add(least) {
             self.cloud.send(Order::Audio(u, self.heard[self.clouded..].to_vec()));
             self.clouded = self.heard.len();
         }
@@ -665,19 +668,19 @@ impl Pipeline {
         let text = self.words.take().filter(|t| !short(t)).map(canonical).filter(|t| !real_words(t).is_empty() && (w.first.is_some() || self.wanted || only_stop(t)));
         match (text, w.first) {
             (Some(text), first) => (self.emit)(VoiceEvent::Final { utterance: u, text, confidence: CLOUD_CONFIDENCE, alternatives: first.into_iter().map(|h| h.text).collect(), since_speech_end_ms: ms(w.voice_end.elapsed()), secondary: false }),
-            (None, Some(h)) => self.finished(u, h, &w.heard, w.slight, w.voice_end),
-            (None, None) if !w.slight && !w.guarded && self.shared.config.read().unwrap().secondary_enabled => self.ask(u, None, &w.heard, false, w.voice_end),
+            (None, Some(h)) => self.finished(u, h, w.heard, w.voice_end),
+            (None, None) if !w.slight && self.shared.pack.read().unwrap().is_some() => self.ask(u, None, w.heard, w.voice_end),
             (None, None) => (self.emit)(VoiceEvent::Rejected { utterance: u, reason: "no words".into() }),
         }
     }
     /// The local words count; when they are doubtful the second model is asked.
-    fn finished(&self, utterance: u64, h: Hypothesis, heard: &[f32], slight: bool, voice_end: Instant) {
-        let uncertain = self.shared.config.read().unwrap().secondary_enabled && h.confidence < UNCERTAIN;
+    fn finished(&self, utterance: u64, h: Hypothesis, heard: Vec<f32>, voice_end: Instant) {
+        let uncertain = self.shared.pack.read().unwrap().is_some() && h.confidence < UNCERTAIN;
         (self.emit)(VoiceEvent::Final { utterance, text: h.text.clone(), confidence: h.confidence, alternatives: vec![], since_speech_end_ms: ms(voice_end.elapsed()), secondary: false });
-        if uncertain { self.ask(utterance, Some(h), heard, slight, voice_end) }
+        if uncertain { self.ask(utterance, Some(h), heard, voice_end) }
     }
-    fn ask(&self, utterance: u64, first: Option<Hypothesis>, heard: &[f32], slight: bool, voice_end: Instant) {
-        let _ = self.second.send(Second::Decode { utterance, pcm: heard[self.sent.min(heard.len())..].to_vec(), slight, first, voice_end, asked: Instant::now() });
+    fn ask(&self, utterance: u64, first: Option<Hypothesis>, heard: Vec<f32>, voice_end: Instant) {
+        let _ = self.second.send(Second::Decode { utterance, pcm: heard, first, voice_end, asked: Instant::now() });
     }
 
     /// Decodes what was said so far and reports new words. `over`: the voice seems to have stopped, so this may become the Final. The next look waits longer than this one took, so
@@ -696,13 +699,8 @@ impl Pipeline {
         if !is_noise(&whole.text, whole.confidence) && !whole.text.is_empty() { (self.good, self.good_at) = (Some(whole.clone()), self.heard.len()) }
         else if over && let Some(good) = &self.good { whole = self.recover(good) }
         self.playback = echo::follows(&self.mic, &self.speakers) > PLAYBACK;
-        // Half a sentence is often hesitant in English too, so it takes two bad looks in a row. A video is nobody's command.
-        self.unsure = if whole.confidence < DOUBT { self.unsure + 1 } else { 0 };
-        // Also while the cloud listens: when that answers late, a model that is only loaded then takes 3.7 s.
-        self.doubt |= self.unsure > 1 && self.voiced >= HINDI && !only_stop(&whole.text) && !self.playback && self.peak >= WORTH_LOADING
-            && self.shared.config.read().unwrap().secondary_enabled;
         // The first words are urgent. Later a look that is still running when the voice stops only delays the Final.
-        let rest = if self.voiced < 30 { 1.2 } else { 2.0 };
+        let rest = if self.eager() { 1.0 } else if self.voiced < 30 { 1.2 } else { 2.0 };
         self.next_look = self.heard.len() + LOOK_EVERY.max((began.elapsed().as_secs_f32() * rest * asr::RATE as f32) as usize);
         if over { self.seen = Some(whole.clone()) }
         let sure = self.sure(&whole) && !slip;
@@ -712,10 +710,16 @@ impl Pipeline {
         let text = whole.text;
         self.tell(text, false, at)
     }
+    fn eager(&self) -> bool { self.busy && !self.turn.interrupted() }
     fn sure(&self, h: &Hypothesis) -> bool { !h.text.is_empty() && h.confidence >= if only_stop(&h.text) { 0.35 } else { 0.45 } }
 
     fn tell(&mut self, text: String, paused: bool, at: Instant) {
         let (guarded, playback) = self.scene();
+        // Anyone may say stop, so that does not wait for the check whose voice it is.
+        if guarded && only_stop(&text) {
+            if self.turn.interrupt() { self.interrupt(at) }
+            (self.emit)(VoiceEvent::Partial { utterance: self.shared.utterance.load(SeqCst), text: text.clone(), audio_lag_ms: ms(at.elapsed()), paused });
+        }
         let owner = self.is_owner();
         self.ours = owner;
         let sensitivity = self.shared.config.read().unwrap().sensitivity;
@@ -798,20 +802,20 @@ impl Pipeline {
         let heard = std::mem::take(&mut self.heard);
         if let Some(t) = &mut self.training { t.last.clone_from(&heard) }
         let voice_end = at - Duration::from_millis(since as u64);
-        let slight = self.voiced < HINDI || self.peak < WORTH_LOADING;
+        let slight = self.voiced < HINDI || self.peak < FAR_OFF;
         if let Ok(true) = verdict { (self.emit)(VoiceEvent::Interruption { utterance, latency_ms }) }
         if clouded {
             self.waiting = Some(Waiting { utterance, until: Instant::now() + CLOUD_WAIT, voice_end, first: verdict.is_ok().then_some(h), heard, slight, guarded, interrupted: interrupted || verdict == Ok(true) });
             if !self.owed { self.settle() }
             return;
         }
-        let second = self.shared.config.read().unwrap().secondary_enabled;
+        let second = self.shared.pack.read().unwrap().is_some();
         let reason = match verdict {
             // Parakeet often stays silent on Hindi, so real talking without words goes to the model that knows it.
-            Err(_) if (!sure || h.text.is_empty()) && second && owner && !guarded && !playback && self.voiced >= HINDI => return self.ask(utterance, None, &heard, slight, voice_end),
+            Err(_) if (!sure || h.text.is_empty()) && second && owner && !playback && !slight => return self.ask(utterance, None, heard, voice_end),
             Err(_) if !sure && !h.text.is_empty() => "unclear sound",
             Err(r) => r,
-            Ok(_) => return self.finished(utterance, h, &heard, slight, voice_end),
+            Ok(_) => return self.finished(utterance, h, heard, voice_end),
         };
         (self.emit)(VoiceEvent::Rejected { utterance, reason: reason.into() });
     }
@@ -835,83 +839,34 @@ impl Pipeline {
 
 fn ms(d: Duration) -> f32 { d.as_secs_f32() * 1e3 }
 
-/// The model knows 40 languages and drifts into others on short clips; the user speaks English and one more.
-fn plausible(h: &Hypothesis, language: &str) -> bool {
+/// The model drifts into other languages on short clips; the user speaks English and one more.
+fn plausible(text: &str, language: &str) -> bool {
     let letters = match language { "en" => '\0'..='\0', "hi" => '\u{900}'..='\u{97f}', "ru" | "uk" => '\u{400}'..='\u{4ff}', _ => '\u{c0}'..='\u{17f}' };
-    !is_noise(&h.text, h.confidence) && h.text.chars().filter(|c| c.is_alphabetic()).all(|c| c.is_ascii() || letters.contains(&c))
+    !real_words(text).is_empty() && text.chars().filter(|c| c.is_alphabetic()).all(|c| c.is_ascii() || letters.contains(&c))
 }
 
-/// The second model takes about 0.8 GB. Where that is not to be had, its library ends the whole program instead of reporting it.
-fn room() -> bool {
-    let ok = free_memory() > 1_300 << 20;
-    if !ok { tracing::warn!("too little free memory for the second speech model"); }
-    ok
-}
-
-/// The multilingual model and what it has to hear.
-#[derive(Default)]
-struct Helper { dir: Option<PathBuf>, model: Option<Streaming>, loading: Option<mpsc::Receiver<Result<Streaming>>>, stream: Option<Stream>, utterance: u64, waiting: Vec<f32> }
-
-impl Helper {
-    /// Takes more audio of an utterance and starts loading the model if need be, but not for a `slight` one.
-    fn hear(&mut self, utterance: u64, pcm: &[f32], slight: bool) {
-        if slight && self.model.is_none() && self.loading.is_none() { return }
-        if self.utterance != utterance { (self.utterance, self.stream) = (utterance, None); self.waiting.clear() }
-        self.waiting.extend_from_slice(pcm);
-        if self.model.is_none() && self.loading.is_none() && let Some(dir) = self.dir.clone() && room() {
-            let (tx, rx) = mpsc::channel();
-            self.loading = Some(rx);
-            // One thread keeps up with speech twice over, and this way it never slows down the first model.
-            thread::spawn(move || { calm(); let _ = tx.send(Streaming::load(&dir, 1)); });
-        }
-    }
-    /// Waits for the model until `patience` runs out.
-    fn ready(&mut self, patience: Duration, emit: &Emit) -> bool {
-        let Some(rx) = &self.loading else { return self.model.is_some() };
-        match rx.recv_timeout(patience) {
-            Ok(Ok(m)) => { self.model = Some(m); self.loading = None }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            // Not tried again until the settings change.
-            failed => { (self.loading, self.dir) = (None, None); emit(VoiceEvent::Error { message: format!("second speech model: {}", failed.map_or_else(|e| e.to_string(), |r| r.err().map_or(String::new(), |e| format!("{e:#}")))) }) }
-        }
-        self.model.is_some()
-    }
-    /// Decodes what is waiting, for as long as `current` holds. True when all of it was heard.
-    fn decode(&mut self, current: &dyn Fn() -> bool) -> bool {
-        let Some(m) = &self.model else { return false };
-        let s = self.stream.get_or_insert_with(|| m.stream("", Some("auto")));
-        std::mem::take(&mut self.waiting).chunks(asr::RATE as usize / 2).all(|c| current() && { s.accept(c); true })
-    }
-}
-
-/// Decodes uncertain utterances with the multilingual model, away from the live path.
+/// Reads uncertain utterances again with the second model, away from the live path. At 60 MB it just stays loaded.
 fn second_opinion(shared: &Shared, emit: &Emit, jobs: &mpsc::Receiver<Second>) {
     calm();
-    let mut helper = Helper::default();
-    loop {
-        let job = match jobs.recv_timeout(KEEP) {
-            Ok(job) => job,
-            Err(mpsc::RecvTimeoutError::Timeout) => { helper = Helper { dir: helper.dir.take(), ..Helper::default() }; continue }
-            Err(_) => return,
-        };
+    let mut model = None;
+    while let Ok(job) = jobs.recv() {
         let newest = |utterance| shared.utterance.load(SeqCst) == utterance && !shared.quit.load(SeqCst);
         match job {
-            Second::Model(dir) => helper = Helper { dir, ..Helper::default() },
-            Second::Hear { utterance, pcm } => {
-                helper.hear(utterance, &pcm, false);
-                if helper.ready(Duration::ZERO, emit) { helper.decode(&|| newest(utterance)); }
-            }
-            Second::Decode { utterance, pcm, slight, first, voice_end, asked } => {
+            Second::Model(pack) => model = pack.and_then(|(files, language)| Tiny::load(&files, &language, THREADS as usize).inspect_err(|e| emit(VoiceEvent::Error { message: format!("second speech model: {e:#}") })).ok()),
+            Second::Decode { utterance, pcm, first, voice_end, asked } => {
                 // The user's words that nobody has read yet are not lost because a television goes on after them.
                 let owed = first.is_none() && shared.profile.read().unwrap().is_some();
                 let wanted = || newest(utterance) || owed && !shared.quit.load(SeqCst);
                 if !wanted() { continue }
-                helper.hear(utterance, &pcm, slight);
                 let in_time = || (owed || asked.elapsed() < LATE) && wanted();
-                let heard = helper.ready(LATE.saturating_sub(asked.elapsed()), emit) && helper.decode(&in_time);
-                let better = helper.stream.take().filter(|_| heard).map(Stream::finish).filter(|h| plausible(h, &shared.config.read().unwrap().language))
+                // A mistake in the library must not end this thread: the runtime would wait for it at every doubtful sentence.
+                let text = model.as_ref().and_then(|m| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| m.decode(&pcm, &in_time))).ok().flatten());
+                let better = text.filter(|t| plausible(t, &shared.config.read().unwrap().language))
                     // Where the first model heard nothing, one word is more likely a laugh than a sentence.
-                    .filter(|h| first.is_some() || h.text.split_whitespace().count() > 1);
+                    .filter(|t| first.is_some() || t.split_whitespace().count() > 1)
+                    // The same words keep what the first model thought of them.
+                    .filter(|t| first.as_ref().is_none_or(|h| words(t) != words(&h.text)))
+                    .map(|text| Hypothesis { text, confidence: SECOND_CONFIDENCE });
                 if !wanted() { continue }
                 let alternatives = first.iter().map(|h| h.text.clone()).collect();
                 match better.or(first) {
@@ -928,22 +883,11 @@ mod tests {
     use super::*;
     #[test]
     fn only_the_languages_of_the_user_are_believed() {
-        let h = |text: &str, language| plausible(&Hypothesis { text: text.into(), confidence: 0.95 }, language);
         for (text, language) in [("open the browser", "en"), ("ब्राउज़र खोलो", "hi"), ("abre el menú", "es"), ("öffne das Menü", "de"), ("otwórz stronę główną", "pl"), ("открой браузер", "ru"), ("відкрий їхню сторінку", "uk")] {
-            assert!(h(text, language), "{text}");
-            assert!(language == "en" || !h(text, "en"), "{text}");
+            assert!(plausible(text, language), "{text}");
+            assert!(language == "en" || !plausible(text, "en"), "{text}");
         }
-        assert!(!h("открой браузер", "es") && !h("ब्राउज़र खोलो", "es") && !h("브라우저 열어", "hi"));
-    }
-    #[test]
-    fn a_slight_utterance_loads_nothing_and_never_gets_the_words_before_it() {
-        let mut h = Helper { dir: Some("nowhere".into()), ..Helper::default() };
-        h.hear(1, &[0.1], true);
-        assert!(h.loading.is_none());
-        h.hear(2, &[0.2], false);
-        assert!(h.loading.is_some());
-        h.hear(3, &[0.3], true);
-        assert_eq!(h.waiting, [0.3]);
+        assert!(!plausible("открой браузер", "es") && !plausible("ब्राउज़र खोलो", "es") && !plausible("브라우저 열어", "hi") && !plausible("...", "hi"));
     }
     #[test]
     fn a_few_words_pass_unless_they_are_known_to_be_someone_elses() {

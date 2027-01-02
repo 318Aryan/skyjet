@@ -1,6 +1,6 @@
 //! The whole engine on WAV audio. Needs the models from scripts/get-models.ps1; the microphone stays closed.
 use skyfall_core::{VoiceConfig, VoiceEvent as E};
-use skyfall_voice::{News, Order, VoiceEngine, asr::read_wav};
+use skyfall_voice::{News, Order, VoiceEngine, asr::{Tiny, read_wav}};
 use std::{path::Path, sync::{Arc, atomic::{AtomicUsize, Ordering::SeqCst}, mpsc::{Receiver, channel}}, time::Duration};
 
 fn root() -> &'static Path { Path::new(env!("CARGO_MANIFEST_DIR")) }
@@ -174,6 +174,18 @@ fn the_cloud_replaces_the_words_but_nobody_waits_long_for_it() {
     });
     v.set_ear(None);
     assert_eq!(text(&hear(None).0), local);
+}
+
+/// The library has code of its own for every kind of processor, and all must hear the same.
+#[test]
+fn the_second_model_hears_the_same_everywhere() {
+    let files = ["hindi.tzf", "second_vad.onnx"].map(|f| root().join("../../models").join(f));
+    if !files.iter().all(|f| f.is_file()) { eprintln!("SKIPPED: run scripts/get-models.ps1 first"); return }
+    let x = read_wav(&root().join("tests/data/arctic_aup_a0035.wav")).unwrap();
+    let t = std::time::Instant::now();
+    let words = Tiny::load(&files, "en", 4).unwrap().decode(&x, &|| true).unwrap();
+    eprintln!("{words:?} after {} ms for {} ms of speech", t.elapsed().as_millis(), x.len() / 16);
+    assert_eq!(words, "He stopped and Philip noded at the horrified question in his eyes.");
 }
 
 #[test]

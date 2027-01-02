@@ -50,7 +50,8 @@ impl UserInput {
         let theirs = shared.clone();
         let state = Mutex::new((Judge::default(), None::<Instant>));
         use CGEventType as T;
-        let all = [T::MouseMoved, T::LeftMouseDown, T::RightMouseDown, T::OtherMouseDown, T::LeftMouseDragged, T::RightMouseDragged, T::OtherMouseDragged, T::ScrollWheel, T::KeyDown];
+        // The wheel turns what is under the pointer, which is no reason to let go.
+        let all = [T::MouseMoved, T::LeftMouseDown, T::RightMouseDown, T::OtherMouseDown, T::LeftMouseDragged, T::RightMouseDragged, T::OtherMouseDragged, T::KeyDown];
         let tap = tap::listen("skyfall-takeover", tap::mask(&all), move |kind, e| {
             let field = |f| CGEvent::integer_value_field(Some(e), f);
             if field(CGEventField::EventSourceUserData) == MARK { return; }

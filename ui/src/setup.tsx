@@ -158,7 +158,7 @@ function Permissions({ run, next }: StepProps) {
 
 const size = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`)
 
-function useStatus() {
+export function useStatus() {
   const [st, setSt] = useState<SetupStatus | null>(null)
   useEffect(() => {
     let current = true
@@ -185,8 +185,8 @@ export function Models() {
   return (
     <div className="download">
       {need > 0
-        ? <>{more > 0 && <label className="tick"><input type="checkbox" checked={hindi} onChange={(e) => setHindi(e.target.checked)} />Also get the second model ({size(more)}), for unclear speech and more languages.</label>}</>
-        : <p>The second model is not downloaded. It helps with unclear speech and more languages.</p>}
+        ? <>{more > 0 && <label className="tick"><input type="checkbox" checked={hindi} onChange={(e) => setHindi(e.target.checked)} />Also get the second model ({size(more)}), for unclear speech in your language.</label>}</>
+        : <p>The second model is not downloaded. It helps with unclear speech in your language.</p>}
       <div className="row gap"><button className="primary" onClick={() => call('download_models', { optional: need ? hindi : true })}>Download {size(need + (need && !hindi ? 0 : more))}</button></div>
       {d.error && <p className="why" role="alert"><Icon name="warning" />{d.error}</p>}
     </div>

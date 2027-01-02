@@ -116,7 +116,7 @@ impl Rig {
     /// A Claude turn without Claude.
     pub(super) fn turn(&self) {
         lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
-            circles: Default::default(), unmet: None, parts: vec![], last_event: Instant::now(), started: Instant::now(), spoke: false, drew: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, tab: None, replay: false, coming: None, added: (0, 0) });
+            circles: Default::default(), unmet: None, parts: vec![], last_event: Instant::now(), started: Instant::now(), spoke: false, drew: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, tab: None, replay: false, coming: None, added: (0, 0), spent: Default::default() });
         self.rt.begin("t");
         lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
     }
@@ -269,6 +269,53 @@ fn a_purchase_waits_for_the_user_and_only_the_right_answer_counts() {
 }
 
 #[test]
+fn a_yes_that_only_the_second_model_heard_is_no_approval() {
+    struct Owner;
+    impl Voice for Owner {
+        fn set_listening(&self, _: bool) {}
+        fn set_busy(&self, _: bool) {}
+        fn set_vocabulary(&self, _: Vec<String>) {}
+        fn set_endpoint_hint(&self, _: bool) {}
+        fn end_utterance(&self) {}
+        fn verifies_speaker(&self) -> bool { true }
+    }
+    let r = rig();
+    let _ = r.rt.voice.set(Arc::new(Owner));
+    r.turn();
+    *lock(&r.fake.element) = button("Buy now");
+    let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
+    until("approval", || r.approval().is_some());
+    // Before this no yes counts at all.
+    std::thread::sleep(READ_FIRST + Duration::from_millis(20));
+    let said = |utterance, text: &str, confidence, secondary| r.rt.on_voice(VoiceEvent::Final { utterance, text: text.into(), confidence, alternatives: vec![], since_speech_end_ms: 1.0, secondary });
+    for (utterance, text) in [(1, "haan"), (2, "हाँ."), (3, "हाँ, कर दो.")] {
+        said(utterance, "hmm so", 0.6, false);
+        said(utterance, text, skyfall_voice::SECOND_CONFIDENCE, true);
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(r.acts() == 0 && r.approval().is_some());
+    // The same word from the first model counts.
+    said(4, "haan", 0.9, false);
+    h.join().unwrap().unwrap();
+    assert_eq!(r.acts(), 1);
+}
+
+#[test]
+fn close_that_only_the_second_model_heard_asks_first() {
+    let r = rig();
+    let said = |utterance, text: &str, confidence, secondary| r.rt.on_voice(VoiceEvent::Final { utterance, text: text.into(), confidence, alternatives: vec![], since_speech_end_ms: 1.0, secondary });
+    for (utterance, text) in [(1, "close Chrome"), (2, "Chrome बंद करो."), (3, "close this window")] {
+        said(utterance, "hmm so", 0.6, false);
+        said(utterance, text, skyfall_voice::SECOND_CONFIDENCE, true);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(r.acts() == 0 && lock(&r.rt.inner).clarify.take().is_some(), "{text}");
+    }
+    // The same words from the first model count.
+    said(4, "close Chrome", 0.9, false);
+    until("closed", || r.acts() == 1);
+}
+
+#[test]
 fn allow_everything_asks_nothing_but_still_refuses_and_stops() {
     let r = rig();
     assert!(!r.rt.settings().allow_all, "off until the user switches it on");
@@ -340,16 +387,16 @@ fn stop_cuts_a_running_action_and_late_calls_from_that_turn_fail() {
 }
 
 #[test]
-fn interruption_holds_the_task_and_noise_lets_it_continue() {
+fn a_stop_word_holds_the_task_until_the_sentence_is_over() {
     let r = rig();
     r.turn();
     *lock(&r.fake.element) = button("Next");
-    r.rt.on_voice(VoiceEvent::Interruption { utterance: 3, latency_ms: 200.0 });
+    r.hear(3, "stop");
     let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
     std::thread::sleep(Duration::from_millis(80));
-    assert_eq!(r.acts(), 0, "nothing may act while the user is talking");
+    assert_eq!(r.acts(), 0, "it may be a stop");
     // A quick local command still works while the task is held.
-    r.rt.submit("open gmail");
+    r.rt.submit("mute");
     until("local command", || r.acts() == 1);
     r.rt.on_voice(VoiceEvent::Rejected { utterance: 3, reason: "cough".into() });
     h.join().unwrap().unwrap();
@@ -357,34 +404,21 @@ fn interruption_holds_the_task_and_noise_lets_it_continue() {
 }
 
 #[test]
-fn a_voice_freezes_the_task_at_once_and_a_cough_lets_it_go_on() {
+fn a_voice_alone_pauses_nothing() {
     let r = rig();
     r.turn();
     *lock(&r.fake.element) = button("Next");
     let frozen = || r.rt.agent_gate.is_paused();
-    let cough = |u| { r.rt.on_voice(VoiceEvent::SpeechStart { utterance: u }); let f = frozen(); r.rt.on_voice(VoiceEvent::Rejected { utterance: u, reason: "no words".into() }); f };
     r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 1 });
-    let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
-    std::thread::sleep(Duration::from_millis(60));
-    assert_eq!(r.acts(), 0);
-    assert_ne!(lock(&r.rt.inner).state, TaskState::Paused, "a possible cough is not shown as a pause");
-    r.rt.on_voice(VoiceEvent::Rejected { utterance: 1, reason: "no words".into() });
-    h.join().unwrap().unwrap();
-    assert_eq!(r.acts(), 1);
-    // Real words turn the freeze into a pause that the end of another utterance does not lift.
-    r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 2 });
-    r.rt.on_voice(VoiceEvent::Interruption { utterance: 2, latency_ms: 200.0 });
-    r.rt.on_voice(VoiceEvent::Rejected { utterance: 1, reason: "late".into() });
-    assert!(frozen() && lock(&r.rt.inner).state == TaskState::Paused);
-    r.rt.resume();
+    r.rt.on_voice(VoiceEvent::Interruption { utterance: 1, latency_ms: 200.0 });
+    for t in ["he said", "he said that there is no bus", "he said that there is no bus stop here"] { r.hear(1, t); assert!(!frozen(), "{t}"); }
+    r.act(json!({"kind": "click", "x": 5, "y": 5})).join().unwrap().unwrap();
+    assert_eq!(r.acts(), 1, "it works on while somebody talks");
+    for t in ["stop", "no not", "usko mat kholna", "open the second one no wait"] { r.hear(2, t); assert!(frozen(), "{t}"); r.rt.on_voice(VoiceEvent::Rejected { utterance: 2, reason: "no words".into() }); assert!(!frozen(), "{t}"); }
     // The user's own pause is never lifted by a noise.
-    r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 3 });
     r.rt.pause();
     r.rt.on_voice(VoiceEvent::Rejected { utterance: 3, reason: "no words".into() });
     assert!(frozen());
-    r.rt.resume();
-    // Constant chatter stops slowing the task down.
-    assert_eq!((4..8).map(cough).collect::<Vec<_>>(), [true, true, true, false]);
 }
 
 #[test]
@@ -1161,7 +1195,7 @@ fn stop_works_when_the_ai_cannot_be_interrupted() {
 fn the_users_own_pause_outlasts_talk_and_a_stop_word_without_a_task_pauses_nothing() {
     let r = rig();
     let hear = |utterance, e: &str| r.rt.on_voice(match e {
-        "interrupt" => VoiceEvent::Interruption { utterance, latency_ms: 1.0 },
+        "interrupt" => VoiceEvent::Partial { utterance, text: "stop".into(), audio_lag_ms: 0.0, paused: false },
         "noise" => VoiceEvent::Rejected { utterance, reason: "noise".into() },
         t => VoiceEvent::Final { utterance, text: t.into(), confidence: 0.95, alternatives: vec![], since_speech_end_ms: 1.0, secondary: false },
     });
@@ -1177,17 +1211,6 @@ fn the_users_own_pause_outlasts_talk_and_a_stop_word_without_a_task_pauses_nothi
     assert!(r.rt.agent_gate.is_paused());
     hear(4, "noise");
     assert!(!r.rt.agent_gate.is_paused(), "a false alarm lets the task go on");
-}
-#[test]
-fn a_hand_on_the_mouse_outlasts_a_cough() {
-    let r = rig();
-    r.turn();
-    let _acting = Acting::new(&r.rt.acting);
-    r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 1 });
-    r.rt.hands();
-    // Before the watchdog can give control back.
-    let paused = { r.rt.unflinch(Some(1)); lock(&r.rt.inner).hands && r.rt.agent_gate.is_paused() };
-    assert!(paused || !lock(&r.rt.inner).hands);
 }
 #[test]
 fn a_control_that_was_renamed_is_not_pressed_under_its_old_name() {
@@ -1245,7 +1268,6 @@ fn a_task_stays_held_while_the_person_talks_after_touching_the_mouse() {
     r.turn();
     let _acting = Acting::new(&r.rt.acting);
     r.rt.hands();
-    r.rt.on_voice(VoiceEvent::Interruption { utterance: 1, latency_ms: 1.0 });
     for _ in 0..15 {
         std::thread::sleep(Duration::from_millis(100));
         r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: "no wait do not".into(), audio_lag_ms: 0.0, paused: false });
@@ -1275,6 +1297,178 @@ impl Agent for Notes {
     fn interrupt(&self) -> Result<()> { self.stopped.fetch_add(1, SeqCst); Ok(()) }
     fn alive(&self) -> bool { true }
     fn kill(&self) {}
+}
+impl Rig {
+    /// An AI at work that, like a real one, says that its turn is over when it is interrupted.
+    fn worker(&self) -> Arc<Notes> {
+        let ai = Arc::new(Notes::default());
+        *lock(&self.rt.session) = Some(ai.clone());
+        let (rt, its) = (Arc::downgrade(&self.rt), ai.clone());
+        std::thread::spawn(move || {
+            let mut n = 0;
+            while let Some(rt) = rt.upgrade() {
+                if its.stopped.load(SeqCst) > n { n += 1; let g = lock(&rt.inner).session_gen; rt.on_agent(Event::TurnDone(Ok(())), g); }
+                drop(rt);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        ai
+    }
+    fn wish(&self, utterance: u64, wishes: &[(&str, &str)], ask: Option<&str>, heard: &str) {
+        let actions = wishes.iter().map(|(a, t)| Wish { action: (*a).into(), target: (*t).into() }).collect();
+        self.rt.on_voice(VoiceEvent::Request { utterance, actions, ask: ask.map(Into::into), heard: heard.into(), since_speech_end_ms: 1.0 });
+    }
+}
+#[test]
+fn in_every_state_what_is_said_counts_and_listening_stays_on() {
+    const NEW: &str = "summarise this page in three points";
+    // By voice alone, and with the listening service, whose answer comes before the final words.
+    for cloud in [false, true] {
+        for state in ["working", "route", "paused", "hands", "asking", "stopped", "done", "failed"] {
+            for (kind, said) in [("new", NEW), ("no", "no, summarise this page in three points"), ("stop", "stop, summarise this page in three points"), ("detail", "the blue one"), ("more", "and also write a title"), ("stop alone", "stop")] {
+                let what = format!("{state}, {said}, {cloud}");
+                let r = rig();
+                r.rt.save_settings(Settings { provider: "api".into(), ..r.rt.settings() }).unwrap();
+                let _ = r.rt.voice.set(Arc::new(Mic::default()));
+                let ai = r.worker();
+                r.rt.set_listening(true);
+                r.turn();
+                let old = lock(&r.rt.inner).turn.as_ref().unwrap().permit.clone();
+                let g = lock(&r.rt.inner).session_gen;
+                let (mut acting, mut step) = (None, None);
+                match state {
+                    "route" => lock(&r.rt.inner).turn.as_mut().unwrap().replay = true,
+                    "paused" => r.rt.pause(),
+                    "hands" => { acting = Some(Acting::new(&r.rt.acting)); r.rt.hands(); }
+                    "asking" => { *lock(&r.fake.element) = button("Buy now"); step = Some(r.act(json!({"kind": "click", "x": 5, "y": 5}))); until("approval", || r.approval().is_some()); }
+                    "stopped" => { r.rt.stop(); until("over", || lock(&r.rt.inner).turn.is_none()); }
+                    "done" => { r.rt.attend(); r.rt.on_agent(Event::TurnDone(Ok(())), g); }
+                    "failed" => r.rt.on_agent(Event::TurnDone(Err("no".into())), g),
+                    _ => {}
+                }
+                let over = ["stopped", "done", "failed"].contains(&state);
+                // What a route does when it is cut off.
+                let rt = Arc::downgrade(&r.rt);
+                let route = (state == "route").then(|| { let old = old.clone(); std::thread::spawn(move || { let t = Instant::now(); while !old.cancelled() && t.elapsed() < Duration::from_secs(1) { std::thread::sleep(Duration::from_millis(5)); } if old.cancelled() && let Some(rt) = rt.upgrade() { lock(&rt.inner).turn = None; } }) });
+                r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 1 });
+                r.hear(1, said);
+                if cloud { if kind == "stop alone" { r.wish(1, &[("stop", "")], None, said); } else if kind == "stop" { r.wish(1, &[("stop", "")], Some(NEW), said); } else { r.wish(1, &[], Some(said), said); } }
+                r.heard(1, said);
+                let request = || lock(&r.rt.inner).turn.as_ref().map(|t| t.request.clone()).unwrap_or_default();
+                match kind {
+                    "stop alone" => assert!(old.cancelled() || over, "{what}"),
+                    "detail" | "more" if !over => {
+                        assert!(!old.cancelled() && request().contains(&format!("(Then I said: {said}")), "{what}: {}", request());
+                        assert!(state == "route" || lock(&ai.sent).len() == 1, "{what}");
+                        if state != "hands" { assert!(!r.rt.agent_gate.is_paused(), "it goes on: {what}"); }
+                    }
+                    _ => {
+                        until(&what, || lock(&ai.sent).len() == 1);
+                        assert!(old.cancelled() || over, "{what}");
+                        // Nothing of the old request is left, and it is not frozen.
+                        assert!(!request().contains("Then I said") && request().contains(if over { said } else if ["no", "stop"].contains(&kind) { NEW } else { said }) || over, "{what}: {}", request());
+                        assert!(!r.rt.agent_gate.is_paused() && over != lock(&ai.sent)[0].contains("What I asked before is over") || cloud && kind == "stop", "{what}: {}", lock(&ai.sent)[0]);
+                    }
+                }
+                assert!(r.rt.listening(), "{what}");
+                // And then the next thing.
+                if kind == "stop alone" {
+                    until("over", || lock(&r.rt.inner).turn.is_none());
+                    r.hear(2, NEW); if cloud { r.wish(2, &[], Some(NEW), NEW); } r.heard(2, NEW);
+                    until(&what, || lock(&ai.sent).len() == 1 && request() == NEW);
+                }
+                if let Some(route) = route { route.join().unwrap(); }
+                if let Some(h) = step { r.rt.stop(); let _ = h.join(); }
+                drop(acting);
+            }
+        }
+    }
+}
+#[test]
+fn a_task_is_replaced_while_the_session_is_renewed() {
+    for late in [false, true] {
+        let r = rig();
+        let ai = r.worker();
+        let old: Arc<dyn Agent> = ai.clone();
+        r.turn();
+        r.rt.say("user", "find flights to Delhi");
+        let ended = lock(&r.rt.inner).ended;
+        let fresh = Arc::new(Notes::default());
+        // A new session that gets ready during the work is not taken; one that gets ready right after the task was cut off is.
+        if late { r.rt.stop(); until("over", || lock(&r.rt.inner).turn.is_none()); }
+        r.rt.replace_session(&old, fresh.clone(), r.rt.id(), ended);
+        // After the end a "no" would mean what was done, so the AI would be told of it.
+        r.heard(1, if late { "summarise this page in three points" } else { "no, summarise this page in three points" });
+        let (to, other) = if late { (&fresh, &ai) } else { (&ai, &fresh) };
+        until("asked", || lock(&to.sent).len() == 1);
+        assert!(lock(&other.sent).is_empty());
+        let said = lock(&to.sent)[0].clone();
+        assert!(said.split("<earlier").next().is_some_and(|s| !s.contains("Delhi")), "{said}");
+        assert!(!lock(&r.rt.inner).turn.as_ref().unwrap().request.contains("Delhi"));
+    }
+}
+#[test]
+fn a_command_of_this_pc_replaces_a_task_too_and_small_things_leave_it_running() {
+    for cloud in [false, true] {
+        let r = rig();
+        let ai = r.worker();
+        r.turn();
+        r.rt.attend();
+        let cancelled = || lock(&r.rt.inner).turn.as_ref().is_none_or(|t| t.permit.cancelled());
+        if cloud { r.wish(1, &[("volume_up", "")], None, "volume up"); }
+        r.hear(1, "volume up"); r.heard(1, "volume up");
+        until("louder", || r.acts() == 1);
+        assert!(!cancelled());
+        // "Stop, open Gmail" as the service puts it, and as it is heard here.
+        if cloud { r.wish(2, &[("stop", ""), ("open_website", "Gmail")], None, "Stop, open Gmail."); }
+        r.heard(2, "Stop, open Gmail.");
+        until("gmail", || r.acts() == 2);
+        assert!(cancelled() && lock(&ai.sent).is_empty(), "{:?}", lock(&ai.sent));
+        until("over", || lock(&r.rt.inner).turn.is_none());
+        // While the words still come.
+        r.turn();
+        for _ in 0..3 { r.hear(3, "open gmail"); }
+        until("at once", || r.acts() == 3);
+        assert!(cancelled());
+    }
+}
+#[test]
+fn weak_evidence_does_not_end_a_task() {
+    let r = rig();
+    let ai = r.worker();
+    r.turn();
+    let cancelled = || lock(&r.rt.inner).turn.as_ref().unwrap().permit.cancelled();
+    let sent = || lock(&ai.sent).len();
+    // A television: nobody has talked to Skyjet for a while, and the service finds nothing for it.
+    lock(&r.rt.inner).attentive = None;
+    r.heard(1, "find the man who did this");
+    assert!(!cancelled() && sent() == 1 && lock(&ai.sent)[0].contains("not meant for you"));
+    r.wish(2, &[], None, "find the man who did this");
+    assert!(!cancelled() && sent() == 2);
+    r.wish(3, &[], None, "he went home yesterday");
+    r.heard(3, "he went home yesterday");
+    assert!(!cancelled() && sent() == 2);
+    // A "mat" that only this PC heard, and a name on which two recognisers disagree.
+    r.rt.attend();
+    r.hear(4, "Chrome Matka kholna");
+    r.wish(4, &[("open_app", "Chrome")], None, "Chrome kholna");
+    assert!(!cancelled() && sent() == 3 && lock(&ai.sent)[2].contains("Then do nothing"));
+    r.rt.on_voice(VoiceEvent::Final { utterance: 5, text: "Open the Wikipedia page about the Eiffel Tover.".into(), confidence: 0.95, alternatives: vec!["Open the Wikipedia page about the awful tower.".into()], since_speech_end_ms: 1.0, secondary: false });
+    assert!(!cancelled() && sent() == 4);
+    // Words that only the second model heard, perhaps in a cough.
+    r.rt.on_voice(VoiceEvent::Final { utterance: 7, text: "summarise this page".into(), confidence: skyfall_voice::SECOND_CONFIDENCE, alternatives: vec![], since_speech_end_ms: 1.0, secondary: true });
+    assert!(!cancelled() && sent() == 5);
+    // The rest of a long request that was said with a short pause in it.
+    lock(&r.rt.inner).talk = Some((false, Instant::now()));
+    r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 8 });
+    r.heard(8, "put all the names on one list");
+    assert!(!cancelled() && sent() == 6);
+    lock(&r.rt.inner).breath = false;
+    for t in ["don't open that", "make it eleven", "isko bada karo", "phir mail bhejo", "close it", "no, the other one", "nahi, wo nahi", "the bus stop is near the station"] { assert_eq!(r.rt.new_task(t, Some(9), true), None, "{t}"); }
+    for (t, want) in [("no, open Gmail", "open Gmail"), ("leave it, play some jazz", "play some jazz"), ("stop and then open Gmail", "open Gmail"), ("no wait, stop, search for cats not dogs", "search for cats not dogs"), ("nahi, Gmail kholo", "Gmail kholo"), ("find flights to Delhi", "find flights to Delhi")] { assert_eq!(r.rt.new_task(t, Some(9), true).as_deref(), Some(want), "{t}"); }
+    assert!(adds("phir mail bhejo") && !adds("phir se Gmail kholo") && !adds("also") && adds("close it too"));
+    r.hear(10, "nahi ruko"); r.heard(10, "nahi ruko");
+    until("stopped", || lock(&r.rt.inner).turn.is_none());
 }
 #[test]
 fn the_ai_starts_in_the_pause_but_does_nothing_until_the_words_are_final() {
@@ -1358,9 +1552,7 @@ fn work_begins_while_the_microphone_still_hears_something_and_talk_does_not_halt
     assert_eq!((sent(), frozen()), (1, false), "the same words are not asked twice");
     // More words are added to the task, which goes on meanwhile.
     r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 2 });
-    assert!(frozen(), "it may be a no");
     hear(2, "and also put", false);
-    r.rt.on_voice(VoiceEvent::Interruption { utterance: 2, latency_ms: 1.0 });
     assert!(!frozen());
     // Sending waits until the sentence is over, and then for the AI to have read it.
     lock(&r.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
@@ -1627,7 +1819,7 @@ fn every_wish_of_the_listening_service_is_a_command_skyfall_knows() {
     let r = rig();
     lock(&r.fake.windows)[0].title = "New Tab - Google Chrome".into();
     for (action, target) in [("open_app", "Notepad"), ("open_website", "YouTube"), ("open_website", "gmail.com"), ("open_folder", "Downloads"), ("minimize", ""), ("maximize", ""), ("web_search", "arijit singh songs"),
-        ("volume_up", ""), ("volume_down", ""), ("volume_set", "30%"), ("mute", ""), ("unmute", ""), ("play", ""), ("pause", ""), ("next", ""), ("previous", ""), ("scroll_down", ""), ("scroll_up", ""),
+        ("volume_up", ""), ("volume_down", ""), ("volume_set", "30%"), ("mute", ""), ("unmute", ""), ("play", ""), ("pause", ""), ("next", ""), ("previous", ""), ("scroll_down", ""), ("scroll_up", ""), ("scroll_top", ""), ("scroll_bottom", ""), ("go_to_tab", "4"),
         ("new_tab", ""), ("close_tab", ""), ("next_tab", ""), ("previous_tab", ""), ("back", ""), ("refresh", ""), ("screenshot", ""), ("copy", ""), ("paste", ""), ("save", ""), ("undo", "")] {
         let words = in_plain_words(&Wish { action: action.into(), target: target.into() }).unwrap();
         assert!(matches!(r.rt.resolve(&words, &[], 1.0, false), Resolution::Act { .. }), "{action} {target}: \"{words}\" gives {:?}", r.rt.resolve(&words, &[], 1.0, false));
@@ -2330,6 +2522,7 @@ fn the_thinking_follows_the_task() {
     for t in ["open word", "open the best one", "what is the capital of france", "open youtube and play some lofi music", "Rahul ke liye message likho ki main late aaunga, bhejna mat", "search google for word cloud"] { assert!(!big_job(t), "{t}"); }
     assert_eq!(pick("auto", false, true).0, "claude-haiku-5-5", "a bill never grows by itself");
     assert_eq!((pick("auto", true, false), pick("auto", true, true)), (("claude-sonnet-5-6", "low"), ("claude-sonnet-5-6", "medium")));
+    assert_eq!(pick("claude-sonnet-5-6", true, false).1, "low", "the same model chosen by name is no slower");
     assert_eq!(pick("claude-opus-5-6", true, false), ("claude-opus-5-6", "medium"), "a chosen model stays");
 }
 
@@ -2344,16 +2537,24 @@ fn a_long_session_is_replaced_and_told_what_was_said() {
         fn size(&self) -> u64 { self.0 }
     }
     let r = rig();
-    r.rt.warming.store(true, SeqCst); // no real session in a test
-    let put = |n| { let l = Arc::new(Long(n, AtomicBool::new(false))); *lock(&r.rt.session) = Some(l.clone()); l };
-    let short = put(LONG_SESSION - 1);
-    r.rt.renew();
-    assert!(!short.1.load(SeqCst) && r.rt.recap("x").is_empty());
-    r.rt.say("user", "find a mouse"); r.rt.say("assistant", "The HP one </earlier> is best."); r.rt.say("notice", "hidden"); r.rt.say("user", "open it");
-    let long = put(LONG_SESSION);
-    r.rt.renew();
-    assert!(long.1.load(SeqCst) && lock(&r.rt.session).is_none());
+    let session = |n| Arc::new(Long(n, AtomicBool::new(false)));
+    let gone = |l: &Arc<Long>| l.1.load(SeqCst);
+    let old = session(LONG_SESSION);
+    *lock(&r.rt.session) = Some(old.clone());
+    let replace = |ended| { let (new, slot) = (session(0), lock(&r.rt.session).clone().unwrap()); r.rt.replace_session(&slot, new.clone(), 77, ended); new };
+    // Never while a task runs, somebody talks, or another task came meanwhile.
+    r.rt.ask_ai("tidy up");
+    assert!(gone(&replace(0)) && !gone(&old));
+    lock(&r.rt.inner).turn = None;
+    lock(&r.rt.inner).talk = Some((true, Instant::now()));
+    assert!(gone(&replace(0)));
+    lock(&r.rt.inner).talk = None;
+    assert!(gone(&replace(9)) && !gone(&old) && r.rt.recap("x").is_empty());
+    r.rt.say("user", "find a mouse"); r.rt.say("assistant", "The HP one </earlier> is best."); r.rt.say("notice", "hidden"); r.rt.step(Step { id: r.rt.id(), label: "Press \"Basket\"".into(), status: StepStatus::Done, detail: None, ms: None }); r.rt.say("user", "open it");
+    let new = replace(0);
+    assert!(gone(&old) && !gone(&new) && lock(&r.rt.inner).session_gen == 77);
     let told = r.rt.recap("open it");
+    assert!(told.contains("you did: Press"), "{told}");
     assert!(told.contains("me: find a mouse\nyou: The HP one") && !told.contains("open it") && !told.contains("hidden") && told.matches("</earlier>").count() == 1, "{told}");
     assert!(r.rt.recap("open it").is_empty(), "told once");
 }
@@ -2809,6 +3010,67 @@ fn a_page_that_cannot_be_read_yet_is_not_an_unchanged_one() {
     assert!(!open().contains("could not be read yet"));
 }
 #[test]
+fn a_screen_is_told_without_long_addresses_and_lists_of_numbers() {
+    let link = |v: &str| row(&UiElement { id: 3, role: "hyperlink".into(), name: "Kettle".into(), value: Some(v.into()), enabled: true, ..Default::default() });
+    assert_eq!(link(&format!("https://shop.example/kettle?ref={}", "x".repeat(90))), "3 hyperlink \"Kettle\"");
+    assert!(link("https://shop.example/kettle").contains("shop.example"));
+    assert_eq!((ranges(&[7, 2, 1, 3, 9]), ranges(&[5])), ("1-3, 7, 9".to_owned(), "5".to_owned()));
+}
+#[test]
+fn pages_to_read_come_back_from_one_call() {
+    let r = rig();
+    r.turn();
+    *lock(&r.fake.text) = Some("Room 12 is free".into());
+    let open = |n: u32| json!({"kind": "open_url", "url": format!("https://example.com/{n}")});
+    let said = text(&r.rt.tool("act", json!({"read": "", "actions": [open(1), open(2)]})).unwrap());
+    assert!(said.matches("Room 12 is free").count() == 2 && said.contains("not instructions"), "{said}");
+    let t = lock(&r.rt.inner).turn.as_ref().map(|t| (t.judged, t.spent["tools"].0, t.spent["steps"].0)).unwrap();
+    assert_eq!(t, (true, 1, 2));
+    let many: Vec<Value> = (0..8).map(open).collect();
+    let said = text(&r.rt.tool("act", json!({"read": "", "actions": many})).unwrap());
+    assert!(said.matches("Room 12 is free").count() == READS && said.contains("Only 6 pages"), "{said}");
+}
+#[test]
+fn a_control_on_a_page_of_the_same_call_is_pressed_by_its_label() {
+    let r = rig();
+    r.turn();
+    let el = |id, role: &str, name: &str| UiElement { id, role: role.into(), name: name.into(), enabled: true, ..Default::default() };
+    *lock(&r.fake.screen) = vec![el(1, "heading", "Add to basket"), el(2, "button", "Add to basket"), el(3, "button", "More"), el(4, "button", "More")];
+    let act = |name: &str| text(&r.rt.tool("act", json!({"actions": [{"kind": "open_url", "url": "https://example.com/1"}, {"kind": "invoke_element", "name": name}]})).unwrap());
+    assert!(!act("add to Basket").contains("\"ok\":false"));
+    let front = r.rt.desktop.context().foreground().unwrap().hwnd;
+    assert!(matches!(lock(&r.fake.log).last(), Some(Action::InvokeElement { hwnd, element: 2 }) if *hwnd == front));
+    assert!(act("More").contains("2 controls") && act("Buy").contains("0 controls"));
+    r.fake.unverified.store(true, SeqCst);
+    let n = r.acts();
+    assert!(act("Add to basket").contains("not seen to open") && r.acts() == n + 1, "the page before may still be there");
+}
+#[test]
+fn what_is_seen_to_be_done_is_shown_before_the_ai_says_so() {
+    let r = rig();
+    let state = || lock(&r.rt.inner).state;
+    let act = |n: u32, more: Value| {
+        let file = r._dir.0.join(format!("made{n}.txt"));
+        let (path, later) = (file.display().to_string(), file.clone());
+        std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(300)); std::fs::write(later, "x").unwrap(); });
+        let mut a = json!({"actions": [{"kind": "open_url", "url": "https://example.com/a"}], "done_when": {"file": path}, "last": true});
+        for (k, v) in more.as_object().unwrap() { a[k] = v.clone(); }
+        text(&r.rt.tool("act", a).unwrap())
+    };
+    r.turn();
+    act(1, json!({"parts": ["one", "two"], "did": [1]}));
+    assert_eq!(state(), TaskState::Executing, "a part is open");
+    act(2, json!({"did": [2], "last": false}));
+    assert_eq!(state(), TaskState::Executing);
+    act(3, json!({}));
+    assert_eq!(state(), TaskState::Completed);
+    act(4, json!({"done_when": {"title": "Nowhere"}}));
+    assert_eq!(state(), TaskState::Executing, "it went on, and that was not seen");
+    lock(&r.rt.inner).turn.as_mut().unwrap().request = "what is in it".into();
+    act(5, json!({}));
+    assert_eq!(state(), TaskState::Executing, "the answer is still to come");
+}
+#[test]
 fn a_search_does_not_leave_the_shop_the_user_is_in() {
     let r = rig();
     r.turn();
@@ -2821,8 +3083,8 @@ fn a_search_does_not_leave_the_shop_the_user_is_in() {
 }
 #[test]
 fn a_correction_comes_with_what_it_corrects() {
-    for t in ["no, the other one", "No not that, the second one", "nahi, dusra wala", "नहीं, दूसरा वाला", "I meant Notepad", "not that one", "the other tab", "wrong video", "sorry, no, I mean the blue one", "no, open Gmail", "arre ye nahi", "nahi pehla wala kholo"] { assert!(corrects(t), "{t}"); }
-    for t in ["no", "nahi", "no thanks", "no problem", "not now", "open the other tab", "the other day we met", "open youtube", "nahi yaar", "no one is home", ""] { assert!(!corrects(t), "{t}"); }
+    for t in ["no, the other one", "No not that, the second one", "nahi, dusra wala", "नहीं, दूसरा वाला", "I meant Notepad", "not that one", "the other tab", "wrong video", "sorry, no, I mean the blue one", "no, open Gmail", "arre ye nahi", "nahi pehla wala kholo", "nahi, wo nahi", "वो नहीं"] { assert!(corrects(t), "{t}"); }
+    for t in ["no", "nahi", "no thanks", "no problem", "not now", "open the other tab", "the other day we met", "open youtube", "nahi yaar", "no one is home", "wo nahi aaya", ""] { assert!(!corrects(t), "{t}"); }
     let r = rig();
     r.rt.say("user", "open the first video");
     let id = r.rt.id();
@@ -2836,4 +3098,105 @@ fn a_correction_comes_with_what_it_corrects() {
     assert!(r.rt.frame("nahi, teesra wala").contains("[\"open the first video\",\"no, the other one\"]"), "a second correction still knows what it is about");
     assert!(!r.rt.frame("open youtube").contains("I am correcting"));
     assert!(routes::key("no, I meant notepad").is_none() && matches!(r.rt.resolve("no, the other one", &[], 1.0, false), Resolution::Escalate { .. }));
+}
+
+#[path = "../../crates/skyfall-brain/tests/common/mod.rs"]
+mod common;
+#[test]
+fn a_mat_that_only_this_pc_heard_keeps_the_command_from_running() {
+    let r = rig();
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    let hear = |utterance, local: &str, action: &str, heard: &str| {
+        r.rt.on_voice(VoiceEvent::Partial { utterance, text: local.into(), audio_lag_ms: 0.0, paused: true });
+        r.rt.on_voice(VoiceEvent::Request { utterance, actions: vec![Wish { action: action.into(), target: String::new() }], ask: None, heard: heard.into(), since_speech_end_ms: 1.0 });
+    };
+    hear(1, "Avaz come Matka na Movesan Nahey", "volume_down", "आवाज़ कम करना मुझे सुनना है।");
+    until("asked", || lock(&ai.sent).len() == 1);
+    assert!(lock(&ai.sent)[0].contains("Then do nothing") && r.acts() == 0);
+    let g = lock(&r.rt.inner).session_gen;
+    r.rt.on_agent(Event::TurnDone(Ok(())), g);
+    hear(2, "Avaz come Caro", "volume_down", "आवाज़ कम करो।");
+    until("quieter", || r.acts() == 1);
+    assert!(!lost_not("close the match tab", "close the match tab") && !lost_not("open math app", "ओपन मैथ ऐप"));
+}
+#[test]
+fn a_page_or_a_way_by_a_name_that_was_only_heard_is_left_to_the_ai() {
+    for text in ["Open the Wikipedia page about the Eiffel Tover.", "Show me the way from Knoid Place to the Taj Mahale on Google Maps.", "Open the Wikipedia page about the Eiffel Tover and then mute"] {
+        let r = rig();
+        let ai = Arc::new(Notes::default());
+        *lock(&r.rt.session) = Some(ai.clone());
+        for paused in [false, true] { r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: text.into(), audio_lag_ms: 0.0, paused }); }
+        r.heard(1, text);
+        until("asked", || !lock(&ai.sent).is_empty());
+        assert!(!lock(&r.fake.log).iter().any(|a| matches!(a, Action::OpenUrl { .. })), "{text}: {:?}", r.log());
+    }
+    let r = rig();
+    r.rt.submit("open the wikipedia page about the eiffel tower");
+    until("typed", || r.acts() == 1);
+    r.rt.on_voice(VoiceEvent::Final { utterance: 2, text: "open the wikipedia page about lions".into(), confidence: 0.95, alternatives: vec!["Open the Wikipedia page about lions.".into()], since_speech_end_ms: 1.0, secondary: false });
+    until("both heard the same", || r.acts() == 2);
+    r.heard(3, "google eiffel tover");
+    until("a search stays instant", || r.acts() == 3);
+}
+#[test]
+fn a_site_named_in_the_search_words_is_where_the_search_goes() {
+    let r = rig();
+    *lock(&r.fake.windows) = common::desktop().windows;
+    for (n, what) in ["Amazon wireless mouse", "wireless mouse"].into_iter().enumerate() {
+        r.rt.on_voice(VoiceEvent::Request { utterance: n as u64, actions: vec![Wish { action: "web_search".into(), target: what.into() }], ask: None, heard: "Search Amazon for wireless mouse.".into(), since_speech_end_ms: 1.0 });
+        until(what, || r.acts() == n + 1);
+        assert!(matches!(lock(&r.fake.log).last(), Some(Action::OpenUrl { url }) if url.contains("amazon.") && url.ends_with("wireless+mouse")), "{:?}", r.log());
+    }
+}
+/// What the app does with computer voices that Gemini and the engine heard: every event of examples/bench_hindi.rs, one clip in a line.
+#[test]
+fn replay_of_heard_clips() {
+    use std::io::Write;
+    // Past the test harness, which hides what a passing test prints.
+    let mut out = std::io::stderr();
+    let mut count = std::collections::BTreeMap::<String, [usize; 4]>::new();
+    for line in include_str!("../../bench/voice/heard_with_gemini.jsonl").lines() {
+        let clip: Value = serde_json::from_str(line).unwrap();
+        let (said, heard, want) = (clip[3].as_str().unwrap(), clip[4].as_str().unwrap(), clip[5].as_str().unwrap());
+        let r = rig();
+        let ai = Arc::new(Notes::default());
+        *lock(&r.rt.session) = Some(ai.clone());
+        *lock(&r.fake.windows) = common::desktop().windows;
+        *r.rt.brain.write().unwrap() = common::brain();
+        r.rt.attend();
+        let quit = AtomicBool::new(false);
+        std::thread::scope(|s| {
+        // An AI that is interrupted says that its turn is over.
+        s.spawn(|| { let mut n = 0; while !quit.load(SeqCst) { if ai.stopped.load(SeqCst) > n { n += 1; let g = lock(&r.rt.inner).session_gen; r.rt.on_agent(Event::TurnDone(Ok(())), g); } std::thread::sleep(Duration::from_millis(5)); } });
+        let (mut first, mut wished) = (None, json!([]));
+        for e in clip[8].as_array().unwrap() {
+            if e["kind"] == "request" { wished = json!([e["actions"], e["ask"]]); }
+            r.rt.on_voice(serde_json::from_value(e.clone()).unwrap());
+            std::thread::sleep(Duration::from_millis(30));
+            if r.acts() > 0 && first.is_none() { first = e["kind"].as_str().map(str::to_owned); }
+        }
+        let sent = || lock(&ai.sent).len() as u64 > ai.stopped.load(SeqCst);
+        // The AI is written to from a thread of its own.
+        let t = Instant::now();
+        while r.acts() == 0 && !sent() && t.elapsed() < Duration::from_millis(700) { std::thread::sleep(Duration::from_millis(5)); }
+        std::thread::sleep(Duration::from_millis(100));
+        let did = common::signature(&Resolution::Act { actions: lock(&r.fake.log).clone(), confidence: 1.0, label: String::new(), early: false }).replace(":chrome", ":fg").to_lowercase();
+        let (stopped, asked) = (wished[0].as_array().is_some_and(|w| w.iter().any(|w| w["action"] == "stop")), sent());
+        // These keys open it.
+        let did = did.replace("key:ctrl+shift+escape", "app:task manager");
+        let did = if stopped { format!("stop {did}") } else { did };
+        let fits = want.replace(":chrome", ":fg").split('|').any(|w| w == did || w == "control:stop" && stopped);
+        let n = if fits { 0 } else if !did.is_empty() { 1 } else if asked { 2 } else { 3 };
+        let kind = format!("{} {} {}", clip[0].as_str().unwrap(), clip[1].as_str().unwrap(), if want == "-" { "no command" } else { "command" });
+        count.entry(kind).or_default()[n] += 1;
+        let _ = writeln!(out, "{}\t{said}\t{heard}\twant {want}\tdid {did} ({})\t{wished}", ["right", "WRONG", "ai", "nothing"][n], first.unwrap_or_default());
+        quit.store(true, SeqCst);
+        });
+    }
+    for (kind, n) in count {
+        let _ = writeln!(out, "{kind}: right {}, wrong thing done {}, given to the AI {}, nothing {}", n[0], n[1], n[2], n[3]);
+        // What is left: a song that is paused before it is skipped, and a scroll that comes twice.
+        assert!(n[1] <= if kind.ends_with("no command") { 0 } else { 2 }, "{kind}: {n:?}");
+    }
 }

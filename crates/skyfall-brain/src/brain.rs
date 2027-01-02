@@ -636,7 +636,10 @@ fn page_of_a_site(toks: &[Tok]) -> Option<Found> {
     let find = |w: &str| rest.iter().position(|t| t.norm == w);
 
     let way = match after(rest, &["way from", "directions from", "direction from", "route from"]) {
-        Some(r) => r.iter().position(|w| w.norm == "to").map(|at| (&r[..at], &r[at + 1..])),
+        Some(r) => {
+            let r = &r[..["on google maps", "in google maps", "on maps"].iter().find_map(|p| ends(r, p)).unwrap_or(r.len())];
+            r.iter().position(|w| w.norm == "to").map(|at| (&r[..at], &r[at + 1..]))
+        }
         // "delhi se agra ka rasta"
         None => find("se").zip(ends(rest, "ka rasta").or_else(|| ends(rest, "ka raasta")).or_else(|| ends(rest, "ka route"))).filter(|(se, end)| se < end)
             .map(|(se, end)| (&rest[..se], &rest[se + 1..ends(&rest[..end], "tak").unwrap_or(end)])),
@@ -1135,7 +1138,7 @@ impl Brain {
         if let Some(rest) = after(toks, &["show me", "pull up", "bring up"]) {
             let at = rest.iter().rposition(|w| w.norm == "on").filter(|at| *at > 0)?;
             let place = join(&rest[at + 1..]);
-            if rest[0].norm == "how" { return None; }
+            if rest[0].norm == "how" || page_of_a_site(toks).is_some() { return None; }
             if rest[..at].iter().any(|w| has(t::POINTING, &w.norm)) || searchable(&place).is_none() { return None; }
             return self.search(&[&[Tok::new("find")], rest].concat(), cx);
         }

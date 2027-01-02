@@ -66,6 +66,7 @@ impl Voice for VoiceEngine {
     fn set_endpoint_hint(&self, complete: bool) { self.set_endpoint_hint(complete) }
     fn end_utterance(&self) { self.end_utterance() }
     fn verifies_speaker(&self) -> bool { self.verifies_speaker() }
+    fn asks_twice(&self) -> bool { self.asks_twice() }
     fn set_cloud(&self, key: Option<String>, language: &str) { self.set_cloud(key, language) }
     fn set_ear(&self, on: bool) { ear::choose(self, on) }
     fn allow_cloud(&self, allowed: bool) { self.allow_cloud(allowed) }
@@ -204,7 +205,6 @@ pub fn model_dir(configured: &str, data: &std::path::Path) -> Option<PathBuf> {
 pub fn voice_config(st: &App) -> Option<skyfall_core::VoiceConfig> {
     let mut cfg = st.rt.settings().voice;
     let dir = model_dir(&cfg.model_dir, &st.data)?;
-    cfg.secondary_enabled &= dir.join("hinglish").is_dir();
     cfg.model_dir = dir.to_string_lossy().into_owned();
     Some(cfg)
 }
@@ -220,9 +220,6 @@ fn start_voice(app: tauri::AppHandle) {
         return;
     };
     if st.voice_started.swap(true, Relaxed) { return; }
-    // Otherwise unclear speech would wait for a second model that is not there.
-    let mut s = rt.settings();
-    if s.voice.secondary_enabled != cfg.secondary_enabled { s.voice.secondary_enabled = cfg.secondary_enabled; let _ = rt.save_settings(s); }
     let (tx, rx) = mpsc::channel::<VoiceEvent>();
     match VoiceEngine::start(cfg, move |e| { let _ = tx.send(e); }) {
         Ok(v) => {

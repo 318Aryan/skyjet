@@ -230,6 +230,7 @@ thread_local 1.1.10  [MIT OR Apache-2.0]  https://github.com/Amanieu/thread_loca
 time 0.3.55  [MIT OR Apache-2.0]  https://github.com/time-rs/time
 time-core 0.1.9  [MIT OR Apache-2.0]  https://github.com/time-rs/time
 time-macros 0.2.32  [MIT OR Apache-2.0]  https://github.com/time-rs/time
+tinyasr 0.1.0  [Apache-2.0]  https://github.com/dkaraush/tinyasr
 tinystr 0.8.5  [Unicode-3.0]  https://github.com/unicode-org/icu4x
 tokio 1.55.0  [MIT]  https://github.com/tokio-rs/tokio
 tokio-macros 2.7.2  [MIT]  https://github.com/tokio-rs/tokio
@@ -345,7 +346,12 @@ Speech models, downloaded by the user during setup and not part of Skyjet:
 Silero VAD  [MIT]  https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
 WeSpeaker ResNet34  [CC BY 4.0]  https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx
 NVIDIA Parakeet TDT 0.6B v3  [CC BY 4.0]  https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
-NVIDIA Nemotron 3.5 ASR  [OpenMDW 1.1]  https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11.tar.bz2
+TinyASR Hindi  [Apache 2.0]  https://huggingface.co/TelegramMessenger/TinyASR/resolve/a0af25f631486ab93cc7dcc692123e968d31830d/models/hi-mr-ur.tzf.gz
+TinyASR Italian  [Apache 2.0]  https://huggingface.co/TelegramMessenger/TinyASR/resolve/a0af25f631486ab93cc7dcc692123e968d31830d/models/en-es-it-pt.tzf.gz
+TinyASR French  [Apache 2.0]  https://huggingface.co/TelegramMessenger/TinyASR/resolve/a0af25f631486ab93cc7dcc692123e968d31830d/models/fr-de.tzf.gz
+TinyASR Polish  [Apache 2.0]  https://huggingface.co/TelegramMessenger/TinyASR/resolve/a0af25f631486ab93cc7dcc692123e968d31830d/models/pl-cs-sk.tzf.gz
+TinyASR Russian and Ukrainian  [Apache 2.0]  https://huggingface.co/TelegramMessenger/TinyASR/resolve/a0af25f631486ab93cc7dcc692123e968d31830d/models/en-ru-uk.tzf.gz
+Silero VAD 6  [MIT]  https://huggingface.co/TelegramMessenger/TinyASR/resolve/a0af25f631486ab93cc7dcc692123e968d31830d/models/silero_vad.onnx.gz
 
 ==============================================================================
 @tauri-apps/api 2.13.0, fdeflate 0.3.7, image 0.25.10, miniz_oxide 0.8.9, miniz_oxide 0.9.1, num-conv 0.2.2, pin-project-lite 0.2.19, raw-window-handle 0.6.2, sync_wrapper 1.0.3, tauri 2.13.1, tauri-codegen 2.8.1, tauri-macros 2.8.1, tauri-plugin-global-shortcut 2.4.1, tauri-plugin-single-instance 2.5.5, tauri-runtime 2.13.1, tauri-runtime-wry 2.14.0, tauri-utils 2.11.1, time 0.3.55, time-core 0.1.9, time-macros 0.2.32
@@ -2058,7 +2064,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-cmov 0.5.4, ctutils 0.4.9, ntapi 0.4.3, serialize-to-javascript 0.1.2, serialize-to-javascript-impl 0.1.2, sherpa-onnx 2.0.4, sherpa-onnx-sys 2.0.4, siphasher 1.0.6, utf_types 1.0.0, utf8_iter 1.1.0, zeroize 1.9.2, zeroize_derive 1.5.0, zune-core 0.5.6, zune-jpeg 0.5.19
+cmov 0.5.4, ctutils 0.4.9, ntapi 0.4.3, serialize-to-javascript 0.1.2, serialize-to-javascript-impl 0.1.2, sherpa-onnx 2.0.4, sherpa-onnx-sys 2.0.4, siphasher 1.0.6, tinyasr 0.1.0, utf_types 1.0.0, utf8_iter 1.1.0, zeroize 1.9.2, zeroize_derive 1.5.0, zune-core 0.5.6, zune-jpeg 0.5.19
 ==============================================================================
 Apache License
                            Version 2.0, January 2004
@@ -18981,6 +18987,41 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+Silero VAD
+==============================================================================
+MIT License
+
+Copyright (c) 2020-present Silero Team
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+TinyASR speech models
+==============================================================================
+TinyASR speech models (.tzf), https://huggingface.co/TelegramMessenger/TinyASR
+Apache License 2.0; the licence text is printed with the library "tinyasr". Unpacked by Skyjet, otherwise unchanged.
+
+Its publisher trained them primarily on YODAS v3 (ESPnet, Creative Commons Attribution 3.0,
+https://creativecommons.org/licenses/by/3.0/), a collection of Creative Commons audio from YouTube. Who made which
+recording: https://huggingface.co/datasets/espnet/yodas3
 
 ==============================================================================
 utf8proc

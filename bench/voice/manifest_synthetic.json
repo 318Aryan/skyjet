@@ -446,5 +446,901 @@
         "split":  "held",
         "text":  "notepad band karo",
         "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Heera_0.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "stop",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_1.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "wait",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_2.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "ruko",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_3.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "ruko ruko",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_4.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "stop it",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_5.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "stop stop stop",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_6.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "cancel that",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_7.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "no stop",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_8.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "arre ruko",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_9.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "nahi ruko",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_10.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "no not that",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_11.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "the other one",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_12.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "no the second one",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_13.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "nahi wo nahi",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_14.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "nahi dusra wala",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_15.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "stop the video",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_16.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "bus stop",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_17.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "the bus stop is near the station",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_18.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "play some non-stop party songs",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_19.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "there is a stopwatch on the table",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_20.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "the music never stops",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_21.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "a stopover in dubai is cheaper",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_22.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "it was a long wait at the airport",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_23.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "the waiter brought the menu",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_24.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "main bas stand pe hoon",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_25.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "pause the music",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_26.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "cancel my newspaper subscription",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_27.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "store these files in the folder",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_28.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "start the washing machine at ten",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_29.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "we talked about the weather yesterday",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_30.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "add milk and bread to the shopping list",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Heera_31.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "the top shelf is empty",
+        "speaker":  "Heera"
+    },
+    {
+        "file":  "synthetic/stops_Mark_0.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "stop",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_1.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "wait",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_2.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "ruko",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_3.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "ruko ruko",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_4.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "stop it",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_5.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "stop stop stop",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_6.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "cancel that",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_7.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "no stop",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_8.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "arre ruko",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_9.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "nahi ruko",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_10.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "no not that",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_11.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "the other one",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_12.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "no the second one",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_13.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "nahi wo nahi",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_14.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "nahi dusra wala",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_15.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "stop the video",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_16.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "bus stop",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_17.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "the bus stop is near the station",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_18.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "play some non-stop party songs",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_19.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "there is a stopwatch on the table",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_20.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "the music never stops",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_21.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "a stopover in dubai is cheaper",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_22.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "it was a long wait at the airport",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_23.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "the waiter brought the menu",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_24.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "main bas stand pe hoon",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_25.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "pause the music",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_26.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "cancel my newspaper subscription",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_27.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "store these files in the folder",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_28.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "start the washing machine at ten",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_29.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "we talked about the weather yesterday",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_30.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "add milk and bread to the shopping list",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Mark_31.wav",
+        "set":  "stops",
+        "split":  "tune",
+        "text":  "the top shelf is empty",
+        "speaker":  "Mark"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_0.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "stop",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_1.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "wait",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_2.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "ruko",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_3.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "ruko ruko",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_4.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "stop it",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_5.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "stop stop stop",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_6.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "cancel that",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_7.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "no stop",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_8.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "arre ruko",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_9.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "nahi ruko",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_10.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "no not that",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_11.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "the other one",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_12.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "no the second one",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_13.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "nahi wo nahi",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_14.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "nahi dusra wala",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_15.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "stop the video",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_16.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "bus stop",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_17.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "the bus stop is near the station",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_18.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "play some non-stop party songs",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_19.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "there is a stopwatch on the table",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_20.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "the music never stops",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_21.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "a stopover in dubai is cheaper",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_22.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "it was a long wait at the airport",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_23.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "the waiter brought the menu",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_24.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "main bas stand pe hoon",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_25.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "pause the music",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_26.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "cancel my newspaper subscription",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_27.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "store these files in the folder",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_28.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "start the washing machine at ten",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_29.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "we talked about the weather yesterday",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_30.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "add milk and bread to the shopping list",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Ravi_31.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "the top shelf is empty",
+        "speaker":  "Ravi"
+    },
+    {
+        "file":  "synthetic/stops_Zira_0.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "stop",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_1.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "wait",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_2.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "ruko",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_3.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "ruko ruko",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_4.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "stop it",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_5.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "stop stop stop",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_6.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "cancel that",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_7.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "no stop",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_8.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "arre ruko",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_9.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "nahi ruko",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_10.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "no not that",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_11.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "the other one",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_12.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "no the second one",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_13.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "nahi wo nahi",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_14.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "nahi dusra wala",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_15.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "stop the video",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_16.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "bus stop",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_17.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "the bus stop is near the station",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_18.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "play some non-stop party songs",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_19.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "there is a stopwatch on the table",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_20.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "the music never stops",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_21.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "a stopover in dubai is cheaper",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_22.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "it was a long wait at the airport",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_23.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "the waiter brought the menu",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_24.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "main bas stand pe hoon",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_25.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "pause the music",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_26.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "cancel my newspaper subscription",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_27.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "store these files in the folder",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_28.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "start the washing machine at ten",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_29.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "we talked about the weather yesterday",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_30.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "add milk and bread to the shopping list",
+        "speaker":  "Zira"
+    },
+    {
+        "file":  "synthetic/stops_Zira_31.wav",
+        "set":  "stops",
+        "split":  "held",
+        "text":  "the top shelf is empty",
+        "speaker":  "Zira"
     }
 ]

@@ -26,7 +26,7 @@ const POLL: Duration = Duration::from_millis(10);
 const GLANCE: Duration = Duration::from_millis(250);
 
 const RULES: &str = r#"You decide what a voice-controlled Windows computer does. A microphone hears a whole room; people speak {LANGUAGES}. For every utterance call exactly one function, at once. Never speak.
-act: the person asks the computer, now, for simple things in its list. Put all of them in one call, in order. Only "stop", "ruko", "bas" said to you is action stop; stopping music is pause, and closing everything is ask.
+act: the person asks the computer, now, for simple things in its list. Put all of them in one call, in order. Only "stop", "ruko", "bas" said to you is action stop; stopping music is pause, and closing everything is ask. Never take an action that is only close to what was said: that is ask too.
 ask: the person asks the computer for anything else, including questions to it: "kitne baje hain", "write a mail to Rahul", "what is on my screen", "can you see both my hands", "make it bigger", "play some lofi music", "pehla video chalao", "Rahul ko message likho, bhejna mat", "Downloads mein sabse nayi file kaunsi hai". Also when they correct what the computer just did: "no, the other one", "not that, the second one", "nahi, dusra wala", "I meant the blue one". The action play only goes on with what is already there.
 ignore: everything else:
 - what somebody did or will do: "maine kal Spotify khola tha", "usne tab band kar diya", "did you close Chrome?", "tumne band kiya kya"
@@ -35,7 +35,7 @@ ignore: everything else:
 - a lone "yes" or "no", talk between people, television, sounds.
 A wrong action is worse than none: in doubt, ignore."#;
 const ACTIONS: &[&str] = &["open_app", "open_website", "open_folder", "close_app", "switch_to", "minimize", "maximize", "volume_up", "volume_down", "volume_set", "mute", "unmute", "play", "pause", "next", "previous",
-    "scroll_down", "scroll_up", "new_tab", "close_tab", "next_tab", "previous_tab", "back", "refresh", "screenshot", "copy", "paste", "save", "undo", "web_search", "stop"];
+    "scroll_down", "scroll_up", "scroll_top", "scroll_bottom", "new_tab", "close_tab", "next_tab", "previous_tab", "go_to_tab", "back", "refresh", "screenshot", "copy", "paste", "save", "undo", "web_search", "stop"];
 
 /// What a settings page shows. `seconds_sent` and `dollars` count from the start of the engine; `dollars` is what the tokens
 /// that the service reports cost on the paid tier.
@@ -313,7 +313,7 @@ fn setup(language: &str) -> Value {
     if codes.contains(&"hi-IN") { hears["customVocabulary"] = json!(["ruko"]); }
     // BLOCKING: otherwise the service repeats a call up to ten times, also during the next utterance.
     let f = |name: &str, what: &str, properties: Value, required: Value| json!({ "name": name, "behavior": "BLOCKING", "description": what, "parameters": { "type": "OBJECT", "properties": properties, "required": required } });
-    let target = json!({ "type": "STRING", "description": "App, website, folder, search words or percent, in English" });
+    let target = json!({ "type": "STRING", "description": "App, website, folder, search words, percent or tab number, in English" });
     let list = json!({ "actions": { "type": "ARRAY", "items": { "type": "OBJECT", "properties": { "action": { "type": "STRING", "enum": ACTIONS }, "target": target }, "required": ["action"] } } });
     json!({ "setup": {
         "model": MODEL,

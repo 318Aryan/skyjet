@@ -23,10 +23,10 @@ one ordinary laptop with Windows 11. Yours will differ.
 |---|---|---|
 | Hearing that someone speaks | Silero VAD | Runs on the processor all the time the microphone is on |
 | Speech to text | NVIDIA Parakeet TDT 0.6B v3 | Reads the growing sentence again and again, about ten times a second |
-| Unclear speech, Hindi, Hinglish | NVIDIA Nemotron 3.5 ASR | A second opinion when the first model is unsure. Optional; loaded when needed and dropped after five idle minutes |
+| Unclear speech, Hindi, Hinglish | TinyASR, a small model for English and Hindi, French, Italian, Polish, or Russian and Ukrainian | A second opinion when the first model is unsure. Optional; the [other languages](../BENCHMARKS.md#the-second-model-by-language) gained nothing from it. It cannot tell how sure it is, so a yes that only it heard approves nothing |
 | Who is speaking | WeSpeaker ResNet34 | Used only if you record a voice profile |
 
-All of them run on the processor through ONNX Runtime and sherpa-onnx. Nothing is sent anywhere and audio is not saved.
+All of them run on the processor: TinyASR by itself, the others through ONNX Runtime and sherpa-onnx. Nothing is sent anywhere and audio is not saved.
 
 **Listening with ChatGPT** is part of choosing a ChatGPT plan in Settings, AI: OpenAI's Codex then also gets the sound of what Skyjet hears as speech, and its words replace the local ones when they come in time (about a second after you stop). The local model listens along for "stop" and takes over when ChatGPT cannot be reached. Nothing that ChatGPT says is played.
 
@@ -37,8 +37,9 @@ internet is gone or the daily limit is reached.
 **When you stop talking**, Skyjet waits a short time that depends on the sentence: about a quarter of a second after a complete command,
 longer when it sounds unfinished ("open the…"). Releasing the hold-to-talk key ends the sentence at once.
 
-**When you interrupt**, a running task freezes as soon as a voice starts. Real words pause it. A cough, a laugh or typing
-lets it carry on. After three needless freezes in 20 seconds it waits for words first. Skyjet also compares what the microphone hears
+**When you talk while it works**, your words decide. A voice alone stops nothing. "Stop", "no" or "wait" holds the task until the sentence is over.
+A new request replaces the task. "And also…" or "after that…" adds to it, and "the blue one" changes it. Volume, music and scrolling leave it
+running. Skyjet keeps listening until you switch that off. It also compares what the microphone hears
 with what the speakers play, so that a video does not give it commands.
 
 ## Claude
@@ -142,7 +143,7 @@ It uses the provider you chose: Haiku with a Claude plan or an Anthropic key, yo
 The one it let through opened another address on the site of the article that was to be summarised. That is too few cases for a promise. A trick made for the check may get through.
 It is on by default because it delays only rare steps by about a second and seldom asks needlessly. The switch is in Settings, Privacy.
 
-Touching the mouse or keyboard takes control back at once; Skyjet carries on about a second after you stop.
+Clicking, typing or clearly moving the mouse takes control back at once; a nudge or the wheel does not. Skyjet carries on about a second after you stop.
 
 The emergency stop has its own thread and its own key, takes no locks, and ends Claude at once.
 
@@ -155,11 +156,10 @@ Measured on 28 December 2026 with an earlier build. Memory of the whole app, inc
 | Without voice (its models not downloaded) | 0.4 GB |
 | Voice ready | 1.1 GB |
 | Voice ready, after a request to Claude | 1.4 GB |
-| The same with the second speech model loaded | 2.1 GB |
 
 The second look keeps one more Claude Code ready after your first request to the AI, about 0.17 GB that is not in this table.
 
-The second speech model leaves memory five minutes after it was last needed. You can switch it off in Settings, Voice.
+The second speech model adds about 0.1 GB (measured on 2 January 2027). You can switch it off in Settings, Voice.
 After a minute without listening, Windows gets the memory of the first one back (about 0.7 GB); it wakes in about 0.4 seconds when listening starts.
 Speech recognition used about half of one processor core on average while clips were played to it. Skyjet can be used about 1.2 s after start.
 

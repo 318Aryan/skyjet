@@ -62,6 +62,22 @@ the AI worked on a practice page in Edge. Times count from sending the request.
 
 `node bench/live/check.mjs` tests the checks themselves, without Skyjet: nothing done and nearly right must fail, done rightly must pass.
 
+## Where the time of a task goes
+
+2 January 2027, Claude Sonnet 5.6 on a plan, on a made-up desktop where every step takes no time (`bench/understanding/steps.mjs`), so this is the AI alone. Few tries each.
+
+- Eight short tasks took 30.2 s together, for 20 answers: 56% waiting for an answer to begin (about 0.85 s each), 23% writing, 12% thinking, 9% the rest. So what counts is the number of answers.
+- Less thinking saved little: 29.9 s for the same eight.
+- **Three pages to look up** took 5.7 and 6.0 s with one answer for each, and 3.0 and 3.1 s since one call can open and read them all. Real pages add their loading time to both.
+- **A long session is slower:** an answer began after 1.1 and 1.3 s with 39,500 tokens before it, and after 0.7 s with 1,100 (two tries each).
+
+- **Three products into a basket**, medium effort: 9.5, 9.8 and 12.2 s with 7 to 9 answers, and 5.3 and 5.6 s with 3 since one call can open a page and press a button on it by its label.
+- **The closing "ok"** took 0.76 to 1.12 s in six tasks. When the AI said beforehand that only this was left, as it did in four of them, and the end was seen on the screen, the task now shows as done without waiting for it. The times of the live exam end with the last step, so they do not show this.
+- **What a shop page costs to read:** a made-up list of 40 products with the long link addresses shops use took 8,521 tokens and was cut off after 30, so the cheapest was missed. Without the addresses all 40 took 3,991 tokens, the answer began after 0.8 instead of 1.2 s, and it was right. One try each.
+- **Smaller pictures did not help:** 1092 instead of 1568 pixels saved 934 tokens, but the answer took 7.0 instead of 1.9 s and gave places that do not lie in the smaller picture. One try each; the size stays.
+
+In the real app, 27 of the long tasks above took 12.1 s on average, 3.1 s of that until the first step. What the steps themselves take there was not measured; the log now has a line for each task, "time of a task".
+
 ## Understanding what is meant
 
 `python -I bench/understanding/exam.py 3` gives the AI Skyjet's instructions and made-up screens in 22 situations, such as "search how to factor the numerator" with the fraction on the screen, and checks the first step it answers with. Nothing is clicked.
@@ -87,6 +103,21 @@ changed until the same situations passed, so this shows that they work now, not 
 Gemini understands far more Hinglish, and also acts wrongly more often. The two delays do not measure the same thing. What Gemini is asked
 to do changed slightly after this test; that change was checked on 4 clips only.
 
+2 January 2027: what the app itself then did. 99 computer-voice clips were heard once before and once after the changes below, on the
+slower cores of this PC. Gemini's answers were then played through the app's code, with the AI replaced by a stand-in.
+
+| | Before | After |
+|---|---|---|
+| Wrong thing done, 24 commands the changes were made with | 2 | 0 |
+| Wrong thing done, 35 other commands | 3 | 3, and 2 after one more fix that one of these clips led to |
+| Acted on no command, 11 clips the changes were made with | 2 | 0 |
+| Acted on no command, 29 other clips | 0 | 0 |
+| P50 from the end of speech to Gemini's answer, tuned / other | 1,658 / 1,680 ms | 1,590 / 1,767 ms |
+
+So the known mistakes are gone, but the clips not used for the changes do not show fewer wrong actions. Gemini can now name the top and
+bottom of a page and a tab by its number, a "mat" (don't) that only the recogniser on this PC heard stops a command, and names of
+Wikipedia pages and places on the map go to the AI. What the AI does with such a sentence was not measured.
+
 ## Targets
 
 Except for the emergency stop, measured on 28 December 2026 with an earlier build.
@@ -98,7 +129,7 @@ Except for the emergency stop, measured on 28 December 2026 with an earlier buil
 | Emergency stop | under 100 ms | 31 ms on 29 December; 28–60 ms in 11 earlier runs | Yes |
 | First words recognised | under 300 ms | 264 ms P50 Indian English, 296 ms synthetic; P95 558 and 400 ms | On average only |
 | Final text after you stop | 500 ms for the whole command | 266 ms P50 synthetic commands, 477 ms Indian English; P95 358 and 742 ms | On average only |
-| Interrupting by voice | 150–350 ms | 464 ms P50, 957 ms P95 until words confirm it; the task already freezes 261 ms P50 after a voice starts | **No** |
+| Interrupting by voice | 150–350 ms | "Stop" holds the task after 520 ms P50, 1,256 ms P95 (real voices, 19 of 24 heard) and 458 / 1,181 ms (computer voices, 20 of 20); a correction after 677 / 1,257 ms (10 clips). No false stop in 58 other clips. 2 January 2027, recordings in real time on the slow cores of the PC, so not comparable with the 464 / 957 ms measured earlier; the version before took 629 / 1,236, 658 / 1,109 and 660 / 1,443 ms there | **No** |
 
 ## Controlling Windows
 
@@ -133,11 +164,30 @@ Browsers describe a new place on a page only 0.5–0.65 s after scrolling, so re
 | Single words, clear | 12 | 8.3% |
 | Single words, muffled | 12 | 100% |
 
-- **Other sounds:** clicks, coughs, fans, knocks, sneezes and typing interrupted a task 0 times in 48; laughs 1 time in 8.
-- **Other people talking interrupted a task every time** (24 of 24).
+- **Other sounds:** clicks, fans, knocks, sneezes and typing were taken for words 0 times in 40, coughs 1 time in 8, laughs 2 times in 8, each time for "yeah", which does not pause a task.
+- **Other people talking** was heard as words every time (24 of 24). Since January 2027 words alone do not pause a task, but a sentence that sounds like a request can still replace it.
 - **With a voice profile** (recordings, not a real microphone): the owner was never refused in 56 checks on real voices; 11 of 17 clips of strangers were ignored. Under 0.8 s of voice is never refused.
 - **Cut off in mid-sentence** in meeting recordings nobody had tuned for: 8 of 25 turns, before the last change 10 of 29.
-- **"Stop" said over other talk** was heard 9 of 16 times.
+- **"Stop" said over other talk** at the same moment, 10 dB quieter, is mostly lost: read as "stop" 5 of 48 times (24 clips, two rounds, in real time). In 29 of 48 some words were heard, mostly those of the other talk; the "9 of 16" given here before counted those too. The version before read it as "stop" 8 of 72 times.
+
+### The second model, by language
+
+2 January 2027. 30 clips per language: 15 short commands by computer voices, one or two per language, each clean and with noise at 5 dB. The speech models were called directly, not through the whole app.
+"Before" is the second model Skyjet had until then, Nemotron.
+
+| Language | Commands right: first model alone | with TinyASR | before | Wrong words: first model alone | with TinyASR | before |
+|---|---|---|---|---|---|---|
+| French | 20 | 22 | 20 | 20% | 16% | 26% |
+| Italian | 15 | 16 | 15 | 47% | 31% | 38% |
+| Polish | 20 | 21 | 20 | 20% | 15% | 21% |
+| Russian | 20 | 20 | 20 | 33% | 25% | 30% |
+| Ukrainian | 13 | 16 | 13 | 43% | 26% | 39% |
+| Spanish | 18 | 17 | 16 | 26% | 23% | 28% |
+| German | 18 | 18 | 17 | 24% | 25% | 25% |
+| Portuguese | 16 | 16 | 14 | 19% | 19% | 26% |
+| Dutch | 24 | 23 | 24 | 8% | 8% | 11% |
+
+Skyjet uses it for the first five, and for Hindi and English. In the last four it brought no more commands right, so the first model works alone there. One command more or less is chance at this size.
 
 ## Memory of the voice engine
 
@@ -147,7 +197,7 @@ Browsers describe a new place on a page only 0.5–0.65 s after scrolling, so re
 |---|---|
 | Idle | 710 MB |
 | Working, English | 734 MB |
-| Working, Hinglish (both models) | 1448 MB |
+| Working, Hinglish (both models; 2 January 2027) | 838 MB |
 
 ## Not measured
 
