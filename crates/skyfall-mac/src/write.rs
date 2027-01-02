@@ -1,7 +1,7 @@
 //! Text for the field with the keyboard. macOS corrects the spelling of what is typed, also of names and words in other languages. So the text
 //! is put there through Accessibility where the field takes it. Either way it is read again, before a Return may send it, and repaired once.
 use crate::{ax::{self, Ax}, input, poll};
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use skyfall_core::Permit;
 use std::{sync::atomic::{AtomicBool, Ordering::SeqCst}, time::Duration};
 
@@ -56,15 +56,25 @@ impl Spot {
         Ok(true)
     }
 
+    fn holds(&self, from: usize, n: usize) -> bool { self.e.select(from, n).is_ok() && poll(Duration::from_millis(500), || self.e.selection() == Some((from, n))) }
+
     fn repair(&self, target: i64, words: &str, put: bool, hands: u64, permit: &Permit) -> Result<()> {
         // The correction comes a moment after the key.
         if !put { std::thread::sleep(Duration::from_millis(250)); }
         let want = self.with(words);
         if poll(Duration::from_millis(250), || self.e.content().as_ref() == Some(&want)) { return Ok(()); }
-        let Some(n) = self.e.content().and_then(|now| corrected(&now, &self.text[..self.from], words, &self.text[self.to..])) else { return Ok(()) };
+        let wrong = || self.e.content().and_then(|now| corrected(&now, &self.text[..self.from], words, &self.text[self.to..]));
+        if wrong().is_none() { return Ok(()); }
         input::still(target, hands, permit)?;
-        if self.e.select(self.from, n).and_then(|()| self.e.replace_selection(words)).is_err() { let _ = self.e.set_text(&String::from_utf16_lossy(&want)); }
-        let _ = self.e.select(self.from + words.encode_utf16().count(), 0);
+        // Moving the cursor ends the last word, and macOS corrects it only then, which moves the cursor again. So that comes first.
+        if self.e.select(self.from, 0).is_err() { return Ok(()); }
+        std::thread::sleep(Duration::from_millis(250));
+        input::still(target, hands, permit)?;
+        // Only what is surely selected is replaced: anywhere else the words would stand there twice.
+        if let Some(n) = wrong() && self.holds(self.from, n) { let _ = self.e.replace_selection(words); }
+        let end = || Some(self.e.content()?.len().checked_sub(self.text.len() - self.to)?);
+        poll(Duration::from_millis(250), || self.e.content().as_ref() == Some(&want));
+        ensure!(end().is_some_and(|end| self.holds(end, 0)), "macOS changed the spelling, and the cursor could not be put back after it; look at the text before going on");
         Ok(())
     }
 }

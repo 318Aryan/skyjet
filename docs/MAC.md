@@ -29,7 +29,7 @@ while a password field, a sign-in page or a payment page is in sight.
 
 - No brightness: macOS gives apps no supported way to change it.
 - The extension works in Chrome, Edge, Brave and other browsers of that family. In Safari and Firefox, Skyjet uses what macOS tells about a page, which is slower.
-- macOS corrects words while they are typed, also those that Skyjet types. A name may come out as another word. Skyjet notices that the text differs, but does not repair it.
+- macOS corrects words while they are typed. Skyjet puts text into a field through Accessibility where the field takes it, and then nothing is corrected. Where only keys work, it reads the text again and repairs it once. Left over: a field that cannot be read, and a last word that macOS corrects only when Return already sends it.
   If it bothers you: System Settings, Keyboard, Input Sources, Edit, switch off "Correct spelling automatically".
 - Some texts in the app still say "this PC".
 - Not built for Macs with an Intel processor.

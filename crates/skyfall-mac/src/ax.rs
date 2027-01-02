@@ -116,13 +116,17 @@ impl Ax {
         let at = unsafe { AXValue::new(AXValueType::CGPoint, NonNull::from(&r.origin).cast()) }.ok_or_else(|| anyhow!("no position"))?;
         let near = |a: f64, b: f64| (a - b).abs() < 2.0;
         // Again until it holds: while a window still moves, macOS drops the next order without an error, and place and size limit each other.
+        let mut seen = false;
         for _ in 0..15 {
-            let now = self.frame().ok_or_else(|| anyhow!("the window is gone"))?;
+            // A busy app may leave one question without an answer.
+            let Some(now) = self.frame() else { std::thread::sleep(Duration::from_millis(100)); continue };
+            seen = true;
             let (there, big) = (near(now.origin.x, r.origin.x) && near(now.origin.y, r.origin.y), near(now.size.width, r.size.width) && near(now.size.height, r.size.height));
             if there && big { break; }
             if !there { self.set("AXPosition", &at)?; } else { self.set("AXSize", &size)?; }
             std::thread::sleep(Duration::from_millis(100));
         }
+        ensure!(seen, "the window is gone");
         Ok(())
     }
     fn actions(&self) -> Vec<String> {
