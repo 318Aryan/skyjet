@@ -154,6 +154,9 @@ impl Turn {
         Ok(late)
     }
 
+    /// Someone else talks since `at`, so this turn ends with the next frame.
+    pub fn over(&mut self, at: u64) { if let Some(a) = &mut self.active { a.last_voice = at; a.stale = true } }
+
     /// The cloud heard new words, however doubtful they are here.
     pub fn heard(&mut self, now: u64) { if let Some(a) = &mut self.active { a.read.1 = now } }
     /// All sound up to `now` has been read, and this is what it says. A doubtful reading proves neither new words nor, for a while, their absence.
@@ -248,6 +251,12 @@ mod tests {
         assert!(n.hears(7_400, 0.03, true, true) && n.hears(7_450, 0.2, true, true));
         assert!(!n.hears(8_500, 0.03, true, true) && !n.hears(9_500, 0.03, true, false));
         assert!(n.hears(9_600, 0.1, true, false) && n.hears(20_000, 0.01, true, false));
+    }
+    #[test]
+    fn a_turn_ends_at_once_when_someone_else_takes_over() {
+        let mut t = Turn::default();
+        t.frame(0, true); t.partial("open chrome and", &scene()); t.frame(900, true); t.over(300);
+        assert_eq!((t.frame(932, false), t.last_voice()), (Some(Edge::End), 300));
     }
     #[test]
     fn a_released_key_ends_one_turn_only() {
