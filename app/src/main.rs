@@ -108,9 +108,16 @@ fn main() {
 
 use skyfall_win::watch::Touch;
 
+/// The folder Windows gives the copy from the Microsoft Store, and nothing for the normal one.
+/// Anywhere else under AppData, new files of a Store app are hidden from curl, Codex and the browser.
+fn store_data() -> Option<PathBuf> {
+    let folder = windows::Storage::ApplicationData::Current().and_then(|a| a.LocalFolder()?.Path()).ok()?;
+    Some(PathBuf::from(folder.to_os_string()))
+}
+
 fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     // The override keeps a test or portable copy away from the installed one.
-    let data = std::env::var_os("SKYFALL_DATA_DIR").map_or_else(|| app.path().app_local_data_dir(), |d| Ok(d.into()))?;
+    let data = match std::env::var_os("SKYFALL_DATA_DIR") { Some(d) => d.into(), None => store_data().map_or_else(|| app.path().app_local_data_dir(), Ok)? };
     std::fs::create_dir_all(&data)?;
     // After a crash it is started again at once, and the log says what went before.
     let _ = std::fs::rename(data.join("skyfall.log"), data.join("skyfall.old.log"));
