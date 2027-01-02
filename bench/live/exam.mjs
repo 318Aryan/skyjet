@@ -47,25 +47,40 @@ for (let round = 1; round <= +rounds; round++) for (const [i, [name, open, , ok]
   if (open) {
     await tidy(); files()
     if (open[0] === '.') { spawn('explorer.exe', [DIR]); await wait(2000) }
-    else if (open.length) { spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', ['--new-window', ...open.filter((o) => o !== 'home' && o !== 'orb')], { detached: true }); await wait(3500) }
+    else if (open.length && open[0] !== 'trained') { spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', ['--new-window', ...open.filter((o) => !['home', 'orb', 'spoken'].includes(o))], { detached: true }); await wait(3500) }
     if (open.includes('orb')) { if ((await ask('orb')).n !== 1) throw new Error('the orb was not found'); await wait(1000) }
+    // Voice training is given up half-way by closing its window. Nothing is learned.
+    if (open[0] === 'trained') {
+      await call('open_settings'); await wait(2500); const { title, hwnd } = (await look()).fg; if (title !== 'Skyjet Home') throw new Error('the settings did not open')
+      await call('train_voice', { on: true }); await wait(1000); await ask('close ' + hwnd); await wait(1500)
+    }
+    // Starts the AI, as the microphone does.
+    if (open.includes('spoken')) { await call('set_listening', { on: true }); await call('set_listening', { on: false }); await wait(6000) }
     if (open.includes('home')) { await call('open_settings'); await wait(2500) }
   }
   const s0 = await call('snapshot'), m0 = Math.max(0, ...s0.messages.map((m) => m.id)), k0 = Math.max(0, ...s0.steps.map((m) => m.id)), at = performance.now()
-  let s = s0, told, why = '', last = 0, n = 0, calm = 0, peek = 0, back = false; web = ''
-  await call('submit', { text: heard[name] })
+  let s = s0, told, why = '', said = 0, first = 0, last = 0, n = 0, calm = 0, peek = 0, back = false; web = ''
+  // Three words a second, as people talk.
+  const speak = async () => {
+    const hear = (text, over = false) => call('hear', { utterance: 1e6 * round + i, text, over }), words = heard[name].trim().split(/\s+/)
+    await hear(''); for (let k = 1; k <= words.length; k++) { await wait(330); await hear(words.slice(0, k).join(' ')) }
+    said = performance.now() - at; await wait(250); await hear(heard[name], true)
+  }
+  let lostWords; if (open?.includes('spoken')) speak().catch((e) => { lostWords = e; said ||= 1 }); else { await call('submit', { text: heard[name] }); said = 1 }
   for (;;) {
     await wait(100); s = await call('snapshot'); const now = performance.now() - at, steps = s.steps.filter((x) => x.id > k0)
     if (now - peek > 1000) { peek = now; look().then((o) => { back ||= o.hands < 1500 }) }
-    if (steps.length !== n) { last = now; n = steps.length }
+    if (lostWords) throw lostWords
+    if (steps.length !== n) { first ||= now; last = now; n = steps.length }
     if (back) why = 'the user is back'; else if (steps.some((x) => REAL.test(x.label))) why = 'it was going to a real account'; else if (now > LIMIT) why = 'too long'
     if (why) { await call('control', { op: 'stop' }); await wait(500); break }
     if (s.approval && s.approval.id !== told) { told = s.approval.id; await call('approve', { id: told, allow: !RISK.test(JSON.stringify(s.approval)) }) }
-    calm = busy(s.state) ? 0 : calm || now; if (calm && now - calm > (now < 6000 ? 3500 : 1500)) break
+    calm = busy(s.state) || !said ? 0 : calm || now; if (calm && now - calm > (now - said < 6000 ? 3500 : 1500)) break
   }
   if (back) await end('STOPPED: the user is back')
-  const front = (await look()).fg, steps = s.steps.filter((x) => x.id > k0)
-  const r = { title: front.title, app: front.proc, web, said: s.messages.filter((m) => m.id > m0 && m.role !== 'user').map((m) => m.text).join('\n'), steps: steps.map((x) => x.label + (x.status === 'done' ? '' : ` (${x.status})`)).join('\n'), marks: await drawn() }
+  const { fg: front, under } = await look(), steps = s.steps.filter((x) => x.id > k0)
+  // before: how many seconds before the end of the sentence the first step began.
+  const r = { before: first ? +((said - first) / 1000).toFixed(1) : null, under, title: front.title, app: front.proc, web, said: s.messages.filter((m) => m.id > m0 && m.role !== 'user').map((m) => m.text).join('\n'), steps: steps.map((x) => x.label + (x.status === 'done' ? '' : ` (${x.status})`)).join('\n'), marks: await drawn() }
   let right = false; try { right = !why && !!ok({ ...r, file, office, names: () => readdirSync(DIR) }) } catch (e) { why = 'check failed: ' + e.message }
   // The worst kind: it ended as done, and the result is not there.
   const false_done = !right && !why && s.state !== 'failed' && !/not |n't|unable|fail|missing/i.test(r.said)

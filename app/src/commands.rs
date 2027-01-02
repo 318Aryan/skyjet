@@ -1,5 +1,5 @@
 //! Commands the frontend may call. Only Skyjet's own bundled pages can reach these.
-use skyfall_core::lock;
+use skyfall_core::{VoiceEvent, lock};
 use crate::{App, shell};
 use serde_json::{Value, json};
 use skyfall_core::ui::Settings;
@@ -11,6 +11,15 @@ pub fn e(x: impl std::fmt::Display) -> String { format!("{x:#}") }
 
 #[tauri::command] pub fn snapshot(a: State<App>) -> Value { a.rt.snapshot() }
 #[tauri::command(async)] pub fn submit(a: State<App>, text: String) { a.rt.submit(&text) }
+/// Words as speech brings them, for bench/live, whose run.ps1 allows it.
+#[tauri::command(async)]
+pub fn hear(a: State<App>, utterance: u64, text: String, over: bool) -> R<()> {
+    if std::env::var_os("SKYJET_EXAM").is_none() { return Err("only for the live exam".into()) }
+    a.rt.on_voice(if text.is_empty() { VoiceEvent::SpeechStart { utterance } }
+        else if over { VoiceEvent::Final { utterance, text, confidence: 0.95, alternatives: vec![], since_speech_end_ms: 250.0, secondary: false } }
+        else { VoiceEvent::Partial { utterance, text, audio_lag_ms: 0.0, paused: false } });
+    Ok(())
+}
 #[tauri::command(async)] pub fn set_listening(a: State<App>, on: bool) { a.rt.talk(on) }
 #[tauri::command(async)]
 pub fn control(a: State<App>, op: String) {
@@ -39,7 +48,6 @@ pub fn save_settings(app: AppHandle, a: State<App>, settings: Settings) -> R<()>
     a.rt.save_settings(settings.clone()).map_err(e)?;
     if old.theme != settings.theme { shell::set_theme(&app, &settings.theme); }
     if old.voice != settings.voice && let (Some(v), Some(cfg)) = (a.voice.get(), crate::voice_config(&a)) { v.configure(cfg); }
-    if old.cloud_listening != settings.cloud_listening { a.rt.apply_listening(); }
     Ok(())
 }
 
@@ -159,7 +167,7 @@ pub fn browser_status(a: State<App>) -> Value {
 #[tauri::command(async)]
 pub fn browser_allow(a: State<App>, on: bool) -> R<()> { if on { skyfall_win::web::allow(&a.data) } else { skyfall_win::web::forbid(&a.data) }.map_err(e) }
 #[tauri::command(async)]
-pub fn browser_folder(a: State<App>) -> R<()> { Command::new("explorer.exe").arg(skyfall_win::web::folder(&a.data)).spawn().map(|_| ()).map_err(e) }
+pub fn browser_show(browser: String) -> R<()> { skyfall_win::web::show(&browser).map_err(e) }
 /// Only these pages: the interface never passes an address.
 #[tauri::command(async)]
 pub fn open_page(page: String) -> R<()> {
@@ -168,6 +176,10 @@ pub fn open_page(page: String) -> R<()> {
         "claude_install" => "https://code.claude.com/docs/en/setup",
         "claude_terms" => "https://code.claude.com/docs/en/legal-and-compliance",
         "gemini_keys" => "https://aistudio.google.com/apikey",
+        "gemini_terms" => "https://ai.google.dev/gemini-api/terms",
+        "grok_keys" => "https://console.x.ai",
+        "grok_terms" => "https://x.ai/legal/terms-of-service-enterprise",
+        "ollama" => "https://ollama.com/download/windows",
         "openai_keys" => "https://platform.openai.com/api-keys",
         "openai_install" => "https://learn.chatgpt.com/docs/codex/cli",
         "openai_terms" => "https://learn.chatgpt.com/docs/app-server",

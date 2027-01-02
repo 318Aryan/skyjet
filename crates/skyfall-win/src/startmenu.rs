@@ -29,7 +29,7 @@ pub trait Pc {
 
 pub struct Keyboard<'a> { pub uia: &'a Uia, pub person: &'a UserInput }
 impl Pc for Keyboard<'_> {
-    fn in_start(&self) -> bool { matches!(win::owner(win::foreground()).1.as_deref(), Some("startmenuexperiencehost" | "searchhost")) }
+    fn in_start(&self) -> bool { matches!(win::owner(win::foreground()).1.as_deref(), Some("startmenuexperiencehost" | "searchhost" | "searchapp")) }
     fn modifiers_free(&self) -> bool { input::modifiers_free() }
     fn keys(&self) -> u32 { self.person.keys() }
     fn press(&self, key: VIRTUAL_KEY, permit: &Permit) -> Result<()> { input::press(key, permit) }

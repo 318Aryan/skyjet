@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { call, onNative, type Approval, type Room, type TaskState } from './ipc'
 import { RESTING, armed, cut, ending, lengthy, pace, plain, reading, seating, taken, turns } from './logic'
 import { Orb } from './orb'
+import { play, type Sound } from './sound'
 import { Icon, useSkyjet, type Run } from './shared'
 
 const LABEL: Record<TaskState, string> = {
@@ -29,6 +30,7 @@ export function Bar() {
   const ended = useBriefly(s.state)
   const mute = useMute()
   const out = useOut()
+  const gone = useSounds(s.listening, approval?.id, ended)
   const drag = useDrag(run)
   const typing = !!settings && (settings.typing || mute)
   const open = hovered || !!text
@@ -42,6 +44,8 @@ export function Bar() {
   // The AI names its task in a few words; a whole sentence of the user's does not fit.
   const goal = s.task && s.task.length <= 32 ? taken(s.task) : LABEL.executing
   const label = busy ? (LABEL[s.state] === LABEL.executing ? goal : LABEL[s.state]) : ended ? good?.text ?? LABEL[ended] : s.listening ? LABEL.listening : typing ? 'Click to type' : 'Click to talk'
+  // Seen only: read aloud, every step would be too much.
+  const step = busy && LABEL[s.state] === LABEL.executing ? turn?.items.flatMap((x) => ('steps' in x ? x.steps : [])).at(-1)?.label : null
   const count = busy && LABEL[s.state] === LABEL.executing ? s.progress : null
   const reply = said && shown
   useParts(run)
@@ -76,16 +80,16 @@ export function Bar() {
   const listen = (on: boolean) => run(call('set_listening', { on }))
   const mic = <button type="button" className="tool" aria-label="Microphone" aria-pressed={s.listening} title={s.listening ? 'Stop listening' : 'Start listening'} onClick={() => listen(!s.listening)}><Icon name="mic" /></button>
   const paused = s.state === 'paused'
-  const hint = busy ? label : s.listening ? 'Talk or type' : 'What should I do?'
+  const hint = busy ? step ?? label : s.listening ? 'Talk or type' : 'What should I do?'
 
   return (
-    <main className="dock" onPointerEnter={stay} onPointerLeave={leave}>
+    <main className="dock" data-gone={gone} data-ended={ended} onPointerEnter={stay} onPointerLeave={leave}>
       <form className="head" data-bar={writing} {...drag} onSubmit={(e) => { e.preventDefault(); submit(text) }}>
         <button type="button" className="ball" data-part aria-label={s.listening ? 'Stop listening' : 'Start listening'} onClick={() => listen(!s.listening)}><Orb state={busy ? s.state : (ended ?? 'idle')} listening={s.listening} hollow={out} />{settings?.allow_all && <span className="unasked" title="Skyjet does everything without asking (Settings, Privacy)" />}</button>
         <button type="button" className="close hide" data-part data-on={open} tabIndex={open ? 0 : -1} aria-label="Hide Skyjet" title="Hide" onClick={() => run(call('hide_bar'))}><Icon name="close" /></button>
         <div className="pill glass" data-open={open} data-uneven={open && !writing && busy} data-part>
           <Slide on={open && !writing}>{mic}</Slide>
-          <Words text={writing ? (text ? '' : hint) : label} count={writing && text ? null : count} hint={writing} busy={busy && !paused && s.state !== 'awaiting_approval'} icon={!writing && good && <Icon name={good.sure ? 'check' : 'info'} />} letters={writing ? text.length : null}>
+          <Words text={writing ? (text ? '' : hint) : step ?? label} count={writing && text ? null : count} hint={writing} busy={busy && !paused && s.state !== 'awaiting_approval'} icon={!writing && good && <Icon name={good.sure ? 'check' : 'info'} />} letters={writing ? text.length : null}>
             {writing && <input ref={input} type="text" value={text} aria-label="Tell Skyjet what to do" autoComplete="off" maxLength={8000} onChange={(e) => setText(e.target.value)} />}
             {!!sent.id && <span key={sent.id} className="sent" aria-hidden="true">{sent.text}</span>}
           </Words>
@@ -328,6 +332,21 @@ function useBriefly(state: TaskState) {
     return () => clearTimeout(t)
   }, [end])
   return end
+}
+
+/** The orb is heard only while it is there: the first start has sounds of its own. Says whether it has left. */
+function useSounds(listening: boolean, asking: number | undefined, ended: TaskState | null) {
+  const [gone, setGone] = useState<boolean>()
+  const there = useRef(false), first = useRef(true)
+  useEffect(() => onNative('chime', (c) => {
+    play(c)
+    if (c === 'appear' || c === 'vanish') { there.current = c === 'appear'; setGone(c === 'vanish') }
+  }), [])
+  const say = (c: Sound) => { if (there.current) play(c) }
+  useEffect(() => { if (first.current) first.current = false; else say(listening ? 'listen' : 'hush') }, [listening])
+  useEffect(() => { if (asking) say('ask') }, [asking])
+  useEffect(() => { if (ended === 'completed') say('good'); if (ended === 'failed') say('bad') }, [ended])
+  return gone
 }
 
 function ApprovalCard({ approval, answer, paused }: { approval: Approval; answer: (allow: boolean) => void; paused: boolean }) {

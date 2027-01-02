@@ -271,7 +271,7 @@ fn apps_open_through_start() {
 const PAGE: &str = r#"<!doctype html><title>skyfall test page</title><body style="font:20px sans-serif">
 <h1>Heading</h1><p>Paragraph text</p><label>Name <input id=n></label><label>Secret <input type=password value=hunter2></label>
 <label><input type=checkbox>Agree</label><button onclick="this.textContent='Clicked'">Press me</button>
-<div contenteditable role=textbox aria-label=Message style="border:1px solid;min-height:40px">old</div>
+<div contenteditable role=textbox aria-label=Message oninput="heard.textContent='heard '+this.innerText.length" style="border:1px solid;min-height:40px">old</div><p id=heard></p>
 <div role=button aria-label="Fancy" onclick="document.title='fancy done'"><span>icon</span></div>
 <select aria-label=Size><option>Small<option>Large</select><textarea aria-label=Area style="width:90%;height:120px"></textarea><div style="height:4000px"></div><p>Far below</p>"#;
 
@@ -367,7 +367,9 @@ fn browser_page() {
     let again = r.find(e.0, "button", |x| x.name == "Clicked");
     assert!(r.d.execute(&Action::InvokeElement { hwnd: e.0, element: again.id }, &r.gate.permit()).is_ok());
     let msg = r.find(e.0, "message box", |x| x.name == "Message");
-    r.sure(Action::SetElementText { hwnd: e.0, element: msg.id, text: "typed into a rich box".into() });
+    r.sure(Action::SetElementText { hwnd: e.0, element: msg.id, text: "typed into\na rich box".into() });
+    // Mail and chat pages save and send what they were told of, not what stands there.
+    r.find(e.0, "the page was told", |x| x.name == "heard 21");
     let size = r.find(e.0, "drop-down list", |x| x.name == "Size");
     let t = Instant::now();
     r.sure(Action::SetElementText { hwnd: e.0, element: size.id, text: "Large".into() });
@@ -730,4 +732,30 @@ fn following_many_windows_quickly_is_survived() {
     }) }).collect();
     let turns: usize = all.into_iter().map(|t| t.join().unwrap()).sum();
     println!("{turns} windows followed, {} events", heard.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+/// The tabs that addresses leave behind in the browser in front, which is to be one just opened for this test.
+#[test]
+#[ignore = "opens pages of real shops in the browser window in front"]
+fn real_shops_share_one_tab() {
+    let _ = tracing_subscriber::fmt().with_test_writer().try_init();
+    let (d, p) = (WinDesktop::new().unwrap(), Gate::new().permit());
+    let w = win::list().into_iter().find(|w| w.foreground).unwrap();
+    let see = |what: &str| { let b = d.uia.browser(w.hwnd).unwrap_or_default(); println!("{what}: {} tabs, {:?}", b.tabs, b.address); b.tabs };
+    assert_eq!(see("start"), 1, "open a new browser window first");
+    assert!(w.title.contains("Wikipedia"), "and go to Wikipedia in it: {}", w.title);
+    let _closed = Mine(w.hwnd, None);
+    for url in ["https://www.amazon.in/s?k=wireless+mouse", "https://www.amazon.in/s?k=wireless+keyboard&s=price-asc-rank", "https://www.amazon.in/s?k=usb+cable"] {
+        let t = Instant::now();
+        let r = d.open_url(url, &p).unwrap();
+        println!("{r:?} in {:?}", t.elapsed());
+        std::thread::sleep(2 * S);
+        see(url);
+    }
+    for url in ["https://www.flipkart.com/search?q=mouse", "https://www.youtube.com/results?search_query=lofi"] {
+        println!("{:?}", d.go_on_here(url, &p).unwrap());
+        std::thread::sleep(2 * S);
+    }
+    // The page that was there before stays, and everything else shares one tab.
+    assert_eq!(see("end"), 2);
 }

@@ -2,10 +2,12 @@
 // The MCP tool schema is one large json! literal.
 #![recursion_limit = "256"]
 mod agent;
+mod chat;
 mod claude;
 mod codex;
 mod commands;
 mod connect;
+mod ear;
 mod mcp;
 mod models;
 mod circles;
@@ -30,6 +32,8 @@ pub struct App {
     pub voice_status: Mutex<serde_json::Value>,
     pub stop: Mutex<Option<StopThread>>,
     pub voice_started: AtomicBool,
+    /// Stands for Skyjet in the taskbar while none of its pages is open.
+    pub taskbar: OnceLock<skyfall_win::taskbar::Button>,
     /// The drawn parts of the bar's window, relative to it.
     pub hits: Mutex<Vec<skyfall_core::Rect>>,
     /// The bar has been given its first position; after that the user's own placement is kept.
@@ -49,13 +53,14 @@ pub struct App {
 }
 
 impl Voice for VoiceEngine {
-    fn set_listening(&self, on: bool) { self.set_listening(on) }
+    fn set_listening(&self, on: bool) { self.set_listening(on); if on { ear::wake(self); } }
     fn set_busy(&self, on: bool) { self.set_busy(on) }
     fn set_vocabulary(&self, words: Vec<String>) { self.set_vocabulary(words) }
     fn set_endpoint_hint(&self, complete: bool) { self.set_endpoint_hint(complete) }
     fn end_utterance(&self) { self.end_utterance() }
     fn verifies_speaker(&self) -> bool { self.verifies_speaker() }
-    fn set_cloud(&self, key: Option<String>) { self.set_cloud(key) }
+    fn set_cloud(&self, key: Option<String>, language: &str) { self.set_cloud(key, language) }
+    fn set_ear(&self, on: bool) { ear::choose(self, on) }
     fn allow_cloud(&self, allowed: bool) { self.allow_cloud(allowed) }
     fn cloud_use(&self) -> (f64, Option<String>) { let s = self.cloud_status(); (s.dollars, s.problem) }
 }
@@ -78,11 +83,11 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
-            commands::snapshot, commands::submit, commands::set_listening, commands::control, commands::approve, commands::set_bar_parts, commands::drag_bar, commands::landed, commands::hide_bar, commands::view, commands::open_settings, commands::setup_status, commands::download_models, commands::cancel_download, providers::provider_status, providers::connect, providers::connecting, providers::cancel_connect, providers::disconnect, providers::set_api_key, providers::listening_status, providers::openai_models,
+            ear::ear_page, commands::snapshot, commands::submit, commands::hear, commands::set_listening, commands::control, commands::approve, commands::set_bar_parts, commands::drag_bar, commands::landed, commands::hide_bar, commands::view, commands::open_settings, commands::setup_status, commands::download_models, commands::cancel_download, providers::provider_status, providers::connect, providers::connecting, providers::claude_allowance, providers::cancel_connect, providers::disconnect, providers::set_api_key, providers::listening_status, providers::openai_models, providers::other_models,
             commands::open_page, commands::rehearse, commands::finish_setup, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
             commands::train_voice, commands::keep_voice_line, commands::finish_voice, commands::delete_voice, commands::voice_enrolled,
-            commands::check_shortcut, commands::shortcut_status, commands::new_conversation, commands::browser_status, commands::browser_allow, commands::browser_folder,
+            commands::check_shortcut, commands::shortcut_status, commands::new_conversation, commands::browser_status, commands::browser_allow, commands::browser_show,
             connect::connections, connect::connect_google, connect::cancel_connection, connect::connect_whatsapp, connect::disconnect_service,
         ])
         .on_window_event(|w, e| {
@@ -103,9 +108,16 @@ fn main() {
 
 use skyfall_win::watch::Touch;
 
+/// The folder Windows gives the copy from the Microsoft Store, and nothing for the normal one.
+/// Anywhere else under AppData, new files of a Store app are hidden from curl, Codex and the browser.
+fn store_data() -> Option<PathBuf> {
+    let folder = windows::Storage::ApplicationData::Current().and_then(|a| a.LocalFolder()?.Path()).ok()?;
+    Some(PathBuf::from(folder.to_os_string()))
+}
+
 fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     // The override keeps a test or portable copy away from the installed one.
-    let data = std::env::var_os("SKYFALL_DATA_DIR").map_or_else(|| app.path().app_local_data_dir(), |d| Ok(d.into()))?;
+    let data = match std::env::var_os("SKYFALL_DATA_DIR") { Some(d) => d.into(), None => store_data().map_or_else(|| app.path().app_local_data_dir(), Ok)? };
     std::fs::create_dir_all(&data)?;
     // After a crash it is started again at once, and the log says what went before.
     let _ = std::fs::rename(data.join("skyfall.log"), data.join("skyfall.old.log"));
@@ -153,7 +165,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     let r2 = rt.clone();
     desktop.on_apps_changed(move || r2.refresh_brain());
 
-    let state = App { rt: rt.clone(), data, voice: Default::default(), voice_status: Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null})), stop: Mutex::new(None), voice_started: Default::default(), hits: Default::default(), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default(), trip: Default::default(), out: Default::default(), aside: Default::default() };
+    let state = App { rt: rt.clone(), data, voice: Default::default(), voice_status: Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null})), stop: Mutex::new(None), voice_started: Default::default(), taskbar: Default::default(), hits: Default::default(), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default(), trip: Default::default(), out: Default::default(), aside: Default::default() };
     app.manage(state);
     if let Some(n) = rt.store.notice() { rt.say("notice", n); }
     shell::build(app)?;
@@ -196,6 +208,7 @@ fn start_voice(app: tauri::AppHandle) {
         Ok(v) => {
             let v = Arc::new(v);
             let _ = st.voice.set(v.clone());
+            ear::start(app.clone(), Arc::downgrade(&v));
             let _ = rt.voice.set(v);
             rt.apply_listening();
             rt.refresh_brain();

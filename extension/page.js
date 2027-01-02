@@ -52,6 +52,8 @@
     if (e.type === 'password' || /\b(current|new)-password\b/.test(e.autocomplete) || getComputedStyle(e).webkitTextSecurity !== 'none') secrets.add(e)
     return secrets.has(e)
   }
+  // Also one that is made readable before Skyjet first asks.
+  for (const type of ['focusin', 'input']) addEventListener(type, (ev) => { const e = ev.composedPath()[0]; if (e.type === 'password') secrets.add(e) }, { capture: true, passive: true })
 
   const clean = (s) => { s = (s ?? '').replace(/\s+/g, ' ').trim(); return s.length > LONG ? s.slice(0, LONG) + '…' : s }
   const hidden = (e) => e.getAttribute('aria-hidden') === 'true' || e.inert || !e.checkVisibility({ visibilityProperty: true }) && getComputedStyle(e).display !== 'contents'
@@ -214,9 +216,127 @@
       more: !!s && s.scrollHeight > s.clientHeight && s.scrollTop < 0.99 * (s.scrollHeight - s.clientHeight), items }
   }
 
+  // ---- Reading the whole page
+
+  const WHOLE = 100000
+  const LISTED = 'li,article,tr,[role=listitem],[role=article],[role=row],[role=option]'
+  const GAPS = ['', ' ', ' | ', '\n']
+
+  /** Whether this is one entry of a list, such as a product with its name, price and link, and not several.
+      shortcut: entries that share neither a class nor a role, or hold several long links of their own, stay on lines of their own. */
+  function entry(c) {
+    const key = (x) => x && `${x.localName} ${x.classList[0] ?? ''}`
+    const listed = c.matches(LISTED), before = c.previousElementSibling, after = c.nextElementSibling
+    // One of three in a row.
+    const alike = [[before, after], [after, after?.nextElementSibling], [before, before?.previousElementSibling]].some((two) => two.every((x) => key(x) === key(c)))
+    if (!listed && !alike || c.textContent.length > 1500) return false
+    const links = [...c.querySelectorAll('a[href]')]
+    if (!links.length) return c.matches('a[href]') || listed && !c.querySelector(LISTED)
+    const leads = (x) => x.textContent.length >= 30 ? (x.matches('a[href]') ? x : x.querySelector('a[href]'))?.href : undefined
+    return !links.some((a) => {
+      for (let x = a; x !== c; x = x.parentNode) {
+        const y = x.nextElementSibling
+        if (y && key(x) === key(y) && leads(x) && leads(y) && leads(x) !== leads(y)) return true
+      }
+    })
+  }
+
+  /** Puts everything the page says into `out`, also what is out of view: text, and between it links, fields and frames. A row of a
+      table is one line with | between its cells, and so is an entry of a list. Stops now and then, so that the page can go on. */
+  function* telling(out) {
+    const range = document.createRange(), spans = new WeakMap()
+    let gap = 0, size = 0, weight = 0, turn = performance.now() + 12
+
+    const text = (t) => { if (typeof out.at(-1) === 'string') out[out.length - 1] += t; else out.push(t); size += t.length }
+    const apart = (g) => { gap = Math.max(gap, g) }
+    const close = () => { if (gap && size) text(GAPS[gap]); gap = 0 }
+    const say = (t) => {
+      const s = t.replace(/\s+/g, ' '), w = s.trim()
+      if (s[0] === ' ') apart(1)
+      if (!w) return
+      close()
+      text(w.slice(0, WHOLE))
+      if (s.at(-1) === ' ') apart(1)
+    }
+    const put = (x, n) => { close(); out.push(x); size += n + 1 }
+
+    function spoken(c, sep) {
+      if (!c.data.trim()) return say(c.data)
+      let e = c.parentElement ?? c.getRootNode().host
+      while (e && getComputedStyle(e).display === 'contents') e = e.parentElement
+      if (!e?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return
+      range.selectNodeContents(c)
+      const r = range.getBoundingClientRect()
+      if (r.width < 1 || r.height < 1) return
+      if (c.data.includes('\n') && /^(pre|break)/.test(getComputedStyle(e).whiteSpace)) c.data.split('\n').forEach((l, i) => { if (i) apart(sep); say(l) })
+      else say(c.data)
+    }
+    function field(e) {
+      const role = roleOf(e)
+      if (!role || role === 'checkbox' || role === 'radiobutton' || !e.checkVisibility({ visibilityProperty: true })) return
+      if (role === 'button') return say(` ${nameOf(e, role)} `)
+      const hide = secret(e), value = e.localName === 'select' ? valueOf(e, role) : (e.value ?? e.innerText).slice(0, WHOLE)
+      if (!value.trim()) return
+      apart(1)
+      put({ field: nameOf(e, role), value: hide ? '' : value, secret: hide }, hide ? 0 : value.length)
+      apart(1)
+    }
+
+    /** `sep`: what stands for a new line here; within an entry and a cell it is less than one. */
+    function* walk(n, sep) {
+      for (const c of [...kids(n)]) {
+        if (size > WHOLE) return
+        if (performance.now() > turn) { yield; turn = performance.now() + 12 }
+        if (c.nodeType === 3) { spoken(c, sep); continue }
+        if (c.nodeType !== 1 || c.localName === 'script' || c.localName === 'style' || c.inert || c.getAttribute('aria-hidden') === 'true') continue
+        const { display, visibility } = getComputedStyle(c)
+        if (display !== 'contents' && !c.checkVisibility()) continue
+        if (c.localName === 'br') { apart(sep); continue }
+        if (['input', 'textarea', 'select'].includes(c.localName)) { field(c); continue }
+        const around = display === 'table-cell' ? Math.min(sep, 2) : display.startsWith('inline-') ? 1 : /^(inline|contents|ruby)/.test(display) ? 0 : sep
+        apart(around)
+        if (c.localName === 'iframe' || c.localName === 'frame') {
+          const i = [...Array(window.length).keys()].find((i) => window[i] === c.contentWindow)
+          if (i !== undefined && visibility === 'visible' && c.clientWidth >= 30 && c.clientHeight >= 30) { apart(sep); put({ frame: i }, 0); apart(sep) }
+        // What is short may be a code or a card number, which Skyjet judges by the field's name.
+        } else if (c.isContentEditable && !c.parentElement?.isContentEditable && c.innerText.trim().length <= 100) field(c)
+        else if (c.localName === 'tr' && sep === 3 && c.textContent.length <= 2000 && !c.querySelector('table')) yield* row(c)
+        else {
+          const before = size
+          yield* walk(c, sep === 3 && around === 3 && entry(c) ? 2 : sep)
+          if ((c.localName === 'a' || c.localName === 'area') && visibility === 'visible' && /^https?:/.test(c.href) && c.href.length < 4000 && weight < 2e6) {
+            const name = nameOf(c, 'hyperlink')
+            if (size === before) say(name)
+            if (name) { const g = gap; gap = 0; put({ link: name, to: c.href }, 0); gap = g; weight += c.href.length + name.length }
+          }
+        }
+        apart(around)
+      }
+    }
+    function* row(tr) {
+      // What reaches down from the rows above is said again, or the columns would shift.
+      const down = spans.get(tr.parentNode) ?? []
+      spans.set(tr.parentNode, down)
+      let n = 0
+      const cell = () => { if (n++) { gap = 0; text(' | ') } else { apart(3); close() } }
+      const above = () => { for (let d; (d = down[n])?.rows > 0;) { d.rows--; cell(); say(d.text) } }
+      for (const c of [...kids(tr)]) {
+        if (c.localName !== 'td' && c.localName !== 'th' || !c.checkVisibility()) continue
+        above()
+        const at = n
+        cell()
+        if (c.getAttribute('aria-hidden') !== 'true') yield* walk(c, 1)
+        for (let k = 1; k < Math.min(c.colSpan, 20); k++) cell()
+        if (c.rowSpan !== 1) for (let k = at; k < n; k++) down[k] = { rows: (c.rowSpan || 1000) - 1, text: k === at ? clean(words(c)) : '' }
+      }
+      above()
+    }
+    if (document.documentElement) yield* walk(document, 3)
+  }
+
   // ---- Telling Skyjet at once, but not more than a tenth of the time
 
-  let following = false, last = '', timer = 0, sent = 0, cost = 0, count = 0
+  let following = false, last = '', timer = 0, sent = 0, cost = 0, count = 0, changed = 0
   const visible = () => window === top || innerWidth >= 30 && innerHeight >= 30
 
   function look() {
@@ -234,7 +354,7 @@
     const page = look()
     if (last !== before) chrome.runtime.sendMessage(page).catch(rest)
   }
-  function poke() { if (following && !timer) timer = setTimeout(send, Math.max(0, sent + Math.max(100, 9 * cost) - performance.now())) }
+  function poke() { changed = performance.now(); if (following && !timer) timer = setTimeout(send, Math.max(0, sent + Math.max(100, 9 * cost) - performance.now())) }
 
   const observer = new MutationObserver(poke)
   let watched = new WeakSet()
@@ -260,6 +380,70 @@
     last = ''
     observer.disconnect()
     watched = new WeakSet()
+  }
+
+  // ---- The search field of the site
+
+  const SEARCH = /(?<!\p{L})(search(?!\p{L})|searchb|such(e|en|feld|begriff)(?!\p{L})|(re)?cherche[rz]?(?!\p{L})|busca|búsqueda|buscar|pesquis|cerca(?!\p{L})|ricerca|zoek|szukaj|wyszukaj|sök(?!\p{L})|søk(?!\p{L})|søg(?!\p{L})|hae(?!\p{L})|hledat|keres|caută|ara(?!\p{L})|cari(?!\p{L})|tìm|поиск|найти|искать|пошук|αναζήτηση|חיפוש|بحث|खोज|सर्च|ढूंढ|ढूँढ)|검색|検索|搜索|搜尋|搜寻|ค้นหา/iu
+  /** Looks through a list, a table or the results, not through the site; or asks for a place. */
+  const PART = /(?<!\p{L})(filter|refine|narrow|find in|within|in (this|these|the) |this (page|list|table|folder|chat|channel|conversation)|by brand|brands|pin ?code|postcode|zip|city|locality|location|address|filtern|filtrar|filtrer)(?!\p{L})/iu
+  /** What a button that only brings out the field says besides "search". */
+  const AROUND = /(?<!\p{L})(open|toggle|show|expand|the|this|site|website|button|icon|menu|bar|box|field|form|input|here|for|(ctrl|cmd|command)k?|k|s)(?!\p{L})|[^\p{L}\p{M}]/giu
+  const split = (s) => (s ?? '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_.:/]+/g, ' ')
+  /** What an element says of itself, and what its makers called it. */
+  const said = (e) => `${nameOf(e, roleOf(e))} ${e.getAttribute('placeholder') ?? ''} ${e.getAttribute('aria-placeholder') ?? ''} ${e.getAttribute('title') ?? ''}`
+  const called = (e) => split(`${e.getAttribute('name') ?? ''} ${e.id} ${e.getAttribute('data-testid') ?? ''}`)
+
+  function* everything(root) {
+    for (const e of root.querySelectorAll('*')) { yield e; const s = shadow(e); if (s) yield* everything(s) }
+  }
+  function around(e, css) { for (; e; e = parent(e)) if (e.matches?.(css)) return e; return null }
+
+  /** False if something covers it. What is out of view is not known yet, and counts as reachable. */
+  function reachable(e) {
+    const r = e.getBoundingClientRect()
+    if (r.bottom <= 0 || r.top >= innerHeight) return true
+    return [.5, .2, .8].some((f) => within(under(r.left + r.width * f, r.top + r.height / 2), e))
+  }
+
+  /** The one field that searches this whole site, or else the one button that brings it out. Null if it is not clear which. */
+  function searcher() {
+    const fields = [], buttons = [], top = scrollY
+    for (const e of everything(document)) {
+      const input = e.localName === 'input', role = e.getAttribute('role')
+      const types = input ? ['text', 'search'].includes(e.type) : e.localName === 'textarea' || e.isContentEditable && !e.parentElement?.isContentEditable && ['textbox', 'searchbox', 'combobox'].includes(role)
+      const presses = !types && (e.localName === 'button' || e.localName === 'summary' || role === 'button' || e.localName === 'a' && e.hasAttribute('href') && e.origin === location.origin)
+      if (!types && !presses || !able(e) || e.closest('[aria-hidden=true], [inert]') || !e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+      const r = e.getBoundingClientRect()
+      if (r.height < 10 || r.width < (types ? 40 : 10) || r.right <= 0 || r.left >= innerWidth || r.bottom + top <= 0) continue
+      const name = nameOf(e, roleOf(e))
+      if (presses || e.readOnly) {
+        // In the middle of a page such a button sends what was filled in around it, such as the dates of a flight.
+        const head = around(e, 'header, [role=banner], nav, [role=search], search')
+        if (presses && !head && r.top + top > 120 && !e.matches('[aria-haspopup], [aria-expanded], [aria-controls], [aria-keyshortcuts]')) continue
+        if (presses && e.type === 'submit' && e.form && [...e.form.elements].some((x) => !['hidden', 'submit', 'button', 'fieldset'].includes(x.type) && x.checkVisibility())) continue
+        // "Search" and "Open search Ctrl K", not "Search history". A picture alone goes by what its makers called it.
+        const only = name ? SEARCH.test(name) && !name.replace(SEARCH, '').replace(AROUND, '') : presses && SEARCH.test(split(`${e.id} ${e.getAttribute('class') ?? ''} ${e.getAttribute('data-testid') ?? ''}`))
+        if ((only || e.readOnly && SEARCH.test(said(e))) && reachable(e)) buttons.push({ e, name, opens: true, score: head ? 2 : 0 })
+        continue
+      }
+      if (secret(e)) continue
+      const form = e.form ?? around(e, 'form'), words = said(e), own = called(e)
+      const place = around(e, '[role=search], search'), action = form?.getAttribute('action') ?? ''
+      let score = (place ? 4 : 0) + (e.type === 'search' || role === 'searchbox' ? 3 : 0) + (SEARCH.test(words) ? 3 : 0) + (SEARCH.test(own) ? 2 : 0) + (SEARCH.test(split(action)) ? 2 : 0)
+        + (/^(q|s|k|query|keywords?|term|kw|wd|search_query|_nkw)$/i.test(e.getAttribute('name') ?? '') && form?.method !== 'post' ? 1 : 0)
+      if (!score) continue
+      if (around(e, 'header, [role=banner]')) score += 2
+      if (e === active()) score += 3
+      if (PART.test(`${words} ${own}`) || around(e, 'table, [role=table], [role=grid], [role=listbox], [role=menu], [role=tree], aside, [role=complementary], fieldset')) score -= 5
+      if (score >= 3 && reachable(e)) fields.push({ e, name, opens: false, score, form })
+    }
+    for (const all of [fields, buttons]) {
+      const [a, b] = all.sort((a, b) => b.score - a.score)
+      // The same one twice, in the head and in the middle of the page, is as good as one.
+      if (a) return !b || a.score - b.score >= 2 || a.name && a.name === b.name || !a.opens && a.form?.getAttribute('action') && a.form.action === b.form?.action ? a : null
+    }
+    return null
   }
 
   // ---- Doing something with exactly one element
@@ -297,6 +481,33 @@
 
   const DO = {
     look,
+    who: () => ({ url: location.href, title: clean(document.title) }),
+    /** The search field of the site. With `show` it is brought into view. */
+    async searcher(m) {
+      if (Date.now() > m.by) throw 'too late'
+      const s = searcher()
+      if (!s) return {}
+      const r = s.e.getBoundingClientRect()
+      if (m.show && (r.top < 0 || r.bottom > innerHeight)) {
+        s.e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+        await drawn()
+        if (!reachable(s.e)) return {}
+      }
+      return { doc, el: idOf(s.e), opens: s.opens, url: location.href }
+    },
+    /** The whole page; not at all rather than in part, when it takes too long. */
+    async whole(m) {
+      if (m.doc !== doc) throw 'it is gone'
+      const whole = [], work = telling(whole)
+      while (!work.next().done) { if (Date.now() > m.by) throw 'it takes too long'; await soon() }
+      return { whole }
+    },
+    /** Whether the page is there and has come to rest, and how old it is.
+        shortcut: what a page still fetches after that is not seen, unless it says that it is busy. */
+    loaded() {
+      const now = performance.now(), busy = [...document.querySelectorAll('[aria-busy=true],[role=progressbar]')].some((e) => e.checkVisibility({ visibilityProperty: true }))
+      return { doc, age: now, loaded: following && !busy && document.readyState === 'complete' && now - Math.max(changed, performance.getEntriesByType('navigation')[0]?.loadEventEnd ?? 0) > 500 }
+    },
     /** Gets ready for a press that Windows makes, because pages trust only those. */
     press(m) {
       const e = find(m)
@@ -314,6 +525,8 @@
       }
       if (!inside(e.getBoundingClientRect()) || !(point = spots())) { e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); point = spots() }
       e.focus({ preventScroll: true })
+      // A shop opens each product in a tab of its own. Links within the site stay in this one.
+      for (let a = e; a; a = parent(a)) if (a.localName === 'a' && a.origin === location.origin && a.target === '_blank') a.target = '_self'
       hit = null
       armed = { e, until: Date.now() + 1000 }
       return { focused: active() === e, point }

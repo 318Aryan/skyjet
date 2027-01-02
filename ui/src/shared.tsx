@@ -54,7 +54,8 @@ export type Run = ReturnType<typeof useSkyjet>['run']
 
 /** Glyphs from Segoe Fluent Icons, which ships with Windows 11. */
 const GLYPHS = {
-  mic: '\ue720', pause: '\ue769', play: '\ue768', down: '\ue70d', check: '\ue73e', history: '\ue81c', info: '\ue946', keyboard: '\ue765', lock: '\ue72e', memory: '\ue8f1', pulse: '\ue9d9', warning: '\ue7ba', settings: '\ue713', close: '\ue711', remove: '\ue74d', ai: '\ue99a', home: '\ue80f', usage: '\ue9d2', next: '\ue76c', link: '\ue71b', compose: '\ue70f', send: '\ue74a',
+  extension: '\uea86',
+  mic: '\ue720', pause: '\ue769', play: '\ue768', down: '\ue70d', check: '\ue73e', history: '\ue81c', info: '\ue946', keyboard: '\ue765', lock: '\ue72e', memory: '\ue8f1', pulse: '\ue9d9', warning: '\ue7ba', settings: '\ue713', close: '\ue711', remove: '\ue74d', ai: '\ue99a', home: '\ue80f', usage: '\ue9d2', back: '\ue76b', next: '\ue76c', link: '\ue71b', compose: '\ue70f', send: '\ue74a',
 }
 export const Icon = ({ name }: { name: keyof typeof GLYPHS }) => <span className="icon" aria-hidden="true">{GLYPHS[name]}</span>
 export const Problem = ({ children }: { children: React.ReactNode }) => <p className="why" role="alert"><Icon name="warning" /><span>{children}</span></p>
@@ -82,11 +83,12 @@ const MODELS = [['auto', 'Automatic'], ['claude-opus-5-6', 'Opus 5.6'], ['claude
 
 export function ModelPicker({ settings, save }: { settings: Settings; save: (p: Partial<Settings>) => void }) {
   const openai = settings.provider === 'chatgpt' || settings.provider === 'openai_api'
-  const [codex, setCodex] = useState<string[][]>([])
-  useEffect(() => { if (openai) call('openai_models').then(setCodex, () => {}) }, [openai])
-  const value = openai ? settings.openai_model : settings.model
-  const onChange = (v: string) => save(openai ? { openai_model: v === 'auto' ? '' : v } : { model: v })
-  const models = openai ? [['auto', 'Recommended'], ...codex] : MODELS
+  const claude = settings.provider === 'claude_code' || settings.provider === 'api'
+  const [found, setFound] = useState<string[][]>([])
+  useEffect(() => { if (!claude) (openai ? call('openai_models') : call('other_models', { provider: settings.provider })).then(setFound, () => {}) }, [settings.provider])
+  const value = claude ? settings.model : openai ? settings.openai_model : settings.other_model
+  const onChange = (v: string) => save(claude ? { model: v } : { [openai ? 'openai_model' : 'other_model']: v === 'auto' ? '' : v })
+  const models = claude ? MODELS : [['auto', 'Recommended'], ...found]
   const [editing, setEditing] = useState(false)
   const known = value || 'auto'
   const custom = editing || !models.some(([id]) => id === known)

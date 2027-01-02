@@ -16,6 +16,7 @@ mod record;
 mod scene;
 mod shot;
 mod startmenu;
+pub mod taskbar;
 mod uia;
 pub mod watch;
 pub mod web;
@@ -33,7 +34,7 @@ use windows::Win32::{
     System::Com::{COINIT_APARTMENTTHREADED, CoIncrementMTAUsage, CoInitializeEx, CoUninitialize},
     UI::{
         HiDpi::{AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetThreadDpiAwarenessContext, SetProcessDpiAwarenessContext},
-        Input::KeyboardAndMouse::VK_DELETE,
+        Input::KeyboardAndMouse::{VK_BACK, VK_DELETE},
         Shell::{ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE, AssocQueryStringW},
     },
 };
@@ -218,6 +219,13 @@ impl WinDesktop {
         self.type_address(w.hwnd, url, None, permit)
     }
 
+    fn go_on_here(&self, url: &str, permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
+        let Some(w) = win::list().into_iter().find(|w| w.foreground && BROWSERS.contains(&w.app.as_str())) else { return Ok(None) };
+        let Some(now) = self.uia.browser(w.hwnd).and_then(|b| b.address) else { return Ok(None) };
+        if busy(&now) { return Ok(None); }
+        self.type_address(w.hwnd, &own_shop(&now, url), None, permit)
+    }
+
     /// In a new tab of the browser window in front, or else of the topmost one of the default browser: a link given to
     /// Windows goes to the window used last, which may be another one. None if it has to go that way.
     fn new_tab(&self, url: &str, browser: Option<&str>, permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
@@ -241,15 +249,19 @@ impl WinDesktop {
         if input::hotkey(&["ctrl".into(), if tabs.is_some() { "t" } else { "l" }.into()], permit).is_err() { permit.check()?; return Ok(None); }
         // Typing before the address bar has the keys would write into the page, and before the new tab is there, into the old one.
         let ready = || tabs.is_none_or(|n| self.uia.browser(h).is_some_and(|b| b.tabs > n)) && self.uia.in_address_bar(h);
-        let give_up = || {
+        let give_up = |at: &str| {
+            let now = self.uia.browser(h);
+            tracing::warn!("the address bar was given up {at}: in front {}, hands still {}, tabs {tabs:?} then {:?}, address bar {}, as typed {}", in_front(), permit.takeovers() == hands, now.as_ref().map(|b| b.tabs),
+                self.uia.in_address_bar(h), now.and_then(|b| b.address).is_some_and(|a| a.trim() == url));
             if mine() && ready() { for _ in 0..2 { input::hotkey(&["esc".into()], permit)?; } }
             Ok(None)
         };
-        if !poll(Duration::from_millis(if tabs.is_some() { 1500 } else { 700 }), || permit.cancelled() || ready()) || !mine() { return give_up(); }
+        // Long, because one look at the browser can take 0.7 s beside a heavy page, and giving up leaves a tab too many.
+        if !poll(Duration::from_secs(3), || permit.cancelled() || !mine() || ready()) || !mine() { return give_up("before typing"); }
         input::type_text(win::hwnd(h), url, permit)?;
         // Takes away what the browser adds from its history.
         input::press_in(win::hwnd(h), VK_DELETE, permit)?;
-        if !poll(Duration::from_millis(700), || self.uia.browser(h).and_then(|b| b.address).is_some_and(|a| a.trim() == url)) || !self.uia.in_address_bar(h) || !mine() { return give_up(); }
+        if !poll(Duration::from_secs(3), || permit.cancelled() || !mine() || self.uia.browser(h).and_then(|b| b.address).is_some_and(|a| a.trim() == url)) || !self.uia.in_address_bar(h) || !mine() { return give_up("after typing"); }
         let title = win::title(win::hwnd(h));
         input::hotkey(&["enter".into()], permit)?;
         let gone = poll(Duration::from_secs(3), || permit.cancelled() || !self.uia.in_address_bar(h));
@@ -262,7 +274,14 @@ impl WinDesktop {
     /// Goes to a tab that shows the site already, if only the site was asked for. None if there is none, or if the site is in front.
     /// shortcut: a window that is minimized may not tell its tabs, and then the link opens as usual; restore it first when that is missed.
     fn existing_tab(&self, url: &str, browser: &str, permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
-        if !front_page(url) { return Ok(None); }
+        if !front_page(url) {
+            if !is_search(url) { return Ok(None); }
+            // Only tabs that are shown already tell their address; looking at the others would flick through them.
+            let other = win::list().into_iter().filter(|w| w.app == browser && !w.foreground && !w.minimized).find_map(|w| Some((w.hwnd, self.uia.browser(w.hwnd)?.address.filter(|now| search_tab(now, url))?)));
+            let Some((h, now)) = other else { return Ok(None) };
+            if !win::focus(win::hwnd(h), permit)? { return Ok(None); }
+            return Ok(self.type_address(h, &own_shop(&now, url), None, permit)?.map(|(ok, _)| (ok, serde_json::json!({"hwnd": h, "opened_in": "existing_tab", "was": null}))));
+        }
         for w in win::list().into_iter().filter(|w| w.app == browser) {
             // The number of the tab it leaves in the window in front: the key that goes back to it.
             // shortcut: browsers have such keys for eight tabs; from the ninth on, going back is up to the caller.
@@ -291,12 +310,37 @@ impl WinDesktop {
         Ok(None)
     }
 
+    /// The same through the browser extension, which knows the address of every tab and also finds the very page of a longer link.
+    /// None without it, and for tabs it cannot see.
+    fn open_tab(&self, url: &str, browser: &str, permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
+        let tabs = web::web().tabs();
+        let front = win::id(win::foreground());
+        let Some(tab) = pick_tab(tabs.iter().filter(|t| t.app() == browser).map(|t| (t.address.as_str(), t.active && t.hwnd == Some(front))), url).and_then(|n| tabs.iter().filter(|t| t.app() == browser).nth(n)) else { return Ok(None) };
+        let shown = self.show_tab(tab, &tabs, permit).or_else(|_| { permit.check()?; anyhow::Ok(None) })?;
+        if !search_tab(&tab.address, url) { return Ok(shown); }
+        // Another search goes on in that tab. Going back still leads to where the user was.
+        let Some((true, data)) = shown else { return Ok(None) };
+        let Some(hwnd) = data["hwnd"].as_i64() else { return Ok(None) };
+        Ok(self.type_address(hwnd, &own_shop(&tab.address, url), None, permit)?.map(|(ok, _)| (ok, data)))
+    }
+    fn show_tab(&self, tab: &web::Tab, all: &[web::Tab], permit: &Permit) -> Result<Option<(bool, serde_json::Value)>> {
+        let _one = lock(&self.input);
+        let front = win::id(win::foreground());
+        let Some(hwnd) = web::web().go(tab, permit)? else { return Ok(None) };
+        // As in `existing_tab`; 0 if the tab it leaves is not known.
+        let was = (hwnd == front).then(|| all.iter().find(|t| t.active && t.beside(tab)).map_or(0, |t| t.index + 1));
+        Ok(Some((win::focus(win::hwnd(hwnd), permit)?, serde_json::json!({"hwnd": hwnd, "opened_in": "existing_tab", "was": was}))))
+    }
+
     /// Verified only once a browser shows the address in a tab or window that was not showing it before.
     fn open_url(&self, url: &str, permit: &Permit) -> Result<(bool, serde_json::Value)> {
         if let Some(done) = self.same_tab(url, permit)? { return Ok(done); }
         let browser = browser();
+        if let Some(b) = &browser && let Some(done) = self.open_tab(url, b, permit)? { return Ok(done); }
         if let Some(b) = &browser && let Some(done) = self.existing_tab(url, b, permit)? { return Ok(done); }
         if let Some(done) = self.new_tab(url, browser.as_deref(), permit)? { return Ok(done); }
+        // The new tab may have come too late to be typed into. Then it is in front now, empty, and the link belongs there.
+        if let Some(done) = self.same_tab(url, permit)? { return Ok(done); }
         let Some(browser) = browser else {
             self.open(apps::shell_open(url, permit), Duration::ZERO, permit, |opened| opened)?;
             return Ok((false, serde_json::Value::Null));
@@ -415,7 +459,7 @@ impl WinDesktop {
     fn element(&self, hwnd: i64, acted: uia::Acted, permit: &Permit, by_hand: impl FnOnce((i32, i32)) -> Result<bool>) -> Result<(bool, String)> {
         match acted {
             uia::Acted::Done { verified, detail } => Ok((verified, detail)),
-            uia::Acted::ByHand { at, name } => {
+            uia::Acted::ByHand { at, name, .. } => {
                 ensure!(win::focus(win::hwnd(hwnd), permit)?, "could not bring the window of \"{name}\" to the front");
                 Ok((by_hand(at)?, format!("Used \"{name}\"")))
             }
@@ -445,6 +489,28 @@ fn front_page(address: &str) -> bool {
 
 /// Whether what an address bar shows is the site of a link to a front page. Google's host has other things on it, such as Maps.
 fn on_site(now: &str, url: &str) -> bool { host(now) == host(url) && (!host(url).starts_with("google.") || front_page(now)) }
+
+fn is_search(address: &str) -> bool { address_parts(address).iter().any(|p| p == "search" || p.split_once('=').is_some_and(|(k, _)| ["q", "k", "query", "term", "_nkw", "search", "search_query", "keywords"].contains(&k))) }
+/// Whether a search may go into the tab that shows `now`: the same site with its front page or results of the same kind. A product keeps the
+/// words it was found with in its address, and a mail those of its search, so the whole way to the page counts.
+fn search_tab(now: &str, url: &str) -> bool {
+    let url = own_shop(now, url);
+    let way = |a: &str| {
+        let a = a.trim().to_lowercase();
+        let all: Vec<String> = a.split_once("://").map_or(a.as_str(), |(_, r)| r).split('?').next().unwrap_or_default().split(['/', '#']).skip(1).filter(|p| !p.is_empty()).map(str::to_owned).collect();
+        let end = all.iter().position(|p| p == "search").map_or(all.len(), |n| n + 1);
+        (all.len(), all[..end].to_vec())
+    };
+    is_search(&url) && !url.ends_with('#') && host(now) == host(&url) && (front_page(now) || is_search(now) && way(now) == way(&url))
+}
+
+/// Which of these tabs, used last first, a link goes to: one of the site, for a search one that it may replace, or for a longer link one with that very page.
+/// None also if the site is in front already. The flag says that a tab is the one in front.
+fn pick_tab<'a>(tabs: impl Iterator<Item = (&'a str, bool)>, url: &str) -> Option<usize> {
+    let bare = |a: &str| { let a = a.trim(); let a = a.split_once("://").map_or(a, |(_, r)| r); a.strip_prefix("www.").unwrap_or(a).trim_end_matches('/').to_owned() };
+    let fits: Vec<(usize, bool)> = tabs.enumerate().filter(|(_, (a, _))| if front_page(url) { on_site(a, url) } else { bare(a) == bare(url) || search_tab(a, url) }).map(|(n, (_, front))| (n, front)).collect();
+    fits.first().filter(|_| !fits.iter().any(|f| f.1)).map(|f| f.0)
+}
 
 /// Whether a tab's title looks like a page of the site: its name stands last ("lofi - YouTube"), or first before a slogan.
 /// shortcut: sites whose titles do not have the name of their address are missed; add theirs to `names`.
@@ -484,20 +550,26 @@ fn own_shop(now: &str, url: &str) -> String {
     match url.strip_prefix("https://www.amazon.com/s?") { Some(q) if known => format!("https://www.{shop}/s?{q}"), _ => url.to_owned() }
 }
 
+/// The parts of an address after the host, in small letters.
+fn address_parts(a: &str) -> Vec<String> { let a = a.trim().to_lowercase(); a.split_once("://").map_or(a.clone(), |(_, r)| r.to_owned()).split(['/', '?', '#', '&']).skip(1).map(str::to_owned).collect() }
+/// A call, or a text that may be half-written.
+fn busy(now: &str) -> bool {
+    let from = host(now);
+    ["meet.", "teams.", "zoom."].iter().any(|h| from.starts_with(h) || from.contains(&format!(".{h}"))) || address_parts(now).iter().any(|p| ["new", "edit", "compose", "draft", "checkout"].contains(&p.split('=').next().unwrap_or_default()))
+}
+
 /// Whether an address replaces the page in front: in an empty tab, or on the site that is open there.
 /// Another site gets its own tab, and so does whatever would end a call or lose a half-written text.
 /// shortcut: searches, calls and writing are known by how their addresses look; let the action say it when a site is missed.
 fn stays(now: &str, url: &str) -> bool {
     let (from, to) = (host(now), host(url));
-    let parts = |a: &str| { let a = a.trim().to_lowercase(); a.split_once("://").map_or(a.clone(), |(_, r)| r.to_owned()).split(['/', '?', '#', '&']).skip(1).map(str::to_owned).collect::<Vec<_>>() };
-    let (here, there) = (parts(now), parts(url));
+    let (here, there) = (address_parts(now), address_parts(url));
     if now.trim().is_empty() || ["chrome://newtab", "edge://newtab", "chrome://new-tab-page", "brave://newtab", "about:blank", "about:newtab"].iter().any(|n| now.trim().starts_with(n)) { return true; }
-    let search = there.iter().any(|p| p == "search" || p.split_once('=').is_some_and(|(k, _)| ["q", "k", "query", "term", "_nkw", "search", "search_query", "keywords"].contains(&k)));
+    let search = is_search(url);
     // Maps lives on the same host as the web search.
     let google = |h: &str| h.starts_with("google.");
     if google(&from) && google(&to) { return search && (here.iter().all(String::is_empty) || here.first() == there.first()); }
-    let busy = ["meet.", "teams.", "zoom."].iter().any(|h| from.starts_with(h) || from.contains(&format!(".{h}"))) || here.iter().any(|p| ["new", "edit", "compose", "draft", "checkout"].contains(&p.as_str()));
-    from == to && !busy || search && (from == to || from.ends_with("wikipedia.org") && to.ends_with(".wikipedia.org"))
+    from == to && !busy(now) || search && (from == to || from.ends_with("wikipedia.org") && to.ends_with(".wikipedia.org"))
 }
 
 /// Where a link opened, or None while there is no sign of it.
@@ -540,9 +612,16 @@ impl Desktop for WinDesktop {
     fn context(&self) -> DesktopContext { DesktopContext { windows: win::list() } }
     fn apps(&self) -> Arc<Vec<AppEntry>> { self.apps.list() }
 
+    fn open_here(&self, url: &str, permit: &Permit) -> Result<Option<Outcome>> {
+        permit.check()?;
+        let _touch = self.scene.touch();
+        let url = valid_url(url)?;
+        Ok(self.go_on_here(url, permit)?.map(|(verified, data)| Outcome { verified, detail: format!("Opened {url}"), data }))
+    }
+
     fn execute(&self, action: &Action, permit: &Permit) -> Result<Outcome> {
         permit.check()?;
-        let _touch = scene::Touched(&self.scene);
+        let _touch = self.scene.touch();
         let mut data = serde_json::Value::Null;
         let one_at_a_time = || lock(&self.input);
         let (verified, detail) = match action {
@@ -569,7 +648,17 @@ impl Desktop for WinDesktop {
                 (detail, data) = files::search(query, permit)?;
                 (true, detail)
             }
-            Action::FocusWindow { hwnd, title } => (win::focus(win::hwnd(*hwnd), permit)?, format!("Switched to {title}")),
+            Action::FocusWindow { hwnd, title } => {
+                // With the title of another of its tabs, that one is meant. Long ones were cut off for the AI.
+                let meant = |t: &web::Tab| t.hwnd == Some(*hwnd) && !t.active && title.strip_suffix('…').map_or(t.title == *title, |cut| t.title.starts_with(cut));
+                let tabs = if title.is_empty() || !win::is_chromium(win::hwnd(*hwnd)) { vec![] } else { web::web().tabs() };
+                let ok;
+                (ok, data) = match tabs.iter().find(|t| meant(t)) {
+                    Some(t) if !win::title(win::hwnd(*hwnd)).starts_with(title) => { win::ensure_user_window(win::hwnd(*hwnd))?; self.show_tab(t, &tabs, permit)?.ok_or_else(|| anyhow!("could not tell whether that tab came to the front"))? }
+                    _ => (win::focus(win::hwnd(*hwnd), permit)?, serde_json::Value::Null),
+                };
+                (ok, format!("Switched to {title}"))
+            }
             Action::PreviousWindow => self.previous_window(permit)?,
             Action::Window { op, hwnd } => {
                 let _one = matches!(op, WindowOp::SnapLeft | WindowOp::SnapRight).then(one_at_a_time);
@@ -609,12 +698,20 @@ impl Desktop for WinDesktop {
                 win::ensure_controllable(win::hwnd(*hwnd))?;
                 if let Some((e, name)) = self.uia.book.on_page(*hwnd, *element) { self.fill_on_page(*hwnd, &e, &name, text, permit)? } else {
                     let acted = self.uia.set_text(*hwnd, *element, text.clone(), permit)?;
+                    let filled = matches!(acted, uia::Acted::ByHand { filled: true, .. });
                     // Typed line breaks press Enter, which may send, and nobody was asked about that.
-                    ensure!(!text.contains(['\n', '\r', '\t']) || matches!(acted, uia::Acted::Done { .. }), "this field only takes typed text, where a line break may send it; click it and use type_text, which asks the user first");
+                    ensure!(!text.contains(['\n', '\r', '\t']) || filled || matches!(acted, uia::Acted::Done { .. }), "this field only takes typed text, where a line break may send it; click it and use type_text, which asks the user first");
                     self.element(*hwnd, acted, permit, |_| {
                         ensure!(self.uia.is_focused(*hwnd, *element), "that field did not accept the keyboard focus");
-                        input::hotkey(&["ctrl".into(), "a".into()], permit)?;
-                        if text.is_empty() { input::press_in(win::hwnd(*hwnd), VK_DELETE, permit)?; } else { input::type_text(win::hwnd(*hwnd), text, permit)?; }
+                        if filled {
+                            // A letter more and less, by real keys.
+                            input::hotkey(&["ctrl".into(), "end".into()], permit)?;
+                            input::type_text(win::hwnd(*hwnd), " ", permit)?;
+                            input::press_in(win::hwnd(*hwnd), VK_BACK, permit)?;
+                        } else {
+                            input::hotkey(&["ctrl".into(), "a".into()], permit)?;
+                            if text.is_empty() { input::press_in(win::hwnd(*hwnd), VK_DELETE, permit)?; } else { input::type_text(win::hwnd(*hwnd), text, permit)?; }
+                        }
                         let uia = &self.uia;
                         Ok(poll(Duration::from_millis(500), || uia.holds(*hwnd, *element, text) || uia.focused_text().is_some_and(|t| uia::same_text(&t, text))))
                     })?
@@ -664,8 +761,22 @@ impl Desktop for WinDesktop {
         let fields = if seconds == 0 { guard::secret_places(&self.uia, target, excluded) } else { vec![] };
         record::keep(target, area, seconds, excluded, fields, permit)
     }
-    fn page_text(&self, hwnd: i64) -> Result<String> { win::ensure_user_window(win::hwnd(hwnd))?; self.uia.page_text(hwnd) }
-    fn links(&self, hwnd: i64) -> Result<Vec<(String, String)>> { win::ensure_user_window(win::hwnd(hwnd))?; self.uia.links(hwnd) }
+    fn search_field(&self, hwnd: i64, show: bool) -> Option<SearchField> {
+        win::ensure_user_window(win::hwnd(hwnd)).ok()?;
+        let (id, address, opens) = web::web().search_field(hwnd, show)?;
+        if !show { return Some(SearchField { address, opens, ..Default::default() }); }
+        let element = std::cell::Cell::new(None);
+        // What was just brought into view is told a moment later.
+        poll(Duration::from_millis(700), || { let _ = self.inspect(hwnd); element.set(self.uia.book.number_of(hwnd, &id)); element.get().is_some() });
+        Some(SearchField { address, element: element.get()?, opens })
+    }
+    fn tabs(&self) -> Vec<OpenTab> {
+        web::web().tabs().into_iter().filter_map(|t| Some(OpenTab { hwnd: t.hwnd?, title: t.title, address: t.address, active: t.active })).collect()
+    }
+    fn page_text(&self, hwnd: i64) -> Result<String> { win::ensure_user_window(win::hwnd(hwnd))?; web::web().whole(hwnd).map_or_else(|| self.uia.page_text(hwnd), |w| Ok(w.text(false))) }
+    fn linked_text(&self, hwnd: i64) -> Option<String> { win::ensure_user_window(win::hwnd(hwnd)).ok()?; Some(web::web().whole(hwnd)?.text(true)) }
+    fn links(&self, hwnd: i64) -> Result<Vec<(String, String)>> { win::ensure_user_window(win::hwnd(hwnd))?; web::web().whole(hwnd).map_or_else(|| self.uia.links(hwnd), |w| Ok(w.links())) }
+    fn loaded(&self, hwnd: i64) -> Option<u32> { self.scene.loaded(hwnd) }
     fn photo(&self, max_edge: u32, permit: &Permit) -> Result<Screenshot> { camera::take(max_edge, permit) }
     fn changes(&self, since: u64, private: &[String], wait: Duration) -> Result<Changes> { self.scene.person_touched(self.person.outside()); Ok(self.scene.changes(since, private, wait)) }
     fn release_inputs(&self) { input::release_all(); }
@@ -718,6 +829,26 @@ mod tests {
         assert!(!["https://a.com/b", "https://a.com?q=1", "https://a.com/#x"].iter().any(|u| front_page(u)));
         assert!(on_site("youtube.com/watch?v=1", yt) && !on_site("youtube.com.evil.example", yt) && !on_site("google.com/search?q=youtube", yt));
         assert!(on_site("google.com", "https://www.google.com") && !on_site("google.com/maps", "https://www.google.com"));
+    }
+
+    #[test]
+    fn a_link_goes_to_the_tab_used_last_that_has_it() {
+        let tabs = [("https://www.canva.com/design/2", false), ("https://mail.google.com/mail/u/0/#inbox", false), ("https://www.canva.com/", false), ("https://a.example/x?id=1", false), ("https://canva.com.evil.example/", false), ("https://docs.google.com/document/d/1/edit", true)];
+        let pick = |url: &str| pick_tab(tabs.iter().copied(), url);
+        assert_eq!((pick("https://www.canva.com"), pick("https://mail.google.com"), pick("http://a.example/x?id=1")), (Some(0), Some(1), Some(3)));
+        for url in ["https://www.youtube.com", "https://a.example/x?id=2", "https://a.example/y", "https://www.canva.com#", "https://docs.google.com", "https://docs.google.com/document/d/1/edit"] { assert_eq!(pick(url), None, "{url}"); }
+    }
+
+    #[test]
+    fn a_search_goes_on_in_a_tab_with_results_of_the_same_site() {
+        let pick = |tabs: &[&str], url: &str| pick_tab(tabs.iter().map(|t| (*t, false)), url);
+        let (lamp, cats, mail) = ("https://www.amazon.com/s?k=lamp", "https://www.google.com/search?q=cats", "https://mail.google.com/mail/u/0/#search/rent");
+        for (now, url) in [("https://www.amazon.in/s?k=shoes&ref=nb_sb", lamp), ("https://www.amazon.in/", lamp), ("https://www.youtube.com/results?search_query=a", "https://www.youtube.com/results?search_query=b"), ("https://www.google.com/search?q=dogs", cats),
+            ("https://www.google.com/", cats), ("https://mail.google.com/mail/u/0/#search/bill", mail), ("https://open.spotify.com/search/a", "https://open.spotify.com/search/b")] { assert_eq!(pick(&["https://x.com/home", now], url), Some(1), "{now}"); }
+        for (now, url) in [("https://www.amazon.in/Lamp/dp/B01?keywords=shoes", lamp), ("https://www.amazon.in/gp/cart/view.html?k=1", lamp), ("https://www.youtube.com/watch?v=1", "https://www.youtube.com/results?search_query=b"),
+            ("https://www.google.com/maps/search/cafe", cats), ("https://mail.google.com/mail/u/0/#inbox", mail), ("https://mail.google.com/mail/u/0/#search/bill/FMfcgz", mail), ("https://docs.google.com/document/d/1/edit?q=a", cats),
+            ("https://amazon.evil.example/s?k=a", lamp), ("https://www.amazon.in/s?k=shoes", "https://www.amazon.com/s?k=lamp#"), ("https://www.amazon.in/s?k=shoes", "https://www.amazon.com/dp/B02")] { assert_eq!(pick(&[now], url), None, "{now}"); }
+        assert_eq!(pick(&["https://www.amazon.in/dp/1", "https://www.amazon.in/s?k=a", "https://www.amazon.in/s?k=b"], lamp), Some(1), "the one used last");
     }
 
     #[test]

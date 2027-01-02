@@ -9,9 +9,9 @@ const emit = (e: UiEvent) => on.forEach((f) => f(e))
 Object.assign(globalThis, { emit, parts: 0 })
 
 const settings: Settings = {
-  theme: q.get('theme') ?? 'system', mode: 'execute', model: q.get('model') ?? 'claude-opus-5-6', openai_model: '', provider: (q.get('provider') ?? 'claude_code') as Provider, paid_extra: false,
+  theme: q.get('theme') ?? 'system', mode: 'execute', model: q.get('model') ?? 'claude-opus-5-6', openai_model: '', other_model: '', provider: (q.get('provider') ?? 'claude_code') as Provider, paid_extra: false,
   shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Backspace', listen_shortcut: 'Ctrl+Alt+S', listen_mode: q.get('listen') ?? 'toggle', screen_capture: true, camera: false, second_look: true, allow_all: q.has('unasked'), countdown: false, typing: q.has('typing'), instructions: '', pace: 'fast', cloud_listening: q.has('cloud'), cloud_limit: 0.5,
-  voice: { model_dir: '', input_device: null, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, snap: false },
+  voice: { model_dir: '', input_device: null, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, snap: false, language: q.get('speaks') ?? 'hi' },
   blocked_apps: ['1password', 'bitwarden', 'keepass'], private_apps: ['1password', 'bitwarden', 'keepass', 'protonpass'], onboarded: true,
 }
 const steps: Step[] = [
@@ -42,11 +42,12 @@ let memory = [
   { kind: 'workflow', id: 3, key: 'Morning setup', value: '[]' },
   { kind: 'mistake', id: 4, key: 'open the calendar', value: '{"did":["Open Calculator"],"wanted":"open Google Calendar"}' },
 ]
-let browser = q.has('linked')
+let browser = q.has('linked'), gemini = q.has('cloud')
 let enrolled = false, nextId = 100
 const soon = (h: number) => Math.round(Date.now() / 1000 + h * 3600)
 const status = (p: Partial<ProviderStatus>): ProviderStatus => ({ installed: true, connected: false, account: null, plan: null, problem: null, usage: null, cost: null, last_limit: null, ...p })
 const providers: Record<Provider, ProviderStatus> = {
+  gemini: status({}), grok: status({}), local: status({ installed: q.has('ollama'), connected: q.has('ollama') }),
   claude_code: q.has('noclaude') ? status({ installed: false }) : q.has('out') ? status({}) : status({ connected: true, account: 'sam@flipi.example', plan: 'pro', usage: { windows: [{ label: '5 hours', used_percent: 34, resets_at: soon(3) }, { label: 'Week', used_percent: 12, resets_at: soon(90) }], exhausted: false, paid: false } }),
   chatgpt: q.has('full') ? status({ connected: true, account: 'sam@flipi.example', plan: 'plus', usage: { windows: [{ label: 'Week', used_percent: 100, resets_at: soon(50) }], exhausted: true, paid: true }, last_limit: [soon(-1), 'You have reached your usage limit.'] }) : status({ installed: !q.has('noclaude') }),
   api: status(q.has('key') ? { connected: true, cost: 0.42 } : {}), openai_api: status({}),
@@ -97,22 +98,24 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
     claude: { found: true, version: '3.0.4', error: null }, codex: '0.180.0',
     monitors: [{ index: 0, rect: { x: 0, y: 0, w: 2560, h: 1440 }, scale: 1.5, primary: true }, { index: 1, rect: { x: -1920, y: 120, w: 1920, h: 1080 }, scale: 1, primary: false }],
   }),
-  browser_status: () => ({ allowed: browser, connected: q.has('linked') ? ['chrome'] : [], folder: 'C:\\Users\\sam\\AppData\\Local\\app.skyfall.desktop\\browser-extension' }),
-  browser_allow: ({ on }) => { browser = on }, browser_folder: () => {},
+  claude_allowance: async () => { await wait(300); return [{ label: '5 hours', used_percent: 34, resets_at: soon(3) }, { label: 'Week', used_percent: 21, resets_at: null, resets: 'Jan 2, 2027, 2:30pm' }] },
+  browser_status: () => ({ allowed: browser, connected: q.has('linked') ? [q.get('linked') || 'chrome'] : [], folder: 'C:\\Users\\sam\\AppData\\Local\\app.skyfall.desktop\\browser-extension' }),
+  browser_allow: ({ on }) => { browser = on }, browser_show: () => {},
   input_devices: () => [{ id: 'a', name: 'Headset (Jabra Evolve2)' }, { id: 'b', name: 'Microphone Array' }],
   train_voice: ({ on: go }) => { if (go) setTimeout(() => emit({ type: 'partial', text: 'open you tube and play some music' }), 600) }, keep_voice_line: () => {}, finish_voice: async () => { await wait(500); enrolled = true }, delete_voice: () => { enrolled = false }, voice_enrolled: () => enrolled,
-  listening_status: () => ({ key: q.has('cloud'), used: 0.03, problem: null }),
+  listening_status: () => ({ key: gemini, used: 0.03, problem: null }),
   provider_status: async ({ provider }) => { await wait(120); return providers[provider as Provider] },
   connect: ({ provider }) => { signing = { provider, stage: 'sign_in', error: null }; setTimeout(() => { if (signing) { providers[provider as Provider] = status({ connected: true, account: 'sam@flipi.example', plan: 'plus' }); signing = { provider, stage: 'done', error: null }; settings.provider = provider; emit({ type: 'settings', settings: { ...settings } }) } }, 2500) },
   connecting: () => signing, cancel_connect: () => { signing = null },
   disconnect: ({ provider }) => { providers[provider as Provider] = status({}) },
-  set_api_key: ({ provider }) => { providers[provider as Provider] = status({ connected: true }); emit({ type: 'settings', settings: { ...settings, provider } }) },
+  set_api_key: ({ provider }) => { if (provider === 'listening') { gemini = true; return } providers[provider as Provider] = status({ connected: true }); emit({ type: 'settings', settings: { ...settings, provider } }) },
   view: async () => { await wait(+(q.get('slow') ?? 60)); if (!q.has('bg')) throw 'no picture'; return (await fetch(q.get('bg')!)).arrayBuffer() },
   connections: () => structuredClone(links),
   connect_google: ({ service }) => { links.client = true; links.signing = { service, stage: 'sign_in', error: null }; setTimeout(() => { if (links.signing) { links[service as 'gmail'] = { ...off, connected: true, account: 'sam@flipi.example' }; links.signing = { service, stage: 'done', error: null } } }, 2500) },
   cancel_connection: () => { links.signing = null },
   connect_whatsapp: () => { if (q.has('fail')) throw 'Meta no longer accepts the access token.'; links.whatsapp = { ...off, connected: true, account: '+1 555 0100 (Flipi)' } },
   disconnect_service: ({ service }) => { if (service === 'whatsapp') links.whatsapp = off; else { links.gmail = links.calendar = off; links.client = false } },
+  other_models: ({ provider }) => (provider === 'local' ? [['qwen3:8b', 'qwen3:8b']] : [['gemini-3.8-flash', 'gemini-3.8-flash']]),
   openai_models: () => [['gpt-6.3-astra', 'GPT-6.3-Astra'], ['gpt-6-luna', 'GPT-6-Luna']],
 }
 

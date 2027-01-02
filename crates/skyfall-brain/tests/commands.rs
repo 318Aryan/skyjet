@@ -194,6 +194,24 @@ fn guesses_stay_harmless() {
     for t in ["this means that", "that means", "be used", "passed to the", "under the", "the amount", "to python", "quite a", "skip to", "it reloads"] { assert!(!acts(&signature(&say(&b, t))), "{t}"); }
 }
 
+/// For the search field of the page in front, which the browser extension finds.
+#[test]
+fn a_plain_search_on_an_unknown_site_says_what_to_type_there() {
+    let b = brain();
+    let on = |address: &str, text: &str| b.page_search(text, &DesktopContext { windows: vec![window(1, "chrome", "Home - Canva - Google Chrome")] }, address);
+    let canva = "https://www.canva.com/design/x";
+    for text in ["search mr beast", "search for mr beast", "yaha se mr beast search karo", "mr beast search karo", "search mr beast in canva search", "search for mr beast in the canva search bar", "search mr beast in canva", "search canva for mr beast",
+        "search for mr beast in the search bar", "search mr beast on this site", "canva par mr beast search karo", "find mr beast on canva"] { assert_eq!(on(canva, text).as_deref(), Some("mr beast"), "{text}"); }
+    // Another site, the web, a new tab, more than a search, or something only the AI can see.
+    for text in ["search mr beast in myntra", "search myntra for mr beast", "search mr beast on youtube", "google mr beast", "search the web for mr beast", "search mr beast in a new tab", "search for mr beast and open the first one", "search for cats, click the first one",
+        "search for this", "search on etsy for rings", "search rings on some shop", "play mr beast on canva", "open canva", "type mr beast", "how do i search", "search"] { assert_eq!(on(canva, text), None, "{text}"); }
+    assert_eq!(on("https://www.myntra.com/", "search mr beast in canva search"), None, "Canva is not in front");
+    assert_eq!(on("https://shop.example/", "search hotels in paris").as_deref(), Some("hotels in paris"));
+    assert_eq!(on("https://shop.example/", "search Red Shoes").as_deref(), Some("Red Shoes"));
+    for (name, address, yes) in [("gmail", "https://mail.google.com/mail/u/0/#inbox", true), ("my gmail", "mail.google.com", true), ("canva", "canva.com", true), ("chess dot com", "https://www.chess.com/home", true), ("book my show", "https://in.bookmyshow.com/", true),
+        ("canva", "https://example.com/canva", false), ("com", "https://www.canva.com", false), ("", "https://www.canva.com", false), ("canva", "", false), ("google docs", "https://drive.google.com", false)] { assert_eq!(skyfall_brain::is_site(name, address), yes, "{name} {address}"); }
+}
+
 #[test]
 fn dictation_is_literal_and_case_survives() {
     let b = brain();
@@ -224,20 +242,27 @@ fn a_search_stays_on_the_site_in_front() {
     for text in ["open google in a new tab", "naye tab mein google kholo", "google naye tab mein kholo"] { assert_eq!(on("YouTube - Google Chrome", text), "key:ctrl+t+url:google.com", "{text}"); }
     let elsewhere = b.plan(&Input { text: "open google in a new tab", alternatives: &[], partial: false, asr_confidence: 1.0, recent: &Recent::default(), ctx: &DesktopContext { windows: vec![window(1, "notepad", "Untitled")] } }).commands.remove(0).actions;
     assert_eq!(elsewhere, [Action::OpenUrl { url: "https://www.google.com#".into() }], "not the tab that is open already");
+    let fresh = b.plan(&Input { text: "search for mr beast in a new tab", alternatives: &[], partial: false, asr_confidence: 1.0, recent: &Recent::default(), ctx: &DesktopContext { windows: vec![window(1, "notepad", "Untitled")] } }).commands.remove(0).actions;
+    assert_eq!(fresh, [Action::OpenUrl { url: "https://www.google.com/search?q=mr+beast#".into() }], "not a tab with other results");
     assert_eq!(on("YouTube - Google Chrome", "search for wish you were here"), "url:youtube.com/results?search_query=wish+you+were+here");
     assert_eq!(on("YouTube - Google Chrome", "ek naye tab mein mr beast search karo"), format!("key:ctrl+t+{youtube}"));
     for (text, query) in [("iphone price india me search karo", "iphone+price+india+me"), ("search for google pixel 9", "google+pixel+9"), ("search for how to open links in a new tab", "how+to+open+links+in+a+new+tab"), ("is site par cats search karo", "cats")] {
         assert_eq!(on("YouTube - Google Chrome", text), format!("url:youtube.com/results?search_query={query}"), "{text:?}");
     }
     assert!(on("YouTube - Google Chrome", "search for the budget file").starts_with("files:"));
-    assert_eq!(on("YouTube - Office - Microsoft Edge", "search for mr beast"), google, "only Edge names the profile");
+    assert_eq!(on("YouTube - Office - Microsoft Edge", "search for mr beast"), "escalate", "only Edge names the profile");
     let two = plan("YouTube - Google Chrome", "search youtube for cats and then search youtube for dogs");
     assert!(matches!(two.as_slice(), [Action::OpenUrl { url: a }, Action::Hotkey { keys }, Action::OpenUrl { url: b }] if a.ends_with("=cats") && b.ends_with("=dogs") && keys.join("+") == "ctrl+t"), "{two:?}");
     assert!(!plan("YouTube - Google Chrome", "next tab and search for cats").iter().any(|a| matches!(a, Action::OpenUrl { .. })));
     // The title of a page may only mention a site.
-    for title in ["YouTube explained - Some Blog - Google Chrome", "New Tab - Google Chrome", "cats - Google Search - Google Chrome"] { assert_eq!(on(title, "search for mr beast"), google, "{title:?}"); }
+    assert_eq!(on("YouTube explained - Some Blog - Google Chrome", "search for mr beast"), "escalate");
+    for title in ["New Tab - Google Chrome", "Google - Google Chrome", "Google Chrome", "New tab and 2 more pages - Personal - Microsoft Edge", "cats - Google Search - Google Chrome"] { assert_eq!(on(title, "search for mr beast"), google, "{title:?}"); }
     // Only the AI can use the search field of a site we do not know.
-    assert_eq!(on("Some Shop - Google Chrome", "yaha se mr beast search karo"), "escalate");
+    for text in ["yaha se mr beast search karo", "search mr beast", "search mr beast in canva search", "search for mr beast in the canva search bar", "search mr beast in canva", "search canva for mr beast", "search for mr beast in the search bar"] {
+        for title in ["Some Shop - Google Chrome", "Home - Canva - Google Chrome"] { assert_eq!(on(title, text), "escalate", "{text:?} on {title:?}"); }
+    }
+    assert_eq!(on("Home - Canva - Google Chrome", "google mr beast"), google);
+    assert_eq!(on("Home - Canva - Google Chrome", "search for mr beast in youtube search"), youtube);
 }
 
 #[test]

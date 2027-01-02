@@ -19,7 +19,7 @@ pub fn key(request: &str) -> Option<String> {
     let words = spoken_words(request);
     let key = words.join(" ");
     // More than one line carries what was done already, or an answer to a question.
-    (!words.is_empty() && !request.contains('\n') && key.chars().count() <= 200 && !words.iter().any(|w| DEPENDS.contains(&w.as_str()))).then_some(key)
+    (!words.is_empty() && !crate::runtime::corrects(request) && !request.contains('\n') && key.chars().count() <= 200 && !words.iter().any(|w| DEPENDS.contains(&w.as_str()))).then_some(key)
 }
 
 const NUMBERS: [&str; 13] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
@@ -54,7 +54,7 @@ pub fn keep(a: &Action, t: &Target, els: &[UiElement], address: Option<&str>, re
         Action::LaunchApp { name, .. } => parts(name).iter().any(|w| word_said(w, request)),
         Action::Volume { op: VolumeOp::Set(_) } | Action::Brightness { op: VolumeOp::Set(_) } => true,
         Action::OpenUrl { url } => address_said(url, request),
-        Action::OpenPath { path } => std::path::Path::new(path).file_stem().is_some_and(|n| said(&n.to_string_lossy(), request)),
+        // Not a file: another day another folder is open, with a file of the same name.
         Action::FocusWindow { .. } | Action::Window { hwnd: Some(_), .. } => { s.title = t.window.as_ref()?.title.clone(); said(place(&s.title), request) }
         Action::Window { hwnd: None, .. } | Action::Hotkey { .. } => begun,
         Action::TypeText { text } => begun && t.element.as_ref().is_some_and(|e| !e.is_password) && said(text, request),
@@ -74,7 +74,7 @@ pub fn keep(a: &Action, t: &Target, els: &[UiElement], address: Option<&str>, re
 }
 
 impl Step {
-    pub fn begins(&self) -> bool { matches!(self.action, Action::LaunchApp { .. } | Action::OpenUrl { .. } | Action::OpenPath { .. } | Action::FocusWindow { .. }) }
+    pub fn begins(&self) -> bool { matches!(self.action, Action::LaunchApp { .. } | Action::OpenUrl { .. } | Action::FocusWindow { .. }) }
     /// Whether it has to be looked for in the window in front.
     pub fn on_control(&self) -> bool { matches!(self.action, Action::InvokeElement { .. } | Action::SetElementText { .. } | Action::Click { .. }) }
     fn is(&self, e: &UiElement) -> bool { e.enabled && e.role == self.role && e.name == self.name && (e.role != "checkbox" || e.value == self.state) }
@@ -101,10 +101,8 @@ impl Route {
         // Part of an address, so replacing it would break the address.
         const ADDRESS: &[&str] = &["search", "results", "query", "wiki"];
         let (a, b): (Vec<&str>, Vec<&str>) = (old.split(' ').collect(), new.split(' ').collect());
-        let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-        let end = a[start..].iter().rev().zip(b[start..].iter().rev()).take_while(|(x, y)| x == y).count();
-        let (was, now) = (&a[start..a.len() - end], &b[start..b.len() - end]);
-        if start + end < 2 || was.is_empty() || now.is_empty() || now.len() > 6 || now.iter().any(|w| MORE.contains(w)) || was.iter().any(|w| ADDRESS.contains(w)) { return None; }
+        let (was, now) = sought(&a, &b).or_else(|| between(&a, &b))?;
+        if was.is_empty() || now.is_empty() || now.len() > 6 || now.iter().any(|w| MORE.contains(w)) || was.iter().any(|w| ADDRESS.contains(w)) { return None; }
         let mut found = false;
         let mut whole = self.whole;
         let mut steps = vec![];
@@ -135,6 +133,32 @@ impl Route {
         }
         found.then_some(Route { whole, steps })
     }
+}
+/// What differs between two requests that begin and end alike.
+fn between<'a>(a: &'a [&'a str], b: &'a [&'a str]) -> Option<(&'a [&'a str], &'a [&'a str])> {
+    let start = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let end = a[start..].iter().rev().zip(b[start..].iter().rev()).take_while(|(x, y)| x == y).count();
+    (start + end >= 2).then(|| (&a[start..a.len() - end], &b[start..b.len() - end]))
+}
+/// What each of two requests looks for in the same place, however it is put: "find lamps on amazon" and "amazon pe chappal dikhao".
+fn sought<'a>(a: &'a [&'a str], b: &'a [&'a str]) -> Option<(&'a [&'a str], &'a [&'a str])> {
+    const FIND: &[&str] = &["search", "find", "show", "look", "dikhao", "dikha", "dhundo", "dhundho", "dhoondo", "khojo", "सर्च", "दिखाओ", "ढूंढो", "ढूँढो", "खोजो"];
+    const AROUND: &[&str] = &["me", "a", "an", "the", "some", "for", "up", "please", "can", "could", "you", "karo", "kar", "do", "करो", "कर", "दो"];
+    const BEFORE: &[&str] = &["on", "in", "at", "from"];
+    const AFTER: &[&str] = &["pe", "par", "mein", "me", "se", "पे", "पर", "में", "से"];
+    // Pages of the user's own there, not something to search for.
+    const OWN: &[&str] = &["my", "mera", "meri", "mere", "cart", "order", "orders", "wishlist", "history", "account", "profile", "settings", "inbox", "messages", "notifications", "subscriptions", "trending", "home", "मेरा", "मेरी", "मेरे"];
+    fn one<'a>(s: &'a [&'a str], other: &[&str]) -> Option<&'a [&'a str]> {
+        let finds = |w: &str| FIND.contains(&w);
+        // Words of both requests name the place.
+        let place = |w: &str| other.contains(&w) && !finds(w) && ![AROUND, BEFORE, AFTER].iter().any(|l| l.contains(&w));
+        let thing = |i: usize| !(finds(s[i]) || place(s[i]) || AROUND.contains(&s[i])
+            || BEFORE.contains(&s[i]) && s.get(i + 1).is_some_and(|w| place(w)) || AFTER.contains(&s[i]) && i > 0 && place(s[i - 1]));
+        let found = &s[(0..s.len()).find(|i| thing(*i))?..=(0..s.len()).rfind(|i| thing(*i))?];
+        // Without a word for searching it is another job, such as "play". Anything on both sides of the place is more than the thing.
+        (s.iter().any(|w| finds(w)) && s.iter().any(|w| place(w)) && !found.iter().any(|w| finds(w) || place(w) || OWN.contains(w))).then_some(found)
+    }
+    Some((one(a, b)?, one(b, a)?))
 }
 /// What stands between words there. One word alone does not show it, and a path is written differently from a query.
 fn joints(rest: &str, was: &[&str]) -> &'static [&'static str] {
@@ -182,6 +206,9 @@ mod tests {
         ] { assert_eq!(address_said(url, request), want, "{url}"); }
         assert!(!said("299792458*60=", "how far does light go in a minute"));
         assert!(!said("", "anything"));
+        let t = Target::default();
+        assert!(keep(&Action::OpenPath { path: r"C:\a\notes.txt".into() }, &t, &[], None, "open the notes file", false).is_none());
+        assert!(keep(&Action::OpenUrl { url: "https://en.wikipedia.org/wiki/Lion".into() }, &t, &[], None, "open the lion page on wikipedia", false).is_some());
     }
 
     #[test]
@@ -203,6 +230,12 @@ mod tests {
         assert_eq!(like("https://en.wikipedia.org/wiki/Everest", "open the wikipedia page of everest", "open the wikipedia page of taj mahal").unwrap().0, "https://en.wikipedia.org/wiki/Taj_Mahal");
         assert_eq!(like("https://www.youtube.com/results?search_query=lofi", "youtube pe lofi search karna hai", "youtube pe lofi play karna hai"), None);
         assert_eq!(like(shop, "amazon pe yoga mat dhundo", "amazon pe lamp nahin dhundo"), None);
+        // In other words, in another order and in another language.
+        for (old, new, what) in [("search amazon for yoga mat", "find me a desk lamp on amazon", "desk+lamp"), ("find yoga mat on amazon", "amazon pe desk lamp dikhao", "desk+lamp"), ("amazon pe yoga mat dhundo", "can you show me the lord of the rings on amazon", "lord+of+the+rings"),
+            ("find a yoga mat on amazon", "find me a desk lamp on amazon", "desk+lamp"), ("search amazon for yoga mat", "search for in the end on amazon", "in+the+end")] { assert_eq!(like(shop, old, new), Some((format!("https://www.amazon.in/s?k={what}"), true)), "{new}"); }
+        for new in ["play desk lamp on amazon", "amazon pe desk lamp kharido", "find a desk lamp on flipkart", "find a desk lamp", "find a desk lamp on amazon under 500", "find the cheapest desk lamp on amazon", "find a desk lamp on amazon and buy it", "show me my orders on amazon and search lamps", "show my orders on amazon", "amazon pe cart dikhao", "open amazon"] {
+            assert_eq!(like(shop, "search amazon for yoga mat", new), None, "{new}");
+        }
     }
 
     #[test]

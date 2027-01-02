@@ -1,13 +1,13 @@
 # Benchmarks
 
-Measured on one laptop with Windows 11. Yours will differ. The samples are small.
+Measured on one ordinary laptop with Windows 11. Yours will differ. The samples are small.
 P50 is the middle result, P95 the one that only 5 in 100 exceed. With fewer than 20 tries, P95 is close to the slowest.
 
 Voice was measured with **recorded clips**, never with a person at a microphone. Raw voice results: [bench/voice/results.json](bench/voice/results.json).
 
 ## Everyday tasks in the real app
 
-A release build of 29 December 2026, before the last changes of that day. The AI was the default, Claude Haiku 5.5 on a Claude plan through Claude Code. Requests were typed, and
+A release build of 29 December 2026, before the last changes of that day. The AI was Claude Haiku 5.5, the default then, on a Claude plan through Claude Code. "Automatic" now uses Sonnet 5.6 with a Claude plan, which these tables do not cover. Requests were typed, and
 the AI worked on a practice page in Edge. Times count from sending the request.
 
 | Task | Time |
@@ -37,6 +37,20 @@ the AI worked on a practice page in Edge. Times count from sending the request.
 - **Long scrolls in a browser:** all 40 arrived. On an idle page it took 0.70 s at P50 and 0.73 s at most until the new place was confirmed, on a busy page up to 3.2 s.
 
 **Recording the screen** at 1920 x 1080 reached 30 pictures a second and used 33–39% of one processor thread (29 December 2026).
+
+## Everyday tasks, Claude against ChatGPT
+
+1 January 2027, one round each of the same 40 tasks (`bench/live`): opening, searching, comparing prices, practice mail and editor pages, files and Office. The words were those a speech model on this PC had heard from a computer voice, mistakes included. Real sites and practice pages; nothing was sent.
+
+| | Claude Sonnet 5.6, plan | ChatGPT, plan, automatic model |
+|---|---|---|
+| Right | 38 of 40 | 36 of 40 |
+| Average time | 6.0 s | 5.7 s |
+
+- Both missed the two tasks whose names had been misheard ("Eiffel Tover", "Knoid the place").
+- ChatGPT also wrote into an old copy of a file, and into a mail page that was not told of the text. The second was a fault of Skyjet and is fixed: the same task then passed 3 of 3 times with each.
+- The two ran on builds one version apart, and one round is too few to tell a difference of two tasks from chance.
+- Eight tasks on real shops, Wikipedia, Canva and YouTube with Claude: 8 of 8, 3.1 to 20.9 s, each in one tab.
 
 ## Understanding what is meant
 
@@ -127,5 +141,5 @@ Browsers describe a new place on a page only 0.5–0.65 s after scrolling, so re
 
 ## Not measured
 
-A person speaking into a microphone, a real camera, other laptops, more than one monitor, ChatGPT, and any AI model but the default one
+A person speaking into a microphone, a real camera, other laptops, more than one monitor, ChatGPT, and any AI model but Haiku 5.5
 on everyday tasks.

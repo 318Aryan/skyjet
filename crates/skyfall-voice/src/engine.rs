@@ -196,9 +196,14 @@ impl VoiceEngine {
     }
     /// With a key Gemini Live hears each utterance too: a `Request` says what it wants, and its words become the Final if they
     /// come in time. `None`: only this PC.
-    pub fn set_cloud(&self, key: Option<String>) { self.set_cloud_at(key, cloud::URL) }
+    pub fn set_cloud(&self, key: Option<String>, language: &str) { self.cloud.speaks(language); self.set_cloud_at(key, cloud::URL) }
     #[doc(hidden)]
     pub fn set_cloud_at(&self, key: Option<String>, url: &str) { self.cloud.send(Order::Key(key, url.into())) }
+    /// Another listener instead of Gemini. It gets the same orders and answers through `ear_heard`.
+    pub fn set_ear(&self, ear: Option<cloud::Ear>) { self.cloud.set_ear(ear) }
+    /// There is one, and it may listen.
+    pub fn has_ear(&self) -> bool { self.cloud.has_ear() }
+    pub fn ear_heard(&self, utterance: u64, news: News) { self.send(Msg::Cloud(utterance, news)) }
     /// Forbids sending for now, also for an utterance that is already on its way.
     pub fn allow_cloud(&self, allowed: bool) { self.cloud.allow(allowed) }
     pub fn cloud_status(&self) -> CloudStatus { self.cloud.status() }
@@ -428,7 +433,7 @@ impl Pipeline {
                 Msg::Trained(reply) => {
                     let lines = self.training.take().unwrap_or_default().lines;
                     let voices: Vec<_> = lines.iter().filter_map(|l| self.embed(l)).collect();
-                    let _ = reply.send(speaker::average(&voices, SAME_SPEAKER).context("the lines did not sound like one voice. Try again in a quiet place"));
+                    let _ = reply.send(speaker::average(&voices, SAME_SPEAKER).context("too few lines were read, or they did not sound like one voice. Try again in a quiet place"));
                 }
                 Msg::Quit => return,
             }
@@ -618,6 +623,7 @@ impl Pipeline {
         if u != self.shared.utterance.load(SeqCst) || !self.turn.active() && self.waiting.is_none() || self.clouded == usize::MAX { return }
         match news {
             News::Heard(w) => { if self.words.as_ref() != Some(&w) { self.turn.heard(self.clock) } return self.words = Some(w) }
+            News::Said(w) => self.words = Some(w),
             News::Lost => self.words = None,
             News::Wants(actions, ask) => {
                 let (nothing, spoken) = (actions.is_empty() && ask.is_none(), Instant::now());
@@ -810,9 +816,10 @@ impl Pipeline {
 
 fn ms(d: Duration) -> f32 { d.as_secs_f32() * 1e3 }
 
-/// Words, in the letters of what the user speaks.
+/// The model drifts into other languages on short clips; the user speaks English and one more.
 fn plausible(text: &str, language: &str) -> bool {
-    !real_words(text).is_empty() && text.chars().filter(|c| c.is_alphabetic()).all(|c| c.is_ascii() || language == "hi" && ('\u{900}'..='\u{97f}').contains(&c))
+    let letters = match language { "en" => '\0'..='\0', "hi" => '\u{900}'..='\u{97f}', "ru" | "uk" => '\u{400}'..='\u{4ff}', _ => '\u{c0}'..='\u{17f}' };
+    !real_words(text).is_empty() && text.chars().filter(|c| c.is_alphabetic()).all(|c| c.is_ascii() || letters.contains(&c))
 }
 
 /// Reads uncertain utterances again with the second model, away from the live path. At 60 MB it just stays loaded.
@@ -852,9 +859,12 @@ fn second_opinion(shared: &Shared, emit: &Emit, jobs: &mpsc::Receiver<Second>) {
 mod tests {
     use super::*;
     #[test]
-    fn only_words_in_the_letters_of_the_user_count() {
-        assert!(plausible("Chrome खोलो.", "hi") && plausible("open Chrome", "en"));
-        assert!(!plausible("Chrome खोलो.", "en") && !plausible("Хром", "hi") && !plausible("...", "hi"));
+    fn only_the_languages_of_the_user_are_believed() {
+        for (text, language) in [("open the browser", "en"), ("ब्राउज़र खोलो", "hi"), ("abre el menú", "es"), ("öffne das Menü", "de"), ("otwórz stronę główną", "pl"), ("открой браузер", "ru"), ("відкрий їхню сторінку", "uk")] {
+            assert!(plausible(text, language), "{text}");
+            assert!(language == "en" || !plausible(text, "en"), "{text}");
+        }
+        assert!(!plausible("открой браузер", "es") && !plausible("ब्राउज़र खोलो", "es") && !plausible("브라우저 열어", "hi") && !plausible("...", "hi"));
     }
     #[test]
     fn a_few_words_pass_unless_they_are_known_to_be_someone_elses() {

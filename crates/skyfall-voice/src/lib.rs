@@ -9,7 +9,7 @@ pub mod speaker;
 mod turn;
 
 pub use audio::{InputDevice, input_devices};
-pub use cloud::CloudStatus;
+pub use cloud::{CloudStatus, News, Order};
 pub use engine::{SECOND_CONFIDENCE, UNCERTAIN, VoiceEngine};
 
 /// The second model in the model folder.
