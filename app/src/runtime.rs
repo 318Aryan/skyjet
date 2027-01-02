@@ -1310,8 +1310,8 @@ impl Runtime {
         // A name that was only heard, and by one recogniser, is often spelled wrong: "Eiffel Tover". The AI knows which one is meant.
         let exact = |t: &str| self.plan(t, 1.0, false).commands.into_iter().map(|c| c.actions).find(|a| needs_the_right_name(a));
         let unsure = utterance.is_some() && exact(text).is_some_and(|a| !alternatives.iter().any(|t| exact(t).as_ref() == Some(&a)));
-        // Two recognisers that disagree are no reason to give up a running task.
-        let new = self.new_task(text, utterance, utterance.is_none()).filter(|_| !unsure || alternatives.is_empty());
+        // Two recognisers that disagree, or words of the second model alone, are no reason to give up a running task.
+        let new = self.new_task(text, utterance, utterance.is_none()).filter(|_| (!unsure || alternatives.is_empty()) && confidence > skyfall_voice::SECOND_CONFIDENCE);
         if new.is_some() { self.replace(); }
         let text = new.as_deref().unwrap_or(text);
         let early = {

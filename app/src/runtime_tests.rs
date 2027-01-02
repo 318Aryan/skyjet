@@ -1454,11 +1454,14 @@ fn weak_evidence_does_not_end_a_task() {
     assert!(!cancelled() && sent() == 3 && lock(&ai.sent)[2].contains("Then do nothing"));
     r.rt.on_voice(VoiceEvent::Final { utterance: 5, text: "Open the Wikipedia page about the Eiffel Tover.".into(), confidence: 0.95, alternatives: vec!["Open the Wikipedia page about the awful tower.".into()], since_speech_end_ms: 1.0, secondary: false });
     assert!(!cancelled() && sent() == 4);
+    // Words that only the second model heard, perhaps in a cough.
+    r.rt.on_voice(VoiceEvent::Final { utterance: 7, text: "summarise this page".into(), confidence: skyfall_voice::SECOND_CONFIDENCE, alternatives: vec![], since_speech_end_ms: 1.0, secondary: true });
+    assert!(!cancelled() && sent() == 5);
     // The rest of a long request that was said with a short pause in it.
     lock(&r.rt.inner).talk = Some((false, Instant::now()));
-    r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 6 });
-    r.heard(6, "put all the names on one list");
-    assert!(!cancelled() && sent() == 5);
+    r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 8 });
+    r.heard(8, "put all the names on one list");
+    assert!(!cancelled() && sent() == 6);
     for t in ["don't open that", "make it eleven", "isko bada karo", "phir mail bhejo", "close it", "no, the other one", "nahi, wo nahi", "the bus stop is near the station"] { assert_eq!(r.rt.new_task(t, Some(9), true), None, "{t}"); }
     for (t, want) in [("no, open Gmail", "open Gmail"), ("leave it, play some jazz", "play some jazz"), ("stop and then open Gmail", "open Gmail"), ("no wait, stop, search for cats not dogs", "search for cats not dogs"), ("nahi, Gmail kholo", "Gmail kholo"), ("find flights to Delhi", "find flights to Delhi")] { assert_eq!(r.rt.new_task(t, Some(9), true).as_deref(), Some(want), "{t}"); }
     assert!(adds("phir mail bhejo") && !adds("phir se Gmail kholo") && !adds("also") && adds("close it too"));
