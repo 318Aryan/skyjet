@@ -621,7 +621,7 @@ fn folder_at(text: &str) -> Option<Found> {
     for p in ["please ", "open ", "go to ", "show me ", "show ", "the ", "folder "] { if rest.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p)) { rest = rest[p.len()..].trim_start(); } }
     for p in [" kholo", " khol do", " folder", " please"] { if let Some(at) = rest.len().checked_sub(p.len()) && rest.get(at..).is_some_and(|s| s.eq_ignore_ascii_case(p)) { rest = rest[..at].trim_end(); } }
     let path = rest.trim_matches('"');
-    let on_a_drive = matches!(path.as_bytes(), [d, b':', b'\\' | b'/', ..] if d.is_ascii_alphabetic());
+    let on_a_drive = matches!(path.as_bytes(), [d, b':', b'\\' | b'/', ..] if d.is_ascii_alphabetic()) || cfg!(target_os = "macos") && path.starts_with('/');
     if !on_a_drive || !std::path::Path::new(path).is_dir() { return None; }
     act(vec![Action::OpenPath { path: path.to_owned() }], 1.0, format!("Open {path}"), false)
 }

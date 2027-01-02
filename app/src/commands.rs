@@ -3,6 +3,7 @@ use skyfall_core::{VoiceEvent, lock};
 use crate::{App, shell};
 use serde_json::{Value, json};
 use skyfall_core::ui::Settings;
+#[cfg(windows)]
 use std::process::Command;
 use tauri::{AppHandle, Manager, State};
 

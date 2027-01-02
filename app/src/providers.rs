@@ -5,7 +5,7 @@ use anyhow::Context;
 use serde_json::{Value, json};
 #[cfg(windows)]
 use std::path::PathBuf;
-use std::{io::Write, process::{Command, Stdio}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::SeqCst}}, time::Duration};
+use std::{io::Write, process::{Command, Stdio}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::SeqCst}}};
 use tauri::{AppHandle, Manager, State};
 
 /// The one sign-in that can be under way.
@@ -115,7 +115,7 @@ fn in_window(mut c: Command, cancelled: &str) -> R<()> {
     loop {
         match p.try_wait().map_err(e)? { Some(s) if s.success() => return Ok(()), Some(_) => return Err(cancelled.into()), None => {} }
         if CANCEL.load(SeqCst) { let _ = p.kill(); return Err("Cancelled".into()); }
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(std::time::Duration::from_millis(200));
     }
 }
 #[cfg(target_os = "macos")]

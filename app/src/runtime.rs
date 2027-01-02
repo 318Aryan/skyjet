@@ -2708,7 +2708,7 @@ impl Runtime {
                 "address" => { let a = address(); (holds(bare(&a), bare(want)), format!("the address is \"{}\"", clip(&a, 120))) }
                 "text" => (els.iter().any(|e| holds(&e.name, want) || e.value.as_ref().is_some_and(|v| holds(v, want))) || front.is_some_and(|w| self.desktop.page_text(w.hwnd).is_ok_and(|t| holds(&t, want))), "it is not there".into()),
                 // Only on this PC: asking for a file elsewhere would tell another computer about the user.
-                "file" => (!want.starts_with(['\\', '/']) && std::path::Path::new(want).exists(), "there is no such file".into()),
+                "file" => (!want.starts_with(if cfg!(windows) { &['\\', '/'][..] } else { &['\\'] }) && std::path::Path::new(want).exists(), "there is no such file".into()),
                 _ => (false, "only title, address, text and file can be checked".into()),
             };
             if !so { return Some(format!("{kind} should have \"{}\", but {now}", clip(want, 120))); }

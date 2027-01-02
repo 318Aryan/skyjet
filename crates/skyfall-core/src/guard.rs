@@ -38,7 +38,7 @@ const BANK: &str = "a banking page";
 const MANAGER: &str = "a password manager";
 
 const MANAGERS: &[&str] = &["1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "protonpass", "nordpass", "enpass", "roboform", "keeperpasswordmanager", "winauth", "authy",
-    "credentialuibroker", "consent", "logonui"];
+    "credentialuibroker", "consent", "logonui", #[cfg(target_os = "macos")] "passwords", #[cfg(target_os = "macos")] "keychainaccess", #[cfg(target_os = "macos")] "1password7", #[cfg(target_os = "macos")] "securityagent"];
 /// Names of the page in the small window of a browser extension.
 const MANAGER_PAGES: &[&str] = &["1password", "bitwarden", "lastpass", "dashlane", "proton pass", "nordpass", "enpass", "roboform", "keeper", "google password manager"];
 const MANAGER_SITES: &[&str] = &["vault.bitwarden.com", "vault.bitwarden.eu", "1password.com/app", "my.1password.com", "passwords.google.com", "lastpass.com/vault", "app.dashlane.com", "pass.proton.me", "app.nordpass.com",

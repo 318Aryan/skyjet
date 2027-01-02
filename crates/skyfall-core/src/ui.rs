@@ -110,7 +110,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let private = ["1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "protonpass"].map(String::from).to_vec();
+        let private = ["1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "protonpass", #[cfg(target_os = "macos")] "passwords", #[cfg(target_os = "macos")] "keychain access", #[cfg(target_os = "macos")] "1password 7"].map(String::from).to_vec();
         Self {
             theme: "system".into(), mode: Mode::Execute, model: "auto".into(), openai_model: String::new(), other_model: String::new(), provider: "api".into(), paid_extra: false,
             shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),

@@ -44,7 +44,7 @@ fn action(a: &Action) -> String {
     match a {
         Action::OpenUrl { url } => format!("url:{}", url.trim_start_matches("https://").trim_start_matches("www.").trim_end_matches('/')),
         Action::LaunchApp { name, .. } => format!("app:{}", name.to_lowercase()),
-        Action::OpenPath { path } => format!("path:{}", path.rsplit('\\').next().unwrap().to_lowercase()),
+        Action::OpenPath { path } => format!("path:{}", path.rsplit(std::path::MAIN_SEPARATOR).next().unwrap().to_lowercase().replace(if cfg!(target_os = "macos") { "movies" } else { "\0" }, "videos")),
         Action::SearchFiles { query } => format!("files:{query}"),
         Action::FocusWindow { hwnd, .. } => format!("focus:{}", if *hwnd == 1 { "chrome".into() } else { win(&Some(*hwnd)) }),
         Action::PreviousWindow => "previous".into(),

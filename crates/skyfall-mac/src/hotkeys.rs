@@ -1,5 +1,5 @@
 //! The emergency-stop shortcut, on its own thread that shares nothing with the rest of Skyjet.
-use crate::{keys::{COMMAND, CONTROL, Combo, MODIFIERS, OPTION, SHIFT, parse_shortcut, types}, tap::{self, Tap}};
+use crate::{keys::{COMMAND, CONTROL, Combo, MODIFIERS, SHIFT, parse_shortcut, types}, tap::{self, Tap}};
 use anyhow::Result;
 use objc2_core_graphics::{CGEvent, CGEventField, CGEventType};
 use std::sync::{Mutex, Weak, Arc};
@@ -43,6 +43,7 @@ pub fn spawn_stop_thread(shortcut: &str, on_stop: impl Fn() + Send + 'static) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keys::OPTION;
     #[test]
     fn conflicts_are_found_however_they_are_written() {
         assert!(same_keys("Ctrl+Alt+S", "alt+ctrl+s") && !same_keys("Ctrl+Alt+S", "Ctrl+S"));

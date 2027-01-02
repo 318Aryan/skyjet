@@ -51,9 +51,12 @@ const COMMIT_PARTS: &[&str] = &[
     "отправ", "купить", "оплат", "удал", "опублик", "подтверд", "заказ", "принять", "ответить", "перевести", "заменить", "очистить", "установить", "поделиться", "выполнить",
     "भेज", "खरीद", "ख़रीद", "भुगतान", "हटा", "मिटा", "पोस्ट", "पुष्टि", "स्वीकार", "ऑर्डर", "साझा", "प्रकाशित", "अनुमति", "हाँ", "हां",
 ];
-const SETTINGS_APPS: &[&str] = &["systemsettings", "regedit", "mmc", "control", "taskmgr", "secpol", "gpedit", "services", "sechealthui", "msconfig", "optionalfeatures", "rundll32"];
-const SHELL_APPS: &[&str] = &["cmd", "powershell", "pwsh", "windowsterminal", "conhost", "wt", "wsl", "bash", "mintty", "powershell_ise", "openconsole", "alacritty", "wezterm-gui", "wezterm", "kitty", "hyper", "tabby", "putty", "kitty_portable", "mobaxterm", "conemu", "conemu64", "cmder", "warp", "nu", "ubuntu", "debian", "kali"];
-const MESSAGING: &[&str] = &["whatsapp", "slack", "discord", "teams", "ms-teams", "telegram", "signal", "outlook", "olk", "thunderbird", "messenger"];
+const SETTINGS_APPS: &[&str] = &["systemsettings", "regedit", "mmc", "control", "taskmgr", "secpol", "gpedit", "services", "sechealthui", "msconfig", "optionalfeatures", "rundll32",
+    #[cfg(target_os = "macos")] "keychain access", #[cfg(target_os = "macos")] "activity monitor", #[cfg(target_os = "macos")] "disk utility", #[cfg(target_os = "macos")] "directory utility", #[cfg(target_os = "macos")] "migration assistant", #[cfg(target_os = "macos")] "securityagent", #[cfg(target_os = "macos")] "coreservicesuiagent", #[cfg(target_os = "macos")] "installer", #[cfg(target_os = "macos")] "passwords"];
+const SHELL_APPS: &[&str] = &["cmd", "powershell", "pwsh", "windowsterminal", "conhost", "wt", "wsl", "bash", "mintty", "powershell_ise", "openconsole", "alacritty", "wezterm-gui", "wezterm", "kitty", "hyper", "tabby", "putty", "kitty_portable", "mobaxterm", "conemu", "conemu64", "cmder", "warp", "nu", "ubuntu", "debian", "kali",
+    #[cfg(target_os = "macos")] "terminal", #[cfg(target_os = "macos")] "iterm", #[cfg(target_os = "macos")] "ghostty", #[cfg(target_os = "macos")] "rio", #[cfg(target_os = "macos")] "script editor", #[cfg(target_os = "macos")] "automator", #[cfg(target_os = "macos")] "shortcuts", #[cfg(target_os = "macos")] "xcode"];
+const MESSAGING: &[&str] = &["whatsapp", "slack", "discord", "teams", "ms-teams", "telegram", "signal", "outlook", "olk", "thunderbird", "messenger",
+    #[cfg(target_os = "macos")] "messages", #[cfg(target_os = "macos")] "mail", #[cfg(target_os = "macos")] "facetime", #[cfg(target_os = "macos")] "spark", #[cfg(target_os = "macos")] "airmail"];
 const MESSAGING_TITLES: &[&str] = &["gmail", "outlook", "whatsapp", "slack", "discord", "messenger", "telegram", "linkedin", "instagram", "messages", " / x", "chatgpt", "claude"];
 
 fn words(s: &str) -> impl Iterator<Item = String> + '_ {
@@ -105,7 +108,10 @@ fn web_url(u: &str) -> bool {
 pub fn key_name(name: &str) -> String {
     let n = name.trim().to_lowercase();
     match n.as_str() {
-        "control" => "ctrl", "option" => "alt", "meta" | "super" | "windows" | "cmd" => "win", "return" => "enter", "escape" => "esc",
+        "control" => "ctrl", "option" => "alt",
+        // There its shortcuts do what those with Ctrl do on Windows, so they are judged as those. `skyfall-mac` presses Command for both.
+        "meta" | "super" | "cmd" | "command" if cfg!(target_os = "macos") => "ctrl",
+        "meta" | "super" | "windows" | "cmd" => "win", "return" => "enter", "escape" => "esc",
         "del" => "delete", "ins" => "insert", "apps" => "menu",
         _ => return n,
     }.into()
@@ -127,7 +133,8 @@ fn runnable(p: &str) -> bool {
     let l = p.trim_end_matches(['.', ' ']).to_lowercase();
     ["exe", "bat", "cmd", "com", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "msi", "msix", "appx", "scr", "reg", "lnk", "url", "pif", "cpl", "jar", "py", "msc", "appref-ms", "application", "chm", "iso", "img", "vhd", "vhdx",
      "pyw", "pyz", "pyzw", "msp", "mst", "appxbundle", "msixbundle", "appinstaller", "diagcab", "settingcontent-ms", "library-ms", "searchconnector-ms",
-     "ps1xml", "psc1", "ws", "wsc", "sct", "inf", "vb", "gadget", "job", "theme", "themepack", "rdp", "xll", "jnlp", "website", "ahk", "sh"]
+     "ps1xml", "psc1", "ws", "wsc", "sct", "inf", "vb", "gadget", "job", "theme", "themepack", "rdp", "xll", "jnlp", "website", "ahk", "sh",
+    #[cfg(target_os = "macos")] "app", #[cfg(target_os = "macos")] "command", #[cfg(target_os = "macos")] "tool", #[cfg(target_os = "macos")] "workflow", #[cfg(target_os = "macos")] "action", #[cfg(target_os = "macos")] "scpt", #[cfg(target_os = "macos")] "scptd", #[cfg(target_os = "macos")] "applescript", #[cfg(target_os = "macos")] "pkg", #[cfg(target_os = "macos")] "mpkg", #[cfg(target_os = "macos")] "dmg", #[cfg(target_os = "macos")] "terminal", #[cfg(target_os = "macos")] "webloc", #[cfg(target_os = "macos")] "inetloc", #[cfg(target_os = "macos")] "fileloc", #[cfg(target_os = "macos")] "shortcut", #[cfg(target_os = "macos")] "mobileconfig", #[cfg(target_os = "macos")] "prefpane", #[cfg(target_os = "macos")] "osax", #[cfg(target_os = "macos")] "zsh", #[cfg(target_os = "macos")] "bash", #[cfg(target_os = "macos")] "pl", #[cfg(target_os = "macos")] "rb"]
         .iter().any(|e| l.rsplit(['\\', '/']).next().is_some_and(|f| f.ends_with(&format!(".{e}"))))
 }
 
@@ -389,8 +396,8 @@ fn harmless_enter(t: &Target, typed: &str) -> bool {
     (EDITORS.contains(&w.app.as_str()) && e.role == "document") || cell || (browser && name == "document content") || (browser && field && words(&name).any(|w| w == "search" || w == "find"))
         || (browser && PRESSABLE.contains(&e.role.as_str()) && presses(t, false).is_none())
 }
-const EDITORS: &[&str] = &["notepad", "wordpad", "winword", "excel", "powerpnt", "onenote", "soffice", "notepad++", "obsidian"];
-const BROWSERS: &[&str] = &["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc"];
+const EDITORS: &[&str] = &["notepad", "wordpad", "winword", "excel", "powerpnt", "onenote", "soffice", "notepad++", "obsidian", #[cfg(target_os = "macos")] "textedit", #[cfg(target_os = "macos")] "notes"];
+const BROWSERS: &[&str] = &["chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", #[cfg(target_os = "macos")] "safari"];
 pub fn is_browser(app: &str) -> bool { BROWSERS.contains(&app) }
 
 fn judge_hotkey(keys: &[String], t: &Target, on: &str) -> Verdict {
@@ -570,6 +577,7 @@ mod tests {
     #[test]
     fn the_second_round_of_ways_around_is_closed() {
         let copy = |from: &str, to: &str| agent(Action::CopyPath { from: from.into(), to: to.into() }, &Target::default());
+        #[cfg(windows)]
         for (from, to) in [("C:\\me\\tax.pdf", " \\\\server\\share\\tax.pdf"), ("C:\\me\\tax.pdf", "\"\\\\server\\share\\tax.pdf"), ("C:\\me\\x.bat\"", "C:\\me\\y.txt"), ("C:\\me\\x.bat\\.", "C:\\me\\y.txt"), ("C:\\me\\a.txt", "C:\\PROGRA~1\\a.txt")] { assert!(asks(copy(from, to)), "{from} {to}"); }
         let press = |t: &Target| agent(Action::InvokeElement { hwnd: 1, element: 1 }, t);
         for (app, name) in [("chrome", "Open"), ("msedge", "Open file"), ("msedge", "Keep"), ("explorer", "Öffnen"), ("notepad", "打开"), ("notepad", "Open")] { assert!(asks(press(&at(app, "x", "button", name))), "{name}"); }
@@ -676,10 +684,21 @@ mod tests {
         assert!(denies(agent(Action::TypeText { text: "me\tsecret".into() }, &at("chrome", "Sign in", "edit", "Email"))));
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_is_judged_by_the_same_rules() {
+        for app in ["terminal", "iterm", "script editor", "systemsettings", "keychain access", "securityagent"] { assert!(asks(agent(Action::TypeText { text: "x".into() }, &at(app, "x", "edit", ""))), "{app}"); }
+        for p in ["/a/x.app", "/a/x.command", "/a/x.pkg", "/a/x.sh ", "//evil/share/x.txt"] { assert!(asks(judge(&Action::OpenPath { path: p.into() }, Origin::User, Mode::Execute, &Target::default(), &Permissions::default())), "{p}"); }
+        let page = at("safari", "News", "hyperlink", "Weather");
+        for (k, free) in [("cmd+c", true), ("command+t", true), ("cmd+q", false), ("cmd+enter", false), ("win+r", false)] { assert_eq!(agent(key(k), &page) == Verdict::Allow, free, "{k}"); }
+        assert!(asks(agent(key("enter"), &at("messages", "Asha", "edit", "iMessage"))));
+    }
+
     #[test]
     fn no_route_to_a_shell() {
         assert!(asks(agent(key("win+r"), &at("explorer", "Desktop", "pane", ""))));
         assert!(asks(agent(Action::TypeText { text: "rm".into() }, &at("windowsterminal", "PowerShell", "edit", ""))));
+        #[cfg(windows)]
         for p in ["C:\\a\\x.EXE", "C:\\a\\x.bat. ", "\\\\evil\\share\\doc.txt", "C:\\a\\x.bat\"", "\"\\\\evil\\share\\doc.txt", "C:\\a\\x.bat\t", "C:\\a\\x.bat\\.", "/\\evil/share/x.txt", "C:\\a\\x.pyw"] {
             assert!(asks(judge(&Action::OpenPath { path: p.into() }, Origin::User, Mode::Execute, &Target::default(), &Permissions::default())), "{p}");
         }
