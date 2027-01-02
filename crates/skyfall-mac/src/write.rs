@@ -72,7 +72,7 @@ impl Spot {
         input::still(target, hands, permit)?;
         // Only what is surely selected is replaced: anywhere else the words would stand there twice.
         if let Some(n) = wrong() && self.holds(self.from, n) { let _ = self.e.replace_selection(words); }
-        let end = || Some(self.e.content()?.len().checked_sub(self.text.len() - self.to)?);
+        let end = || self.e.content()?.len().checked_sub(self.text.len() - self.to);
         poll(Duration::from_millis(250), || self.e.content().as_ref() == Some(&want));
         ensure!(end().is_some_and(|end| self.holds(end, 0)), "macOS changed the spelling, and the cursor could not be put back after it; look at the text before going on");
         Ok(())
