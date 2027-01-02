@@ -151,7 +151,7 @@ function change(u, b) {
 reset()
 export const serve = (port = 8123) => new Promise((ready) => { const s = createServer(async (q, r) => {
   const u = new URL(q.url, 'http://x')
-  if (/^\/(sent|draft)/.test(q.url)) S.web += decodeURIComponent(q.url) + '\n'
+  if (/^\/(sent|draft)/.test(q.url)) S.web += decodeURIComponent(q.url).replace(/\s+/g, ' ') + '\n' // one line each, also for a message of several lines
   if (u.pathname === '/seen') S.tabs.add(u.search.slice(1))
   if (q.method === 'POST') { const a = change(u, await told(q)); r.writeHead(200, { 'content-type': 'application/json' }); return r.end(JSON.stringify(a)) }
   const html = show(u)

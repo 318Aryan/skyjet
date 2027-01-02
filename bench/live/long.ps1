@@ -1,5 +1,6 @@
 # The thirty long tasks of long.mjs with a given Skyjet, without sound. A touch of the mouse or keyboard ends it; the same command goes on with what has no result yet.
-param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Out)
+# -Only 16,28 runs just those, by their number in long.mjs, whether they have a result or not.
+param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Out, [string]$Only = 'rest')
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
@@ -13,4 +14,4 @@ public static class Snd{static IV I(){ID d;((IE)new DE()).G(0,1,out d);var g=typ
 if (-not (Test-Path $Exe)) { throw "there is no $Exe" }
 $Out = [IO.Path]::GetFullPath($Out); $was = [Snd]::Get(); [Snd]::Set($true)
 if (-not [Snd]::Get()) { throw 'The sound could not be switched off, so nothing was run' }
-try { & "$PSScriptRoot\run.ps1" -Exe $Exe -Out $Out -Only rest -Tasks long.mjs } finally { [Snd]::Set($was) }
+try { & "$PSScriptRoot\run.ps1" -Exe $Exe -Out $Out -Only $Only -Tasks long.mjs } finally { [Snd]::Set($was) }
