@@ -39,6 +39,7 @@ const STALE: Duration = Duration::from_millis(150);
 /// How much of the screen goes along with a request, and with each result, in characters.
 const FIRST_LOOK: usize = 8_000;
 const NEXT_LOOKS: usize = 12_000;
+const MAX_ADDRESS: usize = 80;
 /// After the user lets go of the mouse and keyboard, the task goes on this much later.
 const HANDS_OFF: Duration = Duration::from_secs(1);
 /// Words that have not changed for this long are acted on, even if the microphone still hears something.
@@ -79,8 +80,14 @@ const GUESSES: u8 = 2;
 const HOLD: Duration = Duration::from_secs(5);
 /// The microphone stays open this long after the talk key is released.
 const TALK_TAIL: Duration = Duration::from_millis(200);
-/// Tokens. A new session starts with about 7,000 and a big job adds 10,000 to 40,000.
+/// Tokens. A new session starts with about 7,000 and a big job adds 10,000 to 40,000. From the first size on it is replaced once nothing was asked for `REST`, from the second at once.
+const WORN_SESSION: u64 = 20_000;
 const LONG_SESSION: u64 = 50_000;
+const REST: Duration = Duration::from_secs(20);
+/// A new session has its tools ready by then.
+const STARTS: Duration = Duration::from_millis(1500);
+/// Pages that one call may read.
+const READS: usize = 6;
 /// How long doubtful words wait for the larger speech model.
 const SECOND_OPINION: Duration = Duration::from_secs(4);
 /// Longest silent freeze on a voice that has not said anything yet.
@@ -142,6 +149,8 @@ struct Inner {
     recent: Recent,
     /// Which Claude process is current; output from older ones is ignored.
     session_gen: u64,
+    /// How many tasks have ended, to see whether another one came since.
+    ended: u64,
     last_partial: Option<Plan>,
     early: Option<Early>,
     guess: Option<Guess>,
@@ -232,7 +241,7 @@ struct Money { usage: Option<Usage>, cost: f64, last_limit: Option<(i64, String)
 struct Unsure { utterance: u64, text: String, confidence: f32, alternatives: Vec<String>, since: Instant }
 
 /// One Claude turn. Tool calls run under this permit, so calls from a stopped turn can never act.
-struct Turn { permit: Permit, circles: crate::circles::Circles, /** What was not yet so when the AI last said it would be finished. */ unmet: Option<(Value, String)>, /** What the user asked for, one thing each, and whether it was seen to be done. */ parts: Vec<(String, bool)>, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, /** Text that may still turn out to be just `ok`. */ held: String, retried: bool, /** It had nothing to say. */ idle: bool, /** What it showed on the screen may be the answer. */ drew: bool, /** The user said yes to the camera. */ camera: bool, /** The steps so far that can be done again without the AI. */ searched: std::collections::HashMap<String, Vec<Vec<String>>>, route: Vec<routes::Step>, /** One of them was a matter of judgement, so the route ends there. */ judged: bool, /** The browser tab that this task opened, as long as it is in front. */ tab: Option<OwnTab>, /** A remembered route is running, and the AI knows nothing of this task yet. */ replay: bool, /** The second look at the call that is being written. */ coming: Option<Look>, /** What the user added to the request, and how much of that the AI had when it wrote its latest call. */ added: (u32, u32) }
+struct Turn { permit: Permit, circles: crate::circles::Circles, /** What was not yet so when the AI last said it would be finished. */ unmet: Option<(Value, String)>, /** What the user asked for, one thing each, and whether it was seen to be done. */ parts: Vec<(String, bool)>, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, /** Text that may still turn out to be just `ok`. */ held: String, retried: bool, /** It had nothing to say. */ idle: bool, /** What it showed on the screen may be the answer. */ drew: bool, /** The user said yes to the camera. */ camera: bool, /** The steps so far that can be done again without the AI. */ searched: std::collections::HashMap<String, Vec<Vec<String>>>, route: Vec<routes::Step>, /** One of them was a matter of judgement, so the route ends there. */ judged: bool, /** The browser tab that this task opened, as long as it is in front. */ tab: Option<OwnTab>, /** A remembered route is running, and the AI knows nothing of this task yet. */ replay: bool, /** The second look at the call that is being written. */ coming: Option<Look>, /** What the user added to the request, and how much of that the AI had when it wrote its latest call. */ added: (u32, u32), /** Where its time went: how often, and how long in all. */ spent: HashMap<&'static str, (u32, Duration)> }
 /// `title`: what the window showed after the latest step, which ended `at` this time. `done`: how many parts of the request were done when it opened. `typed`: text in it was not sent off yet.
 struct OwnTab { hwnd: i64, title: String, at: Instant, done: usize, typed: bool }
 
@@ -811,7 +820,8 @@ impl Runtime {
             return;
         }
         // A refusal can sound like its opposite: "Chrome ko band mat karna".
-        if forbids(heard) {
+        let lost = { let i = lock(&self.inner); i.local.0 == utterance && lost_not(&i.local.1, heard) };
+        if forbids(heard) || lost {
             if lock(&self.inner).attentive.is_some_and(|t| Instant::now() < t) && self.declined(heard) { lock(&self.inner).served = Some((utterance, true)); self.drop_guess(); self.release_hold(utterance); return; }
             // "Write to Rahul, but don't send it": only the AI can tell what is to be left out.
             if !wishes.is_empty() || ask.is_some() { (wishes, ask) = (&[], Some(heard.to_owned())); }
@@ -853,7 +863,8 @@ impl Runtime {
             (ran, shown, broken, before, local)
         };
         // Two recognisers rarely make the same mistake. On Hindi the one on this PC is too weak to help.
-        let doubt = if local.is_empty() || same_words(&local, heard) || heard.contains(|c| matches!(c, '\u{900}'..='\u{97f}')) { String::new() } else { format!("\n(Another speech recogniser, which errs more often, heard: \"{}\")", clip(&local, 300)) };
+        let doubt = if lost { format!("\n(Another speech recogniser heard: \"{}\". That may have a \"mat\" in it, which means don't. Then do nothing.)", clip(&local, 300)) }
+            else if local.is_empty() || same_words(&local, heard) || heard.contains(|c| matches!(c, '\u{900}'..='\u{97f}')) { String::new() } else { format!("\n(Another speech recogniser, which errs more often, heard: \"{}\")", clip(&local, 300)) };
         self.emit(UiEvent::Partial { text: String::new() });
         match shown { Some(id) => self.restate(id, "user", heard), None => { self.say("user", heard); } }
         self.stop_pointing();
@@ -1016,9 +1027,9 @@ impl Runtime {
 
     /// The listening service passes on only what to search for. Where to search is in the words around it, or in the step before: the site it opened, or "" for an empty tab.
     fn search_words(&self, what: &str, heard: &str, opened: Option<&str>) -> Option<String> {
-        let what = what.trim();
+        let mut what = what.trim().to_owned();
         if what.is_empty() { return None; }
-        let named = spoken_words(what);
+        let named = spoken_words(&what);
         let words = spoken_words(heard);
         let any = |list: &[&str]| list.iter().any(|l| words.iter().any(|w| same_letters(l, w) && !named.contains(w)));
         let place = |label: &str| label.strip_prefix("Search ").and_then(|l| l.split_once(" for ")).map(|(p, q)| (p.to_owned(), spoken_words(q)));
@@ -1026,7 +1037,8 @@ impl Runtime {
         let mut read: Vec<_> = self.plan(heard, 1.0, false).commands.into_iter().filter_map(|c| Some((place(&c.label)?, c.actions.len() > 1))).collect();
         if read.len() > 1 { read.retain(|r| r.0.1 == named); }
         let (site, mut tab) = match (read.into_iter().next(), opened) {
-            (Some(((p, _), tab)), _) => (Some(p), tab),
+            // "Amazon wireless mouse": the site came along with the words.
+            (Some(((p, q), tab)), _) => { if what.to_lowercase().contains(&p.to_lowercase()) { what = q.join(" "); } (Some(p), tab) }
             (None, Some("")) => (Some("the web".into()), false),
             (None, Some(o)) => {
                 let said = format!("search {o} for {what}");
@@ -1038,7 +1050,7 @@ impl Runtime {
             }
             (None, None) => (any(&["google", "web", "internet", "online", "गूगल", "वेब", "इंटरनेट", "ऑनलाइन"]).then(|| "the web".into()), false),
         };
-        tab |= opened.is_none() && says_new_tab(heard, what);
+        tab |= opened.is_none() && says_new_tab(heard, &what);
         let here = any(&["yaha", "yahan", "yahi", "yahin", "idhar", "isme", "ismein", "here", "यहाँ", "यहां", "यहा", "यहीं", "यही", "इधर", "इसमें", "इसमे"]);
         let mut said = match site {
             Some(s) if s == "the web" || s == "Google" => format!("google for {what}"),
@@ -1093,7 +1105,7 @@ impl Runtime {
         let words: Vec<&str> = text.split_whitespace().collect();
         let passed = self.brain.read().unwrap_or_else(|e| e.into_inner()).plan(&Input { text: &words[..words.len().saturating_sub(2)].join(" "), alternatives: &[], partial: true, asr_confidence: 1.0, ctx: &ctx, recent: &i.recent }).commands;
         let ready: Vec<Command> = pending(plan.commands, old.map_or(&[], |e| &e.ran)).into_iter().take_while(|c| {
-            c.early && (paused || before.commands.iter().chain(&passed).any(|b| b.actions == c.actions))
+            c.early && !needs_the_right_name(&c.actions) && (paused || before.commands.iter().chain(&passed).any(|b| b.actions == c.actions))
                 && (c.settled || last.as_ref() == Some(&c.actions) || whole && matches!(&r, Resolution::Act { actions, early: true, .. } if *actions == c.actions))
         }).collect();
         let first = old.is_none();
@@ -1304,6 +1316,10 @@ impl Runtime {
             self.release_hold(u);
             return;
         }
+        // A name that was only heard, and by one recogniser, is often spelled wrong: "Eiffel Tover". The AI knows which one is meant.
+        let exact = |t: &str| self.plan(t, 1.0, false).commands.into_iter().map(|c| c.actions).find(|a| needs_the_right_name(a));
+        let unsure = utterance.is_some() && exact(text).is_some_and(|a| !alternatives.iter().any(|t| exact(t).as_ref() == Some(&a)));
+        let r = if unsure { Resolution::Escalate { text: text.to_owned() } } else { r };
         { let mut i = lock(&self.inner); i.spoken = utterance.is_some(); i.fresh = false; }
         match shown { Some(id) => self.restate(id, "user", text), None if !matches!(r, Resolution::Nothing) => { self.say("user", text); } None => {} }
         if matches!(r, Resolution::Nothing) {
@@ -1321,7 +1337,7 @@ impl Runtime {
         self.stop_pointing();
         let clarify = lock(&self.inner).clarify.take();
         let plan = match &r {
-            Resolution::Act { .. } | Resolution::Escalate { .. } if clarify.is_none() && self.settings().mode.acts() => self.plan(text, confidence, false),
+            Resolution::Act { .. } | Resolution::Escalate { .. } if clarify.is_none() && !unsure && self.settings().mode.acts() => self.plan(text, confidence, false),
             _ => Plan::default(),
         };
         // Whoever goes on with the picture has to know its file, and the keys for a screenshot do not tell.
@@ -1787,6 +1803,7 @@ impl Runtime {
     }
     /// Waits for the second look at this step. The answer is what to ask the user, if anything.
     fn doubt(self: &Arc<Self>, step: &str, permit: &Permit) -> Result<Option<String>> {
+        let asked = Instant::now();
         let mut slot = lock(&self.look);
         let mut l = match slot.take() { Some(l) if l.steps.iter().any(|s| s == step) => l, _ => self.look_at(vec![step.to_owned()]) };
         while l.known.is_none() {
@@ -1796,6 +1813,7 @@ impl Runtime {
                 r => l.known = Some(r.ok().flatten()),
             }
         }
+        self.spent("look", asked);
         let fits = l.known.flatten();
         *slot = Some(l);
         Ok(match fits { Some(true) => None, Some(false) => Some("This may not be what you asked for".into()), None => Some("Skyjet could not make sure that you asked for this".into()) })
@@ -2070,7 +2088,7 @@ impl Runtime {
         let weak = Arc::downgrade(self);
         let generation = self.id();
         let started = self.start_ai(true, move |e| if let Some(rt) = weak.upgrade() { rt.on_agent(e, generation) })?;
-        { let mut i = lock(&self.inner); i.session_gen = generation; i.session_cost = 0.0; i.seen = 0; i.shot = None; }
+        self.fresh_session(generation);
         *slot = Some(started.clone());
         Ok(started)
     }
@@ -2134,7 +2152,7 @@ impl Runtime {
         let mut i = lock(&self.inner);
         i.done.clear();
         i.asked = text.to_owned();
-        i.turn = Some(Turn { permit, circles: Default::default(), unmet: None, parts: vec![], request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, drew: false, message: None, held: String::new(), retried, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, tab: None, replay, coming: None, added: (0, 0) });
+        i.turn = Some(Turn { permit, circles: Default::default(), unmet: None, parts: vec![], request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, drew: false, message: None, held: String::new(), retried, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, tab: None, replay, coming: None, added: (0, 0), spent: Default::default() });
     }
 
     // ---- remembered routes ------------------------------------------------------------------------------
@@ -2266,17 +2284,37 @@ impl Runtime {
         else if self.settings().mode.acts() { self.prepare_checker(); }
     }
 
-    /// Every step reads the whole session again. That does not make a step slower, but it uses up the plan, and after a break the first answer
-    /// took 4.9 s with 219,000 tokens instead of 1.9 s with 8,000. Done between tasks, nobody waits for it.
+    /// Every step reads the whole session again: with 40,000 tokens each answer began 1.1 to 1.3 s after the question, with 1,000 after 0.7 s.
+    /// The new session is started beside the old one and takes its place when it is ready, so nobody waits for it.
     fn renew(self: &Arc<Self>) {
-        let old = { let mut s = lock(&self.session); if s.as_ref().is_none_or(|s| s.size() < LONG_SESSION) { return; } s.take() };
-        let Some(old) = old else { return };
-        // Its last events belong to nobody.
-        { let gone = self.id(); let mut i = lock(&self.inner); i.session_gen = gone; i.recap = true; }
+        let ended = { let mut i = lock(&self.inner); i.ended += 1; i.ended };
+        let Some(old) = lock(&self.session).clone().filter(|s| s.size() >= WORN_SESSION) else { return };
+        let weak = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            // What comes right after a task is often about it.
+            if old.size() < LONG_SESSION { std::thread::sleep(REST); }
+            let Some(rt) = weak.upgrade().filter(|rt| rt.unasked(ended)) else { return };
+            let (generation, listener) = (rt.id(), weak.clone());
+            match rt.start_ai(true, move |e| if let Some(rt) = listener.upgrade() { rt.on_agent(e, generation) }) {
+                Ok(new) => { std::thread::sleep(STARTS); rt.replace_session(&old, new, generation, ended); }
+                Err(e) => tracing::warn!("new session: {e:#}"),
+            }
+        });
+    }
+    /// Nothing was asked since the task with this number ended, and nobody is about to.
+    fn unasked(&self, ended: u64) -> bool { let i = lock(&self.inner); i.ended == ended && i.turn.is_none() && !i.talking() }
+    fn replace_session(&self, old: &Arc<dyn Agent>, new: Arc<dyn Agent>, generation: u64, ended: u64) {
+        let mut slot = lock(&self.session);
+        // A task begins before it takes its session, so none can be given the old one from here on.
+        if !new.alive() || !slot.as_ref().is_some_and(|s| Arc::ptr_eq(s, old)) || !self.unasked(ended) { new.kill(); return; }
+        self.fresh_session(generation);
+        lock(&self.inner).recap = true;
+        *slot = Some(new);
+        drop(slot);
         tracing::info!("a new session after {} tokens", old.size());
         old.kill();
-        self.prewarm();
     }
+    fn fresh_session(&self, generation: u64) { let mut i = lock(&self.inner); i.session_gen = generation; i.session_cost = 0.0; i.seen = 0; i.shot = None; }
 
     /// What was said lately, for a session that was not there.
     fn recap(&self, request: &str) -> String {
@@ -2284,6 +2322,9 @@ impl Runtime {
         if !std::mem::take(&mut i.recap) { return String::new(); }
         let mut said: Vec<String> = i.messages.iter().rev().filter(|m| m.role != "notice").skip_while(|m| m.text == request).take(10).map(|m| format!("{}: {}", if m.role == "user" { "me" } else { "you" }, clip(&m.text, 300))).collect();
         said.reverse();
+        // What the last task did, which its words alone do not tell.
+        let asked = i.messages.iter().filter(|m| m.role == "user" && m.text != request).map(|m| m.id).max().filter(|id| i.private_at <= *id);
+        if let Some(id) = asked { let did: Vec<String> = i.steps.iter().filter(|s| s.id > id && s.status == StepStatus::Done).map(|s| clip(&s.label, 80)).collect(); if !did.is_empty() { said.push(format!("you did: {}", did[did.len().saturating_sub(10)..].join("; "))); } }
         if said.is_empty() { String::new() } else { format!("\n\n<earlier note=\"already done; only to understand what I refer to\">{}</earlier>", said.join("\n").replace('<', "\\u003c")) }
     }
 
@@ -2357,6 +2398,7 @@ impl Runtime {
         std::thread::spawn(move || { let _ = tx.send(me.look(since, wait)); });
         let c = rx.recv_timeout(patience).ok()??;
         self.metrics.record("screen.changes", t.elapsed());
+        self.spent("screen", t);
         let front = c.front?;
         let title = self.desktop.context().windows.iter().find(|w| w.hwnd == front).map(|w| clip(&w.title, 80)).unwrap_or_default();
         let out = report(front, &title, &c, max);
@@ -2433,6 +2475,8 @@ impl Runtime {
                 if lock(&self.inner).pointing.is_none() { self.keep_drawn(); }
                 if turn.permit.cancelled() { return; }
                 self.metrics.record("claude.turn", turn.started.elapsed());
+                let ms = |k: &str| turn.spent.get(k).map_or(0, |(_, d)| d.as_millis());
+                tracing::info!("time of a task: {} ms; first call after {}, {} calls, tools {}; of these steps {}, second look {}, screen {}, finish line {}", turn.started.elapsed().as_millis(), ms("first"), turn.spent.get("tools").map_or(0, |(n, _)| *n), ms("tools"), ms("steps"), ms("look"), ms("screen"), ms("finish"));
                 let done = turn.parts.iter().filter(|p| p.1).count();
                 // Its own words say what is missing; without any, the user must not think that all is done.
                 let short = done < turn.parts.len() && (turn.idle || r.is_err());
@@ -2487,6 +2531,7 @@ impl Runtime {
             let mut i = lock(&self.inner);
             let t = i.turn.as_mut().context("no task is running")?;
             t.tools_running += 1;
+            t.spent.entry("first").or_insert((1, t.started.elapsed()));
             // Marks, pictures and rules are not among the steps that can be done again.
             t.judged |= ["read", "shop", "camera", "selected_text", "highlight", "rule"].contains(&name) || crate::mcp::connected(name);
             t.permit.clone()
@@ -2500,11 +2545,16 @@ impl Runtime {
         let r = if looks { Ok(()) } else { permit.check().map_err(anyhow::Error::from) }.and_then(|()| self.tool_inner(name, args, &permit));
         tracing::trace!(name, answer = ?r.as_ref().map(|v| v.iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>()), "tool");
         self.metrics.record(&format!("tool.{name}"), t.elapsed());
+        self.spent("tools", t);
         if ["act", "shop"].contains(&name) { self.progress(|i| i.count = None); }
         // `act` looks at what came of its steps first.
         if name != "act" && crate::mcp::ticks(name) && r.is_ok() { self.tick(&did); }
         if let Some(t) = &mut lock(&self.inner).turn { t.tools_running = t.tools_running.saturating_sub(1); t.last_event = Instant::now(); t.added.1 = t.added.0; }
         r.map_err(|e| if e.downcast_ref() == Some(&Halt::Cancelled) { anyhow!("The user stopped this task. Do nothing further.") } else { e })
+    }
+
+    fn spent(&self, on: &'static str, since: Instant) {
+        if let Some(t) = &mut lock(&self.inner).turn { let s = t.spent.entry(on).or_default(); *s = (s.0 + 1, s.1 + since.elapsed()); }
     }
 
     fn tool_inner(self: &Arc<Self>, name: &str, args: Value, permit: &Permit) -> Result<Vec<Value>> {
@@ -2735,13 +2785,15 @@ impl Runtime {
     fn finish_line(&self, goal: &Value, already: bool, permit: &Permit) -> Result<String> {
         let start = Instant::now();
         let mut left = self.missing(goal, false);
-        // Looking for a text reads the whole page each time.
-        let pause = Duration::from_millis(if goal["text"].is_string() { 600 } else { 150 });
+        // Looking for a text reads the whole page each time, so less and less often.
+        let mut pause = Duration::from_millis(150);
         while left.is_some() && start.elapsed() < Duration::from_secs(3) {
             permit.check()?;
             std::thread::sleep(pause);
+            if goal["text"].is_string() { pause = (pause * 2).min(Duration::from_millis(600)); }
             left = self.missing(goal, false);
         }
+        self.spent("finish", start);
         if let Some(t) = &mut lock(&self.inner).turn {
             t.unmet = left.clone().map(|why| (goal.clone(), why));
             // Steps that did not get there are not the way to do it the next time.
@@ -2879,6 +2931,22 @@ impl Runtime {
         }
     }
 
+    /// The text of the page in front once it no longer changes, or why there is none.
+    fn read_when_there(self: &Arc<Self>, find: &str, permit: &Permit) -> Result<String> {
+        let (start, mut last) = (Instant::now(), String::new());
+        loop {
+            permit.check()?;
+            let now = match self.tool_inner("read", json!({"find": find}), permit) {
+                Ok(v) => v[0]["text"].as_str().unwrap_or_default().to_owned(),
+                Err(e) if e.is::<Halt>() => return Err(e),
+                Err(e) => format!("Not read: {e:#}"),
+            };
+            if now == last && !now.starts_with("Not read") || start.elapsed() > ARRIVES { return Ok(now); }
+            last = now;
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+
     fn act(self: &Arc<Self>, args: Value, permit: &Permit) -> Result<Vec<Value>> {
         if let Some(goal) = args["goal"].as_str().map(str::trim).filter(|g| !g.is_empty()) {
             let e = { let mut i = lock(&self.inner); i.task = Some(clip(goal, 32)); Self::state_event(&i) };
@@ -2925,7 +2993,11 @@ impl Runtime {
             if !steps.is_empty() && look.as_ref().is_none_or(|l| l.steps != steps) { *look = Some(self.look_at(steps)); }
         }
         let (mut results, mut enough) = (vec![], String::new());
-        let several = actions.iter().filter(|a| matches!(a, Action::OpenUrl { .. })).count() > 1;
+        // The text of the pages it opens, instead of their controls. Then none of them has to stay.
+        let (find, mut pages) = (args["read"].as_str(), vec![]);
+        if find.is_some() && let Some(t) = &mut lock(&self.inner).turn { t.judged = true; }
+        let opens = |a: &Action| matches!(a, Action::OpenUrl { .. } | Action::OpenPath { .. });
+        let several = find.is_none() && actions.iter().filter(|a| matches!(a, Action::OpenUrl { .. })).count() > 1;
         if several && let Some(t) = &mut lock(&self.inner).turn { t.tab = None; }
         let entries = args["each"].as_u64().unwrap_or(0) as usize;
         for (n, a) in actions.iter().enumerate() {
@@ -2945,8 +3017,9 @@ impl Runtime {
                 }
             }
             let label = lock(&self.inner).elements.as_ref().map_or_else(|| describe(a), |(_, els)| describe_with(a, els));
-            let step = self.repeatable(a);
+            let (step, began) = (self.repeatable(a), Instant::now());
             let r = if matches!(a, Action::CreateFile { .. }) && self.more_to_come(permit)? { Err(anyhow!("not written yet: the user said more while you wrote this, and you get it with this answer. Then write the file once, with all of it")) } else { self.perform(a, Origin::Agent, permit, label, None) };
+            self.spent("steps", began);
             if let Some(t) = &mut lock(&self.inner).turn && !t.judged {
                 match step.filter(|_| r.as_ref().is_ok_and(|o| worked(a, o))) {
                     // The same press twice in a row could come twice on the first page.
@@ -2955,7 +3028,11 @@ impl Runtime {
                 }
             }
             match r {
-                Ok(o) => { self.note_tab(a, &o, several); results.push(json!({"ok": true, "verified": o.verified, "detail": o.detail, "data": o.data})) }
+                Ok(o) => {
+                    self.note_tab(a, &o, several);
+                    if let Some(find) = find && pages.len() < READS && (opens(a) || n + 1 == actions.len()) { pages.push(self.read_when_there(find, permit)?); }
+                    results.push(json!({"ok": true, "verified": o.verified, "detail": o.detail, "data": o.data}));
+                }
                 Err(e) if e.downcast_ref() == Some(&Halt::Cancelled) => return Err(e),
                 Err(e) => { results.push(json!({"ok": false, "error": format!("{e:#}")})); break; }
             }
@@ -2975,12 +3052,13 @@ impl Runtime {
         let failed = results.iter().any(|r| r["ok"] == false);
         let results = json!({"results": results, "not_run": skipped, "front_window": front});
         if gliding { std::thread::sleep(GLIDE.0); }
-        let news = self.news(if gliding { GLIDE.1 } else { Duration::ZERO }, NEXT_LOOKS, Duration::from_secs(3));
+        // What was not told of the controls is still news at the next step.
+        let news = if pages.is_empty() { self.news(if gliding { GLIDE.1 } else { Duration::ZERO }, NEXT_LOOKS, Duration::from_secs(3)) } else { Some(format!("{}{}", pages.join("\n\n"), if pages.len() == READS { format!("\n(Only {READS} pages are read in one call. Open the others, if any, in the next one.)") } else { String::new() })) };
         // Not the same as no change, or the AI would take a slow page for a step that did nothing.
         let unread = if news.is_none() && front.is_some() { "The front window could not be read yet, so it is not known what changed. Call wait, or inspect it.\n" } else { "" };
         let mut news = news.unwrap_or_default();
         // The first change may be a place it only glides past.
-        if gliding && !news.is_empty() {
+        if gliding && pages.is_empty() && !news.is_empty() {
             std::thread::sleep(GLIDE.2);
             news += &self.news(Duration::ZERO, NEXT_LOOKS, Duration::from_secs(3)).unwrap_or_default();
         }
@@ -3156,6 +3234,11 @@ fn forbids(heard: &str) -> bool {
     });
     mat || w.iter().any(|w| ["मत", "don't", "dont", "never"].contains(&w.as_str())) || w.windows(2).any(|p| p[0] == "do" && p[1] == "not")
 }
+/// "Awaaz kam mat karna" comes from the listening service at times without its "mat". The recogniser on this PC still writes what it sounds like: "Matka", "Matt".
+fn lost_not(local: &str, heard: &str) -> bool {
+    let like = |text: &str, sounds: &[&str]| spoken_words(text).iter().any(|w| sounds.iter().any(|s| w.starts_with(s)));
+    spoken_words(local).iter().any(|w| ["mat", "matt", "matka", "math"].contains(&w.as_str())) && !like(heard, &["mat", "मत", "मैट", "मैथ", "मैच", "मटक"])
+}
 /// Whether a new tab is asked for, outside the name of what is to be opened.
 fn says_new_tab(heard: &str, what: &str) -> bool {
     let (words, named) = (spoken_words(heard), spoken_words(what));
@@ -3286,7 +3369,7 @@ fn in_plain_words(w: &Wish) -> Option<String> {
         "volume_set" => { let n: String = t.chars().filter(char::is_ascii_digit).collect(); // 0 is what comes for "a little quieter"; silence has a wish of its own.
             n.parse::<u8>().ok().filter(|n| (1..=100).contains(n)).map(|n| format!("set volume to {n} percent")) }
         "mute" => fixed("mute"), "unmute" => fixed("unmute"), "play" => fixed("play music"), "pause" => fixed("pause the music"), "next" => fixed("next song"), "previous" => fixed("previous song"),
-        "scroll_down" => fixed("scroll down"), "scroll_up" => fixed("scroll up"), "new_tab" => fixed("new tab"), "close_tab" => fixed("close tab"),
+        "scroll_down" => fixed("scroll down"), "scroll_up" => fixed("scroll up"), "scroll_top" => fixed("scroll to top"), "scroll_bottom" => fixed("scroll to bottom"), "go_to_tab" => named("go to tab"), "new_tab" => fixed("new tab"), "close_tab" => fixed("close tab"),
         "next_tab" => fixed("next tab"), "previous_tab" => fixed("previous tab"), "back" => fixed("previous page"), "refresh" => fixed("refresh the page"),
         "screenshot" => fixed("take a screenshot"), "copy" => fixed("copy"), "paste" => fixed("paste"), "save" => fixed("save"), "undo" => fixed("undo"),
         _ => None,
@@ -3367,6 +3450,10 @@ fn pointer(a: &Action, e: Option<&UiElement>) -> Option<Spot> {
     }
 }
 
+/// Goes to the very name it is given. A web search would correct the spelling.
+fn needs_the_right_name(actions: &[Action]) -> bool {
+    actions.iter().any(|a| matches!(a, Action::OpenUrl { url } if url.contains("wikipedia.org/w") || url.contains("google.com/maps/dir/")))
+}
 /// Contains words of the user's own, which a pause does not end: "search for cats ... and dogs".
 fn open_ended(actions: &[Action]) -> bool {
     actions.iter().any(|a| matches!(a, Action::SearchFiles { .. } | Action::OpenPath { .. }) || matches!(a, Action::OpenUrl { url } if url.contains('?')))
@@ -3398,7 +3485,9 @@ fn clip(s: &str, max: usize) -> String {
 
 fn row(e: &UiElement) -> String {
     let mut out = format!("{} {} {:?}", e.id, e.role, clip(&e.name, 160));
-    if let Some(v) = e.value.as_ref().filter(|v| !v.is_empty() && !e.is_password) { out.push_str(&format!(" value={:?}", clip(v, 400))); }
+    // The long address of a link, in a shop several hundred letters, says nothing that its name does not. `read` gives it when it is needed.
+    let long = |v: &str| e.role == "hyperlink" && v.len() > MAX_ADDRESS;
+    if let Some(v) = e.value.as_ref().filter(|v| !v.is_empty() && !e.is_password && !long(v)) { out.push_str(&format!(" value={:?}", clip(v, 400))); }
     if e.is_password { out.push_str(" [password]"); }
     if e.focused { out.push_str(" [focused]"); }
     if !e.enabled { out.push_str(" [disabled]"); }
@@ -3427,8 +3516,14 @@ fn report(hwnd: i64, title: &str, c: &Changes, max: usize) -> String {
         out.push_str(&format!("{sign} {}\n", row(e)));
         if out.len() > max { out.push_str("(cut: too many changes; inspect shows everything)\n"); break; }
     }
-    if !c.removed.is_empty() { out.push_str(&format!("- gone: {:?}\n", &c.removed[..c.removed.len().min(100)])); }
+    if !c.removed.is_empty() { out.push_str(&format!("- gone: {}\n", ranges(&c.removed))); }
     out
+}
+/// 1, 2, 3, 7 as "1-3, 7".
+fn ranges(ids: &[u32]) -> String {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    ids.chunk_by(|a, b| b - a <= 1).take(50).map(|r| if r.len() == 1 { r[0].to_string() } else { format!("{}-{}", r[0], r[r.len() - 1]) }).collect::<Vec<_>>().join(", ")
 }
 
 /// Claude's coordinates are pixels in the screenshot it saw last.

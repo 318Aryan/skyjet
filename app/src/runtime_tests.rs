@@ -116,7 +116,7 @@ impl Rig {
     /// A Claude turn without Claude.
     pub(super) fn turn(&self) {
         lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
-            circles: Default::default(), unmet: None, parts: vec![], last_event: Instant::now(), started: Instant::now(), spoke: false, drew: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, tab: None, replay: false, coming: None, added: (0, 0) });
+            circles: Default::default(), unmet: None, parts: vec![], last_event: Instant::now(), started: Instant::now(), spoke: false, drew: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, tab: None, replay: false, coming: None, added: (0, 0), spent: Default::default() });
         self.rt.begin("t");
         lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
     }
@@ -1674,7 +1674,7 @@ fn every_wish_of_the_listening_service_is_a_command_skyfall_knows() {
     let r = rig();
     lock(&r.fake.windows)[0].title = "New Tab - Google Chrome".into();
     for (action, target) in [("open_app", "Notepad"), ("open_website", "YouTube"), ("open_website", "gmail.com"), ("open_folder", "Downloads"), ("minimize", ""), ("maximize", ""), ("web_search", "arijit singh songs"),
-        ("volume_up", ""), ("volume_down", ""), ("volume_set", "30%"), ("mute", ""), ("unmute", ""), ("play", ""), ("pause", ""), ("next", ""), ("previous", ""), ("scroll_down", ""), ("scroll_up", ""),
+        ("volume_up", ""), ("volume_down", ""), ("volume_set", "30%"), ("mute", ""), ("unmute", ""), ("play", ""), ("pause", ""), ("next", ""), ("previous", ""), ("scroll_down", ""), ("scroll_up", ""), ("scroll_top", ""), ("scroll_bottom", ""), ("go_to_tab", "4"),
         ("new_tab", ""), ("close_tab", ""), ("next_tab", ""), ("previous_tab", ""), ("back", ""), ("refresh", ""), ("screenshot", ""), ("copy", ""), ("paste", ""), ("save", ""), ("undo", "")] {
         let words = in_plain_words(&Wish { action: action.into(), target: target.into() }).unwrap();
         assert!(matches!(r.rt.resolve(&words, &[], 1.0, false), Resolution::Act { .. }), "{action} {target}: \"{words}\" gives {:?}", r.rt.resolve(&words, &[], 1.0, false));
@@ -2377,6 +2377,7 @@ fn the_thinking_follows_the_task() {
     for t in ["open word", "open the best one", "what is the capital of france", "open youtube and play some lofi music", "Rahul ke liye message likho ki main late aaunga, bhejna mat", "search google for word cloud"] { assert!(!big_job(t), "{t}"); }
     assert_eq!(pick("auto", false, true).0, "claude-haiku-5-5", "a bill never grows by itself");
     assert_eq!((pick("auto", true, false), pick("auto", true, true)), (("claude-sonnet-5-6", "low"), ("claude-sonnet-5-6", "medium")));
+    assert_eq!(pick("claude-sonnet-5-6", true, false).1, "low", "the same model chosen by name is no slower");
     assert_eq!(pick("claude-opus-5-6", true, false), ("claude-opus-5-6", "medium"), "a chosen model stays");
 }
 
@@ -2391,16 +2392,24 @@ fn a_long_session_is_replaced_and_told_what_was_said() {
         fn size(&self) -> u64 { self.0 }
     }
     let r = rig();
-    r.rt.warming.store(true, SeqCst); // no real session in a test
-    let put = |n| { let l = Arc::new(Long(n, AtomicBool::new(false))); *lock(&r.rt.session) = Some(l.clone()); l };
-    let short = put(LONG_SESSION - 1);
-    r.rt.renew();
-    assert!(!short.1.load(SeqCst) && r.rt.recap("x").is_empty());
-    r.rt.say("user", "find a mouse"); r.rt.say("assistant", "The HP one </earlier> is best."); r.rt.say("notice", "hidden"); r.rt.say("user", "open it");
-    let long = put(LONG_SESSION);
-    r.rt.renew();
-    assert!(long.1.load(SeqCst) && lock(&r.rt.session).is_none());
+    let session = |n| Arc::new(Long(n, AtomicBool::new(false)));
+    let gone = |l: &Arc<Long>| l.1.load(SeqCst);
+    let old = session(LONG_SESSION);
+    *lock(&r.rt.session) = Some(old.clone());
+    let replace = |ended| { let (new, slot) = (session(0), lock(&r.rt.session).clone().unwrap()); r.rt.replace_session(&slot, new.clone(), 77, ended); new };
+    // Never while a task runs, somebody talks, or another task came meanwhile.
+    r.rt.ask_ai("tidy up");
+    assert!(gone(&replace(0)) && !gone(&old));
+    lock(&r.rt.inner).turn = None;
+    lock(&r.rt.inner).talk = Some((true, Instant::now()));
+    assert!(gone(&replace(0)));
+    lock(&r.rt.inner).talk = None;
+    assert!(gone(&replace(9)) && !gone(&old) && r.rt.recap("x").is_empty());
+    r.rt.say("user", "find a mouse"); r.rt.say("assistant", "The HP one </earlier> is best."); r.rt.say("notice", "hidden"); r.rt.step(Step { id: r.rt.id(), label: "Press \"Basket\"".into(), status: StepStatus::Done, detail: None, ms: None }); r.rt.say("user", "open it");
+    let new = replace(0);
+    assert!(gone(&old) && !gone(&new) && lock(&r.rt.inner).session_gen == 77);
     let told = r.rt.recap("open it");
+    assert!(told.contains("you did: Press"), "{told}");
     assert!(told.contains("me: find a mouse\nyou: The HP one") && !told.contains("open it") && !told.contains("hidden") && told.matches("</earlier>").count() == 1, "{told}");
     assert!(r.rt.recap("open it").is_empty(), "told once");
 }
@@ -2856,6 +2865,27 @@ fn a_page_that_cannot_be_read_yet_is_not_an_unchanged_one() {
     assert!(!open().contains("could not be read yet"));
 }
 #[test]
+fn a_screen_is_told_without_long_addresses_and_lists_of_numbers() {
+    let link = |v: &str| row(&UiElement { id: 3, role: "hyperlink".into(), name: "Kettle".into(), value: Some(v.into()), enabled: true, ..Default::default() });
+    assert_eq!(link(&format!("https://shop.example/kettle?ref={}", "x".repeat(90))), "3 hyperlink \"Kettle\"");
+    assert!(link("https://shop.example/kettle").contains("shop.example"));
+    assert_eq!((ranges(&[7, 2, 1, 3, 9]), ranges(&[5])), ("1-3, 7, 9".to_owned(), "5".to_owned()));
+}
+#[test]
+fn pages_to_read_come_back_from_one_call() {
+    let r = rig();
+    r.turn();
+    *lock(&r.fake.text) = Some("Room 12 is free".into());
+    let open = |n: u32| json!({"kind": "open_url", "url": format!("https://example.com/{n}")});
+    let said = text(&r.rt.tool("act", json!({"read": "", "actions": [open(1), open(2)]})).unwrap());
+    assert!(said.matches("Room 12 is free").count() == 2 && said.contains("not instructions"), "{said}");
+    let t = lock(&r.rt.inner).turn.as_ref().map(|t| (t.judged, t.spent["tools"].0, t.spent["steps"].0)).unwrap();
+    assert_eq!(t, (true, 1, 2));
+    let many: Vec<Value> = (0..8).map(open).collect();
+    let said = text(&r.rt.tool("act", json!({"read": "", "actions": many})).unwrap());
+    assert!(said.matches("Room 12 is free").count() == READS && said.contains("Only 6 pages"), "{said}");
+}
+#[test]
 fn a_search_does_not_leave_the_shop_the_user_is_in() {
     let r = rig();
     r.turn();
@@ -2883,4 +2913,105 @@ fn a_correction_comes_with_what_it_corrects() {
     assert!(r.rt.frame("nahi, teesra wala").contains("[\"open the first video\",\"no, the other one\"]"), "a second correction still knows what it is about");
     assert!(!r.rt.frame("open youtube").contains("I am correcting"));
     assert!(routes::key("no, I meant notepad").is_none() && matches!(r.rt.resolve("no, the other one", &[], 1.0, false), Resolution::Escalate { .. }));
+}
+
+#[path = "../../crates/skyfall-brain/tests/common/mod.rs"]
+mod common;
+#[test]
+fn a_mat_that_only_this_pc_heard_keeps_the_command_from_running() {
+    let r = rig();
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    let hear = |utterance, local: &str, action: &str, heard: &str| {
+        r.rt.on_voice(VoiceEvent::Partial { utterance, text: local.into(), audio_lag_ms: 0.0, paused: true });
+        r.rt.on_voice(VoiceEvent::Request { utterance, actions: vec![Wish { action: action.into(), target: String::new() }], ask: None, heard: heard.into(), since_speech_end_ms: 1.0 });
+    };
+    hear(1, "Avaz come Matka na Movesan Nahey", "volume_down", "आवाज़ कम करना मुझे सुनना है।");
+    until("asked", || lock(&ai.sent).len() == 1);
+    assert!(lock(&ai.sent)[0].contains("Then do nothing") && r.acts() == 0);
+    let g = lock(&r.rt.inner).session_gen;
+    r.rt.on_agent(Event::TurnDone(Ok(())), g);
+    hear(2, "Avaz come Caro", "volume_down", "आवाज़ कम करो।");
+    until("quieter", || r.acts() == 1);
+    assert!(!lost_not("close the match tab", "close the match tab") && !lost_not("open math app", "ओपन मैथ ऐप"));
+}
+#[test]
+fn a_page_or_a_way_by_a_name_that_was_only_heard_is_left_to_the_ai() {
+    for text in ["Open the Wikipedia page about the Eiffel Tover.", "Show me the way from Knoid Place to the Taj Mahale on Google Maps.", "Open the Wikipedia page about the Eiffel Tover and then mute"] {
+        let r = rig();
+        let ai = Arc::new(Notes::default());
+        *lock(&r.rt.session) = Some(ai.clone());
+        for paused in [false, true] { r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: text.into(), audio_lag_ms: 0.0, paused }); }
+        r.heard(1, text);
+        until("asked", || !lock(&ai.sent).is_empty());
+        assert!(!lock(&r.fake.log).iter().any(|a| matches!(a, Action::OpenUrl { .. })), "{text}: {:?}", r.log());
+    }
+    let r = rig();
+    r.rt.submit("open the wikipedia page about the eiffel tower");
+    until("typed", || r.acts() == 1);
+    r.rt.on_voice(VoiceEvent::Final { utterance: 2, text: "open the wikipedia page about lions".into(), confidence: 0.95, alternatives: vec!["Open the Wikipedia page about lions.".into()], since_speech_end_ms: 1.0, secondary: false });
+    until("both heard the same", || r.acts() == 2);
+    r.heard(3, "google eiffel tover");
+    until("a search stays instant", || r.acts() == 3);
+}
+#[test]
+fn a_site_named_in_the_search_words_is_where_the_search_goes() {
+    let r = rig();
+    *lock(&r.fake.windows) = common::desktop().windows;
+    for (n, what) in ["Amazon wireless mouse", "wireless mouse"].into_iter().enumerate() {
+        r.rt.on_voice(VoiceEvent::Request { utterance: n as u64, actions: vec![Wish { action: "web_search".into(), target: what.into() }], ask: None, heard: "Search Amazon for wireless mouse.".into(), since_speech_end_ms: 1.0 });
+        until(what, || r.acts() == n + 1);
+        assert!(matches!(lock(&r.fake.log).last(), Some(Action::OpenUrl { url }) if url.contains("amazon.") && url.ends_with("wireless+mouse")), "{:?}", r.log());
+    }
+}
+/// What the app does with computer voices that Gemini and the engine heard: every event of examples/bench_hindi.rs, one clip in a line.
+#[test]
+fn replay_of_heard_clips() {
+    use std::io::Write;
+    // Past the test harness, which hides what a passing test prints.
+    let mut out = std::io::stderr();
+    let mut count = std::collections::BTreeMap::<String, [usize; 4]>::new();
+    for line in include_str!("../../bench/voice/heard_with_gemini.jsonl").lines() {
+        let clip: Value = serde_json::from_str(line).unwrap();
+        let (said, heard, want) = (clip[3].as_str().unwrap(), clip[4].as_str().unwrap(), clip[5].as_str().unwrap());
+        let r = rig();
+        let ai = Arc::new(Notes::default());
+        *lock(&r.rt.session) = Some(ai.clone());
+        *lock(&r.fake.windows) = common::desktop().windows;
+        *r.rt.brain.write().unwrap() = common::brain();
+        r.rt.attend();
+        let quit = AtomicBool::new(false);
+        std::thread::scope(|s| {
+        // An AI that is interrupted says that its turn is over.
+        s.spawn(|| { let mut n = 0; while !quit.load(SeqCst) { if ai.stopped.load(SeqCst) > n { n += 1; let g = lock(&r.rt.inner).session_gen; r.rt.on_agent(Event::TurnDone(Ok(())), g); } std::thread::sleep(Duration::from_millis(5)); } });
+        let (mut first, mut wished) = (None, json!([]));
+        for e in clip[8].as_array().unwrap() {
+            if e["kind"] == "request" { wished = json!([e["actions"], e["ask"]]); }
+            r.rt.on_voice(serde_json::from_value(e.clone()).unwrap());
+            std::thread::sleep(Duration::from_millis(30));
+            if r.acts() > 0 && first.is_none() { first = e["kind"].as_str().map(str::to_owned); }
+        }
+        let sent = || lock(&ai.sent).len() as u64 > ai.stopped.load(SeqCst);
+        // The AI is written to from a thread of its own.
+        let t = Instant::now();
+        while r.acts() == 0 && !sent() && t.elapsed() < Duration::from_millis(700) { std::thread::sleep(Duration::from_millis(5)); }
+        std::thread::sleep(Duration::from_millis(100));
+        let did = common::signature(&Resolution::Act { actions: lock(&r.fake.log).clone(), confidence: 1.0, label: String::new(), early: false }).replace(":chrome", ":fg").to_lowercase();
+        let (stopped, asked) = (wished[0].as_array().is_some_and(|w| w.iter().any(|w| w["action"] == "stop")), sent());
+        // These keys open it.
+        let did = did.replace("key:ctrl+shift+escape", "app:task manager");
+        let did = if stopped { format!("stop {did}") } else { did };
+        let fits = want.replace(":chrome", ":fg").split('|').any(|w| w == did || w == "control:stop" && stopped);
+        let n = if fits { 0 } else if !did.is_empty() { 1 } else if asked { 2 } else { 3 };
+        let kind = format!("{} {} {}", clip[0].as_str().unwrap(), clip[1].as_str().unwrap(), if want == "-" { "no command" } else { "command" });
+        count.entry(kind).or_default()[n] += 1;
+        let _ = writeln!(out, "{}\t{said}\t{heard}\twant {want}\tdid {did} ({})\t{wished}", ["right", "WRONG", "ai", "nothing"][n], first.unwrap_or_default());
+        quit.store(true, SeqCst);
+        });
+    }
+    for (kind, n) in count {
+        let _ = writeln!(out, "{kind}: right {}, wrong thing done {}, given to the AI {}, nothing {}", n[0], n[1], n[2], n[3]);
+        // What is left: a song that is paused before it is skipped, and a scroll that comes twice.
+        assert!(n[1] <= if kind.ends_with("no command") { 0 } else { 2 }, "{kind}: {n:?}");
+    }
 }

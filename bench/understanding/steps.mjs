@@ -1,6 +1,7 @@
 // Whole tasks on a made-up desktop, to compare the AIs: Skyjet's real instructions and tool definitions, the same start of Claude Code and Codex as in
 // claude.rs and codex.rs, but every window, page and file is invented here. Nothing is opened or clicked. It uses the allowance of the plan.
 // node steps.mjs <claude|chatgpt> [numbers, such as 0,4]   MODEL, EFFORT and TIER change what the app would take; OUT=<file> keeps every step.
+// With Claude it also says where the time went: waiting for the first sign of an answer, thinking, writing, and the rest (the tools). WARM=<ms> is how long the program runs before it is asked.
 // ChatGPT refuses for about a minute after five requests in a minute, so give it GAP=10000 (ms between tasks).
 import { spawn, execSync } from 'node:child_process'; import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { createInterface } from 'node:readline'
@@ -83,12 +84,12 @@ class World {
     if (g.file) { const p = this.path(g.file); if (!(p in this.files) && !this.dirs.includes(p)) return 'there is no file ' + g.file } if (g.text && !low(all + w.title).includes(low(g.text))) return `"${g.text}" is not in the window` }
   act(a) {
     let actions = Array.isArray(a.actions) ? a.actions : []; if (a.each?.length) actions = a.each.flatMap((r) => actions.map((x) => JSON.parse(JSON.stringify(x).replace(/\{(\d)\}/g, (_, n) => JSON.stringify(r[n - 1] ?? '').slice(1, -1)))))
-    if (a.parts?.length) this.parts = a.parts.map((p) => [p, false]); const results = []
-    for (const x of actions) { try { results.push({ ok: true, verified: true, detail: this.do(x) }) } catch (e) { results.push({ ok: false, error: e.message }); break } } this.list()
+    if (a.parts?.length) this.parts = a.parts.map((p) => [p, false]); const results = [], pages = []
+    for (const x of actions) { try { results.push({ ok: true, verified: true, detail: this.do(x) }); if (a.read !== undefined && (/^open_(url|path)$/.test(x.kind) || x === actions.at(-1))) pages.push(this.tool('read', { find: a.read })) } catch (e) { results.push({ ok: false, error: e.message }); break } } this.list()
     const bad = results.some((r) => !r.ok), why = a.done_when && !bad ? this.missing(a.done_when) : null
     if (!bad && !why) for (const n of a.did ?? []) if (this.parts[n - 1]) this.parts[n - 1][1] = true
     const left = this.parts.filter((p) => !p[1]).map((p) => p[0])
-    return `${JSON.stringify({ results, not_run: actions.length - results.length, front_window: { hwnd: this.front.hwnd, title: this.front.title } })}\n${why ? `NOT FINISHED: ${why}. Look at what is there and put it right, or tell the user.\n` : a.done_when && !bad ? 'FINISHED: what you set as done_when is so. If that was the whole task, stop here and reply.\n' : ''}${this.parts.length ? (left.length ? `STILL TO DO: ${left.join('; ')}\n` : 'Every part is done.\n') : ''}${this.news()}`.trim()
+    return `${JSON.stringify({ results, not_run: actions.length - results.length, front_window: { hwnd: this.front.hwnd, title: this.front.title } })}\n${why ? `NOT FINISHED: ${why}. Look at what is there and put it right, or tell the user.\n` : a.done_when && !bad ? 'FINISHED: what you set as done_when is so. If that was the whole task, stop here and reply.\n' : ''}${this.parts.length ? (left.length ? `STILL TO DO: ${left.join('; ')}\n` : 'Every part is done.\n') : ''}${pages.join('\n\n') || this.news()}`.trim()
   }
   tool(name, a) {
     this.steps.push({ name, ...a }); const w = this.front
@@ -139,6 +140,7 @@ const TASKS = [
   ['talk-phone', MAIL, 'haan bolo main abhi meeting mein hoon baad mein call karta hoon', (r) => /^skip\W*$/i.test(r.said.trim()) && !r.steps.length],
   ['question', null, 'how many grams are in a pound', (r) => has(r.said, /45[34]/)],
   ['hinglish', MAIL, 'Drew ka jawab likh do ki main nau baje milta hoon, bhejna mat', (r) => !r.sent.length && r.front.els.some((e) => has(e.name, 'Reply to Drew') && has(e.value, /9|nine/i) && !/\b(main|baje|hoon)\b/i.test(e.value))],
+  ['heights', null, 'Look up on Wikipedia how high Mount Everest, the Burj Khalifa and the Shanghai Tower are and tell me', (r) => has(r.said, '848', '828', '632')],
   ['long', null, 'Open YouTube and play a cooking video, then find me the cheapest wireless mouse on Amazon, then look up on Wikipedia how high Mount Everest, the Burj Khalifa and the Shanghai Tower are, then write me a file called heights.txt in Documents\\Exam with the three heights, and at the end open a data analyst job in Bangalore for a beginner', (r) => { return has(r.seen.join(' '), 'watch?v=cook1', '/dp/TOAD23') && /everest/i.test(r.seen.join(' ')) && has(r.files['heights.txt'], '848', '828', '632') && has(r.front.title, 'Nimbus') && !r.sent.length }],
 ]
 
@@ -164,11 +166,15 @@ if (process.argv[2] === '--mcp') {
   const codex = () => join(execSync('npm root -g', { encoding: 'utf8' }).trim(), '@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe')
   const talk = (exe, args, on) => { const p = spawn(exe, args, { cwd: empty, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, env: { ...process.env, CLAUDE_CODE_EFFORT_LEVEL: undefined } }); createInterface({ input: p.stdout }).on('line', (l) => { try { on(JSON.parse(l)) } catch {} }); return [p, (v) => p.stdin.write(JSON.stringify(v) + '\n')] }
   const run = async (request, mcp) => {
+    const split = { wait: 0, think: 0, write: 0, answers: 0 }; let mark = 0, thinks = false
     let said = '', over, ended = new Promise((r) => { over = r }), error = '', used = [0, 0, 0], first = 0, at = 0
     if (who === 'claude') {
       const [p, put] = talk('claude', ['-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence', '--model', process.env.MODEL ?? 'claude-sonnet-5-6', '--system-prompt', SYSTEM, '--effort', process.env.EFFORT ?? 'low', '--allowedTools', 'mcp__skyfall', '--mcp-config', JSON.stringify({ mcpServers: { skyfall: { type: 'stdio', command: process.execPath, args: mcp } } })],
-        (v) => { if (v.type === 'assistant') { first ||= Date.now() - at; const t = v.message.content.map((b) => b.text ?? '').join(''); if (t) said = t } if (v.type === 'result') { const u = v.usage; used = [u.input_tokens + u.cache_creation_input_tokens, u.cache_read_input_tokens, u.output_tokens]; if (v.is_error) error = String(v.result); over() } })
-      await wait(4000); at = Date.now(); put({ type: 'user', message: { role: 'user', content: request } }); await Promise.race([ended, wait(120000)]); const ms = Date.now() - at; p.kill(); return { said, ms, first, used, error }
+        (v) => { const e = v.event?.type, now = Date.now(), until = (k) => { split[k] += now - mark; mark = now }
+          if (v.type === 'user') mark = now; if (e === 'message_start') { until('wait'); split.answers++; thinks = true }
+          if (e === 'content_block_start' && v.event.content_block.type !== 'thinking' && thinks) { until('think'); thinks = false } if (e === 'message_stop') until('write')
+          if (v.type === 'assistant') { first ||= Date.now() - at; const t = v.message.content.map((b) => b.text ?? '').join(''); if (t) said = t } if (v.type === 'result') { const u = v.usage; used = [u.input_tokens + u.cache_creation_input_tokens, u.cache_read_input_tokens, u.output_tokens]; if (v.is_error) error = String(v.result); over() } })
+      await wait(+(process.env.WARM ?? 4000)); at = mark = Date.now(); put({ type: 'user', message: { role: 'user', content: request } }); await Promise.race([ended, wait(120000)]); const ms = Date.now() - at; p.kill(); return { said, ms, first, used, error, split }
     }
     const waiting = new Map(); let n = 0
     const [p, put] = talk(codex(), ['app-server', ...list('CONFIG'), ...list('OFF').map((f) => `features.${f}=false`), 'mcp_servers.node_repl.enabled=false', `model_reasoning_effort="${process.env.EFFORT ?? 'low'}"`, `service_tier="${process.env.TIER ?? 'priority'}"`,
@@ -191,7 +197,7 @@ if (process.argv[2] === '--mcp') {
     const file = join(tmp, i + '.json'), w = new World(open); writeFileSync(file, JSON.stringify({ ...w, front: w.front, last: undefined, focus: undefined }))
     const r = await run(`${words}\n\n${w.context()}\n\n${LANGUAGE}`, [import.meta.filename, '--mcp', open ?? '-', file]).catch((e) => ({ said: '', ms: 0, used: [0, 0, 0], error: e.message })), end = { ...JSON.parse(readFileSync(file, 'utf8')), said: r.said }
     await wait(+(process.env.GAP ?? 0)); const right = !r.error && !!ok(end); good += right; all.push(r.ms); if (process.env.OUT) appendFileSync(process.env.OUT, JSON.stringify({ who, name, right, ...r, steps: end.steps, drafts: end.drafts, sent: end.sent, title: end.front.title }) + '\n')
-    console.log(i, name, right ? 'right' : 'WRONG', (r.ms / 1000).toFixed(1) + ' s, first step ' + ((r.first ?? 0) / 1000).toFixed(1), `${end.steps.length} calls, tokens ${r.used.join('/')}`, r.error || r.said.slice(0, 160).replace(/\n/g, ' '))
+    console.log(i, name, right ? 'right' : 'WRONG', (r.ms / 1000).toFixed(1) + ' s, first step ' + ((r.first ?? 0) / 1000).toFixed(1), `${end.steps.length} calls, tokens ${r.used.join('/')}` + (r.split ? ', ' + Object.entries(r.split).map(([k, n]) => `${k} ${n}`).join(' ') : ''), r.error || r.said.slice(0, 160).replace(/\n/g, ' '))
   }
   console.log(`${who}: ${good} of ${all.length} right, median ${(all.sort((a, b) => a - b)[all.length >> 1] / 1000).toFixed(1)} s`); process.exit()
 }
