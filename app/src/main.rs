@@ -16,6 +16,12 @@ mod providers;
 mod routes;
 mod runtime;
 mod shell;
+#[cfg(target_os = "macos")]
+mod mac;
+
+/// The Mac crate has the same surface, under the same name.
+#[cfg(target_os = "macos")]
+extern crate skyfall_mac as skyfall_win;
 
 use runtime::{Hooks, Runtime, Voice};
 use skyfall_core::{Desktop, VoiceEvent, lock};
@@ -32,7 +38,8 @@ pub struct App {
     pub voice_status: Mutex<serde_json::Value>,
     pub stop: Mutex<Option<StopThread>>,
     pub voice_started: AtomicBool,
-    /// Stands for Skyjet in the taskbar while none of its pages is open.
+    /// Stands for Skyjet in the taskbar while none of its pages is open. A Mac has the Dock for that.
+    #[cfg(windows)]
     pub taskbar: OnceLock<skyfall_win::taskbar::Button>,
     /// The drawn parts of the bar's window, relative to it.
     pub hits: Mutex<Vec<skyfall_core::Rect>>,
@@ -76,8 +83,11 @@ fn main() {
     }
     skyfall_win::set_dpi_aware();
     // Windows starts it again after a crash, if it ran for a minute before. It never begins to listen by itself.
-    use windows::{Win32::System::Recovery::*, core::PCWSTR};
-    if let Err(e) = unsafe { RegisterApplicationRestart(PCWSTR::null(), RESTART_NO_HANG | RESTART_NO_PATCH | RESTART_NO_REBOOT) } { eprintln!("no restart after a crash: {e}"); }
+    #[cfg(windows)]
+    {
+        use windows::{Win32::System::Recovery::*, core::PCWSTR};
+        if let Err(e) = unsafe { RegisterApplicationRestart(PCWSTR::null(), RESTART_NO_HANG | RESTART_NO_PATCH | RESTART_NO_REBOOT) } { eprintln!("no restart after a crash: {e}"); }
+    }
     let r = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| shell::show_bar(app)))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -102,7 +112,13 @@ fn main() {
             }
         })
         .build(tauri::generate_context!())
-        .map(|app| app.run(|_, e| if let tauri::RunEvent::ExitRequested { api, code: None, .. } = e { api.prevent_exit() }));
+        .map(|app| app.run(|_app, e| match e {
+            tauri::RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
+            // A click on Skyjet in the Dock.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => if let Err(e) = shell::open_settings(_app) { tracing::error!("settings: {e:#}") },
+            _ => {}
+        }));
     if let Err(e) = r { tracing::error!("fatal: {e}"); std::process::exit(1); }
 }
 
@@ -158,7 +174,7 @@ fn setup(app: &tauri::AppHandle) -> anyhow::Result<()> {
     let r2 = rt.clone();
     desktop.on_apps_changed(move || r2.refresh_brain());
 
-    let state = App { rt: rt.clone(), data, voice: Default::default(), voice_status: Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null})), stop: Mutex::new(None), voice_started: Default::default(), taskbar: Default::default(), hits: Default::default(), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default(), trip: Default::default(), out: Default::default(), aside: Default::default() };
+    let state = App { rt: rt.clone(), data, voice: Default::default(), voice_status: Mutex::new(serde_json::json!({"ready": false, "model": null, "error": null})), stop: Mutex::new(None), voice_started: Default::default(), #[cfg(windows)] taskbar: Default::default(), hits: Default::default(), placed: Default::default(), summoned: Default::default(), shown: Default::default(), lit: Default::default(), changes: Default::default(), trip: Default::default(), out: Default::default(), aside: Default::default() };
     app.manage(state);
     if let Some(n) = rt.store.notice() { rt.say("notice", n); }
     shell::build(app)?;

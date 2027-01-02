@@ -9,7 +9,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 skyfall-core.workspace = true
-skyfall-win.workspace = true
 skyfall-voice.workspace = true
 skyfall-brain.workspace = true
 anyhow.workspace = true
@@ -17,14 +16,22 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
 tokio = { version = "1", features = ["net", "io-util", "io-std", "rt", "macros", "sync", "time"] }
 base64 = "0.22"
 getrandom = "0.3"
-keyring = { version = "3", features = ["windows-native"] }
 reqwest = { version = "0.13", default-features = false, features = ["http2", "native-tls"] }
 sha2 = "0.11"
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+
+[target.'cfg(windows)'.dependencies]
+skyfall-win.workspace = true
+keyring = { version = "3", features = ["windows-native"] }
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Recovery", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+skyfall-mac.workspace = true
+keyring = { version = "3", features = ["apple-native"] }
+libc = "0.2"

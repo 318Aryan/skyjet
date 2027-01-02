@@ -3,9 +3,7 @@ use anyhow::{Context, Result, bail};
 use sherpa_onnx::{SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 use skyfall_core::{VoiceConfig, VoiceEvent};
 use std::{collections::VecDeque, path::{Path, PathBuf}, sync::{Arc, Mutex, OnceLock, RwLock, atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc}, thread::{self, JoinHandle}, time::{Duration, Instant}};
-use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
-use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+use crate::system::{calm, free_memory, give_back};
 
 /// Silero's window: 32 ms.
 const FRAME: usize = 512;
@@ -377,7 +375,7 @@ impl Pipeline {
             };
             if rest.is_some_and(|r| Instant::now() >= r) {
                 rest = None;
-                if let Err(e) = unsafe { K32EmptyWorkingSet(GetCurrentProcess()) }.ok() { tracing::warn!("memory was not given back: {e}") }
+                give_back();
             }
             // Audio keeps coming, so the time is checked here too.
             if self.waiting.as_ref().is_some_and(|w| Instant::now() >= w.until) && !matches!(m, Ok(Msg::Cloud(..))) { self.settle() }
@@ -753,8 +751,7 @@ fn plausible(h: &Hypothesis, language: &str) -> bool {
 
 /// The second model takes about 0.8 GB. Where that is not to be had, its library ends the whole program instead of reporting it.
 fn room() -> bool {
-    let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-    let ok = unsafe { GlobalMemoryStatusEx(&mut m) }.is_ok() && m.ullAvailPhys.min(m.ullAvailPageFile) > 1_300 << 20;
+    let ok = free_memory() > 1_300 << 20;
     if !ok { tracing::warn!("too little free memory for the second speech model"); }
     ok
 }
@@ -794,8 +791,6 @@ impl Helper {
         std::mem::take(&mut self.waiting).chunks(asr::RATE as usize / 2).all(|c| current() && { s.accept(c); true })
     }
 }
-
-fn calm() { unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); } }
 
 /// Decodes uncertain utterances with the multilingual model, away from the live path.
 fn second_opinion(shared: &Shared, emit: &Emit, jobs: &mpsc::Receiver<Second>) {

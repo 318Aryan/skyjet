@@ -179,7 +179,7 @@ pub fn open_page(page: String) -> R<()> {
         "gemini_terms" => "https://ai.google.dev/gemini-api/terms",
         "grok_keys" => "https://console.x.ai",
         "grok_terms" => "https://x.ai/legal/terms-of-service-enterprise",
-        "ollama" => "https://ollama.com/download/windows",
+        "ollama" => if cfg!(windows) { "https://ollama.com/download/windows" } else { "https://ollama.com/download/mac" },
         "openai_keys" => "https://platform.openai.com/api-keys",
         "openai_install" => "https://learn.chatgpt.com/docs/codex/cli",
         "openai_terms" => "https://learn.chatgpt.com/docs/app-server",
@@ -188,7 +188,10 @@ pub fn open_page(page: String) -> R<()> {
         "whatsapp_setup" => "https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started",
         _ => return Err("unknown page".into()),
     };
-    Command::new("explorer.exe").arg(url).spawn().map(|_| ()).map_err(e)
+    #[cfg(windows)]
+    return Command::new("explorer.exe").arg(url).spawn().map(|_| ()).map_err(e);
+    #[cfg(target_os = "macos")]
+    crate::providers::browse(url).map_err(e)
 }
 /// Lets the user try the microphone; nothing they say is acted on.
 #[tauri::command(async)]

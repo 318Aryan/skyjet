@@ -100,7 +100,8 @@ fn fetch(dir: &Path, p: &Part, before: u64) -> Result<()> {
 }
 
 /// By full path, so a program of the same name elsewhere cannot run instead.
-fn system(exe: &str) -> PathBuf { PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32").join(exe) }
+#[cfg(windows)]
+pub fn system(exe: &str) -> PathBuf { PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32").join(exe) }
 
 fn hash(f: &Path) -> Result<String> {
     let (mut f, mut h, mut b) = (std::fs::File::open(f)?, Sha256::new(), vec![0; 1 << 20]);
@@ -108,6 +109,12 @@ fn hash(f: &Path) -> Result<String> {
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+#[cfg(target_os = "macos")]
+pub fn system(exe: &str) -> PathBuf { std::path::Path::new("/usr/bin").join(exe.trim_end_matches(".exe")) }
+
+#[cfg(target_os = "macos")]
+use crate::mac::free_space;
+#[cfg(windows)]
 fn free_space(dir: &Path) -> Result<u64> {
     let mut free = 0;
     unsafe { windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(&windows::core::HSTRING::from(dir), Some(&mut free), None, None)? };

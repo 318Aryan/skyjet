@@ -14,10 +14,22 @@ base64 = "0.22"
 sherpa-onnx = "2.0.4"
 sherpa-onnx-sys = "=2.0.4"
 tungstenite = { version = "0.30", features = ["native-tls"] }
-wasapi = "0.23"
-windows = { version = "0.62", features = ["Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [dev-dependencies]
 skyfall-brain.workspace = true
 strsim = "0.11"
+
+[target.'cfg(windows)'.dependencies]
+wasapi = "0.23"
+windows = { version = "0.62", features = ["Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+cpal = "0.18"
+libc = "0.2"
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["AVCaptureDevice", "AVMediaFormat", "block2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSString"] }
+block2 = "0.6"
+
+# For the measuring examples, which are Windows only.
+[target.'cfg(windows)'.dev-dependencies]
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Threading"] }

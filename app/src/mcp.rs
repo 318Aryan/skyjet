@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use skyfall_core::AppEntry;
 use std::{sync::Arc, time::Duration};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+#[cfg(windows)]
 use tokio::net::windows::named_pipe::{ClientOptions, ServerOptions};
 
 pub struct Endpoint { pub pipe: String, pub token: String }
@@ -15,7 +16,12 @@ impl Endpoint {
         let mut b = [0u8; 32];
         getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("no secure random source: {e}"))?;
         let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
-        Ok(Self { pipe: format!(r"\\.\pipe\skyfall-{}", &hex[..16]), token: hex[16..].into() })
+        #[cfg(windows)]
+        let pipe = format!(r"\\.\pipe\skyfall-{}", &hex[..16]);
+        // A folder that only this user can open; `serve` closes the socket itself to others too.
+        #[cfg(unix)]
+        let pipe = std::env::temp_dir().join(format!("skyfall-{}", &hex[..16])).to_string_lossy().into_owned();
+        Ok(Self { pipe, token: hex[16..].into() })
     }
 }
 
@@ -24,7 +30,11 @@ pub fn bridge() -> Result<()> {
     let pipe = std::env::var("SKYFALL_PIPE").context("SKYFALL_PIPE is not set; this mode is started by Skyjet")?;
     let token = std::env::var("SKYFALL_TOKEN")?;
     tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
-        let (mut from_app, mut to_app) = tokio::io::split(ClientOptions::new().open(pipe)?);
+        #[cfg(windows)]
+        let conn = ClientOptions::new().open(pipe)?;
+        #[cfg(unix)]
+        let conn = tokio::net::UnixStream::connect(pipe).await?;
+        let (mut from_app, mut to_app) = tokio::io::split(conn);
         to_app.write_all(format!("{token}\n").as_bytes()).await?;
         let (mut stdin, mut stdout) = (tokio::io::stdin(), tokio::io::stdout());
         tokio::select! {
@@ -36,6 +46,7 @@ pub fn bridge() -> Result<()> {
     })
 }
 
+#[cfg(windows)]
 pub async fn serve(ep: Arc<Endpoint>, rt: Arc<Runtime>) -> Result<()> {
     let mut server = ServerOptions::new().first_pipe_instance(true).create(&ep.pipe)?;
     loop {
@@ -48,7 +59,21 @@ pub async fn serve(ep: Arc<Endpoint>, rt: Arc<Runtime>) -> Result<()> {
     }
 }
 
-async fn client(conn: tokio::net::windows::named_pipe::NamedPipeServer, token: &str, rt: Arc<Runtime>) -> Result<()> {
+#[cfg(unix)]
+pub async fn serve(ep: Arc<Endpoint>, rt: Arc<Runtime>) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let server = tokio::net::UnixListener::bind(&ep.pipe)?;
+    std::fs::set_permissions(&ep.pipe, std::fs::Permissions::from_mode(0o600))?;
+    loop {
+        let (conn, _) = server.accept().await?;
+        let (ep, rt) = (ep.clone(), rt.clone());
+        tokio::spawn(async move {
+            if let Err(e) = client(conn, &ep.token, rt).await { tracing::warn!("mcp client: {e:#}"); }
+        });
+    }
+}
+
+async fn client(conn: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + 'static, token: &str, rt: Arc<Runtime>) -> Result<()> {
     let (r, w) = tokio::io::split(conn);
     let mut lines = BufReader::new(r).lines();
     let hello = tokio::time::timeout(Duration::from_secs(5), lines.next_line()).await??;

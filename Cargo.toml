@@ -11,6 +11,7 @@ rust-version = "1.95"
 [workspace.dependencies]
 skyfall-core = { path = "crates/skyfall-core" }
 skyfall-win = { path = "crates/skyfall-win" }
+skyfall-mac = { path = "crates/skyfall-mac" }
 skyfall-voice = { path = "crates/skyfall-voice" }
 skyfall-brain = { path = "crates/skyfall-brain" }
 anyhow = "1"

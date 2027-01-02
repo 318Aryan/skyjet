@@ -512,9 +512,15 @@ pub fn raw(m: &Mail) -> Result<String> {
 
 // ---- time ----------------------------------------------------------------------------------------------------
 
+#[cfg(target_os = "macos")]
+use crate::mac::{SYSTEMTIME, GetLocalTime, ahead};
+#[cfg(windows)]
+use windows::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetLocalTime};
+
 /// Minutes that this PC's clock is ahead of UTC at a local time, with summer time as it is then.
-fn ahead(t: &windows::Win32::Foundation::SYSTEMTIME) -> Result<i64> {
-    use windows::Win32::{Foundation::{FILETIME, SYSTEMTIME}, System::Time::{SystemTimeToFileTime, TzSpecificLocalTimeToSystemTime}};
+#[cfg(windows)]
+fn ahead(t: &SYSTEMTIME) -> Result<i64> {
+    use windows::Win32::{Foundation::FILETIME, System::Time::{SystemTimeToFileTime, TzSpecificLocalTimeToSystemTime}};
     let (mut utc, mut a, mut b) = (SYSTEMTIME::default(), FILETIME::default(), FILETIME::default());
     unsafe { TzSpecificLocalTimeToSystemTime(None, t, &mut utc)?; SystemTimeToFileTime(t, &mut a)?; SystemTimeToFileTime(&utc, &mut b)?; }
     let n = |f: FILETIME| (i64::from(f.dwHighDateTime) << 32) | i64::from(f.dwLowDateTime);
@@ -522,7 +528,7 @@ fn ahead(t: &windows::Win32::Foundation::SYSTEMTIME) -> Result<i64> {
 }
 fn offset(minutes: i64) -> String { format!("{}{:02}:{:02}", if minutes < 0 { '-' } else { '+' }, minutes.abs() / 60, minutes.abs() % 60) }
 pub fn now() -> String {
-    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    let t = unsafe { GetLocalTime() };
     let day = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][usize::from(t.wDayOfWeek) % 7];
     format!("{day} {:04}-{:02}-{:02}T{:02}:{:02}:00{}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, offset(ahead(&t).unwrap_or(0)))
 }
@@ -533,7 +539,7 @@ pub fn moment(s: &str) -> Result<String> {
     if !s.is_ascii() || s.len() < 16 || s.as_bytes()[10] != b'T' { bail!(wrong()); }
     let n = |r: std::ops::Range<usize>| s.get(r).and_then(|x| x.parse::<u16>().ok()).with_context(wrong);
     let seconds = s.as_bytes().get(16) == Some(&b':');
-    let t = windows::Win32::Foundation::SYSTEMTIME { wYear: n(0..4)?, wMonth: n(5..7)?, wDay: n(8..10)?, wHour: n(11..13)?, wMinute: n(14..16)?, wSecond: if seconds { n(17..19)? } else { 0 }, ..Default::default() };
+    let t = SYSTEMTIME { wYear: n(0..4)?, wMonth: n(5..7)?, wDay: n(8..10)?, wHour: n(11..13)?, wMinute: n(14..16)?, wSecond: if seconds { n(17..19)? } else { 0 }, ..Default::default() };
     let zone = s[if seconds { 19 } else { 16 }..].trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
     let own = offset(ahead(&t).with_context(wrong)?);
     if !(zone.is_empty() || zone == "Z" || zone.len() == 6 && zone.starts_with(['+', '-'])) { bail!(wrong()); }

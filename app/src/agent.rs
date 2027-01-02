@@ -2,11 +2,11 @@
 use anyhow::Result;
 use serde::Serialize;
 use std::io::{BufReader, Read};
-use std::os::windows::{io::AsRawHandle, process::CommandExt};
 use std::process::{Child, ChildStderr, Command};
-use std::sync::OnceLock;
-use windows::Win32::Foundation::HANDLE;
-use windows::Win32::System::JobObjects::*;
+#[cfg(windows)]
+use std::{os::windows::{io::AsRawHandle, process::CommandExt}, sync::OnceLock};
+#[cfg(windows)]
+use windows::Win32::{Foundation::HANDLE, System::JobObjects::*};
 
 pub const SYSTEM_PROMPT: &str = "\
 You are Skyjet. You operate the user's Windows computer for them by voice. You act only through the skyfall tools.
@@ -178,15 +178,22 @@ pub fn quiet(exe: &std::path::Path) -> Command {
     let mut c = Command::new(exe);
     for v in ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
         "OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"] { c.env_remove(v); }
+    #[cfg(windows)]
     c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    #[cfg(target_os = "macos")]
+    crate::mac::own_group(&mut c);
     c
 }
 
 /// Every provider process lives in this job: closing Skyjet or the emergency stop takes them all down.
+#[cfg(windows)]
 struct Job(HANDLE);
+#[cfg(windows)]
 unsafe impl Send for Job {}
+#[cfg(windows)]
 unsafe impl Sync for Job {}
 
+#[cfg(windows)]
 fn job() -> Option<&'static Job> {
     static JOB: OnceLock<Option<Job>> = OnceLock::new();
     JOB.get_or_init(|| unsafe {
@@ -200,8 +207,11 @@ fn job() -> Option<&'static Job> {
 
 /// Kills the process and fails if it cannot be put under the emergency stop.
 pub fn leash(child: &mut Child) -> Result<()> {
-    let assigned = job().map(|j| unsafe { AssignProcessToJobObject(j.0, HANDLE(child.as_raw_handle())) });
-    if !matches!(assigned, Some(Ok(()))) {
+    #[cfg(windows)]
+    let held = matches!(job().map(|j| unsafe { AssignProcessToJobObject(j.0, HANDLE(child.as_raw_handle())) }), Some(Ok(())));
+    #[cfg(target_os = "macos")]
+    let held = crate::mac::leash(child.id());
+    if !held {
         let _ = child.kill();
         anyhow::bail!("could not put the AI program under Skyjet's stop control");
     }
@@ -211,7 +221,10 @@ pub fn leash(child: &mut Child) -> Result<()> {
 /// Takes no locks, so the emergency-stop thread can always call it.
 pub fn kill_all() {
     crate::chat::stop_all();
+    #[cfg(windows)]
     if let Some(j) = job() { let _ = unsafe { TerminateJobObject(j.0, 1) }; }
+    #[cfg(target_os = "macos")]
+    crate::mac::kill_all();
 }
 
 pub fn first_errors(e: ChildStderr) -> std::thread::JoinHandle<String> {

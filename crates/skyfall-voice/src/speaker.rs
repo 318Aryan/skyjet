@@ -41,6 +41,9 @@ pub fn average(voices: &[Vec<f32>], same: f32) -> Option<Vec<f32>> {
     mean(&near)
 }
 
+#[cfg(target_os = "macos")]
+fn profile_path() -> Result<PathBuf> { Ok(PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?).join("Library/Application Support/Skyfall/voice_profile.json")) }
+#[cfg(windows)]
 fn profile_path() -> Result<PathBuf> { Ok(PathBuf::from(std::env::var_os("LOCALAPPDATA").context("LOCALAPPDATA is not set")?).join("Skyfall").join("voice_profile.json")) }
 
 pub fn load_profile() -> Option<Vec<f32>> { serde_json::from_slice(&std::fs::read(profile_path().ok()?).ok()?).ok() }

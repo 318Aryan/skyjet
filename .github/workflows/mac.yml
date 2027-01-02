@@ -1,0 +1,68 @@
+# The Mac version is built and tried here only. Nothing is published.
+name: Mac
+on:
+  push: { branches: [mac] }
+permissions:
+  contents: read
+concurrency:
+  group: mac
+  cancel-in-progress: true
+jobs:
+  ui:
+    runs-on: macos-latest
+    defaults: { run: { working-directory: ui } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 12 }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm build
+      - uses: actions/upload-artifact@v4
+        with: { name: ui, path: ui/dist, retention-days: 1 }
+  rust:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { crate: skyfall-core }
+          - { crate: skyfall-brain }
+          - { crate: skyfall-mac }
+          # Its examples measure on Windows only.
+          - { crate: skyfall-voice, only: --lib --tests }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: mac-${{ matrix.crate }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: mac-${{ matrix.crate }}-
+      - run: cargo test -p ${{ matrix.crate }} ${{ matrix.only }}
+        env: { CARGO_PROFILE_DEV_DEBUG: 0 }
+      - run: cargo clippy -p ${{ matrix.crate }} ${{ matrix.only }} -- -D warnings
+        env: { CARGO_PROFILE_DEV_DEBUG: 0 }
+      - if: always() && matrix.crate == 'skyfall-core'
+        uses: actions/upload-artifact@v4
+        with: { name: lock, path: Cargo.lock, retention-days: 3 }
+  app:
+    needs: ui
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env: { CARGO_PROFILE_DEV_DEBUG: 0 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: ui, path: ui/dist }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: mac-app-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: mac-app-
+      - run: cargo test -p skyfall
+      - run: cargo clippy -p skyfall --all-targets -- -D warnings

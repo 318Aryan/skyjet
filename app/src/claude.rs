@@ -16,6 +16,9 @@ pub struct Session {
     size: Arc<AtomicU64>,
 }
 
+#[cfg(target_os = "macos")]
+pub fn find_cli() -> Option<std::path::PathBuf> { crate::mac::program("claude") }
+#[cfg(windows)]
 pub fn find_cli() -> Option<std::path::PathBuf> {
     // Besides PATH, the places its installers use: a new install is not on this process's PATH yet.
     let known = [("USERPROFILE", ".local\\bin"), ("LOCALAPPDATA", "Microsoft\\WinGet\\Links"), ("APPDATA", "npm\\node_modules\\@anthropic-ai\\claude-code\\bin")];

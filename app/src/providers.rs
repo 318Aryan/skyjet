@@ -3,7 +3,9 @@ use skyfall_core::lock;
 use crate::{App, agent, claude, codex, commands::{R, e}, runtime::Runtime};
 use anyhow::Context;
 use serde_json::{Value, json};
-use std::{io::Write, path::PathBuf, process::{Command, Stdio}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::SeqCst}}, time::Duration};
+#[cfg(windows)]
+use std::path::PathBuf;
+use std::{io::Write, process::{Command, Stdio}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::SeqCst}}, time::Duration};
 use tauri::{AppHandle, Manager, State};
 
 /// The one sign-in that can be under way.
@@ -106,6 +108,7 @@ fn select(rt: &Arc<Runtime>, provider: &str) -> R<()> {
 }
 
 /// Runs in a window the user can read, answer and close.
+#[cfg(windows)]
 fn in_window(mut c: Command, cancelled: &str) -> R<()> {
     use std::os::windows::process::CommandExt;
     let mut p = c.creation_flags(0x10).spawn().map_err(e)?;
@@ -115,6 +118,12 @@ fn in_window(mut c: Command, cancelled: &str) -> R<()> {
         std::thread::sleep(Duration::from_millis(200));
     }
 }
+#[cfg(target_os = "macos")]
+fn install(provider: &str) -> R<()> {
+    let (found, name) = if agent::is_openai(provider) { (codex::find_cli().is_some(), "Codex") } else { (claude::find_cli().is_some(), "Claude Code") };
+    if found { Ok(()) } else { Err(format!("Skyjet cannot install {name} on a Mac yet. Use the link below to install it yourself, then connect again.")) }
+}
+#[cfg(windows)]
 fn install(provider: &str) -> R<()> {
     let here = || if agent::is_openai(provider) { codex::find_cli().is_some() } else { claude::find_cli().is_some() };
     if here() { return Ok(()); }
@@ -128,7 +137,13 @@ fn install(provider: &str) -> R<()> {
     if here() { Ok(()) } else { r.and(Err(format!("{name} was installed but cannot be found yet. Restart Skyjet."))) }
 }
 pub fn browse(url: &str) -> anyhow::Result<()> {
-    Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]).spawn().context("Your browser could not be opened")?;
+    #[cfg(windows)]
+    let mut c = Command::new("rundll32.exe");
+    #[cfg(windows)]
+    c.arg("url.dll,FileProtocolHandler");
+    #[cfg(target_os = "macos")]
+    let mut c = Command::new("/usr/bin/open");
+    c.arg(url).spawn().context("Your browser could not be opened")?;
     Ok(())
 }
 fn sign_in(provider: &str, data: &std::path::Path) -> R<()> {
@@ -136,9 +151,14 @@ fn sign_in(provider: &str, data: &std::path::Path) -> R<()> {
         return codex::login(data, &CANCEL, browse).map_err(e);
     }
     // Claude Code needs its window: some browsers show a code to paste there.
-    let mut c = agent::quiet(&claude::find_cli().ok_or("Claude Code is not installed")?);
-    c.args(["auth", "login"]);
-    in_window(c, "The sign-in window was closed before it finished.")?;
+    #[cfg(windows)]
+    {
+        let mut c = agent::quiet(&claude::find_cli().ok_or("Claude Code is not installed")?);
+        c.args(["auth", "login"]);
+        in_window(c, "The sign-in window was closed before it finished.")?;
+    }
+    #[cfg(target_os = "macos")]
+    if claude::sign_in()["loggedIn"] != true { return Err("Skyjet cannot open this sign-in on a Mac yet. Open Terminal, run: claude auth login, then connect again here.".into()); }
     if claude::on_a_plan(&claude::sign_in()) { Ok(()) } else { Err("Claude Code is not signed in to a Claude plan. The free plan does not include Claude Code.".into()) }
 }
 
@@ -179,7 +199,7 @@ fn accepted(provider: &str, key: &str) -> Option<bool> {
     let (url, header) = if matches!(provider, LISTENING | "gemini") { ("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", format!("header = \"x-goog-api-key: {key}\"\n")) }
         else if provider != "api" { (if provider == "grok" { "https://api.x.ai/v1/models" } else { "https://api.openai.com/v1/models" }, format!("header = \"authorization: Bearer {key}\"\n")) }
         else { ("https://api.anthropic.com/v1/models", format!("header = \"x-api-key: {key}\"\nheader = \"anthropic-version: 2023-06-01\"\n")) };
-    let mut c = agent::quiet(&PathBuf::from(std::env::var_os("SystemRoot")?).join("System32\\curl.exe")).args(["-s", "-m", "10", "-w", "\n%{http_code}", "-K", "-", url])
+    let mut c = agent::quiet(&crate::models::system("curl.exe")).args(["-s", "-m", "10", "-w", "\n%{http_code}", "-K", "-", url])
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     c.stdin.take()?.write_all(header.as_bytes()).ok()?;
     // 403 can mean a key that may use models but not list them.

@@ -5,11 +5,14 @@ use skyfall_core::{Rect, TaskState, ui::{Settings, UiEvent}, lock};
 use std::{sync::{Mutex, atomic::{AtomicBool, Ordering::Relaxed}}, time::{Duration, Instant}};
 use tauri::{image::Image, webview::PageLoadEvent, Theme, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri::{menu::{Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
+#[cfg(windows)]
 use skyfall_win::taskbar::Press;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-use windows::Win32::Foundation::{HWND, POINT, RECT};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
-use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_TRANSPARENT, GW_HWNDNEXT, GetClassNameW, GetCursorPos, GetSystemMetrics, GetWindow, GetWindowRect, HWND_BOTTOM, IsIconic, IsWindowVisible, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, HWND_TOPMOST, SM_SWAPBUTTON, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow};
+
+#[cfg_attr(windows, path = "shell_win.rs")]
+#[cfg_attr(target_os = "macos", path = "shell_mac.rs")]
+mod native;
+use native::{Handle, Reveal, cursor, frame, handle, hindmost, pressed, reveal, visible};
 
 /// Until the page reports its real size. Mirrors `ui/src/bar.tsx`.
 const WIDTH: f64 = 640.0;
@@ -53,7 +56,9 @@ pub fn build(app: &AppHandle) -> Result<()> {
 
     let st = app.state::<App>();
     let s = st.rt.settings();
+    #[cfg(windows)]
     let a = app.clone();
+    #[cfg(windows)]
     match skyfall_win::taskbar::button("Skyjet Home", move |p| {
         // Not on the button's own thread, which has to go on answering Windows.
         let a = a.clone();
@@ -109,13 +114,39 @@ pub fn set_theme(app: &AppHandle, theme: &str) {
 
 fn stop_thread(app: &AppHandle, keys: &str) -> Result<skyfall_win::hotkeys::StopThread> {
     let rt = app.state::<App>().rt.clone();
-    skyfall_win::hotkeys::spawn_stop_thread(keys, move || {
-        rt.halt();
-        crate::agent::kill_all();
-        // Everything below may take locks, so it must not run on the stop thread.
-        let rt = rt.clone();
-        std::thread::spawn(move || rt.after_emergency());
-    })
+    #[cfg(target_os = "macos")]
+    register_stop(app, keys)?;
+    skyfall_win::hotkeys::spawn_stop_thread(keys, move || emergency(&rt))
+}
+fn emergency(rt: &std::sync::Arc<crate::runtime::Runtime>) {
+    rt.halt();
+    crate::agent::kill_all();
+    // Everything below may take locks, so it must not run on the stop thread.
+    let rt = rt.clone();
+    std::thread::spawn(move || {
+        // There both ways report the same press.
+        #[cfg(target_os = "macos")]
+        {
+            static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+            if lock(&LAST).replace(Instant::now()).is_some_and(|t| t.elapsed() < Duration::from_millis(300)) { return; }
+        }
+        rt.after_emergency()
+    });
+}
+
+/// The second way for the same keys: it works before the Accessibility permission is given and while a password field hides all keys.
+#[cfg(target_os = "macos")]
+fn register_stop(app: &AppHandle, keys: &str) -> Result<()> {
+    static KEYS: Mutex<String> = Mutex::new(String::new());
+    let mut old = lock(&KEYS);
+    if *old == keys && app.global_shortcut().is_registered(keys) { return Ok(()); }
+    app.global_shortcut().on_shortcut(keys, |app, _, e| {
+        if e.state != ShortcutState::Pressed { return; }
+        emergency(&app.state::<App>().rt);
+    }).map_err(taken)?;
+    if !old.is_empty() { let _ = app.global_shortcut().unregister(old.as_str()); }
+    *old = keys.into();
+    Ok(())
 }
 
 pub fn quit(app: &AppHandle) {
@@ -219,18 +250,13 @@ fn toggle_bar(app: &AppHandle) {
 /// The orb's page plays it, because that one is always there.
 fn chime(app: &AppHandle, what: &str) { let _ = app.emit("chime", what); }
 
-/// Shows or hides the bar natively: Tauri's own `show` always takes the keyboard.
-fn reveal(b: &WebviewWindow, how: SHOW_WINDOW_CMD) {
-    match b.hwnd() { Ok(h) => { let _ = unsafe { ShowWindow(HWND(h.0), how) }; } Err(e) => tracing::error!("bar: {e}") }
-}
-
 pub fn show_bar(app: &AppHandle) {
     let Some(b) = bar(app) else { return };
     app.state::<App>().summoned.store(false, Relaxed);
     if !bar_visible(app) { place(app, &b); chime(app, "appear"); }
     GOING.store(false, Relaxed);
     // The first time Tauri has to do it, or it never lets the window have the keyboard.
-    if app.state::<App>().shown.swap(true, Relaxed) { reveal(&b, SW_SHOW); } else { let _ = b.show(); }
+    if app.state::<App>().shown.swap(true, Relaxed) { reveal(&b, Reveal::Show); } else { let _ = b.show(); }
     let _ = b.set_focus();
     app.state::<App>().rt.warm();
 }
@@ -241,7 +267,7 @@ fn peek(app: &AppHandle) -> bool {
     place(app, &b);
     chime(app, "appear");
     GOING.store(false, Relaxed);
-    reveal(&b, SW_SHOWNOACTIVATE);
+    reveal(&b, Reveal::Quietly);
     true
 }
 fn summon(app: &AppHandle) { if peek(app) { app.state::<App>().summoned.store(true, Relaxed); } }
@@ -253,7 +279,7 @@ pub fn hide_bar(app: &AppHandle) {
         chime(app, "vanish");
         std::thread::spawn(move || {
             std::thread::sleep(VANISH);
-            if GOING.swap(false, Relaxed) { reveal(&b, SW_HIDE); }
+            if GOING.swap(false, Relaxed) { reveal(&b, Reveal::Hide); }
         });
     }
     let rt = app.state::<App>().rt.clone();
@@ -283,20 +309,18 @@ fn follow_pointer(app: &AppHandle) {
         loop {
             std::thread::sleep(Duration::from_millis(25));
             let Some(b) = bar(&app) else { continue };
-            let Ok(h) = b.hwnd() else { continue };
-            let h = HWND(h.0);
-            if !unsafe { IsWindowVisible(h) }.as_bool() { over = None; continue; }
+            let Some(h) = handle(&b) else { continue };
+            if !visible(&h) { over = None; continue; }
             turn = turn.wrapping_add(1);
             // A monitor may have gone, or changed its size.
             if turn % 80 == 0 && !pressed() {
                 let areas = areas(&app);
-                let now = middle(h).and_then(|c| Some((c, rest(c, margin(h)?, &areas)?)));
-                if let Some((c, (to, area))) = now && (c != to || room != Some(area)) { room = Some(area); if let Some(r) = seat(h, c, None, &areas) { let _ = b.emit_to("bar", "room", r); } }
+                let now = middle(&h).and_then(|c| Some((c, rest(c, margin(&h)?, &areas)?)));
+                if let Some((c, (to, area))) = now && (c != to || room != Some(area)) { room = Some(area); if let Some(r) = seat(&h, c, None, &areas) { let _ = b.emit_to("bar", "room", r); } }
             }
-            let mut p = POINT::default();
             // Fails while the PC is locked.
-            if unsafe { GetCursorPos(&mut p) }.is_err() { continue; }
-            let now = !passing(&app) && drawn(&app, h).iter().any(|r| r.contains(p.x, p.y));
+            let Some((x, y)) = cursor() else { continue };
+            let now = !passing(&app) && drawn(&app, &h).iter().any(|r| r.contains(x, y));
             // Not in the middle of dragging the orb.
             if over == Some(now) || !now && pressed() { continue; }
             over = Some(now);
@@ -315,13 +339,10 @@ fn lets_through(aside: &mut Option<Instant>, users_turn: bool, acting: bool) -> 
     aside.is_some()
 }
 /// What the bar shows, on the desktop.
-fn drawn(app: &AppHandle, h: HWND) -> Vec<Rect> {
+fn drawn(app: &AppHandle, h: &Handle) -> Vec<Rect> {
     let Some(w) = frame(h) else { return vec![] };
     app.try_state::<App>().map(|st| lock(&st.hits).iter().map(|r| Rect { x: r.x + w.x, y: r.y + w.y, ..*r }).collect()).unwrap_or_default()
 }
-
-/// Whether the main mouse button is down. `GetAsyncKeyState` does not know of swapped buttons.
-fn pressed() -> bool { unsafe { GetAsyncKeyState(i32::from(if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON.0 } else { VK_LBUTTON.0 })) < 0 } }
 
 /// How far the screen goes on around the middle of the orb, in physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
@@ -329,25 +350,20 @@ pub struct Room { left: i32, right: i32, top: i32, bottom: i32 }
 
 fn room((x, y): (i32, i32), a: Rect) -> Room { Room { left: x - a.x, right: a.x + a.w - x, top: y - a.y, bottom: a.y + a.h - y } }
 fn areas(app: &AppHandle) -> Vec<Rect> {
-    app.available_monitors().unwrap_or_default().iter().map(|m| { let a = m.work_area(); Rect { x: a.position.x, y: a.position.y, w: a.size.width as i32, h: a.size.height as i32 } }).collect()
+    app.available_monitors().unwrap_or_default().iter().map(native::work_area).collect()
 }
 /// The place nearest to `p` that is at least `margin` inside a work area, and that area.
 fn rest((x, y): (i32, i32), margin: i32, areas: &[Rect]) -> Option<((i32, i32), Rect)> {
     let within = |v: i32, from: i32, size: i32| v.min(from + size - margin).max(from + margin);
     areas.iter().map(|a| ((within(x, a.x, a.w), within(y, a.y, a.h)), *a)).min_by_key(|((u, v), _)| i64::from(u - x).pow(2) + i64::from(v - y).pow(2))
 }
-fn frame(h: HWND) -> Option<Rect> {
-    let mut r = RECT::default();
-    unsafe { GetWindowRect(h, &mut r) }.ok()?;
-    Some(Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top })
-}
 /// The middle of the bar's window, where the orb is.
-fn middle(h: HWND) -> Option<(i32, i32)> { frame(h).map(|r| r.center()) }
+fn middle(h: &Handle) -> Option<(i32, i32)> { frame(h).map(|r| r.center()) }
 /// The page is `WIDTH` wide whatever the scale of the screen and of its text.
-fn margin(h: HWND) -> Option<i32> { frame(h).map(|r| (ORB * f64::from(r.w) / WIDTH).ceil() as i32) }
+fn margin(h: &Handle) -> Option<i32> { frame(h).map(|r| (ORB * f64::from(r.w) / WIDTH).ceil() as i32) }
 
 /// Puts the orb as near to `p` as the screens allow. The window around it may hang over their edges.
-fn seat(h: HWND, p: (i32, i32), size: Option<(i32, i32)>, areas: &[Rect]) -> Option<Room> {
+fn seat(h: &Handle, p: (i32, i32), size: Option<(i32, i32)>, areas: &[Rect]) -> Option<Room> {
     let mut around = None;
     // A monitor of another scale resizes the window as it arrives, so its middle is set again.
     for _ in 0..3 {
@@ -357,35 +373,33 @@ fn seat(h: HWND, p: (i32, i32), size: Option<(i32, i32)>, areas: &[Rect]) -> Opt
         let to = Rect { x: c.0 - w / 2, y: c.1 - t / 2, w, h: t };
         around = Some(room(c, area));
         if to == now { break; }
-        if let Err(e) = unsafe { SetWindowPos(h, None, to.x, to.y, to.w, to.h, SWP_NOZORDER | SWP_NOACTIVATE) } { tracing::warn!("bar: {e}"); break; }
+        if let Err(e) = native::set_frame(h, to) { tracing::warn!("bar: {e}"); break; }
     }
     around
 }
 
 /// Top centre of the monitor the pointer is on, unless the orb is already somewhere on that monitor.
 fn place(app: &AppHandle, b: &WebviewWindow) {
-    let Ok(h) = b.hwnd() else { return };
-    let (h, areas, mut p) = (HWND(h.0), areas(app), POINT::default());
-    let _ = unsafe { GetCursorPos(&mut p) };
-    let Some(at) = middle(h) else { return };
-    let (Some((_, here)), Some((_, now))) = (rest((p.x, p.y), 0, &areas), rest(at, 0, &areas)) else { return };
+    let Some(h) = handle(b) else { return };
+    let (areas, p) = (areas(app), cursor().unwrap_or_default());
+    let Some(at) = middle(&h) else { return };
+    let (Some((_, here)), Some((_, now))) = (rest(p, 0, &areas), rest(at, 0, &areas)) else { return };
     let stay = app.state::<App>().placed.swap(true, Relaxed) && here == now;
-    if let Some(r) = seat(h, if stay { at } else { (here.center().0, here.y) }, None, &areas) { let _ = b.emit_to("bar", "room", r); }
+    if let Some(r) = seat(&h, if stay { at } else { (here.center().0, here.y) }, None, &areas) { let _ = b.emit_to("bar", "room", r); }
 }
 
 /// The orb follows the mouse until the button is let go. Windows' own dragging would not let the window hang over the top of the screen.
 pub fn drag_bar(app: &AppHandle) {
     let Some(b) = bar(app) else { return };
-    let (areas, mut p) = (areas(app), POINT::default());
-    let Ok(h) = b.hwnd() else { return };
-    let h = HWND(h.0);
-    let Some(at) = middle(h) else { return };
-    if unsafe { GetCursorPos(&mut p) }.is_err() { return; }
-    let (dx, dy, mut last) = (at.0 - p.x, at.1 - p.y, p);
+    let areas = areas(app);
+    let Some(h) = handle(&b) else { return };
+    let Some(at) = middle(&h) else { return };
+    let Some(p) = cursor() else { return };
+    let (dx, dy, mut last) = (at.0 - p.0, at.1 - p.1, p);
     while pressed() {
-        if unsafe { GetCursorPos(&mut p) }.is_ok() && p != last {
+        if let Some(p) = cursor() && p != last {
             last = p;
-            if let Some(r) = seat(h, (p.x + dx, p.y + dy), None, &areas) { let _ = b.emit_to("bar", "room", r); }
+            if let Some(r) = seat(&h, (p.0 + dx, p.1 + dy), None, &areas) { let _ = b.emit_to("bar", "room", r); }
         }
         std::thread::sleep(Duration::from_millis(8));
     }
@@ -394,17 +408,17 @@ pub fn drag_bar(app: &AppHandle) {
 /// The page's size in physical pixels, and the parts of it that are drawn: the orb comes first. Keeps the middle where it is.
 pub fn set_bar_parts(app: &AppHandle, width: u32, height: u32, parts: Vec<Rect>) -> Result<Room> {
     *lock(&app.state::<App>().hits) = parts;
-    let h = HWND(bar(app).context("no bar")?.hwnd()?.0);
-    let (size, was, areas) = ((width.clamp(200, 3000) as i32, height.clamp(100, 4000) as i32), frame(h).context("no bar")?, areas(app));
+    let h = handle(&bar(app).context("no bar")?).context("no bar")?;
+    let (size, was, areas) = ((width.clamp(200, 3000) as i32, height.clamp(100, 4000) as i32), frame(&h).context("no bar")?, areas(app));
     let (_, area) = rest(was.center(), 0, &areas).context("no monitor")?;
     if size == (was.w, was.h) { return Ok(room(was.center(), area)); }
-    seat(h, was.center(), Some(size), &areas).context("no monitor")
+    seat(&h, was.center(), Some(size), &areas).context("no monitor")
 }
 
 /// Where the AI's pointer comes from and returns to. Every page hears it, because the orb is hollow meanwhile.
 fn tell_trip(app: &AppHandle) {
     let st = app.state::<App>();
-    let at = bar(app).and_then(|b| b.hwnd().ok()).map(|h| HWND(h.0)).filter(|h| unsafe { IsWindowVisible(*h) }.as_bool()).and_then(|h| drawn(app, h).first().map(Rect::center));
+    let at = bar(app).and_then(|b| handle(&b)).filter(visible).and_then(|h| drawn(app, &h).first().map(Rect::center));
     let _ = app.emit("trip", serde_json::json!({"trip": st.trip.load(Relaxed), "out": st.out.load(Relaxed), "at": at}));
 }
 /// The pointer is back in the orb. An older trip's end says nothing about the present one.
@@ -438,6 +452,9 @@ fn end_training(app: &AppHandle) {
     a.rt.rehearse(false);
 }
 /// A page that is open has a button of its own.
+#[cfg(target_os = "macos")]
+fn in_taskbar(_: &AppHandle, _: bool) {} // Skyjet stays in the Dock all the time.
+#[cfg(windows)]
 fn in_taskbar(app: &AppHandle, on: bool) { if let Some(b) = app.state::<App>().taskbar.get() { b.show(on) } }
 pub fn settings_closed(app: &AppHandle) {
     in_taskbar(app, true);
@@ -500,7 +517,7 @@ pub fn on_event(app: &AppHandle, e: &UiEvent) {
         // Behind the other windows, where the user still finds it, so that the step reaches the app it is meant for.
         UiEvent::Aside => {
             if let Some(st) = app.try_state::<App>() { *lock(&st.aside) = Some(Instant::now()); }
-            for w in pages(app) { if let Ok(h) = w.hwnd() { let _ = unsafe { SetWindowPos(HWND(h.0), Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) }; } }
+            for w in pages(app) { native::to_back(&w); }
         }
         UiEvent::Approval { .. } => {
             // Shown without focus: a key the user is typing elsewhere must not answer it.
@@ -511,28 +528,12 @@ pub fn on_event(app: &AppHandle, e: &UiEvent) {
         UiEvent::Pointer { .. } => { if let Err(e) = overlays(app, true) { tracing::warn!("overlay: {e:#}") } hide_overlays(app); }
         UiEvent::State { .. } | UiEvent::Overlay { .. } | UiEvent::Recording { .. } if app.try_state::<App>().is_some_and(|a| a.rt.overlay_done()) => hide_overlays(app),
         // Above the orb, which is in the picture that the view moves in on.
-        UiEvent::Overlay { marks } if marks.iter().any(|m| m.shape == "box") => for (_, w) in overlay_windows(app) {
-            if let Ok(h) = w.hwnd() { let _ = unsafe { SetWindowPos(HWND(h.0), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) }; }
-        },
+        UiEvent::Overlay { marks } if marks.iter().any(|m| m.shape == "box") => for (_, w) in overlay_windows(app) { native::to_top(&w); },
         _ => {}
     }
 }
 
 fn pages(app: &AppHandle) -> impl Iterator<Item = WebviewWindow> { ["settings", "setup"].into_iter().filter_map(|l| app.get_webview_window(l)) }
-
-/// Nothing that can be seen is behind it but the desktop. A window that is minimized later lands there too, and so do empty ones of consoles.
-fn hindmost(h: HWND) -> bool {
-    let mut next = h;
-    while let Ok(n) = unsafe { GetWindow(next, GW_HWNDNEXT) } {
-        let mut class = [0u16; 16];
-        let len = unsafe { GetClassNameW(n, &mut class) }.max(0) as usize;
-        let mut r = RECT::default();
-        let seen = unsafe { IsWindowVisible(n).as_bool() && !IsIconic(n).as_bool() && GetWindowRect(n, &mut r).is_ok() } && r.right > r.left && r.bottom > r.top;
-        if seen && !matches!(String::from_utf16_lossy(&class[..len]).as_str(), "Progman" | "WorkerW") { return false; }
-        next = n;
-    }
-    true
-}
 
 fn overlay_windows(app: &AppHandle) -> impl Iterator<Item = (String, WebviewWindow)> { app.webview_windows().into_iter().filter(|(l, _)| l.starts_with("overlay-")) }
 
@@ -568,23 +569,18 @@ fn overlays(app: &AppHandle, show: bool) -> Result<()> {
                 w
             }
         };
-        w.set_position(*m.position())?;
-        w.set_size(*m.size())?;
+        native::cover(&w, m)?;
         if show { w.show()?; }
     }
     Ok(())
 }
 
 pub fn own_rects(app: &AppHandle) -> Vec<Rect> {
-    let shown = bar(app).filter(|b| b.is_visible().unwrap_or(true)).and_then(|b| b.hwnd().ok()).map(|h| HWND(h.0))
-        // Windows sends the mouse past it only once this style is really set.
-        .filter(|h| !(passing(app) && unsafe { GetWindowLongPtrW(*h, GWL_EXSTYLE) } & WS_EX_TRANSPARENT.0 as isize != 0))
-        .map(|h| drawn(app, h)).unwrap_or_default();
+    let shown = bar(app).filter(|b| b.is_visible().unwrap_or(true)).and_then(|b| handle(&b))
+        .filter(|h| !(passing(app) && native::lets_mouse_through(h)))
+        .map(|h| drawn(app, &h)).unwrap_or_default();
     // One behind everything is in nobody's way. On the bare desktop the input layer still refuses to press it.
-    pages(app).filter(|w| w.is_visible().unwrap_or(true) && !w.hwnd().is_ok_and(|h| hindmost(HWND(h.0)))).filter_map(|w| {
-        let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
-        Some(Rect { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32 })
-    }).chain(shown).collect()
+    pages(app).filter(|w| w.is_visible().unwrap_or(true) && !handle(w).is_some_and(|h| hindmost(&h))).filter_map(|w| native::page_frame(&w)).chain(shown).collect()
 }
 
 pub fn own_focused(app: &AppHandle) -> bool {

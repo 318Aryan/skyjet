@@ -31,6 +31,14 @@ const CONFIG: &[&str] = &["agents.enabled=false", "web_search=\"disabled\"", "sa
 const FOR_US: &str = "First decide who the words are for. The microphone picks up everything said in the room, and most of it is said to people: family, a shopkeeper, a colleague, somebody on the phone. Such words are not a request and not a message to write, also when a chat is open that they would fit, and also when they are a question. Then do nothing and reply only: skip. Go on only when the words ask a computer for something.";
 
 /// The real program: npm's `codex` is only a script around it.
+#[cfg(target_os = "macos")]
+pub fn find_cli() -> Option<PathBuf> {
+    let real = std::fs::canonicalize(crate::mac::program("codex")?).ok()?;
+    if real.extension().is_none_or(|e| e != "js") { return Some(real); }
+    Some(real.ancestors().nth(2)?.join("node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex")).filter(|p| p.is_file())
+}
+/// The real program: npm's `codex` is only a script around it.
+#[cfg(windows)]
 pub fn find_cli() -> Option<PathBuf> {
     const NPM: &str = "node_modules\\@openai\\codex\\node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe";
     let var = |v: &str, d: &str| std::env::var_os(v).map(|p| PathBuf::from(p).join(d));
