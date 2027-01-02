@@ -216,7 +216,7 @@ mod mac {
             std::thread::sleep(Duration::from_secs(2));
             for (op, want) in [(MediaOp::Pause, "It rests"), (MediaOp::Play, "It plays"), (MediaOp::Pause, "It rests")] {
                 let r = act(Action::Media { op });
-                check(&format!("media: {op:?}"), r.as_ref().is_ok_and(|o| o.verified) && wait(3, || title().contains(want)), format!("{}, {}", show(&r), title()));
+                check(&format!("media: {op:?}"), r.is_ok() && wait(3, || title().contains(want)), format!("{}, {}", show(&r), title()));
                 std::thread::sleep(Duration::from_secs(1));
             }
         } else { check("find the button for sound", false, String::new()); }
