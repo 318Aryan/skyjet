@@ -1625,7 +1625,7 @@ fn every_wish_of_the_listening_service_is_a_command_skyfall_knows() {
     let r = rig();
     lock(&r.fake.windows)[0].title = "New Tab - Google Chrome".into();
     for (action, target) in [("open_app", "Notepad"), ("open_website", "YouTube"), ("open_website", "gmail.com"), ("open_folder", "Downloads"), ("minimize", ""), ("maximize", ""), ("web_search", "arijit singh songs"),
-        ("volume_up", ""), ("volume_down", ""), ("volume_set", "30%"), ("mute", ""), ("unmute", ""), ("play", ""), ("pause", ""), ("next", ""), ("previous", ""), ("scroll_down", ""), ("scroll_up", ""),
+        ("volume_up", ""), ("volume_down", ""), ("volume_set", "30%"), ("mute", ""), ("unmute", ""), ("play", ""), ("pause", ""), ("next", ""), ("previous", ""), ("scroll_down", ""), ("scroll_up", ""), ("scroll_top", ""), ("scroll_bottom", ""), ("go_to_tab", "4"),
         ("new_tab", ""), ("close_tab", ""), ("next_tab", ""), ("previous_tab", ""), ("back", ""), ("refresh", ""), ("screenshot", ""), ("copy", ""), ("paste", ""), ("save", ""), ("undo", "")] {
         let words = in_plain_words(&Wish { action: action.into(), target: target.into() }).unwrap();
         assert!(matches!(r.rt.resolve(&words, &[], 1.0, false), Resolution::Act { .. }), "{action} {target}: \"{words}\" gives {:?}", r.rt.resolve(&words, &[], 1.0, false));
@@ -2745,6 +2745,43 @@ fn a_correction_comes_with_what_it_corrects() {
 
 #[path = "../../crates/skyfall-brain/tests/common/mod.rs"]
 mod common;
+#[test]
+fn a_mat_that_only_this_pc_heard_keeps_the_command_from_running() {
+    let r = rig();
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    let hear = |utterance, local: &str, action: &str, heard: &str| {
+        r.rt.on_voice(VoiceEvent::Partial { utterance, text: local.into(), audio_lag_ms: 0.0, paused: true });
+        r.rt.on_voice(VoiceEvent::Request { utterance, actions: vec![Wish { action: action.into(), target: String::new() }], ask: None, heard: heard.into(), since_speech_end_ms: 1.0 });
+    };
+    hear(1, "Avaz come Matka na Movesan Nahey", "volume_down", "आवाज़ कम करना मुझे सुनना है।");
+    until("asked", || lock(&ai.sent).len() == 1);
+    assert!(lock(&ai.sent)[0].contains("Then do nothing") && r.acts() == 0);
+    let g = lock(&r.rt.inner).session_gen;
+    r.rt.on_agent(Event::TurnDone(Ok(())), g);
+    hear(2, "Avaz come Caro", "volume_down", "आवाज़ कम करो।");
+    until("quieter", || r.acts() == 1);
+    assert!(!lost_not("close the match tab", "close the match tab") && !lost_not("open math app", "ओपन मैथ ऐप"));
+}
+#[test]
+fn a_page_or_a_way_by_a_name_that_was_only_heard_is_left_to_the_ai() {
+    for text in ["Open the Wikipedia page about the Eiffel Tover.", "Show me the way from Knoid Place to the Taj Mahale on Google Maps.", "Open the Wikipedia page about the Eiffel Tover and then mute"] {
+        let r = rig();
+        let ai = Arc::new(Notes::default());
+        *lock(&r.rt.session) = Some(ai.clone());
+        for paused in [false, true] { r.rt.on_voice(VoiceEvent::Partial { utterance: 1, text: text.into(), audio_lag_ms: 0.0, paused }); }
+        r.heard(1, text);
+        until("asked", || !lock(&ai.sent).is_empty());
+        assert!(!lock(&r.fake.log).iter().any(|a| matches!(a, Action::OpenUrl { .. })), "{text}: {:?}", r.log());
+    }
+    let r = rig();
+    r.rt.submit("open the wikipedia page about the eiffel tower");
+    until("typed", || r.acts() == 1);
+    r.rt.on_voice(VoiceEvent::Final { utterance: 2, text: "open the wikipedia page about lions".into(), confidence: 0.95, alternatives: vec!["Open the Wikipedia page about lions.".into()], since_speech_end_ms: 1.0, secondary: false });
+    until("both heard the same", || r.acts() == 2);
+    r.heard(3, "search for eiffel tover");
+    until("a search stays instant", || r.acts() == 3);
+}
 /// What the app does with computer voices that Gemini and the engine heard: every event of examples/bench_hindi.rs, one clip in a line.
 #[test]
 fn replay_of_heard_clips() {

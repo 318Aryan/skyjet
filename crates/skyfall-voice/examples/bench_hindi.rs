@@ -82,7 +82,7 @@ fn fits(want: &str, w: &Wish) -> bool {
         ("scroll", a) => a == format!("scroll_{what}"),
         ("min", "minimize") | ("max", "maximize") | ("control", "stop") => kind != "control" || what == "stop",
         ("close", "close_tab") => what == "fg",
-        ("key", a) => a == match what { "ctrl+t" => "new_tab", "ctrl+w" => "close_tab", "ctrl+tab" => "next_tab", "ctrl+shift+tab" => "previous_tab", "alt+left" => "back", "f5" => "refresh", "win+printscreen" => "screenshot", "ctrl+c" => "copy", "ctrl+v" => "paste", "ctrl+s" => "save", "ctrl+z" => "undo", _ => return false },
+        ("key", a) => a == match what { "ctrl+t" => "new_tab", "ctrl+w" => "close_tab", "ctrl+tab" => "next_tab", "ctrl+shift+tab" => "previous_tab", "alt+left" => "back", "f5" => "refresh", "win+printscreen" => "screenshot", "ctrl+c" => "copy", "ctrl+v" => "paste", "ctrl+s" => "save", "ctrl+z" => "undo", "ctrl+home" => "scroll_top", "ctrl+end" => "scroll_bottom", n if n.strip_prefix("ctrl+").is_some_and(|n| t.contains(n)) => "go_to_tab", _ => return false },
         _ => false,
     }
 }
