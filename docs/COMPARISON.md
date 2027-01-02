@@ -18,7 +18,7 @@ The two were **not** measured side by side. The Skydive column was put together 
 | Starting while you talk | Often starts the first step of a task (OpenAI) | Clear, easily undone commands, and the first part of "do this and then…". Otherwise the AI may think ahead but not act |
 | Sounds as a signal, such as a finger snap | In OpenAI's launch film (reported) | Only two claps or snaps to start listening. It misses many claps, and finger snaps were never tried |
 | Camera | Reads a recipe held up in the film; keeps score over a live camera picture (reported) | One still picture after your yes. **Never tried with a real camera** |
-| Other people talking | Told background talk apart in a demo (reported) | **Fails**: it interrupts a running task every time |
+| Other people talking | Told background talk apart in a demo (reported) | **Partly**: a voice alone no longer stops a task, but a real "stop" said over other talk is mostly missed |
 | Tests on standard tasks | OSWorld 2.1: about 2 minutes per task (OpenAI) | None run |
 | Checks by the maker | Automatic checks of everything it is about to do; 18 people tried to break it for about 400 hours (OpenAI) | Fixed rules in the program. No outside review |
 | Systems | macOS 26, Windows 10 and 11 (OpenAI) | Windows 11. Windows 10 is untested |
