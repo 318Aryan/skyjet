@@ -103,7 +103,7 @@ These are small samples from several builds. [BENCHMARKS.md](BENCHMARKS.md) has 
   <img src="docs/screens/setup.png" width="640" alt="The first step of setup: listen on this PC or with Google Gemini">
 </picture>
 
-**You need** Windows 11 on an x64 PC, 8 GB of memory (16 GB is better), 2.5 GB of free disk while setting up, and a microphone if you want voice. Windows 10 (22H2) should work, but nobody has tried it yet. A Mac version is being built and cannot be downloaded yet. Listening on this PC downloads the speech models once (515 MB, plus 475 MB for unclear speech and Hindi).
+**You need** Windows 11 on an x64 PC, 8 GB of memory (16 GB is better), 2.5 GB of free disk while setting up, and a microphone if you want voice. Windows 10 (22H2) should work, but nobody has tried it yet. A [Mac version](docs/MAC.md) is being built and is not released yet. Listening on this PC downloads the speech models once (515 MB, plus 475 MB for unclear speech and Hindi).
 
 <details>
 <summary><b>Which AI can I use, and who pays?</b></summary>
