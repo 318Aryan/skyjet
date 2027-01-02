@@ -11,7 +11,7 @@ use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use sherpa_onnx::{OfflineQwen3ASRModelConfig, OfflineRecognizer, OfflineRecognizerConfig};
 use skyfall_core::{VoiceConfig, VoiceEvent, Wish, metrics::summarize};
-use skyfall_voice::{UNCERTAIN, VoiceEngine, asr::*};
+use skyfall_voice::{SECOND_CONFIDENCE, UNCERTAIN, VoiceEngine, asr::*};
 use std::{path::{Path, PathBuf}, sync::{atomic::{AtomicUsize, Ordering::Relaxed}, mpsc::{Receiver, channel}}, time::{Duration, Instant}};
 
 fn words(s: &str) -> Vec<String> {

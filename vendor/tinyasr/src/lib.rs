@@ -42,7 +42,7 @@
 
 #![cfg_attr(all(not(feature = "std"), not(test)), no_std)]
 #![deny(unsafe_code)]
-#![allow(clippy::all, rustdoc::all)]
+#![allow(clippy::all, unused)]
 
 #[macro_use] // vec! in every module, also without std
 extern crate alloc;
