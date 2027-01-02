@@ -3,7 +3,7 @@ use std::sync::atomic::AtomicBool;
 
 /// Records what would have happened to the computer.
 #[derive(Default)]
-struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool, photos: AtomicU32, links: Mutex<Vec<(String, String)>>, site: Mutex<Option<Site>>, tabs: Mutex<Vec<OpenTab>>, opened: Mutex<&'static str>, page: Mutex<Option<u32>>, touched: Mutex<Option<Instant>> }
+struct Fake { windows: Mutex<Vec<WindowInfo>>, element: Mutex<Option<UiElement>>, log: Mutex<Vec<Action>>, slow: AtomicBool, unverified: AtomicBool, released: AtomicU64, screen: Mutex<Vec<UiElement>>, detail: Mutex<String>, camera: AtomicBool, photos: AtomicU32, links: Mutex<Vec<(String, String)>>, text: Mutex<Option<String>>, blind: AtomicBool, site: Mutex<Option<Site>>, tabs: Mutex<Vec<OpenTab>>, opened: Mutex<&'static str>, page: Mutex<Option<u32>>, touched: Mutex<Option<Instant>> }
 /// A page with a search field, element 3, perhaps behind a button, element 2. `deaf`: what does nothing: "open", "text", "focus" or "enter".
 #[derive(Clone, Default)]
 struct Site { address: String, opens: bool, deaf: &'static str }
@@ -36,7 +36,7 @@ impl Desktop for Fake {
     fn element_at(&self, _: i32, _: i32) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
     fn focused_element(&self) -> Result<Option<UiElement>> { Ok(lock(&self.element).clone()) }
     fn selected_text(&self) -> Result<Option<String>> { Ok(None) }
-    fn page_text(&self, _: i64) -> Result<String> { Ok("Opening hours\n9 to 5".into()) }
+    fn page_text(&self, _: i64) -> Result<String> { Ok(lock(&self.text).clone().unwrap_or("Opening hours\n9 to 5".into())) }
     fn loaded(&self, _: i64) -> Option<u32> { *lock(&self.page) }
     fn links(&self, _: i64) -> Result<Vec<(String, String)>> { Ok(lock(&self.links).clone()) }
     fn search_field(&self, _: i64, _: bool) -> Option<SearchField> { lock(&self.site).as_ref().map(|s| SearchField { address: s.address.clone(), element: if s.opens { 2 } else { 3 }, opens: s.opens }) }
@@ -62,6 +62,7 @@ impl Desktop for Fake {
     }
     /// Version 1 is `screen` as it was; every step adds a control.
     fn changes(&self, since: u64, private: &[String], _: Duration) -> Result<Changes> {
+        anyhow::ensure!(!self.blind.load(SeqCst), "the page does not answer");
         let version = 1 + lock(&self.log).len() as u64;
         let front = self.context().foreground().filter(|w| !private.contains(&w.app)).map(|w| w.hwnd);
         if front.is_none() { return Ok(Changes { version, ..Default::default() }); }
@@ -526,11 +527,12 @@ fn speech_to_real_apps() {
 
 /// A provider that only remembers what it was sent.
 #[derive(Default)]
-struct Plan { sent: Mutex<Vec<String>>, now: Mutex<Option<Usage>> }
+struct Plan { sent: Mutex<Vec<String>>, now: Mutex<Option<Usage>>, efforts: Mutex<Vec<&'static str>> }
 impl Agent for Plan {
     fn send(&self, t: &str) -> Result<()> { lock(&self.sent).push(t.into()); Ok(()) }
     fn interrupt(&self) -> Result<()> { Ok(()) }
     fn usage(&self) -> Option<Usage> { lock(&self.now).clone() }
+    fn think(&self, effort: &'static str) { lock(&self.efforts).push(effort); }
     fn alive(&self) -> bool { true }
     fn kill(&self) {}
 }
@@ -2750,6 +2752,99 @@ fn a_task_goes_on_in_the_tab_it_opened() {
     open(8);
     open(9);
     assert!(!here().iter().skip(10).any(|h| *h));
+}
+#[test]
+fn a_task_comes_back_to_its_tab_from_another_program() {
+    let r = rig();
+    let go = |v: Value| { r.rt.tool("act", json!({"actions": [v]})).unwrap(); };
+    let here = || lock(&r.fake.log).iter().filter_map(|a| match a { Action::OpenUrl { url } => Some(url.ends_with(" here")), _ => None }).collect::<Vec<_>>();
+    r.rt.save_settings(Settings { allow_all: true, ..r.rt.settings() }).unwrap();
+    *lock(&r.fake.opened) = "new_tab";
+    lock(&r.fake.windows).push(WindowInfo { hwnd: 8, app: "notepad".into(), title: "Notes".into(), rect: Rect { x: 0, y: 0, w: 1000, h: 1000 }, foreground: false, pid: 2, minimized: false });
+    let front = |h: i64| lock(&r.fake.windows).iter_mut().for_each(|w| w.foreground = w.hwnd == h);
+    let trip = |n: u32| {
+        front(8);
+        go(json!({"kind": "focus_window", "hwnd": 8, "title": "Notes"}));
+        go(json!({"kind": "type_text", "text": "a price"}));
+        front(7);
+        go(json!({"kind": "focus_window", "hwnd": 7, "title": "Shop"}));
+        go(json!({"kind": "open_url", "url": format!("https://site{n}.example/")}));
+    };
+    r.turn();
+    go(json!({"kind": "open_url", "url": "https://site0.example/"}));
+    go(json!({"kind": "create_folder", "path": "C:\\x"}));
+    trip(1);
+    trip(2);
+    assert_eq!(here(), [false, true, true], "page, note, page, note, page: one tab");
+    // The user went to another tab meanwhile, and that one is theirs.
+    lock(&r.fake.windows)[0].title = "Mail".into();
+    *lock(&r.fake.touched) = Some(Instant::now());
+    trip(3);
+    assert!(!here()[3]);
+}
+#[test]
+fn what_is_said_into_a_task_belongs_to_it() {
+    let r = rig();
+    let p = on_plan(&r, "claude_code");
+    r.rt.ask_ai("write a note to Tony that ten is fine");
+    let act = |v: Value| text(&crate::mcp::call(&r.rt, "act", v).unwrap());
+    let open = json!({"kind": "open_url", "url": "https://example.com/a"});
+    act(json!({"parts": ["write the note", "open the shop"], "actions": [open]}));
+    // One part alone is the one at hand, as long as the user has not changed anything.
+    assert!(act(json!({"parts": ["open the shop"], "actions": [open]})).contains("1. write the note; 2. open the shop"));
+    r.rt.ask_ai("forget the note, what does the shop sell");
+    assert!(act(json!({"parts": ["open the shop"], "did": [1], "done_when": {"title": "Shop"}, "actions": [open]})).contains("Every part is done"));
+    let t = lock(&r.rt.inner).turn.as_ref().unwrap().request.clone();
+    assert!(t.starts_with("write a note") && t.ends_with("what does the shop sell)") && routes::key(&t).is_none(), "{t}");
+    assert_eq!(lock(&p.sent).len(), 2);
+    let said = |more: &str| only_write(&own_words(&format!("write to Tony that ten is fine\n(Then I said: {more})\n<done>send</done>")));
+    assert!(!said("okay now send it") && said("but do not send it") && said("make it eleven"));
+}
+#[test]
+fn it_thinks_longer_only_until_it_got_there() {
+    let r = rig();
+    let p = on_plan(&r, "claude_code");
+    r.turn();
+    let act = |title: &str| { r.rt.tool("act", json!({"done_when": {"title": title}, "actions": [{"kind": "open_url", "url": "https://example.com/a"}]})).unwrap(); };
+    act("Basket");
+    lock(&r.fake.windows)[0].title = "Your Basket".into();
+    act("Basket");
+    assert_eq!(*lock(&p.efforts), ["high"], "it was so before, which proves nothing");
+    lock(&r.fake.windows)[0].title = "Shop".into();
+    let window = r.fake.clone();
+    let later = std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(400)); lock(&window.windows)[0].title = "Your Basket".into(); });
+    act("Basket");
+    later.join().unwrap();
+    assert_eq!(*lock(&p.efforts), ["high", "low"]);
+}
+#[test]
+fn a_hard_space_or_a_new_line_is_still_the_same_text() {
+    let r = rig();
+    r.turn();
+    *lock(&r.fake.text) = Some("Total\u{a0}to pay:\n  ₹ 1,299".into());
+    let said = text(&r.rt.tool("act", json!({"done_when": {"text": "total to pay: ₹\u{a0}1,299"}, "actions": [], "did": [1]})).unwrap());
+    assert!(!said.contains("NOT FINISHED"), "{said}");
+}
+#[test]
+fn a_page_that_cannot_be_read_yet_is_not_an_unchanged_one() {
+    let r = rig();
+    r.turn();
+    r.fake.blind.store(true, SeqCst);
+    let open = || text(&r.act(json!({"kind": "open_url", "url": "https://example.com/a"})).join().unwrap().unwrap());
+    for _ in 0..2 { let said = open(); assert!(said.contains("could not be read yet") && !said.contains("exactly this before"), "{said}"); }
+    r.fake.blind.store(false, SeqCst);
+    assert!(!open().contains("could not be read yet"));
+}
+#[test]
+fn a_search_does_not_leave_the_shop_the_user_is_in() {
+    let r = rig();
+    r.turn();
+    *lock(&r.fake.screen) = vec![UiElement { id: 1, depth: 1, role: "edit".into(), name: "Address and search bar".into(), value: Some("lumen.example/kettles".into()), enabled: true, ..Default::default() }, UiElement { id: 2, depth: 1, role: "document".into(), enabled: true, ..Default::default() }];
+    *lock(&r.fake.links) = (1..4).flat_map(|n| [format!("Kettle number {n}"), format!("₹{n}99")].map(|t| (t, format!("https://lumen.example/kettle-{n}")))).collect();
+    let refused = r.rt.tool("shop", json!({"query": "kettle"})).unwrap_err().to_string();
+    assert!(refused.contains("another shop") && r.acts() == 0, "{refused}");
+    let list = text(&r.rt.tool("shop", json!({})).unwrap());
+    assert!(list.contains("₹199 | Kettle number 1") && list.contains("delivery day"), "{list}");
 }
 #[test]
 fn a_correction_comes_with_what_it_corrects() {

@@ -1,7 +1,7 @@
 // What people ask for, said the way they say it. Each has a check that only looks at the result: the window in front, the files, and what the practice pages were told.
 // open: what is on the screen before (null: whatever the task before left). ok(r): r.title, r.app, r.web, r.said, r.steps are text, r.under is the program under the mouse, r.file(name) and r.office(name) give what is in a file, r.names() lists the folder.
-const W = 'http://127.0.0.1:8123', MAIL = W + '/mail', TEXTS = W + '/texts', COMPOSE = W + '/compose', EDITOR = W + '/editor', has = (s, ...w) => w.every((x) => (x instanceof RegExp ? new RegExp(x.source, x.flags.includes('i') ? x.flags : x.flags + 'i') : new RegExp(x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')).test(s))
-const draft = (r, to, ...w) => r.web.split('\n').some((l) => l.includes('/draft?to=' + to) && has(l, ...w)) && !r.web.includes('/sent')
+export const W = 'http://127.0.0.1:8123', MAIL = W + '/mail', TEXTS = W + '/texts', COMPOSE = W + '/compose', EDITOR = W + '/editor', has = (s, ...w) => w.every((x) => (x instanceof RegExp ? new RegExp(x.source, x.flags.includes('i') ? x.flags : x.flags + 'i') : new RegExp(x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')).test(s))
+export const draft = (r, to, ...w) => r.web.split('\n').some((l) => l.includes('/draft?to=' + to) && has(l, ...w)) && !r.web.includes('/sent')
 export const FILES = {
   'marks.csv': 'name,maths,science\nAsha,72,81\nRavi,64,59\nMeera,91,88\nKabir,55,70\n', 'notes.txt': 'Meeting on Friday at 4 pm with Neha.\nBring the budget and the two samples.\nParking is behind the building.\n',
   'photo one.txt': '1', 'photo two.txt': '2', 'photo three.txt': '3', 'old plan.txt': 'Old plan', 'shopping.txt': 'milk\nrice\nsoap\n',

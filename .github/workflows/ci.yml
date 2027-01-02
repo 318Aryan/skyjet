@@ -14,6 +14,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm build
+      # The checks of the long exam, on its practice pages in a Chrome without a window.
+      - run: node ../bench/live/check.mjs
   rust:
     needs: ui
     runs-on: windows-latest
