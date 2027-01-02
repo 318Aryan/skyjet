@@ -1,12 +1,13 @@
 import { useEffect, useRef, type RefObject } from 'react'
+import { MAC } from './icons'
 import { call, type Mark, type Point, type Rect } from './ipc'
 import { frame, sides, tip, union, visits, type View } from './logic'
 
 const IN = 700, PAN = 540, OUT = 620, HOLD = 900, MOST = 3900
 /** Leaves gently and arrives without a jolt. */
 const CURVE = 'cubic-bezier(0.42, 0, 0.18, 1)'
-/** How long the picture may take; later than that it would come as a surprise. */
-const PATIENCE = 300
+/** How long the picture may take; later than that it would come as a surprise. The first one of macOS takes up to a second. */
+const PATIENCE = MAC ? 1500 : 300
 const BACK = 210
 const STILL: View = { k: 1, x: 0, y: 0 }
 

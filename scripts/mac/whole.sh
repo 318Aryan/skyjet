@@ -54,9 +54,25 @@ sleep 3; picture calculator
 
 say_to "BlackHole 2ch" "Write a short note about the rain in July and save it in my documents."
 within 60 "grep -q 'Showing 1 marks' '$log'"
-for i in 1 2 3; do sleep 0.3; picture closer$i; done
+for i in 1 2 3 4 5 6 7 8; do picture closer$i; done
 echo "whole: less motion is asked for: $(defaults read com.apple.universalaccess reduceMotion 2>/dev/null || echo no)"
-check "the view moves in on a control" "grep -q 'a closer look at' '$log'"
+# The desktop beside the window is black, also when the screen is dimmed, until the window is enlarged over it.
+moved() {
+  for i in 1 2 3 4 5 6 7 8; do
+    sips -s format bmp "$out/closer$i.png" --out "$out/data/closer.bmp" > /dev/null && python3 - "$out/data/closer.bmp" <<'P' && return 0
+import struct, sys
+b = open(sys.argv[1], 'rb').read()
+at, (w, h), n = struct.unpack_from('<I', b, 10)[0], struct.unpack_from('<ii', b, 18), struct.unpack_from('<H', b, 28)[0] // 8
+row = (w * n + 3) // 4 * 4
+px = [b[at + (y if h < 0 else h - 1 - y) * row + x * n + 1] for y in range(120, 680, 8) for x in range(740, 1000, 8)]
+part = sum(p > 60 for p in px) / len(px)
+print(f'whole: beside the window {part:.0%} is bright')
+sys.exit(part < 0.3)
+P
+  done
+  return 1
+}
+check "the view moves in on a control" moved
 check "the AI task reaches the file" "within 90 \"[ -f '$folder/rain.txt' ]\""
 sleep 8; picture approval
 check "deleting waits for a yes" "[ -f '$folder/rain.txt' ]"
