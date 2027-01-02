@@ -24,6 +24,11 @@ pub fn parts() -> Vec<Part> { serde_json::from_str(include_str!("../../scripts/m
 /// Everything voice needs is in `dir`.
 pub fn complete(dir: &Path) -> bool { parts().iter().all(|p| p.optional || dir.join(&p.to).exists()) }
 
+/// What is not there yet, with the files of the second model if they are named.
+pub fn missing(dir: &Path, second: Option<[&str; 2]>) -> Vec<Part> {
+    parts().into_iter().filter(|p| (!p.optional || second.is_some_and(|s| s.contains(&p.to.as_str()))) && !dir.join(&p.to).exists()).collect()
+}
+
 /// Stops a download. What has arrived is kept, so the next one continues from there.
 pub fn cancel() {
     CANCEL.store(true, Relaxed);
@@ -31,8 +36,8 @@ pub fn cancel() {
 }
 
 /// Blocks until the models are in place. Progress and errors are read through `progress`.
-pub fn download(dir: &Path, optional: bool) -> Result<()> {
-    let wanted: Vec<Part> = parts().into_iter().filter(|p| (optional || !p.optional) && !dir.join(&p.to).exists()).collect();
+pub fn download(dir: &Path, second: Option<[&str; 2]>) -> Result<()> {
+    let wanted = missing(dir, second);
     {
         let mut p = lock(&PROGRESS);
         ensure!(!p.active, "a download is already running");
@@ -126,6 +131,12 @@ mod tests {
     #[test]
     fn a_model_is_used_only_when_its_checksum_matches() {
         assert!(parts().iter().all(|p| p.sha256.len() == 64 && p.url.starts_with("https://") && p.bytes > 0));
+        // Every language that has a second model gets exactly that one and its detector.
+        for language in ["en", "hi", "es", "fr", "de", "it", "pt", "nl", "pl", "ru", "uk"] {
+            let second = skyfall_core::VoiceConfig { language: language.into(), ..Default::default() }.second_files();
+            let optional: Vec<_> = missing(Path::new("nowhere"), second).into_iter().filter(|p| p.optional).map(|p| p.to).collect();
+            assert!(second.map_or(optional.is_empty(), |s| optional == s), "{language}: {optional:?}");
+        }
         let dir = std::env::temp_dir().join(format!("skyfall-models-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         assert!(!complete(&dir));

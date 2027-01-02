@@ -57,7 +57,7 @@ fn peak_mb() -> f64 {
     unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, size_of::<PROCESS_MEMORY_COUNTERS>() as u32) }.ok().ok();
     c.PeakWorkingSetSize as f64 / 1048576.0
 }
-enum Model { Second(Box<Hindi>), Whole(Offline), Qwen(OfflineRecognizer), Engine(VoiceEngine, Receiver<VoiceEvent>) }
+enum Model { Second(Box<Tiny>), Whole(Offline), Qwen(OfflineRecognizer), Engine(VoiceEngine, Receiver<VoiceEvent>) }
 
 /// With `BUSY=1` a task is running and speech has to interrupt it.
 static INTERRUPTED: AtomicUsize = AtomicUsize::new(0);
@@ -134,7 +134,7 @@ fn main() -> Result<()> {
         }
         v.set_busy(std::env::var_os("BUSY").is_some());
         Model::Engine(v, rx)
-    } else if dir.join("conv_frontend.onnx").is_file() { Model::Qwen(qwen(dir)?) } else if dir.join("hindi.tzf").is_file() { Model::Second(Box::new(Hindi::load(dir, 2)?)) } else { Model::Whole(Offline::load(dir, 2, "hi", false)?) };
+    } else if dir.join("conv_frontend.onnx").is_file() { Model::Qwen(qwen(dir)?) } else if dir.join("hindi.tzf").is_file() { Model::Second(Box::new(Tiny::load(&["hindi.tzf", "second_vad.onnx"].map(|f| dir.join(f)), "hi", 2)?)) } else { Model::Whole(Offline::load(dir, 2, "hi", false)?) };
     let tail = std::env::var("TAIL").map_or(Ok(0.3), |v| v.parse::<f32>())?;
     let hear = |file: &Path| -> Result<(Said, f64, f64, Wanted)> {
         let x = [&[0.0; 4800][..], &read_wav(file)?, &vec![0.0; (tail * 16e3) as usize]].concat();

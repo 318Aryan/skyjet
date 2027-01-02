@@ -300,6 +300,21 @@ fn a_yes_that_only_the_second_model_heard_is_no_approval() {
 }
 
 #[test]
+fn close_that_only_the_second_model_heard_asks_first() {
+    let r = rig();
+    let said = |utterance, text: &str, confidence, secondary| r.rt.on_voice(VoiceEvent::Final { utterance, text: text.into(), confidence, alternatives: vec![], since_speech_end_ms: 1.0, secondary });
+    for (utterance, text) in [(1, "close Chrome"), (2, "Chrome बंद करो."), (3, "close this window")] {
+        said(utterance, "hmm so", 0.6, false);
+        said(utterance, text, skyfall_voice::SECOND_CONFIDENCE, true);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(r.acts() == 0 && lock(&r.rt.inner).clarify.take().is_some(), "{text}");
+    }
+    // The same words from the first model count.
+    said(4, "close Chrome", 0.9, false);
+    until("closed", || r.acts() == 1);
+}
+
+#[test]
 fn allow_everything_asks_nothing_but_still_refuses_and_stops() {
     let r = rig();
     assert!(!r.rt.settings().allow_all, "off until the user switches it on");

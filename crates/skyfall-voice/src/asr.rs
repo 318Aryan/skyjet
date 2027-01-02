@@ -1,4 +1,4 @@
-//! Speech recognisers. `Offline` (Parakeet) re-reads the growing utterance for partials and finals; `Hindi` is the second opinion.
+//! Speech recognisers. `Offline` (Parakeet) re-reads the growing utterance for partials and finals; `Tiny` is the second opinion.
 use anyhow::{Context, Result};
 use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig, OfflineRecognizerResult, OfflineTransducerModelConfig, OfflineWhisperModelConfig};
 use std::{collections::HashSet, path::{Path, PathBuf}};
@@ -125,20 +125,18 @@ impl Offline {
     }
 }
 
-/// The second model: TinyASR for Hindi. It also writes English, and a mixed sentence in both scripts.
-pub struct Hindi(tinyasr::Models);
+/// The second model: a TinyASR pack and the language it reads. The Hindi one also writes English, and a mixed sentence in both scripts.
+pub struct Tiny(tinyasr::Models, String);
 
-impl Hindi {
-    pub const FILES: [&str; 2] = ["hindi.tzf", "hindi_vad.onnx"];
-    pub fn load(dir: &Path, threads: usize) -> Result<Self> {
-        let [model, vad] = Self::FILES.map(|f| dir.join(f));
+impl Tiny {
+    pub fn load([model, vad]: &[PathBuf; 2], language: &str, threads: usize) -> Result<Self> {
         let mut m = tinyasr::Models::load_file(model, vad).map_err(|e| anyhow::anyhow!("{e}"))?;
         m.set_threads(threads);
-        Ok(Self(m))
+        Ok(Self(m, if language == "en" { "hi" } else { language }.into()))
     }
     /// Goes sentence by sentence. `None` once `current` no longer holds.
     pub fn decode(&self, pcm: &[f32], current: &dyn Fn() -> bool) -> Option<String> {
-        let mut t = tinyasr::Transcription::new(&self.0, "hi", tinyasr::DEFAULT_BEAM).ok()?;
+        let mut t = tinyasr::Transcription::new(&self.0, &self.1, tinyasr::DEFAULT_BEAM).ok()?;
         t.push(pcm);
         t.finish();
         let mut text = String::new();

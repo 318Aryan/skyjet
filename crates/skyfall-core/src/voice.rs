@@ -49,9 +49,19 @@ impl Default for VoiceConfig {
 }
 
 impl VoiceConfig {
-    /// The second speech model knows only Hindi and English. Speech in another language would come out as wrong Hindi.
-    pub fn suits_second(&self) -> bool { ["hi", "en"].contains(&self.language.as_str()) }
-    pub fn second(&self) -> bool { self.secondary_enabled && self.suits_second() }
+    /// The second speech model for the language, and the detector it needs, by their names in scripts/models.json.
+    pub fn second_files(&self) -> Option<[&'static str; 2]> {
+        let model = match self.language.as_str() {
+            "en" | "hi" => "hindi.tzf",
+            "es" | "it" | "pt" => "spanish_italian_portuguese.tzf",
+            "fr" | "de" => "french_german.tzf",
+            "nl" => "dutch.tzf",
+            "pl" => "polish.tzf",
+            "ru" | "uk" => "russian_ukrainian.tzf",
+            _ => return None,
+        };
+        Some([model, "second_vad.onnx"])
+    }
 }
 
 /// A quick action by name, such as `open_app`, and what it is about; empty when there is nothing to say.

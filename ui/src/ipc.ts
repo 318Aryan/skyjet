@@ -119,6 +119,8 @@ export type SetupStatus = {
   /** Still to download; 0 when it is there. */
   required_bytes: number
   optional_bytes: number
+  /** There is a second model for the language. */
+  second: boolean
   download: { active: boolean; done: number; total: number; doing: string; error: string | null }
   voice: Diagnostics['voice']
 }

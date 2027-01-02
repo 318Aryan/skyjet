@@ -1,4 +1,4 @@
-use crate::{asr::{self, Hindi, Hypothesis, Offline, Word, read}, audio, cloud::{self, Cloud, CloudStatus, News, Order}, echo::{self, rms}, speaker::{self, Speaker}, snap::Snaps, turn::{Near, canonical, is_noise, only_stop, real_words, words, Edge, Scene, Turn, VAD_HANGOVER_MS}};
+use crate::{asr::{self, Hypothesis, Offline, Tiny, Word, read}, audio, cloud::{self, Cloud, CloudStatus, News, Order}, echo::{self, rms}, speaker::{self, Speaker}, snap::Snaps, turn::{Near, canonical, is_noise, only_stop, real_words, words, Edge, Scene, Turn, VAD_HANGOVER_MS}};
 use anyhow::{Context, Result, bail};
 use sherpa_onnx::{SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 use skyfall_core::{VoiceConfig, VoiceEvent};
@@ -125,8 +125,11 @@ enum Msg {
     Quit,
 }
 
+/// Files of the second model and the language it is to read.
+type Pack = ([PathBuf; 2], String);
+
 enum Second {
-    Model(Option<PathBuf>),
+    Model(Option<Pack>),
     Decode { utterance: u64, pcm: Vec<f32>, first: Option<Hypothesis>, voice_end: Instant, asked: Instant },
 }
 
@@ -143,6 +146,8 @@ struct Shared {
     hint: Mutex<Option<bool>>,
     /// Newest utterance; an older secondary decode is stale.
     utterance: AtomicU64,
+    /// The second model in use, if any.
+    pack: RwLock<Option<Pack>>,
 }
 
 pub struct VoiceEngine { shared: Arc<Shared>, cloud: Cloud, pipeline: mpsc::Sender<Msg>, captures: Vec<JoinHandle<()>>, worker: Option<JoinHandle<()>> }
@@ -156,7 +161,7 @@ impl VoiceEngine {
             if !dir.join(f).is_file() { bail!("{f} is missing from {}; run scripts/get-models.ps1", dir.display()) }
         }
         let emit: Emit = Arc::new(on_event);
-        let shared = Arc::new(Shared { snap: cfg.snap.into(), config: RwLock::new(cfg), profile: RwLock::new(speaker::load_profile()), listening: false.into(), quit: false.into(), device: 0.into(), hint: Mutex::default(), utterance: 0.into() });
+        let shared = Arc::new(Shared { snap: cfg.snap.into(), pack: RwLock::new(second_model(&cfg)), config: RwLock::new(cfg), profile: RwLock::new(speaker::load_profile()), listening: false.into(), quit: false.into(), device: 0.into(), hint: Mutex::default(), utterance: 0.into() });
         let (pipeline, inbox) = mpsc::channel();
         let (answers, em) = (pipeline.clone(), emit.clone());
         let cloud = Cloud::start(move |u, news| { let _ = answers.send(Msg::Cloud(u, news)); }, move |message| em(VoiceEvent::Error { message }))?;
@@ -229,6 +234,8 @@ impl VoiceEngine {
     pub fn set_speaker(&self, voice: Option<Vec<f32>>) { *self.shared.profile.write().unwrap() = voice }
     pub fn speaker_enrolled(&self) -> bool { self.shared.profile.read().unwrap().is_some() }
     /// True only while every Final has been matched against the enrolled voice.
+    /// Whether doubtful sentences are read a second time.
+    pub fn asks_twice(&self) -> bool { self.shared.pack.read().unwrap().is_some() }
     pub fn verifies_speaker(&self) -> bool { self.shared.config.read().unwrap().verify_speaker && self.speaker_enrolled() }
 
     /// Tests and benchmarks: sends 16 kHz mono audio through the same pipeline as the microphone. `speakers` is what the
@@ -377,7 +384,11 @@ fn load(dir: &Path) -> Result<(VoiceActivityDetector, Offline)> {
     Ok((vad, model))
 }
 
-fn second_model(cfg: &VoiceConfig) -> Second { Second::Model(cfg.second().then(|| cfg.model_dir.clone().into())) }
+/// `None` when it is not wanted, not downloaded, or there is none for the language.
+fn second_model(cfg: &VoiceConfig) -> Option<Pack> {
+    let files = cfg.second_files().filter(|_| cfg.secondary_enabled)?.map(|f| Path::new(&cfg.model_dir).join(f));
+    files.iter().all(|f| f.is_file()).then(|| (files, cfg.language.clone()))
+}
 
 impl Pipeline {
     fn new(shared: Arc<Shared>, emit: Emit, cloud: Cloud) -> Result<Self> {
@@ -386,7 +397,7 @@ impl Pipeline {
         let (second, jobs) = mpsc::channel();
         let (sh, em) = (shared.clone(), emit.clone());
         thread::Builder::new().name("voice-second".into()).spawn(move || second_opinion(&sh, &em, &jobs))?;
-        let _ = second.send(second_model(&cfg));
+        let _ = second.send(Second::Model(shared.pack.read().unwrap().clone()));
         let me = Self { shared, emit, cloud, clouded: 0, ours: false, asked: false, owed: false, words: None, wanted: false, hold: false, ignored: 0, waiting: None, second, vad, model, speaker: OnceLock::new(), hotwords: String::new(), vocabulary: vec![], busy: false, pending: vec![], clock: 0, floor: 0.002, loud: 0.0,
             recent: VecDeque::new(), speakers: VecDeque::new(), speakers_pending: vec![], mic: vec![], turn: Turn::default(), heard: vec![], fixed: Fixed::default(), reading: vec![], seen: None, good: None, good_at: 0, confirmed: false, next_look: 0, peak: 0.0, hush: 0, playback: false, voiced: 0, voice: false, near: Near::default(), ear: Ear::default(), training: None };
         // Needed at once: a broken file should show now, not as commands that nobody accepts.
@@ -452,7 +463,8 @@ impl Pipeline {
                 Err(e) => return (self.emit)(VoiceEvent::Error { message: format!("kept the old voice settings: {e:#}") }),
             }
         }
-        if (cfg.second(), &cfg.model_dir) != (old.second(), &old.model_dir) { let _ = self.second.send(second_model(&cfg)); }
+        let wanted = second_model(&cfg);
+        if wanted != *self.shared.pack.read().unwrap() { self.shared.pack.write().unwrap().clone_from(&wanted); let _ = self.second.send(Second::Model(wanted)); }
         let moved = cfg.input_device != old.input_device;
         *self.shared.config.write().unwrap() = cfg;
         if moved { self.shared.device.fetch_add(1, SeqCst); }
@@ -652,13 +664,13 @@ impl Pipeline {
         match (text, w.first) {
             (Some(text), first) => (self.emit)(VoiceEvent::Final { utterance: u, text, confidence: CLOUD_CONFIDENCE, alternatives: first.into_iter().map(|h| h.text).collect(), since_speech_end_ms: ms(w.voice_end.elapsed()), secondary: false }),
             (None, Some(h)) => self.finished(u, h, w.heard, w.voice_end),
-            (None, None) if !w.slight && !w.guarded && self.shared.config.read().unwrap().second() => self.ask(u, None, w.heard, w.voice_end),
+            (None, None) if !w.slight && !w.guarded && self.shared.pack.read().unwrap().is_some() => self.ask(u, None, w.heard, w.voice_end),
             (None, None) => (self.emit)(VoiceEvent::Rejected { utterance: u, reason: "no words".into() }),
         }
     }
     /// The local words count; when they are doubtful the second model is asked.
     fn finished(&self, utterance: u64, h: Hypothesis, heard: Vec<f32>, voice_end: Instant) {
-        let uncertain = self.shared.config.read().unwrap().second() && h.confidence < UNCERTAIN;
+        let uncertain = self.shared.pack.read().unwrap().is_some() && h.confidence < UNCERTAIN;
         (self.emit)(VoiceEvent::Final { utterance, text: h.text.clone(), confidence: h.confidence, alternatives: vec![], since_speech_end_ms: ms(voice_end.elapsed()), secondary: false });
         if uncertain { self.ask(utterance, Some(h), heard, voice_end) }
     }
@@ -786,7 +798,7 @@ impl Pipeline {
             if !self.owed { self.settle() }
             return;
         }
-        let second = self.shared.config.read().unwrap().second();
+        let second = self.shared.pack.read().unwrap().is_some();
         let reason = match verdict {
             // Parakeet often stays silent on Hindi, so real talking without words goes to the model that knows it.
             Err(_) if (!sure || h.text.is_empty()) && second && owner && !guarded && !playback && !slight => return self.ask(utterance, None, heard, voice_end),
@@ -829,7 +841,7 @@ fn second_opinion(shared: &Shared, emit: &Emit, jobs: &mpsc::Receiver<Second>) {
     while let Ok(job) = jobs.recv() {
         let newest = |utterance| shared.utterance.load(SeqCst) == utterance && !shared.quit.load(SeqCst);
         match job {
-            Second::Model(dir) => model = dir.and_then(|d| Hindi::load(&d, THREADS as usize).inspect_err(|e| emit(VoiceEvent::Error { message: format!("second speech model: {e:#}") })).ok()),
+            Second::Model(pack) => model = pack.and_then(|(files, language)| Tiny::load(&files, &language, THREADS as usize).inspect_err(|e| emit(VoiceEvent::Error { message: format!("second speech model: {e:#}") })).ok()),
             Second::Decode { utterance, pcm, first, voice_end, asked } => {
                 // The user's words that nobody has read yet are not lost because a television goes on after them.
                 let owed = first.is_none() && shared.profile.read().unwrap().is_some();

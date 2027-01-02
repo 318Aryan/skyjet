@@ -135,15 +135,17 @@ pub fn train_voice(a: State<App>, on: bool) -> R<()> {
 #[tauri::command(async)]
 pub fn setup_status(a: State<App>) -> Value {
     let dir = crate::model_dir(&a.rt.settings().voice.model_dir, &a.data).unwrap_or_else(|| a.data.join("models"));
-    let parts = crate::models::parts();
-    let bytes = |optional: bool| parts.iter().filter(|p| p.optional == optional && !dir.join(&p.to).exists()).map(|p| p.bytes).sum::<u64>();
-    json!({"required_bytes": bytes(false), "optional_bytes": bytes(true), "download": crate::models::progress(),
+    let second = a.rt.settings().voice.second_files();
+    let missing = crate::models::missing(&dir, second);
+    let bytes = |optional: bool| missing.iter().filter(|p| p.optional == optional).map(|p| p.bytes).sum::<u64>();
+    json!({"required_bytes": bytes(false), "optional_bytes": bytes(true), "second": second.is_some(), "download": crate::models::progress(),
            "voice": *lock(&a.voice_status)})
 }
 #[tauri::command(async)]
 pub fn download_models(app: AppHandle, a: State<App>, optional: bool) {
     let dir = crate::model_dir(&a.rt.settings().voice.model_dir, &a.data).unwrap_or_else(|| a.data.join("models"));
-    std::thread::spawn(move || match crate::models::download(&dir, optional) {
+    let second = a.rt.settings().voice.second_files().filter(|_| optional);
+    std::thread::spawn(move || match crate::models::download(&dir, second) {
         Ok(()) => {
             let st = app.state::<App>();
             if optional {
