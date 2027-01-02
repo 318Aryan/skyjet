@@ -1807,6 +1807,89 @@
         }
       }
     },
+    "new-held": {
+      "held": {
+        "rejection": {
+          "_conditions": {
+            "other_programs_cpu_percent": 10.0,
+            "own_cpu_cores": 1.361,
+            "peak_ram_mb": 1468.0,
+            "power": {
+              "battery_percent": 93,
+              "plugged_in": true
+            }
+          },
+          "by_sound": {
+            "background_talk_-10dB": {
+              "clips": 8,
+              "interruptions": 8,
+              "speech_start": 8
+            },
+            "background_talk_-15dB": {
+              "clips": 8,
+              "interruptions": 8,
+              "speech_start": 8
+            },
+            "background_talk_-20dB": {
+              "clips": 8,
+              "interruptions": 8,
+              "speech_start": 8
+            },
+            "click": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 0
+            },
+            "cough": {
+              "clips": 8,
+              "interruptions": 1,
+              "speech_start": 3
+            },
+            "fan": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 0
+            },
+            "knock": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 0
+            },
+            "laugh": {
+              "clips": 8,
+              "interruptions": 1,
+              "speech_start": 3
+            },
+            "sneeze": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 4
+            },
+            "typing": {
+              "clips": 8,
+              "interruptions": 0,
+              "speech_start": 0
+            }
+          },
+          "clips": 80,
+          "false_commands_when_idle": 2,
+          "hold_until_rejected_ms": {
+            "count": 6,
+            "max_ms": 3068.1408,
+            "name": "ms",
+            "p50_ms": 1370.2669,
+            "p95_ms": 3068.1408,
+            "p99_ms": 3068.1408
+          },
+          "interruptions": 26,
+          "speech_start": 34,
+          "stop_over_talk_-10dB": {
+            "clips": 16,
+            "heard": 5
+          }
+        }
+      }
+    },
     "not_amplified": {
       "held": {
         "cutoff": {
@@ -3005,6 +3088,29 @@
       }
     }
   },
+  "free_talk_cut_offs": {
+    "_conditions": "160 seconds from each of three meeting recordings per split, on battery; before is commit c64b4d6 with the 30 second limit",
+    "held": {
+      "after": {
+        "cut_off_mid_sentence": 8,
+        "turns": 25
+      },
+      "before": {
+        "cut_off_mid_sentence": 10,
+        "turns": 29
+      }
+    },
+    "tune": {
+      "after": {
+        "cut_off_mid_sentence": 4,
+        "turns": 19
+      },
+      "before": {
+        "cut_off_mid_sentence": 11,
+        "turns": 29
+      }
+    }
+  },
   "gemini_live": {
     "_conditions": {
       "clips": "70 random held-out clips (seed 1), synthetic voices: 47 commands, 23 sentences that are not commands",
@@ -3753,8 +3859,12 @@
       "max_ms": 142.59050000000002,
       "name": "ms",
       "p50_ms": 37.1424,
-      "p95_ms": 93.74300000000001,
+      "p95_ms": 93.743,
       "p99_ms": 119.2178
+    },
+    "limit": {
+      "clear_stranger_below": 0.25,
+      "only_accept_my_voice": 0.45
     },
     "model": "speaker.onnx",
     "owner": {
@@ -4019,33 +4129,6 @@
           "0.40": 2217,
           "0.45": 2251
         }
-      }
-    },
-    "limit": {
-      "clear_stranger_below": 0.25,
-      "only_accept_my_voice": 0.45
-    }
-  },
-  "free_talk_cut_offs": {
-    "_conditions": "160 seconds from each of three meeting recordings per split, on battery; before is commit c64b4d6 with the 30 second limit",
-    "tune": {
-      "before": {
-        "turns": 29,
-        "cut_off_mid_sentence": 11
-      },
-      "after": {
-        "turns": 19,
-        "cut_off_mid_sentence": 4
-      }
-    },
-    "held": {
-      "before": {
-        "turns": 29,
-        "cut_off_mid_sentence": 10
-      },
-      "after": {
-        "turns": 25,
-        "cut_off_mid_sentence": 8
       }
     }
   }

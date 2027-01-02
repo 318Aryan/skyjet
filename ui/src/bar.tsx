@@ -85,7 +85,7 @@ export function Bar() {
   return (
     <main className="dock" data-gone={gone} data-ended={ended} onPointerEnter={stay} onPointerLeave={leave}>
       <form className="head" data-bar={writing} {...drag} onSubmit={(e) => { e.preventDefault(); submit(text) }}>
-        <button type="button" className="ball" data-part aria-label={s.listening ? 'Stop listening' : 'Start listening'} onClick={() => listen(!s.listening)}><Orb state={busy ? s.state : (ended ?? 'idle')} listening={s.listening} hollow={out} />{settings?.allow_all && <span className="unasked" title="Skyjet does everything without asking (Settings, Privacy)" />}</button>
+        <button type="button" className="ball" data-part aria-label={s.listening && !busy ? 'Stop listening' : 'Start listening'} onClick={() => listen(busy || !s.listening)}><Orb state={busy ? s.state : (ended ?? 'idle')} listening={s.listening} hollow={out} />{settings?.allow_all && <span className="unasked" title="Skyjet does everything without asking (Settings, Privacy)" />}</button>
         <button type="button" className="close hide" data-part data-on={open} tabIndex={open ? 0 : -1} aria-label="Hide Skyjet" title="Hide" onClick={() => run(call('hide_bar'))}><Icon name="close" /></button>
         <div className="pill glass" data-open={open} data-uneven={open && !writing && busy} data-part>
           <Slide on={open && !writing}>{mic}</Slide>
@@ -93,7 +93,8 @@ export function Bar() {
             {writing && <input ref={input} type="text" value={text} aria-label="Tell Skyjet what to do" autoComplete="off" maxLength={8000} onChange={(e) => setText(e.target.value)} />}
             {!!sent.id && <span key={sent.id} className="sent" aria-hidden="true">{sent.text}</span>}
           </Words>
-          <Slide on={busy || s.listening}>
+          {/* Only while there is something to stop: a second press would otherwise switch the microphone off. */}
+          <Slide on={busy}>
             <button type="button" className="stop" aria-label={busy ? 'Stop' : 'Stop listening'} title={busy ? `Stop (${plain(settings?.stop_shortcut ?? '')}, or Esc twice)` : 'Stop listening'} onClick={() => (busy ? control('stop') : listen(false))}><i /></button>
           </Slide>
           <Slide on={writing}>{mic}</Slide>

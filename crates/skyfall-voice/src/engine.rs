@@ -672,7 +672,7 @@ impl Pipeline {
         match (text, w.first) {
             (Some(text), first) => (self.emit)(VoiceEvent::Final { utterance: u, text, confidence: CLOUD_CONFIDENCE, alternatives: first.into_iter().map(|h| h.text).collect(), since_speech_end_ms: ms(w.voice_end.elapsed()), secondary: false }),
             (None, Some(h)) => self.finished(u, h, &w.heard, w.slight, w.voice_end),
-            (None, None) if !w.slight && !w.guarded && self.shared.config.read().unwrap().secondary_enabled => self.ask(u, None, &w.heard, false, w.voice_end),
+            (None, None) if !w.slight && self.shared.config.read().unwrap().secondary_enabled => self.ask(u, None, &w.heard, false, w.voice_end),
             (None, None) => (self.emit)(VoiceEvent::Rejected { utterance: u, reason: "no words".into() }),
         }
     }
@@ -724,7 +724,10 @@ impl Pipeline {
     fn tell(&mut self, text: String, paused: bool, at: Instant) {
         let (guarded, playback) = self.scene();
         // Anyone may say stop, so that does not wait for the check whose voice it is.
-        if guarded && only_stop(&text) && self.turn.interrupt() { self.interrupt(at) }
+        if guarded && only_stop(&text) {
+            if self.turn.interrupt() { self.interrupt(at) }
+            (self.emit)(VoiceEvent::Partial { utterance: self.shared.utterance.load(SeqCst), text: text.clone(), audio_lag_ms: ms(at.elapsed()), paused });
+        }
         let owner = self.is_owner();
         self.ours = owner;
         let sensitivity = self.shared.config.read().unwrap().sensitivity;
@@ -817,7 +820,7 @@ impl Pipeline {
         let second = self.shared.config.read().unwrap().secondary_enabled;
         let reason = match verdict {
             // Parakeet often stays silent on Hindi, so real talking without words goes to the model that knows it.
-            Err(_) if (!sure || h.text.is_empty()) && second && owner && !guarded && !playback && self.voiced >= HINDI => return self.ask(utterance, None, &heard, slight, voice_end),
+            Err(_) if (!sure || h.text.is_empty()) && second && owner && !playback && self.voiced >= HINDI => return self.ask(utterance, None, &heard, slight, voice_end),
             Err(_) if !sure && !h.text.is_empty() => "unclear sound",
             Err(r) => r,
             Ok(_) => return self.finished(utterance, h, &heard, slight, voice_end),
