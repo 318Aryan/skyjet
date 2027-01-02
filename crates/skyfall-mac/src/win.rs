@@ -76,7 +76,11 @@ pub fn list() -> Vec<WindowInfo> {
         let (small, open): (Vec<Ax>, Vec<Ax>) = windows.into_iter().partition(|w| w.is("AXMinimized"));
         let of = |v: &[Drawn]| v.iter().filter(|d| d.pid == pid).cloned().collect::<Vec<_>>();
         let here = of(&all);
-        for (id, w) in pair(&here, open) { seen.insert(id, (app.clone(), w)); }
+        let mut both = pair(&here, open.clone());
+        // While a window moves, the two sides tell different places. The only one left over on each side is the same one.
+        let (d, mut w) = (here.iter().filter(|d| !both.iter().any(|b| b.0 == d.id)).collect::<Vec<_>>(), open.into_iter().filter(|w| !both.iter().any(|b| b.1 == *w)).collect::<Vec<_>>());
+        if let ([d], 1) = (&d[..], w.len()) { both.push((d.id, w.remove(0))); }
+        for (id, w) in both { seen.insert(id, (app.clone(), w)); }
         let gone: Vec<Drawn> = of(&off).into_iter().filter(|d| !here.iter().any(|h| h.id == d.id)).collect();
         for (id, w) in pair(&gone, small) { hidden.push(info(id, pid, &app, &w, true)); }
     }

@@ -90,12 +90,13 @@ impl Ax {
         let size = unsafe { AXValue::new(AXValueType::CGSize, NonNull::from(&r.size).cast()) }.ok_or_else(|| anyhow!("no size"))?;
         let at = unsafe { AXValue::new(AXValueType::CGPoint, NonNull::from(&r.origin).cast()) }.ok_or_else(|| anyhow!("no position"))?;
         let near = |a: f64, b: f64| (a - b).abs() < 2.0;
-        // Each waits for the one before, which is lost otherwise. Again, because the size is limited by where the window is, and the place by its size.
-        for _ in 0..3 {
-            self.set("AXPosition", &at)?;
-            let there = crate::poll(Duration::from_millis(300), || self.frame().is_some_and(|f| near(f.origin.x, r.origin.x) && near(f.origin.y, r.origin.y)));
-            self.set("AXSize", &size)?;
-            if crate::poll(Duration::from_millis(300), || self.frame().is_some_and(|f| near(f.size.width, r.size.width) && near(f.size.height, r.size.height))) && there { break; }
+        // Again until it holds: while a window still moves, macOS drops the next order without an error, and place and size limit each other.
+        for _ in 0..15 {
+            let now = self.frame().ok_or_else(|| anyhow!("the window is gone"))?;
+            let (there, big) = (near(now.origin.x, r.origin.x) && near(now.origin.y, r.origin.y), near(now.size.width, r.size.width) && near(now.size.height, r.size.height));
+            if there && big { break; }
+            if !there { self.set("AXPosition", &at)?; } else { self.set("AXSize", &size)?; }
+            std::thread::sleep(Duration::from_millis(100));
         }
         Ok(())
     }
