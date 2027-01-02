@@ -201,6 +201,8 @@ jobs:
             esac
           done
           ls ~/models ~/models/speech
+      # GitHub's Macs ask for less motion, and then Skyjet rightly keeps the view still.
+      - run: defaults write com.apple.universalaccess reduceMotion -bool false && killall cfprefsd
       - name: Speak to it
         timeout-minutes: 12
         run: |
