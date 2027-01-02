@@ -8,6 +8,13 @@ fn main() {
     let mtm = objc2::MainThreadMarker::new().unwrap();
     let _app = objc2_app_kit::NSApplication::sharedApplication(mtm);
     std::thread::spawn(|| std::process::exit(match std::panic::catch_unwind(mac::run) { Ok(0) => 0, _ => 1 }));
+    // Says where it hangs instead of running into the limit of the job.
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(300));
+        println!("live: FAIL it hangs");
+        let _ = std::process::Command::new("sample").args([&std::process::id().to_string(), "1"]).status();
+        std::process::exit(1);
+    });
     objc2_core_foundation::CFRunLoop::run();
 }
 
