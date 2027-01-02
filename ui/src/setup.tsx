@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { play } from './sound'
-import { call, onUiEvent, type SetupStatus, type Settings } from './ipc'
+import { call, onUiEvent, type Permission, type SetupStatus, type Settings } from './ipc'
+import { MAC } from './icons'
 import { RESTING, turns } from './logic'
 import { Burst, Orb } from './orb'
 import { Providers } from './providers'
@@ -11,10 +12,12 @@ import { Dialog, Icon, Keys, STATUS, useSkyjet, type State } from './shared'
 import { Training } from './train'
 
 type StepProps = Props & { live: State; next: () => void }
-/** Three things to set up, between a welcome and a first try. */
-const STEPS = [['Welcome', Welcome], ['Listening', Listening], ['AI', AI], ['Extension', Extension], ['Try', Try]] as const
+/** What to set up, between a welcome and a first try. */
+const STEPS = [['Welcome', Welcome], ...(MAC ? [['Permissions', Permissions] as const] : []), ['Listening', Listening], ['AI', AI], ['Extension', Extension], ['Try', Try]] as const
 const DOTS = STEPS.slice(1, -1)
-const wanted = new URLSearchParams(location.search).get('step')
+/** macOS starts Skyjet again in the middle of this step. */
+const again = { get: () => { try { return localStorage.getItem('step') } catch { return null } }, set: (on: boolean) => { try { if (on) localStorage.setItem('step', 'Permissions'); else localStorage.removeItem('step') } catch { /* Then setup begins at the welcome. */ } } }
+const wanted = new URLSearchParams(location.search).get('step') ?? (MAC ? again.get() : null)
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /** The orb and the cards lean towards the pointer. */
@@ -114,6 +117,41 @@ function Welcome({ next }: StepProps) {
       <Wishes />
       <button className="primary" onClick={next}>Get started</button>
       <span className="big-orb"><Orb large state="idle" listening={false} /></span>
+    </>
+  )
+}
+
+const NEEDS: [Permission, string, string, string][] = [
+  ['microphone', 'Microphone', 'To hear you. Without it you can still type.', 'Press Allow when macOS asks, or switch on Skyjet in the list.'],
+  ['accessibility', 'Accessibility', 'To click, type and stop when you press the stop keys. Without it Skyjet can only talk.', 'Switch on Skyjet in the list. macOS may ask for your password.'],
+  ['screen', 'Screen Recording', 'To see what is on the screen when a task needs it. Without it Skyjet still uses most apps, but takes no pictures.', 'Switch on Skyjet in the list, then press Quit & Reopen. You come back to this page.'],
+]
+
+/** Only on a Mac. */
+function Permissions({ run, next }: StepProps) {
+  const [st, reload] = useLoad(run, () => call('permissions'))
+  const [asked, setAsked] = useState<Permission | null>(null)
+  useEffect(() => {
+    again.set(true)
+    const t = setInterval(reload, 1000)
+    return () => { clearInterval(t); again.set(false) }
+  }, [])
+  const first = NEEDS.find(([n]) => st && !st[n])?.[0]
+  return (
+    <>
+      <h1 tabIndex={-1}><Fly text={st && !first ? 'Your Mac is ready' : 'Let Skyjet in'} /></h1>
+      <p className="under">macOS asks you about each of these. You can change them any time in System Settings, Privacy & Security.</p>
+      <div className="card"><section className="ext needs">
+        {NEEDS.map(([n, name, why, how], i) => (
+          <div key={n} className={i ? 'row at' : 'row'}>
+            <div className="text"><strong>{name}</strong><span className="quiet-text">{why}</span>{asked === n && !st?.[n] && <span role="status">{how}</span>}</div>
+            {st?.[n]
+              ? <span className="ok" role="status"><Icon name="check" />Allowed</span>
+              : st && <button className={n === first ? 'primary' : ''} aria-label={`Allow ${name}`} onClick={() => { setAsked(n); run(call('ask_permission', { which: n })) }}>Allow</button>}
+          </div>
+        ))}
+      </section></div>
+      <div className="go"><button className={first ? '' : 'primary'} onClick={next}>{first ? 'Continue without' : 'Continue'}</button></div>
     </>
   )
 }

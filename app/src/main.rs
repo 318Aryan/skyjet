@@ -94,6 +94,7 @@ fn main() {
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
             ear::ear_page, commands::snapshot, commands::submit, commands::hear, commands::set_listening, commands::control, commands::approve, commands::set_bar_parts, commands::drag_bar, commands::landed, commands::hide_bar, commands::view, commands::open_settings, commands::setup_status, commands::download_models, commands::cancel_download, providers::provider_status, providers::connect, providers::connecting, providers::claude_allowance, providers::cancel_connect, providers::disconnect, providers::set_api_key, providers::listening_status, providers::openai_models, providers::other_models,
+            #[cfg(target_os = "macos")] commands::permissions, #[cfg(target_os = "macos")] commands::ask_permission,
             commands::open_page, commands::rehearse, commands::finish_setup, commands::save_settings, commands::memory_list, commands::memory_put, commands::memory_delete, commands::memory_wipe,
             commands::run_workflow, commands::save_workflow, commands::actions_log, commands::clear_log, commands::diagnostics, commands::input_devices,
             commands::train_voice, commands::keep_voice_line, commands::finish_voice, commands::delete_voice, commands::voice_enrolled,

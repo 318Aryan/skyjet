@@ -139,6 +139,7 @@ export type ProviderStatus = {
 export type Connecting = { provider: Provider; stage: 'install' | 'sign_in' | 'done' | 'failed'; error: string | null }
 export type Page = `${'claude' | 'openai'}_${'keys' | 'install' | 'terms'}` | `${'gemini' | 'grok'}_${'keys' | 'terms'}` | 'ollama' | 'google_client' | 'google_apis' | 'whatsapp_setup'
 
+export type Permission = 'microphone' | 'accessibility' | 'screen'
 export type Service = 'gmail' | 'calendar' | 'whatsapp'
 export type Connected = {
   /** The user's own Google client is saved. */
@@ -205,6 +206,9 @@ export type Commands = {
   openai_models(): [string, string][]
   other_models(a: { provider: Provider }): [string, string][]
   open_page(a: { page: Page }): void
+  /** Only on a Mac. */
+  permissions(): Record<Permission, boolean>
+  ask_permission(a: { which: Permission }): void
   setup_status(): SetupStatus
   download_models(a: { optional: boolean }): void
   cancel_download(): void

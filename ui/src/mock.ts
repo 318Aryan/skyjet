@@ -59,6 +59,7 @@ const m = (name: string, p50_ms: number, p95_ms: number, p99_ms: number) => ({ n
 const wait = (t: number) => new Promise((r) => setTimeout(r, t))
 const state = (s: Snapshot['state'], t: string | null) => emit({ type: 'state', state: s, task: t, listening: false })
 
+let allowed = { microphone: true, accessibility: false, screen: false }
 const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promise<ReturnType<Commands[K]>> } = {
   snapshot: () => snapshot,
   submit: async ({ text }) => {
@@ -78,6 +79,7 @@ const api: { [K in keyof Commands]: (a: any) => ReturnType<Commands[K]> | Promis
   new_conversation: () => { snapshot.messages = []; snapshot.steps = [] },
   check_shortcut: ({ keys }) => { if (keys === 'Ctrl+S') throw `${keys} is used inside many apps and would stop working there. Add Alt or Shift.` },
   shortcut_status: () => ({ open: true, listen: !q.has('taken'), stop: true }),
+  permissions: () => allowed, ask_permission: ({ which }) => { setTimeout(() => { allowed = { ...allowed, [which]: true } }, 1500) },
   open_page: () => {}, finish_setup: () => { document.title = 'finished' }, rehearse: ({ on: go }) => { if (go) setTimeout(() => emit({ type: 'partial', text: 'open calculator' }), 300) },
   setup_status: () => ({ required_bytes: models === 'none' ? 515315391 : 0, optional_bytes: models === 'none' ? 475271763 : 0, download: { active: models === 'busy', done: 310e6, total: 990587154, doing: 'Downloading', error: null }, voice: { ready: models === 'done', model: null, error: null } }),
   download_models: () => { models = 'busy'; setTimeout(() => { models = 'done' }, 2500) }, cancel_download: () => { models = 'none' },

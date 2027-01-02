@@ -1,5 +1,6 @@
 //! A copy of the person's mouse and keyboard input, on a thread of its own. macOS never waits for it, so it cannot make them lag.
 //! It needs the Accessibility permission, and starts by itself within a second of being allowed.
+use objc2_application_services::AXIsProcessTrusted;
 use objc2_core_foundation::{CFMachPort, CFRunLoop, kCFRunLoopDefaultMode};
 use objc2_core_graphics::{CGEvent, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement, CGEventTapProxy, CGEventType};
 use std::{ffi::c_void, panic::{AssertUnwindSafe, catch_unwind}, ptr::NonNull, sync::{Arc, atomic::{AtomicBool, Ordering::SeqCst}}, time::Duration};
@@ -35,7 +36,8 @@ pub fn listen(name: &str, mask: u64, see: impl Fn(CGEventType, &CGEvent) + Send 
         let d = done.clone();
         let mut see: See = Box::new(move |k, e| if !d.load(SeqCst) { see(k, e) });
         while !done.load(SeqCst) {
-            let port = unsafe { CGEvent::tap_create(CGEventTapLocation::SessionEventTap, CGEventTapPlacement::HeadInsertEventTap, CGEventTapOptions::ListenOnly, mask, Some(on_event), (&raw mut see).cast()) };
+            // Trying without it makes macOS ask for Input Monitoring, which Accessibility includes.
+            let port = if !unsafe { AXIsProcessTrusted() } { None } else { unsafe { CGEvent::tap_create(CGEventTapLocation::SessionEventTap, CGEventTapPlacement::HeadInsertEventTap, CGEventTapOptions::ListenOnly, mask, Some(on_event), (&raw mut see).cast()) } };
             if let Some(port) = port {
                 run(&port, &up, &done);
                 up.store(false, SeqCst);

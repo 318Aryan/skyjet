@@ -169,6 +169,10 @@ pub fn browser_status(a: State<App>) -> Value {
 pub fn browser_allow(a: State<App>, on: bool) -> R<()> { if on { skyfall_win::web::allow(&a.data) } else { skyfall_win::web::forbid(&a.data) }.map_err(e) }
 #[tauri::command(async)]
 pub fn browser_show(browser: String) -> R<()> { skyfall_win::web::show(&browser).map_err(e) }
+#[cfg(target_os = "macos")]
+#[tauri::command(async)] pub fn permissions() -> skyfall_win::Permissions { skyfall_win::permissions() }
+#[cfg(target_os = "macos")]
+#[tauri::command(async)] pub fn ask_permission(which: String) -> R<()> { skyfall_win::ask_permission(&which).map_err(e) }
 /// Only these pages: the interface never passes an address.
 #[tauri::command(async)]
 pub fn open_page(page: String) -> R<()> {

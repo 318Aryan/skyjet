@@ -12,15 +12,6 @@ say_to() { say -v Samantha -a "$1" "$2"; }
 runs() { pgrep -xq "$1"; }
 mkdir -p "$SKYFALL_DATA_DIR"; rm -rf "$folder"
 
-python3 "$here/fake_ai.py" "$folder" > "$out/fake.log" 2>&1 & fake=$!
-"$app/Contents/MacOS/skyjet" > "$out/first.log" 2>&1 & p=$!
-within 30 "[ -n \"\$(sqlite3 '$SKYFALL_DATA_DIR/skyfall.db' \"SELECT name FROM sqlite_master WHERE name='settings'\" 2>/dev/null)\" ]"
-sleep 3; kill $p; wait $p 2>/dev/null
-sqlite3 "$SKYFALL_DATA_DIR/skyfall.db" "INSERT OR REPLACE INTO settings VALUES(1, '{\"onboarded\":true,\"provider\":\"local\"}')"
-"$app/Contents/MacOS/skyjet" > "$out/app.log" 2>&1 & p=$!
-trap 'kill $p $fake 2>/dev/null' EXIT
-# The models take a while to load.
-sleep 40; picture start
 cat > "$out/press.swift" <<'S'
 import CoreGraphics
 import Foundation
@@ -32,7 +23,18 @@ if to.count == 2 {
 }
 key(59, true, .maskControl); key(58, true, [.maskControl, .maskAlternate]); key(1, true, [.maskControl, .maskAlternate]); key(1, false, [.maskControl, .maskAlternate]); key(58, false, .maskControl); key(59, false, [])
 S
-swiftc -o "$out/press" "$out/press.swift" && "$out/press"
+swiftc -o "$out/press" "$out/press.swift"
+
+python3 "$here/fake_ai.py" "$folder" > "$out/fake.log" 2>&1 & fake=$!
+"$app/Contents/MacOS/skyjet" > "$out/first.log" 2>&1 & p=$!
+within 30 "[ -n \"\$(sqlite3 '$SKYFALL_DATA_DIR/skyfall.db' \"SELECT name FROM sqlite_master WHERE name='settings'\" 2>/dev/null)\" ]"
+sleep 6; "$out/press" 512 327; sleep 4; picture permissions; kill $p; wait $p 2>/dev/null
+sqlite3 "$SKYFALL_DATA_DIR/skyfall.db" "INSERT OR REPLACE INTO settings VALUES(1, '{\"onboarded\":true,\"provider\":\"local\"}')"
+"$app/Contents/MacOS/skyjet" > "$out/app.log" 2>&1 & p=$!
+trap 'kill $p $fake 2>/dev/null' EXIT
+# The models take a while to load.
+sleep 40; picture start
+"$out/press"
 check "the shortcut opens the microphone" "within 15 \"grep -q 'microphone opened' '$log'\""
 sleep 3; picture listening
 
