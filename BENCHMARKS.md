@@ -62,6 +62,17 @@ the AI worked on a practice page in Edge. Times count from sending the request.
 
 `node bench/live/check.mjs` tests the checks themselves, without Skyjet: nothing done and nearly right must fail, done rightly must pass.
 
+## Where the time of a task goes
+
+2 January 2027, Claude Sonnet 5.6 on a plan, on a made-up desktop where every step takes no time (`bench/understanding/steps.mjs`), so this is the AI alone. Few tries each.
+
+- Eight short tasks took 30.2 s together, for 20 answers: 56% waiting for an answer to begin (about 0.85 s each), 23% writing, 12% thinking, 9% the rest. So what counts is the number of answers.
+- Less thinking saved little: 29.9 s for the same eight.
+- **Three pages to look up** took 5.7 and 6.0 s with one answer for each, and 3.0 and 3.1 s since one call can open and read them all. Real pages add their loading time to both.
+- **A long session is slower:** an answer began after 1.1 and 1.3 s with 39,500 tokens before it, and after 0.7 s with 1,100 (two tries each).
+
+In the real app, 27 of the long tasks above took 12.1 s on average, 3.1 s of that until the first step. What the steps themselves take there was not measured; the log now has a line for each task, "time of a task".
+
 ## Understanding what is meant
 
 `python -I bench/understanding/exam.py 3` gives the AI Skyjet's instructions and made-up screens in 22 situations, such as "search how to factor the numerator" with the fraction on the screen, and checks the first step it answers with. Nothing is clicked.

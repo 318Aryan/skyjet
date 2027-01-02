@@ -2283,7 +2283,7 @@ impl Runtime {
         std::thread::spawn(move || {
             // What comes right after a task is often about it.
             if old.size() < LONG_SESSION { std::thread::sleep(REST); }
-            let Some(rt) = weak.upgrade().filter(|rt| rt.at_rest(ended)) else { return };
+            let Some(rt) = weak.upgrade().filter(|rt| rt.unasked(ended)) else { return };
             let (generation, listener) = (rt.id(), weak.clone());
             match rt.start_ai(true, move |e| if let Some(rt) = listener.upgrade() { rt.on_agent(e, generation) }) {
                 Ok(new) => { std::thread::sleep(STARTS); rt.replace_session(&old, new, generation, ended); }
@@ -2292,11 +2292,11 @@ impl Runtime {
         });
     }
     /// Nothing was asked since the task with this number ended, and nobody is about to.
-    fn at_rest(&self, ended: u64) -> bool { let i = lock(&self.inner); i.ended == ended && i.turn.is_none() && !i.talking() }
+    fn unasked(&self, ended: u64) -> bool { let i = lock(&self.inner); i.ended == ended && i.turn.is_none() && !i.talking() }
     fn replace_session(&self, old: &Arc<dyn Agent>, new: Arc<dyn Agent>, generation: u64, ended: u64) {
         let mut slot = lock(&self.session);
         // A task begins before it takes its session, so none can be given the old one from here on.
-        if !new.alive() || !slot.as_ref().is_some_and(|s| Arc::ptr_eq(s, old)) || !self.at_rest(ended) { new.kill(); return; }
+        if !new.alive() || !slot.as_ref().is_some_and(|s| Arc::ptr_eq(s, old)) || !self.unasked(ended) { new.kill(); return; }
         self.fresh_session(generation);
         lock(&self.inner).recap = true;
         *slot = Some(new);
