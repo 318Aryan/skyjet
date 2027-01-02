@@ -1,7 +1,7 @@
 // Whole tasks on a made-up desktop, to compare the AIs: Skyjet's real instructions and tool definitions, the same start of Claude Code and Codex as in
 // claude.rs and codex.rs, but every window, page and file is invented here. Nothing is opened or clicked. It uses the allowance of the plan.
 // node steps.mjs <claude|chatgpt> [numbers, such as 0,4]   MODEL, EFFORT and TIER change what the app would take; OUT=<file> keeps every step.
-// With Claude it also says where the time went: waiting for the first sign of an answer, thinking, writing, and the rest (the tools). WARM=<ms> is how long the program runs before it is asked.
+// With Claude it also says where the time went: waiting for the first sign of an answer, thinking, writing, and the rest (the tools); closing is what came after the last step. WARM=<ms> is how long the program runs before it is asked.
 // ChatGPT refuses for about a minute after five requests in a minute, so give it GAP=10000 (ms between tasks).
 import { spawn, execSync } from 'node:child_process'; import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { createInterface } from 'node:readline'
@@ -174,14 +174,14 @@ if (process.argv[2] === '--mcp') {
   const codex = () => join(execSync('npm root -g', { encoding: 'utf8' }).trim(), '@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe')
   const talk = (exe, args, on) => { const p = spawn(exe, args, { cwd: empty, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, env: { ...process.env, CLAUDE_CODE_EFFORT_LEVEL: undefined } }); createInterface({ input: p.stdout }).on('line', (l) => { try { on(JSON.parse(l)) } catch {} }); return [p, (v) => p.stdin.write(JSON.stringify(v) + '\n')] }
   const run = async (request, mcp) => {
-    const split = { wait: 0, think: 0, write: 0, answers: 0 }; let mark = 0, thinks = false
+    const split = { wait: 0, think: 0, write: 0, answers: 0, closing: 0 }; let step = 0, mark = 0, thinks = false
     let said = '', over, ended = new Promise((r) => { over = r }), error = '', used = [0, 0, 0], first = 0, at = 0
     if (who === 'claude') {
       const [p, put] = talk('claude', ['-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence', '--model', process.env.MODEL ?? 'claude-sonnet-5-6', '--system-prompt', SYSTEM, '--effort', process.env.EFFORT ?? 'low', '--allowedTools', 'mcp__skyfall', '--mcp-config', JSON.stringify({ mcpServers: { skyfall: { type: 'stdio', command: process.execPath, args: mcp } } })],
         (v) => { const e = v.event?.type, now = Date.now(), until = (k) => { split[k] += now - mark; mark = now }
-          if (v.type === 'user') mark = now; if (e === 'message_start') { until('wait'); split.answers++; thinks = true }
+          if (v.type === 'user') step = mark = now; if (e === 'message_start') { until('wait'); split.answers++; thinks = true }
           if (e === 'content_block_start' && v.event.content_block.type !== 'thinking' && thinks) { until('think'); thinks = false } if (e === 'message_stop') until('write')
-          if (v.type === 'assistant') { first ||= Date.now() - at; const t = v.message.content.map((b) => b.text ?? '').join(''); if (t) said = t } if (v.type === 'result') { const u = v.usage; used = [u.input_tokens + u.cache_creation_input_tokens, u.cache_read_input_tokens, u.output_tokens]; if (v.is_error) error = String(v.result); over() } })
+          if (v.type === 'assistant') { first ||= Date.now() - at; const t = v.message.content.map((b) => b.text ?? '').join(''); if (t) said = t } if (v.type === 'result') { const u = v.usage; used = [u.input_tokens + u.cache_creation_input_tokens, u.cache_read_input_tokens, u.output_tokens]; if (v.is_error) error = String(v.result); split.closing = step && now - step; over() } })
       await wait(+(process.env.WARM ?? 4000)); at = mark = Date.now(); put({ type: 'user', message: { role: 'user', content: request } }); await Promise.race([ended, wait(120000)]); const ms = Date.now() - at; p.kill(); return { said, ms, first, used, error, split }
     }
     const waiting = new Map(); let n = 0
