@@ -1,5 +1,5 @@
 //! The windows on the desktop.
-use crate::{ax::{self, Ax}, pixels, points, poll};
+use crate::{ax::{self, Ax}, points, poll};
 use anyhow::{Result, anyhow, bail, ensure};
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect};
 use objc2_core_graphics::{CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID};
@@ -195,7 +195,6 @@ pub fn usable(d: &Drawn) -> Result<()> {
     Ok(())
 }
 
-pub fn rect_of(d: &Drawn) -> skyfall_core::Rect { pixels(d.frame.origin.x, d.frame.origin.y, d.frame.size.width, d.frame.size.height) }
 
 #[cfg(test)]
 mod tests {

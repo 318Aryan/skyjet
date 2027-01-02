@@ -200,6 +200,7 @@ pub fn selected_text() -> Option<String> { let e = focused()?; if e.secure() { N
 
 /// Numbers for elements. The same element keeps its number, and a number is never given twice.
 #[derive(Default)]
+#[allow(clippy::type_complexity)]
 pub struct Book(Mutex<(u32, HashMap<Ax, u32>, HashMap<u32, Entry>)>);
 #[derive(Clone)]
 struct Entry { window: i64, e: Ax, role: String, name: String }
