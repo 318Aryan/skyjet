@@ -61,6 +61,18 @@ pub fn cursor() -> Option<(i32, i32)> {
 /// Whether the main mouse button is down.
 pub fn button_down() -> bool { CGEventSource::button_state(CGEventSourceStateID::CombinedSessionState, CGMouseButton::Left) }
 
+/// What macOS does not let Skyjet do yet, in words for the user. macOS shows its own question for each the first time.
+pub fn missing_permissions() -> Vec<String> {
+    use objc2_core_foundation::{CFBoolean, CFDictionary, CFType};
+    let ask = CFDictionary::<objc2_core_foundation::CFString, CFType>::from_slices(&[unsafe { objc2_application_services::kAXTrustedCheckOptionPrompt }], &[CFBoolean::new(true).as_ref()]);
+    let hands = unsafe { objc2_application_services::AXIsProcessTrustedWithOptions(Some(ask.as_ref())) };
+    let eyes = objc2_core_graphics::CGPreflightScreenCaptureAccess() || objc2_core_graphics::CGRequestScreenCaptureAccess();
+    let mut out = vec![];
+    if !hands { out.push("Skyjet cannot use other apps yet. Open System Settings, Privacy & Security, Accessibility and switch on Skyjet. Until then it only talks.".into()); }
+    if !eyes { out.push("Skyjet cannot see the screen yet. Open System Settings, Privacy & Security, Screen & System Audio Recording, switch on Skyjet, and start it again.".into()); }
+    out
+}
+
 /// Only Windows needs it.
 pub fn set_dpi_aware() {}
 

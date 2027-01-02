@@ -35,6 +35,8 @@ html, body, #root { height: 100%; }
 [hidden] { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .icon { font: 14px/1 'Segoe Fluent Icons', 'Segoe MDL2 Assets'; }
+.icon svg { display: block; }
+.mac { select::picker-icon { content: '⌄'; font: 12px/1 system-ui; } option::checkmark { content: '✓'; font: 12px/1 system-ui; } }
 .row { display: flex; align-items: center; gap: 8px; }
 .spacer { flex: 1; }
 
@@ -94,7 +96,7 @@ input[type='checkbox'], input[type='range'] { accent-color: var(--accent); }
 .head[data-bar='true'] .pill[data-open][data-uneven] { --more: 0px; height: 36px; margin: 0; padding: 0 9px 0 40px; }
 [data-bar='true'] .pill:focus-within { box-shadow: 0 0 0 1.5px var(--accent), 0 5px 14px rgb(24 26 34 / 0.2); }
 .words { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-items: center; height: 100%; width: var(--fit); max-width: calc(var(--wide) - 140px); overflow: clip; transition: width var(--move); }
-.label { grid-area: 1 / 1; width: max-content; max-width: min(260px, var(--wide) - 140px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px/26px 'Segoe UI Variable Text', 'Segoe UI', sans-serif; transition: opacity 200ms, filter 200ms, scale 200ms; }
+.label { grid-area: 1 / 1; width: max-content; max-width: min(260px, var(--wide) - 140px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px/26px 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; transition: opacity 200ms, filter 200ms, scale 200ms; }
 .label[data-out='true'] { opacity: 0; filter: blur(5px); scale: 0.97; }
 @starting-style { .label { opacity: 0; filter: blur(5px); scale: 0.97; } }
 .label[data-hint='true'], .sent { justify-self: start; font-size: 15px; font-weight: 400; color: var(--quiet); }
@@ -138,7 +140,7 @@ input[type='checkbox'], input[type='range'] { accent-color: var(--accent); }
 @starting-style { [data-up='true'] .card { translate: 0 14px; } }
 .card[data-out='true'] { height: 0; opacity: 0; scale: 0.8; translate: 0 -10px; pointer-events: none; transition-duration: 200ms, 100ms, 200ms, 200ms; }
 [data-up='true'] .card[data-out='true'] { translate: 0 10px; }
-.say, .option { background: light-dark(#fff, #000); color: light-dark(#0d0d0d, #fff); box-shadow: 0 0 0 1px light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.14)), 0 5px 14px rgb(24 26 34 / 0.2); font: 18px/27px 'Segoe UI Variable Display', 'Segoe UI', sans-serif; }
+.say, .option { background: light-dark(#fff, #000); color: light-dark(#0d0d0d, #fff); box-shadow: 0 0 0 1px light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.14)), 0 5px 14px rgb(24 26 34 / 0.2); font: 18px/27px 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; }
 .say { position: relative; flex: none; margin-top: 16px; border-radius: 21px; transition: width var(--move), height var(--move); }
 @starting-style { .say { width: 42px; height: 42px; } }
 .sheet { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
@@ -163,7 +165,7 @@ input[type='checkbox'], input[type='range'] { accent-color: var(--accent); }
 @starting-style { .option { opacity: 0; translate: 0 -12px; } }
 .option:active { scale: 0.97; }
 .approval { display: flex; flex-direction: column; width: min(300px, var(--wide)); max-height: calc(var(--room, 600px) - 78px); margin-top: 16px; padding: 20px; border-radius: 28px; outline: none; }
-.approval h2 { font: 600 16px/1.35 'Segoe UI Variable Display', 'Segoe UI', sans-serif; overflow-wrap: anywhere; }
+.approval h2 { font: 600 16px/1.35 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; overflow-wrap: anywhere; }
 .approval > :not(p) { flex: none; }
 .approval p { margin: 6px 0 16px; min-height: 42px; max-height: 300px; overflow: auto; color: var(--quiet); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .approval .long { padding: 10px 12px; border-radius: 12px; background: var(--surface); color: var(--ink); }
@@ -286,8 +288,8 @@ option::checkmark { content: '\e73e'; order: 1; margin-left: auto; font: 12px/1 
 .page { position: relative; overflow-y: auto; scrollbar-gutter: stable; padding: 26px 36px 56px; user-select: text; animation: come 260ms cubic-bezier(0.2, 0.7, 0.2, 1); }
 @keyframes come { from { opacity: 0; translate: 0 6px; } }
 .page > * { max-width: 660px; margin-inline: auto; }
-.page h1 { padding-bottom: 14px; font: 400 26px/1.35 'Segoe UI Variable Display', 'Segoe UI', sans-serif; }
-:is(.page, .pane) h2 { margin-bottom: 4px; font: 600 15px/1.4 'Segoe UI Variable Text', 'Segoe UI', sans-serif; }
+.page h1 { padding-bottom: 14px; font: 400 26px/1.35 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; }
+:is(.page, .pane) h2 { margin-bottom: 4px; font: 600 15px/1.4 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; }
 .lead { padding-top: 14px; color: var(--quiet); }
 .how { margin: 0 0 12px; padding-left: 20px; }
 .how li { margin: 4px 0; }
@@ -317,7 +319,7 @@ small, .hint { color: var(--quiet); font-size: 13px; }
 .why .icon { line-height: 19px; }
 .keys[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
 .confirm > span { color: var(--bad); }
-.train .read-line { min-height: 3lh; margin: 6px 0 14px; font: 600 24px/1.35 'Segoe UI Variable Display', 'Segoe UI', sans-serif; text-wrap: balance; }
+.train .read-line { min-height: 3lh; margin: 6px 0 14px; font: 600 24px/1.35 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; text-wrap: balance; }
 .train .read-line .icon { color: var(--accent); }
 .train .count { margin-top: 14px; font-weight: 600; }
 .pair { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 40px; }
@@ -380,7 +382,7 @@ dd { overflow-wrap: anywhere; }
 [data-color='white'] { --mark: #fff; --on-mark: #000; }
 [data-color='black'] { --mark: #000; }
 [data-color='green'] p[data-done='true']::before { color: #000; }
-.offer { position: absolute; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 16px 0 7px; border-radius: 16px; background: #000; color: #fff; font: 600 15px/32px 'Segoe UI Variable Text', 'Segoe UI', sans-serif; white-space: nowrap; animation: grow 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.offer { position: absolute; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 16px 0 7px; border-radius: 16px; background: #000; color: #fff; font: 600 15px/32px 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; white-space: nowrap; animation: grow 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 .offer circle { fill: none; stroke: rgb(255 255 255 / 0.3); stroke-width: 2.5; }
 .offer circle + circle { stroke: #fff; stroke-dasharray: 1; rotate: -90deg; transform-origin: center; animation: ring 5s linear; }
 @keyframes ring { from { stroke-dashoffset: 1; } }
@@ -398,7 +400,7 @@ dd { overflow-wrap: anywhere; }
 @starting-style { .dialog[open] { opacity: 0; scale: 0.96; } .dialog[open]::backdrop { opacity: 0; } }
 .dialog-in { padding: 0 24px 22px; }
 .dialog header { display: flex; align-items: center; justify-content: space-between; padding: 16px 0 10px; }
-.dialog header h2 { margin: 0; font: 600 18px/1.4 'Segoe UI Variable Display', 'Segoe UI', sans-serif; }
+.dialog header h2 { margin: 0; font: 600 18px/1.4 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; }
 .dialog header .tool { margin-right: -8px; }
 .prefs { width: min(820px, 100vw - 40px); overflow: hidden; }
 /* The cross over the list, and the name of the open tab over its page. */
@@ -409,7 +411,7 @@ dd { overflow-wrap: anywhere; }
 .side { min-height: 0; padding: 4px 8px 12px; overflow-y: auto; }
 .side input { width: 100%; margin-bottom: 8px; border-radius: 10px; }
 .pane { grid-area: 1 / 2 / 3; border-left: 1px solid var(--line); overflow-y: auto; padding: 0 24px 24px; animation: show 180ms ease-out; }
-:is(.page, .pane) .pane-title { margin: 0 0 6px; padding: 17px 0 13px; border-bottom: 1px solid var(--line); font: 400 18px/1.4 'Segoe UI Variable Display', 'Segoe UI', sans-serif; }
+:is(.page, .pane) .pane-title { margin: 0 0 6px; padding: 17px 0 13px; border-bottom: 1px solid var(--line); font: 400 18px/1.4 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; }
 .pane > section:not(:has(> h2)) + section:not(:has(> h2)) { padding-top: 20px; }
 
 /* Setup */
@@ -426,7 +428,7 @@ dd { overflow-wrap: anywhere; }
 .setup main { --d: 190px; grid-area: 1 / 1 / 3 / 2; display: flex; flex-direction: column; align-items: center; min-height: 0; padding: 62px 32px 28px; overflow: hidden auto; scrollbar-width: none; text-align: center; }
 .setup main::before, .setup main::after { content: ''; flex: 1; }
 .setup main > * { flex: none; }
-.setup h1 { max-width: 17em; font: 600 40px/1.15 'Segoe UI Variable Display', 'Segoe UI', sans-serif; letter-spacing: -0.02em; overflow-wrap: anywhere; text-wrap: balance; }
+.setup h1 { max-width: 17em; font: 600 40px/1.15 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; letter-spacing: -0.02em; overflow-wrap: anywhere; text-wrap: balance; }
 .setup h1:focus { outline: none; }
 .under { max-width: 460px; min-height: 1.5em; margin-top: 10px; font-size: 16px; color: var(--quiet); }
 .under .icon { color: var(--accent); }

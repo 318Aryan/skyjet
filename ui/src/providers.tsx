@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { call, type Connecting, type Page, type Provider, type ProviderStatus } from './ipc'
 import { resets } from './logic'
 import { CloudListening, Field, More, Switch, type Props } from './settings'
+import { KEY_SAVED } from './icons'
 import { Choice, Confirm, Dialog, Icon, ModelPicker, Problem, type Run } from './shared'
 import './providers.css'
 
@@ -226,7 +227,7 @@ function Key({ error, ...props }: PartProps & { error: string }) {
   const [st] = status
   return (
     <>
-      <Standing status={status} pays={`Billed separately by ${g.maker}, by use`} error={error} text={st?.connected ? 'Key saved in Windows Credential Manager' : 'Not connected'} />
+      <Standing status={status} pays={`Billed separately by ${g.maker}, by use`} error={error} text={st?.connected ? KEY_SAVED : 'Not connected'} />
       {st && (st.connected ? <SavedKey {...props} st={st}><UseThis provider={g.key} settings={settings} save={save} /></SavedKey> : <KeyForm {...props} />)}
       {!g.plan && <Rules g={g} run={props.run} />}
     </>

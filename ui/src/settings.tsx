@@ -5,6 +5,7 @@ import { Extensions } from './browser'
 import { History, Memory, Usage } from './pages'
 import { Providers } from './providers'
 import { Models } from './setup'
+import { KEY_SAVED, MAC } from './icons'
 import { Choice, Confirm, Dialog, Icon, Keys, MODES, type Run } from './shared'
 import { LANGUAGES } from './lines'
 import { Training } from './train'
@@ -174,7 +175,7 @@ export function Microphone({ settings: { voice: v }, save, run }: Props) {
   return (
     <Field label="Microphone">
       <select aria-label="Microphone" value={v.input_device ?? ''} onChange={(e) => save({ voice: { ...v, input_device: e.target.value || null } })}>
-        <option value="">Windows default</option>
+        <option value="">{MAC ? 'Mac default' : 'Windows default'}</option>
         {v.input_device && !devices?.some((d) => d.id === v.input_device) && <option value={v.input_device}>{devices ? 'Disconnected microphone' : 'Loading'}</option>}
         {devices?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
       </select>
@@ -190,7 +191,7 @@ function Voice({ settings, save, run }: Props) {
   return (
     <>
       <section>
-        <Switch label="Start with two claps or snaps" hint="Keeps the microphone on in the background." more="Windows shows the microphone as in use. Skyjet only checks how loud and sharp each sound is, on this PC, and saves nothing. A video or a noise can set it off." checked={v.snap} onChange={(snap) => voice({ snap })} />
+        <Switch label="Start with two claps or snaps" hint="Keeps the microphone on in the background." more={`${MAC ? 'macOS' : 'Windows'} shows the microphone as in use. Skyjet only checks how loud and sharp each sound is, on this PC, and saves nothing. A video or a noise can set it off.`} checked={v.snap} onChange={(snap) => voice({ snap })} />
         <Models />
         <Language settings={settings} save={save} />
         <Microphone settings={settings} save={save} run={run} />
@@ -245,7 +246,7 @@ export function CloudListening({ settings, save, run }: Props) {
             </select>
           </Field>
           {st.problem && <p className="why" role="alert"><Icon name="warning" />{st.problem}</p>}
-          <p className="ok"><Icon name="check" />Key saved in Windows Credential Manager, used only for listening</p>
+          <p className="ok"><Icon name="check" />{KEY_SAVED}, used only for listening</p>
           <Confirm label="Remove key" ask="Remove the saved key?" action="Remove" onConfirm={() => { save({ cloud_listening: false }); run(call('disconnect', { provider: 'listening' })).then(reload) }} />
         </>
       )}

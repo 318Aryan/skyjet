@@ -418,6 +418,8 @@ fn harmless_keys(k: &[String], t: &Target) -> bool {
     let mut main = k.iter().map(String::as_str).filter(|x| !matches!(*x, "ctrl" | "alt" | "shift" | "win"));
     let (Some(m), None) = (main.next(), main.next()) else { return k.len() == 1 };
     let (browser, files) = (BROWSERS.contains(&app(t)), app(t) == "explorer");
+    // In the Finder these open what is selected, which may be a program, or eject a disk.
+    if cfg!(target_os = "macos") && files && is("ctrl") && matches!(m, "o" | "e" | "end") { return false; }
     let chat = t.window.as_ref().is_none_or(messaging);
     let moves = matches!(m, "up" | "down" | "left" | "right" | "arrowup" | "arrowdown" | "arrowleft" | "arrowright" | "home" | "end" | "pageup" | "pgup" | "page_up" | "pagedown" | "pgdn" | "page_down" | "tab" | "esc");
     match (is("ctrl"), is("alt"), is("win"), is("shift")) {
@@ -576,6 +578,7 @@ mod tests {
 
     #[test]
     fn the_second_round_of_ways_around_is_closed() {
+        #[cfg(windows)]
         let copy = |from: &str, to: &str| agent(Action::CopyPath { from: from.into(), to: to.into() }, &Target::default());
         #[cfg(windows)]
         for (from, to) in [("C:\\me\\tax.pdf", " \\\\server\\share\\tax.pdf"), ("C:\\me\\tax.pdf", "\"\\\\server\\share\\tax.pdf"), ("C:\\me\\x.bat\"", "C:\\me\\y.txt"), ("C:\\me\\x.bat\\.", "C:\\me\\y.txt"), ("C:\\me\\a.txt", "C:\\PROGRA~1\\a.txt")] { assert!(asks(copy(from, to)), "{from} {to}"); }
@@ -663,7 +666,7 @@ mod tests {
     #[test]
     fn every_spelling_of_a_key_is_judged_alike() {
         let t = at("explorer", "Files", "listitem", "a.txt");
-        for k in ["cmd+r", "Windows+R", "shift+del", "control+enter", " enter", "return", "option+f4", "DEL"] { assert!(asks(agent(key(k), &t)), "{k}"); }
+        for k in [if cfg!(windows) { "cmd+r" } else { "cmd+q" }, "Windows+R", "shift+del", "control+enter", " enter", "return", "option+f4", "DEL"] { assert!(asks(agent(key(k), &t)), "{k}"); }
     }
 
     #[test]
@@ -691,6 +694,7 @@ mod tests {
         for p in ["/a/x.app", "/a/x.command", "/a/x.pkg", "/a/x.sh ", "//evil/share/x.txt"] { assert!(asks(judge(&Action::OpenPath { path: p.into() }, Origin::User, Mode::Execute, &Target::default(), &Permissions::default())), "{p}"); }
         let page = at("safari", "News", "hyperlink", "Weather");
         for (k, free) in [("cmd+c", true), ("command+t", true), ("cmd+q", false), ("cmd+enter", false), ("win+r", false)] { assert_eq!(agent(key(k), &page) == Verdict::Allow, free, "{k}"); }
+        for k in ["cmd+o", "ctrl+end", "ctrl+e"] { assert!(asks(agent(key(k), &at("explorer", "Downloads", "dataitem", "x.app"))), "{k}"); }
         assert!(asks(agent(key("enter"), &at("messages", "Asha", "edit", "iMessage"))));
     }
 

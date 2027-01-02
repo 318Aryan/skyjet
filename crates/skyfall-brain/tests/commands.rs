@@ -346,6 +346,7 @@ fn frequent_requests_need_no_ai() {
         (notes, "key:ctrl+z", &["ctrl z", "control z", "control z dabao", "press control z"]), (notes, "key:ctrl+shift+t", &["control shift t"]),
         (notes, "type:good morning", &["write good morning", "good morning likho", "please write good morning here"]), (notes, "type:thank you", &["write thank you here", "thank you likh do"]), (notes, "type:नमस्ते", &["नमस्ते लिखो"]),
         (folder, "right:fg", &["right side pe laga do", "isko right side pe laga do", "ise right side me karo", "राइट साइड पे लगा दो"]), (folder, "left:fg", &["left side pe laga do", "window ko left me laga do"]),
+        #[cfg(windows)] // The name of a drive ends in the separator of Windows.
         (folder, "path:", &["open C drive", "c drive kholo", "go to the C drive", "open drive c"]),
         (page, "key:ctrl+f+type:india", &["find india on this page", "search for india on this page", "search this page for india"]),
         (folder, "key:ctrl+shift+2", &["show the files as large icons", "large icons me dikhao"]), (folder, "key:ctrl+shift+6", &["back to details view", "details view"]), (folder, "key:alt+up", &["go up one folder", "ek folder upar jao"]),

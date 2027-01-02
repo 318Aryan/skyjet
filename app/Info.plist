@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Skyjet listens to what you ask it to do.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Skyjet compares the sound this Mac plays with what the microphone hears, so that it does not take a video for you.</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Skyjet looks at the screen when a task needs it.</string>
+  <key>NSAccessibilityUsageDescription</key>
+  <string>Skyjet reads windows, clicks and types for you, and listens for the emergency stop.</string>
+</dict>
+</plist>

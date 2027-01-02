@@ -1,7 +1,7 @@
 //! Installed apps, web addresses and the volume, through the tools that come with macOS.
 use crate::{ax, poll, win};
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use skyfall_core::{AppEntry, Permit, VolumeOp, is_browser};
+use skyfall_core::{AppEntry, Permit, VolumeOp, policy::is_browser};
 use std::{path::{Path, PathBuf}, process::{Command, Stdio}, time::Duration};
 
 pub fn installed() -> Vec<AppEntry> {

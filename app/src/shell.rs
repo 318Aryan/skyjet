@@ -97,6 +97,8 @@ pub fn build(app: &AppHandle) -> Result<()> {
         Ok(t) => *lock(&st.stop) = Some(t),
         Err(e) => warn("EMERGENCY STOP", &s.stop_shortcut, e),
     }
+    #[cfg(target_os = "macos")]
+    for missing in skyfall_win::missing_permissions() { st.rt.say("notice", &missing); }
     // `--setup` shows the first start again.
     if s.onboarded && !std::env::args().any(|a| a == "--setup") {
         show_bar(app);

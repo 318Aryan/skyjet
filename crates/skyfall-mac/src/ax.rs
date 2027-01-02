@@ -73,7 +73,8 @@ impl Ax {
         let r = unsafe { self.0.copy_multiple_attribute_values(names.as_ref(), AXCopyMultipleAttributeOptions(0), NonNull::from(&mut v)) };
         let Some(v) = NonNull::new(v.cast_mut()).filter(|_| r == AXError::Success) else { return vec![] };
         // What an element does not have comes as an error value, which fits no kind asked for.
-        unsafe { CFRetained::<CFArray>::from_raw(v).cast_unchecked::<CFType>() }.iter().map(Some).collect()
+        let all = unsafe { CFRetained::<CFArray>::from_raw(v) };
+        unsafe { all.cast_unchecked::<CFType>() }.iter().map(Some).collect()
     }
 
     pub fn settable(&self, name: &'static str) -> bool {
@@ -95,7 +96,8 @@ impl Ax {
         let mut v = std::ptr::null();
         let r = unsafe { self.0.copy_action_names(NonNull::from(&mut v)) };
         let Some(v) = NonNull::new(v.cast_mut()).filter(|_| r == AXError::Success) else { return vec![] };
-        unsafe { CFRetained::<CFArray>::from_raw(v).cast_unchecked::<CFString>() }.iter().map(|s| s.to_string()).collect()
+        let all = unsafe { CFRetained::<CFArray>::from_raw(v) };
+        unsafe { all.cast_unchecked::<CFString>() }.iter().map(|s| s.to_string()).collect()
     }
     pub fn act(&self, action: &'static str) -> Result<()> {
         match unsafe { self.0.perform_action(&CFString::from_static_str(action)) } {
