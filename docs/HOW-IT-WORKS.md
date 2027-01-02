@@ -152,11 +152,10 @@ Measured on 28 December 2026 with an earlier build. Memory of the whole app, inc
 | Without voice (its models not downloaded) | 0.4 GB |
 | Voice ready | 1.1 GB |
 | Voice ready, after a request to Claude | 1.4 GB |
-| The same with the second speech model loaded | 2.1 GB |
 
 The second look keeps one more Claude Code ready after your first request to the AI, about 0.17 GB that is not in this table.
 
-You can switch the second speech model off in Settings, Voice.
+The second speech model adds about 0.1 GB (measured on 2 January 2027). You can switch it off in Settings, Voice.
 After a minute without listening, Windows gets the memory of the first one back (about 0.7 GB); it wakes in about 0.4 seconds when listening starts.
 Speech recognition used about half of one processor core on average while clips were played to it. Skyjet can be used about 1.2 s after start.
 
