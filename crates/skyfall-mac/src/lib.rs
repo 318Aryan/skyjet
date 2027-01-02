@@ -4,21 +4,21 @@
 mod apps;
 mod ax;
 mod files;
+#[path = "../../skyfall-win/src/find.rs"]
+mod find;
 mod frames;
 #[path = "../../skyfall-win/src/guard.rs"]
 mod guard;
 mod guard_os;
-#[path = "../../skyfall-win/src/find.rs"]
-mod find;
 pub mod hotkeys;
 mod input;
 mod keys;
 mod media;
 #[path = "../../skyfall-win/src/office.rs"]
 mod office;
-#[path = "../../skyfall-win/src/scene.rs"]
 mod permission;
 mod record;
+#[path = "../../skyfall-win/src/scene.rs"]
 mod scene;
 mod shot;
 mod tabs;
