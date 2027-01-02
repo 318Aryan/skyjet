@@ -93,6 +93,12 @@ fn fetch(dir: &Path, p: &Part, before: u64) -> Result<()> {
         ensure!(s.success(), "could not unpack {}", part.display());
         std::fs::rename(&tmp, &to)?;
         std::fs::remove_file(&part)?;
+    } else if p.url.ends_with(".gz") {
+        say("Unpacking", p.bytes);
+        let tmp = dir.join(format!("{}.unpack", p.to));
+        std::io::copy(&mut flate2::read::GzDecoder::new(std::fs::File::open(&part)?), &mut std::fs::File::create(&tmp)?)?;
+        std::fs::rename(&tmp, &to)?;
+        std::fs::remove_file(&part)?;
     } else {
         std::fs::rename(&part, &to)?;
     }
@@ -131,6 +137,11 @@ mod tests {
         std::fs::write(dir.join("m.onnx.download"), "hello").unwrap();
         fetch(&dir, &part("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"), 0).unwrap();
         assert!(dir.join("m.onnx").exists());
+        // "hello" again, packed.
+        let packed = [31, 139, 8, 0, 0, 0, 0, 0, 2, 3, 203, 72, 205, 201, 201, 7, 0, 134, 166, 16, 54, 5, 0, 0, 0];
+        std::fs::write(dir.join("m.tzf.download"), packed).unwrap();
+        fetch(&dir, &Part { to: "m.tzf".into(), url: "https://invalid.invalid/m.tzf.gz".into(), bytes: packed.len() as u64, ..part("c32587980e71266dfdd77e753c31554efcca4cbee4960aa739ee1ade5788bbd0") }, 0).unwrap();
+        assert_eq!(std::fs::read(dir.join("m.tzf")).unwrap(), b"hello");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

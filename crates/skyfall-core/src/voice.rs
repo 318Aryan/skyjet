@@ -38,12 +38,20 @@ pub struct VoiceConfig {
     pub verify_speaker: bool,
     /// Keeps the microphone open while not listening, only to notice two claps or finger snaps.
     pub snap: bool,
+    /// What the user speaks besides English, such as "es"; "en" for English only.
+    pub language: String,
 }
 
 impl Default for VoiceConfig {
     fn default() -> Self {
-        Self { model_dir: String::new(), input_device: None, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, snap: false }
+        Self { model_dir: String::new(), input_device: None, sensitivity: 0.5, secondary_enabled: true, verify_speaker: false, snap: false, language: "hi".into() }
     }
+}
+
+impl VoiceConfig {
+    /// The second speech model knows only Hindi and English. Speech in another language would come out as wrong Hindi.
+    pub fn suits_second(&self) -> bool { ["hi", "en"].contains(&self.language.as_str()) }
+    pub fn second(&self) -> bool { self.secondary_enabled && self.suits_second() }
 }
 
 /// A quick action by name, such as `open_app`, and what it is about; empty when there is nothing to say.

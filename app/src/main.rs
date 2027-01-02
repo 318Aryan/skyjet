@@ -172,7 +172,7 @@ pub fn model_dir(configured: &str, data: &std::path::Path) -> Option<PathBuf> {
 pub fn voice_config(st: &App) -> Option<skyfall_core::VoiceConfig> {
     let mut cfg = st.rt.settings().voice;
     let dir = model_dir(&cfg.model_dir, &st.data)?;
-    cfg.secondary_enabled &= dir.join("hinglish").is_dir();
+    cfg.secondary_enabled &= skyfall_voice::SECOND_FILES.iter().all(|f| dir.join(f).is_file());
     cfg.model_dir = dir.to_string_lossy().into_owned();
     Some(cfg)
 }

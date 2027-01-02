@@ -247,6 +247,36 @@ fn a_purchase_waits_for_the_user_and_only_the_right_answer_counts() {
 }
 
 #[test]
+fn a_yes_that_only_the_second_model_heard_is_no_approval() {
+    struct Owner;
+    impl Voice for Owner {
+        fn set_listening(&self, _: bool) {}
+        fn set_busy(&self, _: bool) {}
+        fn set_vocabulary(&self, _: Vec<String>) {}
+        fn set_endpoint_hint(&self, _: bool) {}
+        fn end_utterance(&self) {}
+        fn verifies_speaker(&self) -> bool { true }
+    }
+    let r = rig();
+    let _ = r.rt.voice.set(Arc::new(Owner));
+    r.turn();
+    *lock(&r.fake.element) = button("Buy now");
+    let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
+    until("approval", || r.approval().is_some());
+    let said = |utterance, text: &str, confidence, secondary| r.rt.on_voice(VoiceEvent::Final { utterance, text: text.into(), confidence, alternatives: vec![], since_speech_end_ms: 1.0, secondary });
+    for (utterance, text) in [(1, "haan"), (2, "हाँ."), (3, "हाँ, कर दो.")] {
+        said(utterance, "hmm so", 0.6, false);
+        said(utterance, text, skyfall_voice::SECOND_CONFIDENCE, true);
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(r.acts() == 0 && r.approval().is_some());
+    // The same word from the first model counts.
+    said(4, "haan", 0.9, false);
+    h.join().unwrap().unwrap();
+    assert_eq!(r.acts(), 1);
+}
+
+#[test]
 fn allow_everything_asks_nothing_but_still_refuses_and_stops() {
     let r = rig();
     assert!(!r.rt.settings().allow_all, "off until the user switches it on");

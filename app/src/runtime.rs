@@ -718,7 +718,7 @@ impl Runtime {
                     self.release_hold(utterance);
                     return;
                 }
-                let doubtful = !secondary && confidence < skyfall_voice::UNCERTAIN && self.settings().voice.secondary_enabled
+                let doubtful = !secondary && confidence < skyfall_voice::UNCERTAIN && self.settings().voice.second()
                     && !matches!(self.resolve(&text, &alternatives, confidence, false), Resolution::Act { .. } | Resolution::Control { .. });
                 if doubtful {
                     self.emit(UiEvent::Partial { text: text.clone() });

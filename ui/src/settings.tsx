@@ -171,7 +171,7 @@ function Voice({ settings, save, run }: Props) {
         <Models />
         <Microphone settings={settings} save={save} run={run} />
         <Slider label="Interruption sensitivity" min={0} max={1} low="Harder" high="Easier" value={v.sensitivity} onCommit={(sensitivity) => voice({ sensitivity })} />
-        <Switch label="Second recognition pass" hint="Checks unclear speech with a larger model." more="Uses about 700 MB more memory until five minutes after it was last needed." checked={v.secondary_enabled} onChange={(secondary_enabled) => voice({ secondary_enabled })} />
+        <Switch label="Second recognition pass" hint="Checks unclear speech with a model that knows Hindi." more="Uses about 100 MB more memory." checked={v.secondary_enabled} onChange={(secondary_enabled) => voice({ secondary_enabled })} />
         <Field label="Your voice" hint={enrolled ? 'Skyjet knows your voice and ignores clearly different ones.' : 'Read a few lines so Skyjet can ignore other people.'}>
           {enrolled && <Confirm label="Delete" ask="Delete your voice profile?" action="Delete" onConfirm={async () => {
             if (await run(call('delete_voice'))) { if (v.verify_speaker) voice({ verify_speaker: false }); reload() }

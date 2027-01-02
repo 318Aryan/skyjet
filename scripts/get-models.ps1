@@ -1,4 +1,4 @@
-# For developers: downloads the speech models listed in models.json (about 1 GB) and checks their SHA-256.
+# For developers: downloads the speech models listed in models.json (about 550 MB) and checks their SHA-256.
 # The app does the same by itself during setup.
 param([string]$Target = (Join-Path $PSScriptRoot '..\models'))
 $ErrorActionPreference = 'Stop'
@@ -21,6 +21,12 @@ foreach ($m in $models) {
     if ($LASTEXITCODE) { throw "could not unpack $part" }
     if (Test-Path "$dir\test_wavs") { Remove-Item -Recurse -Force "$dir\test_wavs" }
     Move-Item $dir $to
+    Remove-Item $part
+  } elseif ($m.url -like '*.gz') {
+    $from = New-Object IO.Compression.GZipStream ([IO.File]::OpenRead($part)), ([IO.Compression.CompressionMode]::Decompress)
+    $into = [IO.File]::Create("$to.unpack")
+    try { $from.CopyTo($into) } finally { $into.Dispose(); $from.Dispose() }
+    Move-Item -Force "$to.unpack" $to
     Remove-Item $part
   } else { Move-Item $part $to }
   Write-Host "$($m.to): ready"

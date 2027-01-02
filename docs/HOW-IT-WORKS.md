@@ -22,10 +22,10 @@ Windows 11. Yours will differ.
 |---|---|---|
 | Hearing that someone speaks | Silero VAD | Runs on the processor all the time the microphone is on |
 | Speech to text | NVIDIA Parakeet TDT 0.6B v3 | Reads the growing sentence again and again, about ten times a second |
-| Unclear speech, Hindi, Hinglish | NVIDIA Nemotron 3.5 ASR | A second opinion when the first model is unsure. Optional; loaded when needed and dropped after five idle minutes |
+| Unclear speech, Hindi, Hinglish | TinyASR, Hindi | A second opinion when the first model is unsure. Optional. It cannot tell how sure it is, so a yes that only it heard approves nothing |
 | Who is speaking | WeSpeaker ResNet34 | Used only if you record a voice profile |
 
-All of them run on the processor through ONNX Runtime and sherpa-onnx. Nothing is sent anywhere and audio is not saved.
+All of them run on the processor: TinyASR by itself, the others through ONNX Runtime and sherpa-onnx. Nothing is sent anywhere and audio is not saved.
 
 **Listen with Gemini** (Settings, AI, off by default) lets Google Gemini hear what you say instead, which is meant for Hindi and Hinglish. Your voice then leaves the PC
 while you speak, at about 0.4 cents per spoken command with a paid key and more with people talking nearby, paid with a key of its own. Quick commands and "stop" still use the models on this PC, and so does everything when the answer is late, the
@@ -156,7 +156,7 @@ Measured on 28 December 2026 with an earlier build. Memory of the whole app, inc
 
 The second look keeps one more Claude Code ready after your first request to the AI, about 0.17 GB that is not in this table.
 
-The second speech model leaves memory five minutes after it was last needed. You can switch it off in Settings, Voice.
+You can switch the second speech model off in Settings, Voice.
 After a minute without listening, Windows gets the memory of the first one back (about 0.7 GB); it wakes in about 0.4 seconds when listening starts.
 Speech recognition used about half of one processor core on average while clips were played to it. Skyjet can be used about 1.2 s after start.
 
