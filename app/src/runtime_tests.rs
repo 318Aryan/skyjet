@@ -2798,6 +2798,10 @@ fn replay_of_heard_clips() {
         *lock(&r.fake.windows) = common::desktop().windows;
         *r.rt.brain.write().unwrap() = common::brain();
         r.rt.attend();
+        let quit = AtomicBool::new(false);
+        std::thread::scope(|s| {
+        // An AI that is interrupted says that its turn is over.
+        s.spawn(|| { let mut n = 0; while !quit.load(SeqCst) { if ai.stopped.load(SeqCst) > n { n += 1; let g = lock(&r.rt.inner).session_gen; r.rt.on_agent(Event::TurnDone(Ok(())), g); } std::thread::sleep(Duration::from_millis(5)); } });
         let (mut first, mut wished) = (None, json!([]));
         for e in clip[8].as_array().unwrap() {
             if e["kind"] == "request" { wished = json!([e["actions"], e["ask"]]); }
@@ -2818,6 +2822,8 @@ fn replay_of_heard_clips() {
         let kind = format!("{} {} {}", clip[0].as_str().unwrap(), clip[1].as_str().unwrap(), if want == "-" { "no command" } else { "command" });
         count.entry(kind).or_default()[n] += 1;
         let _ = writeln!(out, "{}\t{said}\t{heard}\twant {want}\tdid {did} ({})\t{wished}", ["right", "WRONG", "ai", "nothing"][n], first.unwrap_or_default());
+        quit.store(true, SeqCst);
+        });
     }
     for (kind, n) in count { let _ = writeln!(out, "{kind}: right {}, wrong thing done {}, given to the AI {}, nothing {}", n[0], n[1], n[2], n[3]); }
 }
