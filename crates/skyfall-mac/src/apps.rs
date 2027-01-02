@@ -38,6 +38,17 @@ pub fn launch(app: &AppEntry, permit: &Permit) -> Result<(bool, String)> {
     Ok((ok, format!("Opened {}", app.name)))
 }
 
+pub fn open_path(path: &str, permit: &Permit) -> Result<(bool, String)> {
+    let p = skyfall_core::clean_path(path)?;
+    ensure!(p.exists(), "{} does not exist", p.display());
+    let name = p.file_stem().unwrap_or(p.as_os_str()).to_string_lossy().to_lowercase();
+    permit.check()?;
+    tool("/usr/bin/open", &[p.to_str().context("this name cannot be used")?])?;
+    let ok = poll(Duration::from_secs(4), || permit.cancelled() || front().is_some_and(|w| w.title.to_lowercase().contains(&name) || w.app == name));
+    permit.check()?;
+    Ok((ok, format!("Opened {}", p.display())))
+}
+
 /// The browser that links open in.
 pub fn browser() -> Option<String> {
     crate::on_main(|_| {

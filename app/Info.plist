@@ -10,5 +10,15 @@
   <string>Skyjet looks at the screen when a task needs it.</string>
   <key>NSAccessibilityUsageDescription</key>
   <string>Skyjet reads windows, clicks and types for you, and listens for the emergency stop.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>Skyjet finds, opens and saves files there when you ask for it.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>Skyjet finds, opens and saves files there when you ask for it.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>Skyjet finds, opens and saves files there when you ask for it.</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>Skyjet finds, opens and saves files there when you ask for it.</string>
+  <key>NSNetworkVolumesUsageDescription</key>
+  <string>Skyjet finds, opens and saves files there when you ask for it.</string>
 </dict>
 </plist>

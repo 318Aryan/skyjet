@@ -276,7 +276,7 @@ function Privacy({ settings, save }: Props) {
         <Risky settings={settings} save={save} />
         <Switch label="Second look" hint="A small AI checks that a risky step fits what you said." more="Used before the AI opens an address you did not name, puts words that are not yours into a web page, copies files or records the screen. If the step does not fit, Skyjet asks you. Such steps wait about a second. It uses the same provider and counts towards the same plan or key." checked={settings.second_look} onChange={(second_look) => save({ second_look })} />
         <Switch label="Screen capture" hint="Lets the AI see the screen when a task needs it." more="When off, Skyjet works from window and control names only." checked={settings.screen_capture} onChange={(screen_capture) => save({ screen_capture })} />
-        <Switch label="Camera" hint="Takes one picture when you ask about something you hold up." more="Skyjet counts down first, and asks you in every task. The picture goes to the AI provider you selected (Anthropic or OpenAI). Skyjet saves nothing." checked={settings.camera} onChange={(camera) => save({ camera })} />
+        <Switch label="Camera" hint="Takes one picture when you ask about something you hold up." more="Skyjet counts down first, and asks you in every task. The picture goes to the AI provider you selected. Skyjet saves nothing." checked={settings.camera} onChange={(camera) => save({ camera })} />
         <Apps label="Private apps" hint="Blacked out of every screenshot." apps={settings.private_apps} onChange={(private_apps) => save({ private_apps })} />
         <Apps label="Blocked apps" hint="Skyjet never acts in these." apps={settings.blocked_apps} onChange={(blocked_apps) => save({ blocked_apps })} />
       </section>

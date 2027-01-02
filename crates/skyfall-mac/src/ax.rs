@@ -4,7 +4,7 @@ use objc2_application_services::{AXCopyMultipleAttributeOptions, AXError, AXIsPr
 use objc2_core_foundation::{CFArray, CFBoolean, CFNumber, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize};
 use crate::web::{self, Piece, Whole};
 use skyfall_core::{Permit, Rect, UiElement, lock};
-use std::{collections::HashMap, hash::{Hash, Hasher}, ptr::NonNull, sync::{Mutex, Once}, time::{Duration, Instant}};
+use std::{collections::HashMap, hash::{Hash, Hasher}, ptr::NonNull, sync::{Arc, Mutex, Once}, time::{Duration, Instant}};
 
 /// An element of some app. macOS answers questions about it from any thread.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -62,6 +62,7 @@ impl Ax {
         PATIENT.call_once(|| { let _ = unsafe { s.set_messaging_timeout(PATIENCE) }; });
         Self(s)
     }
+    pub fn element(&self) -> &AXUIElement { &self.0 }
     pub fn app(pid: i32) -> Self { Self::system(); Self(unsafe { AXUIElement::new_application(pid) }) }
     /// The app that has the keyboard.
     pub fn front_app() -> Option<Self> { Self::system().child("AXFocusedApplication") }
@@ -182,18 +183,18 @@ fn wake(window: &Ax) -> Ax {
 
 /// What is in view in this window, in reading order, and the menus of its app.
 /// shortcut: what does not fit into `MOST` or `READING` is missing; read big pages through their own search when that is not enough.
-pub fn read(window: &Ax, editor: bool, limit: Duration) -> Vec<(UiElement, Thing)> { read_around(window, editor, limit, None) }
-/// The same with the page as the browser extension tells it.
-pub fn read_around(window: &Ax, editor: bool, limit: Duration, mut page: Option<web::Front>) -> Vec<(UiElement, Thing)> {
+pub fn read(window: &Ax, editor: bool, limit: Duration) -> Vec<(UiElement, Thing)> { around(window, editor, limit, None).0 }
+/// The same without the page at this place, and where among the rows that belongs.
+pub fn around(window: &Ax, editor: bool, limit: Duration, page: Option<Rect>) -> (Vec<(UiElement, Thing)>, Option<usize>) {
     let (names, until, view) = (asked(), Instant::now() + limit.min(READING), window.frame());
-    let mut out = vec![];
+    let (mut out, mut place) = (vec![], None);
     let app = wake(window);
     let mut todo = vec![(window.clone(), 0u8, true)];
     while let Some((e, depth, clipped)) = todo.pop() {
         if out.len() >= MOST || Instant::now() > until { tracing::info!(elements = out.len(), "the window has more than was read"); break; }
         let Some((row, rect, inside)) = describe(&e, &names, depth, editor) else { continue };
         if clipped && let (Some(r), Some(v)) = (rect, view) && r.size.width > 0.0 && r.size.height > 0.0 && apart(r, v) { continue; }
-        if let Some(p) = page.take_if(|p| row.role == "document" && row.rect == p.view) { out.extend(p.rows.into_iter().map(|(r, e)| (UiElement { depth: r.depth.saturating_add(depth), ..r }, Thing::Page(e)))); continue; }
+        if row.role == "document" && Some(row.rect) == page { place = Some(out.len()); continue; }
         let known = !frame_only(&row.role) || !row.name.is_empty();
         // A closed menu lists everything it would show.
         if row.role != "menuitem" || row.focused { todo.extend(inside.into_iter().rev().map(|c| (c, depth.saturating_add(u8::from(known)), clipped))); }
@@ -208,7 +209,7 @@ pub fn read_around(window: &Ax, editor: bool, limit: Duration, mut page: Option<
             for menu in item.children("AXChildren") { for i in menu.children("AXChildren") { if let Some((row, ..)) = describe(&i, &names, 2, editor).filter(|d| !d.0.name.is_empty()) { out.push((row, Thing::App(i))); } } }
         }
     }
-    out
+    (out, place)
 }
 
 pub fn one(e: &Ax, editor: bool) -> Option<UiElement> { describe(e, &asked(), 0, editor).map(|d| d.0) }
@@ -226,32 +227,35 @@ pub fn selected_text() -> Option<String> { let e = focused()?; if e.secure() { N
 
 /// Numbers for elements. The same element keeps its number, and a number is never given twice.
 #[derive(Default)]
-#[allow(clippy::type_complexity)]
-pub struct Book(Mutex<(u32, HashMap<Thing, u32>, HashMap<u32, Entry>)>);
+struct Ids { last: u32, of: HashMap<Thing, u32>, told: HashMap<u32, Entry> }
+#[derive(Clone, Default)]
+pub struct Book(Arc<Mutex<Ids>>);
+/// More than any window has; then those that are not shown to anyone are forgotten.
+const KNOWN: usize = 20_000;
 #[derive(Clone)]
 struct Entry { window: i64, e: Thing, role: String, name: String }
 
 impl Book {
-    pub fn tell(&self, window: i64, seen: Vec<(UiElement, Thing)>) -> Vec<UiElement> {
+    pub fn number(&self, _window: i64, rows: &mut [(UiElement, Thing)]) {
         let mut b = lock(&self.0);
-        let (last, ids, entries) = &mut *b;
-        let out: Vec<UiElement> = seen.into_iter().map(|(mut row, e)| {
-            row.id = *ids.entry(e.clone()).or_insert_with(|| { *last += 1; *last });
-            entries.insert(row.id, Entry { window, e, role: row.role.clone(), name: row.name.clone() });
-            row
-        }).collect();
-        let now: std::collections::HashSet<u32> = out.iter().map(|r| r.id).collect();
-        entries.retain(|id, e| e.window != window || now.contains(id));
-        ids.retain(|_, id| entries.contains_key(id));
-        out
+        let Ids { last, of, told } = &mut *b;
+        if of.len() > KNOWN { of.retain(|_, id| told.contains_key(id)); }
+        for (row, e) in rows { row.id = *of.entry(e.clone()).or_insert_with(|| { *last += 1; *last }); }
+    }
+    /// Records what the caller is shown. Only that can be acted on, and only while it still has the name it was shown with.
+    pub fn tell(&self, window: i64, rows: &[(UiElement, Thing)]) -> Vec<UiElement> {
+        let told = &mut lock(&self.0).told;
+        told.retain(|_, e| e.window != window);
+        told.extend(rows.iter().map(|(row, e)| (row.id, Entry { window, e: e.clone(), role: row.role.clone(), name: row.name.clone() })));
+        rows.iter().map(|r| r.0.clone()).collect()
     }
     /// The element of a page that the browser extension told of, and its name.
     pub fn on_page(&self, window: i64, id: u32) -> Option<(web::Ref, String)> {
-        match lock(&self.0).2.get(&id).filter(|e| e.window == window)? { Entry { e: Thing::Page(r), name, .. } => Some((r.clone(), name.clone())), _ => None }
+        match lock(&self.0).told.get(&id).filter(|e| e.window == window)? { Entry { e: Thing::Page(r), name, .. } => Some((r.clone(), name.clone())), _ => None }
     }
     /// The element, if it is still what was told.
     fn get(&self, window: i64, id: u32, editor: bool) -> Result<(Ax, UiElement)> {
-        let entry = lock(&self.0).2.get(&id).filter(|e| e.window == window).cloned().ok_or_else(|| anyhow!("no element {id} in that window; inspect it again"))?;
+        let entry = lock(&self.0).told.get(&id).filter(|e| e.window == window).cloned().ok_or_else(|| anyhow!("no element {id} in that window; inspect it again"))?;
         let Thing::App(e) = entry.e else { bail!("\"{}\" belongs to a page", entry.name) };
         let now = one(&e, editor).filter(|n| n.role == entry.role && n.name == entry.name).ok_or_else(|| anyhow!("\"{}\" is not there any more; inspect the window again", entry.name))?;
         ensure!(!now.is_password, "Skyjet never types into or operates password fields");
@@ -285,10 +289,10 @@ impl Book {
         ensure!(crate::poll(Duration::from_millis(500), || e.is("AXFocused")), "\"{}\" did not accept the keyboard focus", was.name);
         Ok((false, was.name))
     }
-    pub fn holds(&self, window: i64, id: u32, text: &str) -> bool { {
-        let e = lock(&self.0).2.get(&id).filter(|e| e.window == window).map(|e| e.e.clone());
-        matches!(e, Some(Thing::App(e)) if !e.secure() && e.text("AXValue").unwrap_or_default().trim() == text.trim())
-    } }
+    pub fn holds(&self, window: i64, id: u32, text: &str) -> bool {
+        let entry = lock(&self.0).told.get(&id).filter(|e| e.window == window).cloned();
+        matches!(entry, Some(Entry { e: Thing::App(e), .. }) if !e.secure() && e.text("AXValue").unwrap_or_default().trim() == text.trim())
+    }
 }
 
 /// The page in a browser window.
@@ -370,10 +374,10 @@ mod tests {
     fn an_element_keeps_its_number_and_an_unknown_one_is_refused() {
         let (b, e) = (Book::default(), Thing::App(Ax::app(1)));
         let row = || UiElement { role: "button".into(), name: "Go".into(), ..Default::default() };
-        let first = b.tell(7, vec![(row(), e.clone())])[0].id;
-        assert_eq!(b.tell(7, vec![(row(), e.clone()), (row(), Thing::App(Ax::app(2)))]).iter().map(|r| r.id).collect::<Vec<_>>(), [first, first + 1]);
-        b.tell(7, vec![]);
-        assert!(b.get(7, first, false).is_err());
-        assert!(b.tell(7, vec![(row(), e)])[0].id > first + 1, "a number is never given twice");
+        let tell = |mut v: Vec<_>| { b.number(7, &mut v); b.tell(7, &v).iter().map(|r| r.id).collect::<Vec<_>>() };
+        assert_eq!((tell(vec![(row(), e.clone())]), tell(vec![(row(), e.clone()), (row(), Thing::App(Ax::app(2)))])), (vec![1], vec![1, 2]));
+        tell(vec![]);
+        assert!(b.get(7, 1, false).is_err());
+        assert_eq!(tell(vec![(row(), Thing::App(Ax::app(3))), (row(), e)]), [3, 1]);
     }
 }

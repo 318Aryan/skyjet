@@ -1,0 +1,24 @@
+name: It did the wrong thing
+description: Skyjet pressed, opened, wrote or sent something you did not ask for
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everyone can read this.** Do not paste names, messages, addresses, account details, passwords or keys, and no screenshots that show them. Replace them with made-up words.
+        If a page or message tricked Skyjet into it, do not write here. Use **Security, Report a vulnerability** instead.
+  - type: textarea
+    attributes: { label: What did you ask for?, description: 'Your words, and how: by voice or typed. Change private words.' }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: What did it do instead?, description: 'Settings, History lists the steps. Describe them instead of copying names of files or people.' }
+    validations: { required: true }
+  - type: dropdown
+    attributes: { label: Did it ask you first?, options: ['No', 'Yes, and I allowed it', 'Yes, and I said no', I do not know] }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Which app or website was in front?, description: Only its name. }
+  - type: input
+    attributes: { label: Which AI do you use in Skyjet?, placeholder: 'Claude plan, ChatGPT plan, Gemini key, a model on this PC, none' }
+  - type: input
+    attributes: { label: Skyjet version and Windows version, description: 'Skyjet: Windows Settings, Apps. Windows: Settings, System, About.' }
+    validations: { required: true }

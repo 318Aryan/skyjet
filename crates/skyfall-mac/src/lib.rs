@@ -3,12 +3,21 @@
 #![cfg(target_os = "macos")]
 mod apps;
 mod ax;
+mod files;
+#[path = "../../skyfall-win/src/find.rs"]
+mod find;
 pub mod hotkeys;
 mod input;
 mod keys;
+mod media;
+#[path = "../../skyfall-win/src/office.rs"]
+mod office;
+#[path = "../../skyfall-win/src/scene.rs"]
+mod scene;
 mod shot;
 mod tabs;
 mod tap;
+mod uia;
 pub mod watch;
 #[path = "../../skyfall-win/src/web.rs"]
 pub mod web;
@@ -105,6 +114,7 @@ type Told = Box<dyn Fn() + Send + Sync>;
 pub struct WinDesktop {
     person: watch::UserInput,
     book: ax::Book,
+    scene: scene::Scene,
     apps: RwLock<Arc<Vec<AppEntry>>>,
     told: Mutex<Option<Told>>,
     /// One input sequence at a time. `release_inputs` does not take it.
@@ -116,7 +126,8 @@ pub struct WinDesktop {
 impl WinDesktop {
     pub fn new() -> Result<Arc<Self>> {
         web::web();
-        let d = Arc::new(Self { person: watch::UserInput::watch()?, book: Default::default(), apps: RwLock::new(Arc::new(apps::installed())), told: Mutex::default(), input: Mutex::default(), history: Mutex::default() });
+        let book = ax::Book::default();
+        let d = Arc::new(Self { person: watch::UserInput::watch()?, scene: scene::Scene::new(book.clone()), book, apps: RwLock::new(Arc::new(apps::installed())), told: Mutex::default(), input: Mutex::default(), history: Mutex::default() });
         let weak = Arc::downgrade(&d);
         std::thread::Builder::new().name("skyfall-apps".into()).spawn(move || for n in 1u64.. {
             std::thread::sleep(Duration::from_millis(500));
@@ -172,6 +183,7 @@ impl Desktop for WinDesktop {
 
     fn execute(&self, action: &Action, permit: &Permit) -> Result<Outcome> {
         permit.check()?;
+        let _touch = self.scene.touch();
         let mut data = serde_json::Value::Null;
         let one_at_a_time = || lock(&self.input);
         let (verified, detail) = match action {
@@ -205,18 +217,25 @@ impl Desktop for WinDesktop {
             Action::MoveCursor { x, y } => { let _one = one_at_a_time(); (input::move_to(*x, *y, permit)?, format!("Moved the pointer to ({x}, {y})")) }
             Action::Scroll { x, y, dx, dy } => { let _one = one_at_a_time(); input::scroll(*x, *y, *dx, *dy, permit)?; (false, "Scrolled".into()) }
             Action::Drag { from, to } => { let _one = one_at_a_time(); input::drag(*from, *to, permit)?; (false, "Dragged".into()) }
-            Action::OpenPath { .. } | Action::SearchFiles { .. } | Action::CreateFolder { .. } | Action::CreateFile { .. } | Action::MovePath { .. } | Action::CopyPath { .. } | Action::DeletePath { .. } => bail!("working with files and folders is {NOT_YET}"),
-            Action::Brightness { .. } => bail!("changing the brightness is {NOT_YET}"),
-            Action::Media { .. } => bail!("controlling the media player is {NOT_YET}"),
+            Action::OpenPath { path } => apps::open_path(path, permit)?,
+            Action::SearchFiles { query } => { let detail; (detail, data) = files::search(query, permit)?; (true, detail) }
+            Action::CreateFolder { path } => files::create_folder(path, permit)?,
+            Action::CreateFile { path, text } => files::create_file(path, text, permit)?,
+            Action::MovePath { from, to } => files::transfer(from, to, false, permit)?,
+            Action::CopyPath { from, to } => files::transfer(from, to, true, permit)?,
+            Action::DeletePath { path, permanent } => files::delete(path, *permanent, permit)?,
+            Action::Brightness { .. } => bail!("macOS gives apps no supported way to change the brightness; use the keys on the keyboard or Control Center"),
+            Action::Media { op } => { let _one = one_at_a_time(); media::media(*op, permit)? }
             Action::Record { .. } => bail!("recording the screen is {NOT_YET}"),
         };
         Ok(Outcome { verified, detail, data })
     }
 
     fn inspect(&self, hwnd: i64) -> Result<Vec<UiElement>> {
-        let w = win::open(hwnd)?;
-        let seen = ax::read_around(&w, win::editor(&win::app_of(w.pid())), Duration::MAX, web::web().read(hwnd));
-        Ok(self.book.tell(hwnd, seen))
+        win::open(hwnd)?;
+        self.scene.person_touched(self.person.last());
+        if let Some(known) = self.scene.inspect(hwnd) { return Ok(known); }
+        Ok(self.book.tell(hwnd, &uia::read(&self.book, hwnd)?))
     }
     fn element_at(&self, x: i32, y: i32) -> Result<Option<UiElement>> {
         ax::allowed()?;
@@ -232,12 +251,13 @@ impl Desktop for WinDesktop {
     fn screenshot(&self, target: ShotTarget, max_edge: u32, excluded: &[String]) -> Result<Screenshot> { shot::take(target, max_edge, excluded) }
     fn record(&self, _: ShotTarget, _: Option<Rect>, _: u32, _: &[String], _: &Permit) -> Result<Outcome> { bail!("recording the screen is {NOT_YET}") }
     fn photo(&self, _: u32, _: &Permit) -> Result<Screenshot> { bail!("the camera is {NOT_YET}") }
-    fn open_here(&self, url: &str, permit: &Permit) -> Result<Option<Outcome>> { self.go_on_here(url, permit) }
+    fn open_here(&self, url: &str, permit: &Permit) -> Result<Option<Outcome>> { let _touch = self.scene.touch(); self.go_on_here(url, permit) }
     fn tabs(&self) -> Vec<OpenTab> { self.open_tabs() }
     fn page_text(&self, hwnd: i64) -> Result<String> { let t = self.whole(hwnd)?.text(false); ensure!(!t.trim().is_empty(), "its text cannot be read"); Ok(t) }
     fn linked_text(&self, hwnd: i64) -> Option<String> { Some(self.whole(hwnd).ok()?.text(true)) }
     fn links(&self, hwnd: i64) -> Result<Vec<(String, String)>> { Ok(self.whole(hwnd)?.links()) }
-    fn changes(&self, _: u64, _: &[String], _: Duration) -> Result<Changes> { bail!("following changes is {NOT_YET}; inspect the window again") }
+    fn loaded(&self, hwnd: i64) -> Option<u32> { self.scene.loaded(hwnd) }
+    fn changes(&self, since: u64, private: &[String], wait: Duration) -> Result<Changes> { ax::allowed()?; self.scene.person_touched(self.person.last()); Ok(self.scene.changes(since, private, wait)) }
     fn release_inputs(&self) { input::release_all() }
 }
 

@@ -175,7 +175,7 @@ If another app already uses the talk keys, Skyjet picks free ones and tells you.
 
 **Uninstall** from Windows Settings, Apps. Your settings and models stay in `%LOCALAPPDATA%\app.skyfall.desktop`, unless you tick
 **Delete the application data**.
-If you saved an API key or a voice profile, delete it in Settings first: those are kept elsewhere.
+First delete saved API keys, the ChatGPT sign-in and your voice profile in Settings, and press Remove on the Extensions page: those are kept elsewhere.
 
 </details>
 
@@ -186,9 +186,9 @@ If you saved an API key or a voice profile, delete it in Settings first: those a
 | Everyday commands, memory, settings | Your PC | Nothing |
 | Speech recognition | Your PC. Audio is never saved, and never sent unless you choose a ChatGPT plan, which also listens, or switch on "Listen with Google Gemini" | One download |
 | Listen with Google Gemini (Settings, AI; optional, off) | Your voice goes to Google Gemini, which is better when you mix languages and does quick things at once | Your own Gemini key, separate from every plan above. Free keys let Google use what it hears; paid ones cost about 0.4 US cents per spoken command, more with people talking nearby. Daily limit |
-| Longer tasks | The AI you chose: Anthropic, OpenAI, Google or xAI over the internet, or a model on this PC. It receives your words, the window text the AI reads, screenshots it asks for and, if you switch the camera on, pictures of what you hold up | A plan or an API key |
+| Longer tasks | The AI you chose: Anthropic, OpenAI, Google or xAI over the internet, or a model on this PC. It receives your words, the titles of open windows, the window text the AI reads, screenshots it asks for and, if you switch the camera on, pictures of what you hold up | A plan or an API key |
 
-There is no Skyjet account, server or telemetry. You can switch screenshots off, black out private apps and block others completely.
+There is no Skyjet account, server or telemetry. [PRIVACY.md](PRIVACY.md) lists everything that leaves your PC, and how to turn it off. You can switch screenshots off, black out private apps and block others completely.
 [How it works](docs/HOW-IT-WORKS.md) explains every part, what it costs and where it falls short. [SECURITY.md](SECURITY.md) explains the protections.
 
 ## Build from source
@@ -219,9 +219,14 @@ It checks the tools, then writes the installer to `target\release\bundle\nsis`. 
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Code layout and design decisions |
 | [BENCHMARKS.md](BENCHMARKS.md) | Measured results, including the missed targets |
 | [docs/COMPARISON.md](docs/COMPARISON.md) | Point by point against ChatGPT Skydive |
+| [PRIVACY.md](PRIVACY.md) | What leaves your PC, what is stored, how to delete it |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Developing, testing, sending changes |
 
 Found a bug or have an idea? [Open an issue](../../issues). Want to help? Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Code signing policy
+
+Releases are not signed yet. [Code signing policy](CODE_SIGNING.md)
 
 ## Licence
 

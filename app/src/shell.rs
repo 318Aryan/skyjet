@@ -31,7 +31,7 @@ const QUICK: Duration = Duration::from_millis(1500);
 const LINGER: Duration = Duration::from_secs(4);
 
 pub fn build(app: &AppHandle) -> Result<()> {
-    WebviewWindowBuilder::new(app, "bar", WebviewUrl::App("index.html?w=bar".into()))
+    WebviewWindowBuilder::new(app, "bar", WebviewUrl::App("index.html?w=bar".into())).data_directory(app.state::<App>().data.clone())
         .title("Skyjet").inner_size(WIDTH, HEIGHT)
         // Windows would otherwise make it no higher than the screen.
         .max_inner_size(3000.0, 4000.0).decorations(false).transparent(true).shadow(false)
@@ -481,7 +481,7 @@ pub fn close_setup(app: &AppHandle) { if let Some(w) = app.get_webview_window("s
 
 fn page(app: &AppHandle, name: &str, title: &str) -> Result<()> {
     if let Some(w) = app.get_webview_window(name) { w.unminimize()?; w.show()?; w.set_focus()?; return Ok(()); }
-    WebviewWindowBuilder::new(app, name, WebviewUrl::App(format!("index.html?w={name}").into()))
+    WebviewWindowBuilder::new(app, name, WebviewUrl::App(format!("index.html?w={name}").into())).data_directory(app.state::<App>().data.clone())
         .title(title).inner_size(920.0, 680.0).min_inner_size(680.0, 480.0).prevent_overflow().center()
         // Shown once it has something to show, so it never flashes white.
         .visible(false).on_page_load(|w, p| if p.event() == PageLoadEvent::Finished {
@@ -562,7 +562,7 @@ fn overlays(app: &AppHandle, show: bool) -> Result<()> {
         let w = match app.get_webview_window(&label) {
             Some(w) => w,
             None => {
-                let w = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html?w=overlay".into()))
+                let w = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html?w=overlay".into())).data_directory(app.state::<App>().data.clone())
                     .title("Skyjet Overlay").decorations(false).transparent(true).shadow(false).always_on_top(true).skip_taskbar(true)
                     .focused(false).focusable(false).resizable(false).visible(false)
                     // Keeps Skyjet's own marks out of the screenshots Claude sees.
