@@ -42,7 +42,7 @@ mod mac {
         std::thread::spawn(move || for s in l.incoming() {
             let Ok(mut s) = s else { continue };
             let _ = s.read(&mut [0; 4096]);
-            let page = "<title>Skyjet test</title><h1>Test page</h1><label>Name <input id=n></label><label>Password <input type=password id=p value=secret></label><button onclick=\"document.title='Pressed it'\">Show</button><p><button style=\"font-size:40px\" onclick=\"a.play()\">Sound</button><audio id=a loop onplay=\"document.title='It plays'\" onpause=\"document.title='It rests'\"></audio><script>let n=480000,b=new Uint8Array(44+n),v=new DataView(b.buffer);'RIFF....WAVEfmt ................data'.split('').forEach((c,i)=>b[i]=c.charCodeAt());v.setUint32(4,36+n,1);v.setUint32(16,16,1);v.setUint16(20,1,1);v.setUint16(22,1,1);v.setUint32(24,8000,1);v.setUint32(28,8000,1);v.setUint16(32,1,1);v.setUint16(34,8,1);v.setUint32(40,n,1);for(let i=0;i<n;i++)b[44+i]=128+20*Math.sin(i/3);a.src=URL.createObjectURL(new Blob([b],{type:'audio/wav'}))</script>";
+            let page = "<title>Skyjet test</title><h1>Test page</h1><label>Name <input id=n></label><label>Password <input type=password id=p value=secret></label><button onclick=\"document.title='Pressed it'\">Show</button><p><button style=\"font-size:40px\" onclick=\"a.play()\">Sound</button><audio id=a loop onplaying=\"document.title='It plays'\" onpause=\"document.title='It rests'\"></audio><script>let n=480000,b=new Uint8Array(44+n),v=new DataView(b.buffer);'RIFF....WAVEfmt ................data'.split('').forEach((c,i)=>b[i]=c.charCodeAt());v.setUint32(4,36+n,1);v.setUint32(16,16,1);v.setUint16(20,1,1);v.setUint16(22,1,1);v.setUint32(24,8000,1);v.setUint32(28,8000,1);v.setUint16(32,1,1);v.setUint16(34,8,1);v.setUint32(40,n,1);for(let i=0;i<n;i++)b[44+i]=128+20*Math.sin(i/3);a.src=URL.createObjectURL(new Blob([b],{type:'audio/wav'}))</script>";
             let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len());
         });
         url
@@ -203,6 +203,12 @@ mod mac {
         if let Some((b, w)) = front().and_then(|w| Some((d.inspect(w.hwnd).ok()?.into_iter().find(|e| e.role == "button" && e.name == "Sound")?, w))) {
             let r = act(Action::Media { op: MediaOp::Pause });
             check("nothing plays, so nothing is paused", r.is_err(), show(&r));
+            let mut tune = std::process::Command::new("afplay").arg("/System/Library/Sounds/Submarine.aiff").spawn().unwrap();
+            std::thread::sleep(Duration::from_millis(600));
+            let r = act(Action::Media { op: MediaOp::Play });
+            check("sound of another app is noticed", r.as_ref().is_ok_and(|o| o.detail.contains("already")), show(&r));
+            let _ = tune.wait();
+            std::thread::sleep(Duration::from_secs(1));
             let (x, y) = b.rect.center();
             let _ = act(Action::Click { x, y, button: MouseButton::Left, count: 1 });
             let title = || d.context().windows.into_iter().find(|v| v.hwnd == w.hwnd).map_or(String::new(), |w| w.title);

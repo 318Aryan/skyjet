@@ -62,7 +62,12 @@ jobs:
             target
           key: mac-skyfall-mac-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: mac-skyfall-mac-
-      - run: system_profiler SPAudioDataType
+      # A sound device that plays into nothing, for the media keys. Openly licensed (GPL-3.0), used here and never shipped.
+      - run: |
+          brew install --cask blackhole-2ch
+          brew install switchaudio-osx
+          sudo killall coreaudiod; sleep 5
+          SwitchAudioSource -t output -s "BlackHole 2ch"
       - run: cargo test -p skyfall-mac --test live
         timeout-minutes: 15
         env: { SKYJET_LIVE_PICTURES: '${{ runner.temp }}' }
