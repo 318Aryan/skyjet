@@ -1,4 +1,4 @@
-# The thirty long tasks of long.mjs with a given Skyjet, without sound. A touch of the mouse or keyboard ends it; the same command goes on with what has no result yet.
+# The thirty-five long tasks of long.mjs with a given Skyjet, without sound. A touch of the mouse or keyboard ends it; the same command goes on with what has no result yet.
 # -Only 16,28 runs just those, by their number in long.mjs, whether they have a result or not.
 param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Out, [string]$Only = 'rest')
 $ErrorActionPreference = 'Stop'

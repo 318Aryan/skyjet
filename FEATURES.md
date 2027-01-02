@@ -26,6 +26,7 @@ What works today. Anything planned or known to be weak is listed at the end, and
 
 - **On this PC, no model needed:** open apps (through the Start menu, where you can watch), websites, files and folders; switch, snap, minimise and close windows; volume
   and media; typing, key presses, scrolling; file search in your user folder; several of these in one sentence.
+- **Converts files** ("convert this PDF to Word", selected in File Explorer or open in front; "the PDF I downloaded today"): PDF to Word, text or pictures, Word, Excel, PowerPoint and pictures to PDF, pictures to png or jpg. Always a new file beside the original. Office files and PDF to Word need Microsoft Office. A PDF loses some of its layout in Word, and a scanned one stays pictures.
 - **Where you are:** a site that is open in a tab is used again, searches go into the site's own search field, and "go back" presses the browser's Back button. A pointer leaves the orb, goes to what is pressed and returns.
 - **With an AI** (Claude, ChatGPT, Gemini, Grok or a model on this PC): anything longer. The AI reads windows through Windows accessibility, takes a screenshot when it must, and acts
   through the same checked actions.

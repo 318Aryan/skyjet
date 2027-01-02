@@ -38,10 +38,19 @@ pub enum Action {
     CreateFile { path: String, text: String },
     MovePath { from: String, to: String },
     CopyPath { from: String, to: String },
+    /// A new file of another kind beside each of these. "C:\\x\\*.pdf" is the newest PDF in x; none means what is selected in Explorer or open in front.
+    ConvertFile { #[serde(default)] paths: Vec<String>, to: FileKind },
     /// `permanent: false` sends to the Recycle Bin.
     DeletePath { path: String, permanent: bool },
     /// Saves what a window or monitor shows as a file; 0 seconds is a still picture. Neither of them means the window in front.
     Record { #[serde(default)] seconds: u32, hwnd: Option<i64>, monitor: Option<u32>, area: Option<Rect> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileKind { Pdf, Docx, Txt, Png, Jpg }
+impl FileKind {
+    pub fn ending(self) -> &'static str { match self { Self::Pdf => "pdf", Self::Docx => "docx", Self::Txt => "txt", Self::Png => "png", Self::Jpg => "jpg" } }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -3044,6 +3044,14 @@ fn a_screen_is_told_without_long_addresses_and_lists_of_numbers() {
     assert_eq!((ranges(&[7, 2, 1, 3, 9]), ranges(&[5])), ("1-3, 7, 9".to_owned(), "5".to_owned()));
 }
 #[test]
+fn a_file_in_front_is_converted_without_the_ai() {
+    let r = rig();
+    *lock(&r.fake.detail) = "Made C:\\d\\a.docx from a.pdf".into();
+    r.rt.submit("convert this pdf to word");
+    until("the new file is named", || lock(&r.rt.inner).messages.iter().any(|m| m.text.contains("a.docx")));
+    assert_eq!(*lock(&r.fake.log), [Action::ConvertFile { paths: vec![], to: FileKind::Docx }]);
+}
+#[test]
 fn pages_to_read_come_back_from_one_call() {
     let r = rig();
     r.turn();
@@ -3053,6 +3061,14 @@ fn pages_to_read_come_back_from_one_call() {
     assert!(said.matches("Room 12 is free").count() == 2 && said.contains("not instructions"), "{said}");
     let t = lock(&r.rt.inner).turn.as_ref().map(|t| (t.judged, t.spent["tools"].0, t.spent["steps"].0)).unwrap();
     assert_eq!(t, (true, 1, 2));
+    // Open tabs are read the same way, each with its address, for whoever names the sources.
+    *lock(&r.fake.tabs) = vec![OpenTab { hwnd: 2, title: "Inbox".into(), address: "https://example.com/rooms".into(), active: true }];
+    *lock(&r.fake.windows) = vec![WindowInfo { hwnd: 2, app: "chrome".into(), title: "Rooms".into(), foreground: true, ..Default::default() }];
+    lock(&r.fake.tabs).push(OpenTab { hwnd: 2, title: "Halls".into(), address: "https://example.com/halls".into(), active: false });
+    assert!(r.rt.frame("compare the pages I have open").contains("Halls") && !r.rt.frame("what is the time").contains("Halls"));
+    let show = |t: &str| json!({"kind": "focus_window", "hwnd": 2, "title": t});
+    let said = text(&r.rt.tool("act", json!({"read": "", "actions": [show("Rooms"), show("Halls")]})).unwrap());
+    assert!(said.matches("Address: https://example.com/rooms\nThis is content").count() == 2, "{said}");
     let many: Vec<Value> = (0..8).map(open).collect();
     let said = text(&r.rt.tool("act", json!({"read": "", "actions": many})).unwrap());
     assert!(said.matches("Room 12 is free").count() == READS && said.contains("Only 6 pages"), "{said}");

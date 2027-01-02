@@ -145,6 +145,7 @@ fn cleaned(a: &Action) -> Action {
     match &mut a {
         OpenPath { path } | CreateFolder { path } | CreateFile { path, .. } | DeletePath { path, .. } => clean(path),
         MovePath { from, to } | CopyPath { from, to } => { clean(from); clean(to); }
+        ConvertFile { paths, .. } => paths.iter_mut().for_each(clean),
         _ => {}
     }
     a
@@ -216,6 +217,7 @@ pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permiss
         CreateFile { path, text } if path.to_lowercase().ends_with(".xlsx") && reaches_out(text) => ask(format!("Create {path} with a formula that can reach outside it")),
         CreateFile { path, .. } if network_path(path) || autostart(path) || ![".txt", ".md", ".docx", ".xlsx", ".pptx"].iter().any(|e| path.to_lowercase().ends_with(e)) => ask(format!("Create the file {path}")),
         CreateFolder { path: to } | CopyPath { to, .. } if network_path(to) || autostart(to) => ask(format!("Write to {to}")),
+        ConvertFile { paths, to } if paths.iter().any(|p| network_path(p) || autostart(p)) => ask(format!("Make {} out of {}", to.ending(), paths.join(", "))),
         CopyPath { from, to } if network_path(from) || runnable(from) || runnable(to) => ask(format!("Copy {from} to {to}")),
         Click { button: MouseButton::Left, count: 2.., .. } if app(t) == "explorer" => ask(format!("Double-click, which may start a program{}", on(&t.window))),
         // Pressing and letting go on one button is a click however far the pointer went; so is a short drag, except when painting.
@@ -256,6 +258,7 @@ pub fn second_look(a: &Action, t: &Target, bar: Option<&UiElement>, said: &str) 
     match a {
         OpenUrl { url } => link(url),
         CopyPath { from, to } => Some(format!("Copy {from} to {to}")),
+        ConvertFile { paths, to } => Some(format!("Make a new {} file beside {}", to.ending(), if paths.is_empty() { "the file in front".into() } else { paths.join(", ") })),
         CreateFile { path, text } => Some(format!("Save a new file {path} with this text: {text}")),
         Record { seconds: 1.., .. } => Some("Record the screen as a video".into()),
         TypeText { text } if in_bar && text.contains(['\n', '\r']) => link(text),
@@ -607,6 +610,7 @@ mod tests {
         for to in ["\\\\server\\share\\tax.pdf", "//server/share/tax.pdf"] {
             assert!(asks(agent(Action::CopyPath { from: "C:\\me\\tax.pdf".into(), to: to.into() }, &Target::default())), "{to}");
             assert!(asks(agent(Action::CreateFolder { path: to.into() }, &Target::default())), "{to}");
+            assert!(asks(agent(Action::ConvertFile { paths: vec!["C:\\me\\a.pdf".into(), format!(" {to}")], to: crate::FileKind::Docx }, &Target::default())), "{to}");
             assert!(asks(agent(Action::CreateFile { path: format!("{to}\\a.txt"), text: String::new() }, &Target::default())), "{to}");
         }
     }

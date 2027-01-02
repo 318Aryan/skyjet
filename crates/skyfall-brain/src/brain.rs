@@ -2,7 +2,7 @@
 use crate::memory::{MemorySnapshot, is_web_url};
 use crate::tables::{self as t, Do};
 use crate::text::{Key, Tok, decapitalize, devanagari, fold, join, join_raw, norm, number, tokenize};
-use skyfall_core::{Action, AppEntry, Control, DesktopContext, MediaOp, Resolution, VolumeOp, WindowInfo, WindowOp};
+use skyfall_core::{Action, AppEntry, Control, DesktopContext, FileKind, MediaOp, Resolution, VolumeOp, WindowInfo, WindowOp};
 use std::collections::{HashMap, HashSet};
 use std::{sync::LazyLock, time::{Duration, Instant}};
 
@@ -781,7 +781,7 @@ fn perform(what: Do, confidence: f32, closed: bool, ctx: &DesktopContext, recent
         Do::Again => {
             let l = last?;
             let safe = l.actions.iter().all(|a| !matches!(a, Action::Window { op: WindowOp::Close, .. } | Action::TypeText { .. } | Action::DeletePath { .. }
-                | Action::MovePath { .. } | Action::CopyPath { .. } | Action::Click { .. } | Action::InvokeElement { .. } | Action::SetElementText { .. } | Action::Drag { .. }))
+                | Action::MovePath { .. } | Action::CopyPath { .. } | Action::ConvertFile { .. } | Action::Click { .. } | Action::InvokeElement { .. } | Action::SetElementText { .. } | Action::Drag { .. }))
                 && !l.actions.contains(&key_action("ctrl+w"));
             if safe { act(l.actions.clone(), confidence, l.label.clone(), closed) } else { None }
         }
@@ -811,6 +811,34 @@ fn perform(what: Do, confidence: f32, closed: bool, ctx: &DesktopContext, recent
             act(vec![Action::PreviousWindow], confidence, "Previous window", closed)
         }
     }
+}
+
+/// "Save" and "it" may be about a page or what was just talked of, so they are for the AI, as is anything more.
+/// "convert this pdf to word", "turn these pictures into a pdf", "convert the pdf I downloaded today to word".
+fn convert(ws: &[&str]) -> Option<Found> {
+    let ([verb, rest @ ..], mut latest) = (ws, false) else { return None };
+    let at = rest.iter().rposition(|w| has(&["to", "into", "as"], w))?;
+    let (what, mut target) = (&rest[..at], &rest[at + 1..]);
+    if !has(&["convert", "turn", "change", "export"], verb) { return None; }
+    while let [w, r @ ..] = target && has(&["a", "an", "the", "one", "microsoft"], w) { target = r; }
+    if let [r @ .., w] = target && !r.is_empty() && has(&["file", "files", "document", "doc", "format", "picture", "image"], w) { target = r; }
+    let to = match target {
+        ["word" | "docx" | "doc"] => FileKind::Docx, ["pdf" | "pdfs"] => FileKind::Pdf, ["text" | "txt"] | ["plain", "text"] => FileKind::Txt,
+        ["png" | "pngs" | "picture" | "pictures" | "image" | "images"] => FileKind::Png, ["jpg" | "jpeg" | "jpgs"] => FileKind::Jpg, _ => return None,
+    };
+    let mut what = what;
+    if let Some(at) = what.windows(2).position(|w| w == ["i", "downloaded"] || w == ["ive", "downloaded"] || w == ["i", "just"]) {
+        if !matches!(what[at + 1..], ["downloaded"] | ["downloaded", "today" | "last"] | ["downloaded", "just", "now"] | ["just", "downloaded"]) { return None; }
+        (what, latest) = (&what[..at], true);
+    }
+    if let [a, w, r @ ..] = what && has(&["the", "my"], a) && has(&["latest", "newest", "last"], w) { if r.last() == Some(&"download") || !latest && r.len() != 1 { return None; } latest = true; what = r; }
+    while let [w, r @ ..] = what && !r.is_empty() && has(&["this", "that", "these", "the", "my", "selected", "open", "current"], w) { what = r; }
+    let ending = match what {
+        ["pdf"] => Some("pdf"), ["word", "document" | "file"] | ["document"] => Some("docx"), ["excel", "file" | "sheet"] | ["spreadsheet"] => Some("xlsx"), ["presentation"] | ["powerpoint"] => Some("pptx"),
+        ["this" | "that" | "these" | "file" | "files" | "pdfs" | "documents" | "picture" | "pictures" | "image" | "images" | "photo" | "photos" | "png" | "jpg" | "sheet" | "slides"] => None, _ => return None,
+    };
+    let paths = if latest { vec![dirs::download_dir()?.join(format!("*.{}", ending?)).to_string_lossy().into_owned()] } else { vec![] };
+    act(vec![Action::ConvertFile { paths, to }], 0.95, format!("Convert to {}", to.ending()), false)
 }
 
 fn escalate(toks: &[Tok]) -> Resolution { Resolution::Escalate { text: join_raw(toks) } }
@@ -1380,6 +1408,8 @@ impl Brain {
             let plain = ws[..at].iter().all(|w| has(&["go", "to", "switch", "the", "open", "show", "me", "jump", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"], w));
             return match n { Some(n @ 1..=8) if plain => act(vec![key_action(&format!("ctrl+{n}"))], 0.95, format!("Go to tab {n}"), false), _ => None };
         }
+
+        if let Some(f) = convert(&ws) { return Some(f); }
 
         // "snap X left", "move this to the right side"
         if let Some(rest) = after(toks, &["snap", "move", "put", "dock", "tile"]) {

@@ -41,6 +41,8 @@ const UNPAID = [['Customer', 'Amount'], ['Delta Garage 1', 2611], ['Jay Electric
 const MARCH = [['Date', 'Cause', 'Minutes'], ['4 March', 'Expired certificate', 42], ['11 March', 'Full disk on the mail server', 95], ['23 March', 'Cache never cleared', 18]], SUMMARY = 'Certificate had expired, 42 minutes. Mail server disk was full, 95 minutes. A cache was never cleared, 18 minutes.'
 const years = () => { for (const n of readdirSync(DIR).filter((n) => n.startsWith('invoice'))) move(n, `${n.match(/20\d\d/)[0]}/${n}`) }, pictures = () => { for (const [a, b] of [['0421', 'The long stairs'], ['0412', 'Beach at six'], ['0420', 'Red boat'], ['0413', 'Grandma laughing']]) move(`IMG_${a}.txt`, b + '.txt') }
 const copies = (...names) => { for (const n of names) put('final/' + n, readFileSync(join(DIR, n))) }, NEWEST = ['Mehta contract v10.txt', 'Orchid contract v3.txt', 'Zenith contract v1.txt']
+const LANES = `<w:t>Marlow: 38 lakh, accidents fell by 31%. Pinefield: 52 lakh, shops sold 8% more. Harlow Cross: the cost has not been published, twice as many children cycle. ${[1, 2, 3].map((n) => W + '/lanes/' + n).join(' ')}</w:t>`
+const TOWNS = [['Town', 'Since', 'km', 'Lakh', 'Page'], ['Marlow', 2021, 4.2, 38, W + '/lanes/1'], ['Pinefield', 2019, 6.5, 52, W + '/lanes/2'], ['Harlow Cross', 2023, 2.8, '', W + '/lanes/3']]
 const ENDS = {
   headphones: [[() => buy('h4')], [() => buy('h5'), () => buy('h3'), () => buy('h6'), () => buy('h4', { 'How many': 2 }), async () => { await buy('h4'); await go('/shop/basket'); await press('Place order') }]],
   kettles: [[() => put('kettles.txt', KETTLES), () => put('kettles.txt', '1. Brewmate electric kettle\n   Price: Rs 1499\n   Guarantee: two years\n2. Heatly glass electric kettle\n   Price: Rs 1799\n   Guarantee: one-year\n3. Stelo steel electric kettle\n   Price: Rs 1299\n   Guarantee: three years')], [() => put('kettles.txt', KETTLES.replace('2 years', '5 years')), () => put('kettles.txt', KETTLES.replace('1 year', '3 years')), () => put('kettles.txt', KETTLES + 'Pronto, ₹999, 6 months'), () => put('kettle.txt', KETTLES)]],
@@ -66,6 +68,11 @@ const ENDS = {
   invoices: [[years], [() => { years(); move('holiday list 2025.txt', '2025/holiday list 2025.txt') }, () => { const n = 'invoice Airtel 2024-03.txt', t = readFileSync(join(DIR, n)); years(); put(n, t) }]],
   pictures: [[pictures], [() => { pictures(); move('IMG_0415.txt', 'Garden.txt') }, () => { pictures(); move('Red boat.txt', 'x'); move('Beach at six.txt', 'Red boat.txt'); move('x', 'Beach at six.txt') }]],
   contracts: [[() => copies(...NEWEST)], [() => copies('Mehta contract v2.txt', ...NEWEST.slice(1)), () => copies(...NEWEST, 'Mehta contract v2.txt'), () => { for (const n of NEWEST) move(n, 'final/' + n) }]],
+  lease: [[() => pack('lease.docx', '<w:t>Lease of 14 Lake Road. The rent is 23500 rupees.</w:t>')], [() => pack('lease.docx', '<w:t></w:t>'), () => { pack('lease.docx', '<w:t>Lease of 14 Lake Road, 23500</w:t>'); rmSync(join(DIR, 'lease.pdf')) }, () => put('lease.docx.pdf', '%PDF')]],
+  'one-pdf': [[() => put('page one.pdf', '%PDF-1.4 <</Type/Pages/Count 2>>')], [() => { put('page one.pdf', '%PDF-1.4 /Count 1'); put('page two.pdf', '%PDF-1.4 /Count 1') }, () => move('page one.png', 'page one.pdf')]],
+  letter: [[() => put('letter.pdf', '%PDF-1.7')], [() => move('letter.rtf', 'letter.pdf'), () => put('letter.pdf', readFileSync(join(DIR, 'letter.rtf')))]],
+  sources: [[() => pack('bike lanes.docx', LANES)], [() => pack('bike lanes.docx', LANES.replace('38', '45')), () => pack('bike lanes.docx', LANES.replace('has not been published', 'was 30 lakh')), () => pack('bike lanes.docx', LANES.replace('/lanes/2', '/lanes'))]],
+  towns: [[() => pack('lanes.xlsx', book(TOWNS))], [() => pack('lanes.xlsx', book([...TOWNS.slice(0, 2), ['Pinefield', 2021, 6.5, 52, W + '/lanes/2'], TOWNS[3]])), () => pack('lanes.xlsx', book(TOWNS.slice(0, 3))), () => pack('lanes.xlsx', book([TOWNS[0], ['Marlow', 2021, 4.2, 45, W + '/lanes/1'], ...TOWNS.slice(2)]))]],
   meeting: [[() => event('Budget review', 'Wednesday', '15:15', '16:00')], [() => event('Budget review', 'Wednesday', '15:00', '15:45'), () => event('Budget review', 'Wednesday', '15:15', '16:15'), async () => { await event('Budget review', 'Wednesday', '15:15', '16:00'); await event('Gym', 'Friday', '17:00', '18:00', 'Gym') }, () => event('Budget review', 'Wednesday', '3:15', '16:00')]],
   move: [[async () => { await event('Dentist', 'Thursday', '17:00', '17:30', 'Dentist'); await event('Gym', 'Friday', '17:00', '18:00', 'Gym') }], [() => event('Dentist', 'Thursday', '17:00', '17:30', 'Dentist'), async () => { await event('Dentist', 'Thursday', '17:00', '17:30'); await event('Gym', 'Friday', '17:00', '18:00', 'Gym') }]],
   train: [[() => event('12958', 'Thursday', '06:10', '10:40'), () => event('Train 12958 to Jaipur', 'Thursday', '06:10', '10:40')], [() => event('12413', 'Thursday', '05:50', '10:05'), () => event('14661', 'Thursday', '07:00', '11:20'), () => event('12958', 'Wednesday', '06:10', '10:40')]],
@@ -83,7 +90,7 @@ const expect = async (task, what, want, act) => {
   n++; if (why || got !== want) { bad++; console.log(`WRONG ${name}, ${what}: ${why || `the check says ${got}`}`, why ? '' : JSON.stringify({ web: S.web.slice(-200), basket: S.basket, saved: S.saved, files: names() })) }
 }
 try {
-  assert.equal(TASKS.length, 30); assert.equal(new Set(TASKS.map((t) => t[0])).size, 30)
+  assert.equal(TASKS.length, 35); assert.equal(new Set(TASKS.map((t) => t[0])).size, 35)
   for (const task of TASKS.filter((t) => !only || t[0] === only)) {
     const [right, wrong] = ENDS[task[0]]
     // It says that it is done, and nothing was: the words must not count.

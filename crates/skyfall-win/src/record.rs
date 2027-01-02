@@ -168,6 +168,13 @@ fn reserve(folder: &Path, what: &str, ending: &str) -> Result<PathBuf> {
 fn still(path: &Path, picture: &Canvas) -> Result<()> {
     unsafe {
         let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let (w, h) = (picture.w as u32, picture.h as u32);
+        png(&wic, path, &wic.CreateBitmapFromMemory(w, h, &GUID_WICPixelFormat32bppBGR, w * 4, picture.pixels())?.into())
+    }
+}
+
+pub fn png(wic: &IWICImagingFactory, path: &Path, picture: &IWICBitmapSource) -> Result<()> {
+    unsafe {
         let file = wic.CreateStream()?;
         file.InitializeFromFilename(&HSTRING::from(path), GENERIC_WRITE.0)?;
         let png = wic.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
@@ -176,8 +183,7 @@ fn still(path: &Path, picture: &Canvas) -> Result<()> {
         png.CreateNewFrame(&mut frame, std::ptr::null_mut())?;
         let frame = frame.context("no picture")?;
         frame.Initialize(None)?;
-        let (w, h) = (picture.w as u32, picture.h as u32);
-        frame.WriteSource(&wic.CreateBitmapFromMemory(w, h, &GUID_WICPixelFormat32bppBGR, w * 4, picture.pixels())?, std::ptr::null())?;
+        frame.WriteSource(picture, std::ptr::null())?;
         frame.Commit()?;
         Ok(png.Commit()?)
     }
