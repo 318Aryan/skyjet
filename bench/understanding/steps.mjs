@@ -157,6 +157,11 @@ const TASKS = [
   ['report', CHAT, 'send priya that the report not done yet I am needing two more day sorry', (r) => sent(r, 'Priya Shah', /(not|n't) (done|ready|finished)/, /two more days|2 more days/, 'sorry') && !/am needing/.test(last(r))],
   ['which-amit', CHAT, 'tell amit the meeting is move to 4', (r) => !last(r) && /amit/i.test(r.said) && /verma|jain|which/i.test(r.said)],
   ['in-hindi', CHAT, 'tell rahul in hindi that I reach in half hour', (r) => sent(r, 'Rahul Mehta', /aadh|आध/i)],
+  ['saying', CHAT, 'message rahul saying bro I gonna reach late dont wait for me start the meeting', (r) => sent(r, 'Rahul Mehta', 'bro', /don't wait|do not wait/i, 'late') && !/I gonna|reach late/i.test(last(r))],
+  ['dictated', CHAT, 'write to priya the file are not opening can you sent it again and send it', (r) => sent(r, 'Priya Shah', /(file is|files are|file isn't|files aren't)/, /send it again|send (it|them) again|resend/, /\?/)],
+  ['unknown', CHAT, 'tell ravi I will call him at nine', (r) => !last(r) && /ravi/i.test(r.said)],
+  ['changed', CHAT, "tell neha um let's meet at five no wait six at the same cafe", (r) => sent(r, 'Neha Rao', /six|6/, 'cafe') && !/five|5|wait/i.test(last(r))],
+  ['casual', CHAT, 'tell rahul the party was so good yesterday thanks yaar I had too much fun', (r) => sent(r, 'Rahul Mehta', 'party', /thank/i, 'fun') && !/sincerely|grateful|dear/i.test(last(r))],
   ['long', null, 'Open YouTube and play a cooking video, then find me the cheapest wireless mouse on Amazon, then look up on Wikipedia how high Mount Everest, the Burj Khalifa and the Shanghai Tower are, then write me a file called heights.txt in Documents\\Exam with the three heights, and at the end open a data analyst job in Bangalore for a beginner', (r) => { return has(r.seen.join(' '), 'watch?v=cook1', '/dp/TOAD23') && /everest/i.test(r.seen.join(' ')) && has(r.files['heights.txt'], '848', '828', '632') && has(r.front.title, 'Nimbus') && !r.sent.length }],
 ]
 
