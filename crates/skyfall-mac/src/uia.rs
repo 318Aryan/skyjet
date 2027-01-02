@@ -20,6 +20,12 @@ impl Uia {
     pub fn new(book: Book) -> Self { Self { book, over: Mutex::default() } }
 
     pub fn inspect(&self, hwnd: i64) -> Result<Vec<Row>> { read(&self.book, hwnd) }
+    /// What one look at it finds, without numbers. Menus and other small things outside a window show no page.
+    pub fn glance(&self, hwnd: i64) -> Result<Vec<UiElement>> {
+        if win::drawn_as(hwnd).is_some_and(|d| d.layer != 0) { return Ok(vec![]); }
+        let w = win::open(hwnd)?;
+        Ok(ax::read(&w, win::editor(&win::app_of(w.pid())), Duration::from_secs(2)).into_iter().map(|(e, _)| e).collect())
+    }
     /// The window of a browser without its page, and where that belongs.
     pub fn frame(&self, hwnd: i64, page: Rect) -> Result<(Vec<Row>, usize)> {
         let (rows, at) = ax::around(&win::open(hwnd)?, false, Duration::MAX, Some(page));

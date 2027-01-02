@@ -19,11 +19,14 @@ dispatch2 = "0.3"
 objc2 = "0.6"
 objc2-app-kit = "0.3"
 objc2-application-services = "0.3"
-objc2-av-foundation = { version = "0.3", default-features = false, features = ["AVCaptureDevice", "AVMediaFormat", "block2"] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["AVAssetWriter", "AVAssetWriterInput", "AVCaptureDevice", "AVMediaFormat", "AVVideoSettings", "block2", "objc2-core-media", "objc2-core-video"] }
 objc2-core-foundation = "0.3"
 objc2-core-graphics = "0.3"
+objc2-core-media = { version = "0.3", default-features = false, features = ["CMSampleBuffer", "CMTime", "objc2-core-video"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
 objc2-foundation = "0.3"
 objc2-screen-capture-kit = "0.3"
+png = "0.18"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 tracing-subscriber = "0.3"

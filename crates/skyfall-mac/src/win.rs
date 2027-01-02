@@ -2,13 +2,13 @@
 use crate::{ax::{self, Ax}, points, poll};
 use anyhow::{Result, anyhow, bail, ensure};
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType, CGRect};
-use objc2_core_graphics::{CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowBounds, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID};
+use objc2_core_graphics::{CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowName, kCGWindowNumber, kCGWindowOwnerPID};
 use skyfall_core::{Permit, WindowInfo, WindowOp, lock};
 use std::{collections::HashMap, sync::Mutex, time::Duration};
 
 /// A window as the system draws it, front first.
 #[derive(Clone, Debug)]
-pub struct Drawn { pub id: i64, pub pid: i32, pub layer: i64, pub frame: CGRect }
+pub struct Drawn { pub id: i64, pub pid: i32, pub layer: i64, pub frame: CGRect, pub alpha: f64, /** Only with the permission to see the screen. */ pub title: String }
 
 type Info = CFDictionary<CFString, CFType>;
 fn read(i: &Info) -> Option<Drawn> {
@@ -16,7 +16,9 @@ fn read(i: &Info) -> Option<Drawn> {
     let bounds = i.get(unsafe { kCGWindowBounds })?;
     let mut frame = CGRect::default();
     unsafe { CGRectMakeWithDictionaryRepresentation(bounds.downcast_ref::<CFDictionary>(), &mut frame) }.then_some(())?;
-    Some(Drawn { id: number(unsafe { kCGWindowNumber })?, pid: number(unsafe { kCGWindowOwnerPID })? as i32, layer: number(unsafe { kCGWindowLayer })?, frame })
+    Some(Drawn { id: number(unsafe { kCGWindowNumber })?, pid: number(unsafe { kCGWindowOwnerPID })? as i32, layer: number(unsafe { kCGWindowLayer })?, frame,
+        alpha: i.get(unsafe { kCGWindowAlpha }).and_then(|a| a.downcast_ref::<CFNumber>()?.as_f64()).unwrap_or(1.0),
+        title: i.get(unsafe { kCGWindowName }).and_then(|t| Some(t.downcast_ref::<CFString>()?.to_string())).unwrap_or_default() })
 }
 fn listed(option: CGWindowListOption, id: u32) -> Vec<Drawn> {
     let Some(all) = CGWindowListCopyWindowInfo(option, id) else { return vec![] };

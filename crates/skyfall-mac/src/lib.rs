@@ -4,6 +4,10 @@
 mod apps;
 mod ax;
 mod files;
+mod frames;
+#[path = "../../skyfall-win/src/guard.rs"]
+mod guard;
+mod guard_os;
 #[path = "../../skyfall-win/src/find.rs"]
 mod find;
 pub mod hotkeys;
@@ -14,6 +18,7 @@ mod media;
 mod office;
 #[path = "../../skyfall-win/src/scene.rs"]
 mod permission;
+mod record;
 mod scene;
 mod shot;
 mod tabs;
@@ -86,8 +91,7 @@ pub fn folders() -> String {
     ["Desktop", "Documents", "Downloads", "Pictures"].map(|f| format!("{home}/{f}")).join(", ")
 }
 
-/// The screen as it is, for the overlay to enlarge for a moment.
-pub fn view(_: Rect, _: Vec<String>) -> Result<Vec<u8>> { bail!("looking closer is {NOT_YET}") }
+pub use shot::view;
 
 pub(crate) fn screens() -> Vec<Monitor> {
     let (mut ids, mut n) = ([0; 16], 0);
@@ -216,7 +220,7 @@ impl Desktop for WinDesktop {
             Action::DeletePath { path, permanent } => files::delete(path, *permanent, permit)?,
             Action::Brightness { .. } => bail!("macOS gives apps no supported way to change the brightness; use the keys on the keyboard or Control Center"),
             Action::Media { op } => { let _one = one_at_a_time(); media::media(*op, permit)? }
-            Action::Record { .. } => bail!("recording the screen is {NOT_YET}"),
+            Action::Record { .. } => bail!("a recording is made with `record`"),
         };
         Ok(Outcome { verified, detail, data })
     }
@@ -239,7 +243,7 @@ impl Desktop for WinDesktop {
     fn selected_text(&self) -> Result<Option<String>> { ax::allowed()?; Ok(ax::selected_text()) }
     fn monitors(&self) -> Vec<Monitor> { screens() }
     fn screenshot(&self, target: ShotTarget, max_edge: u32, excluded: &[String]) -> Result<Screenshot> { shot::take(target, max_edge, excluded) }
-    fn record(&self, _: ShotTarget, _: Option<Rect>, _: u32, _: &[String], _: &Permit) -> Result<Outcome> { bail!("recording the screen is {NOT_YET}") }
+    fn record(&self, target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], permit: &Permit) -> Result<Outcome> { record::keep(target, area, seconds, excluded, permit) }
     fn photo(&self, _: u32, _: &Permit) -> Result<Screenshot> { bail!("the camera is {NOT_YET}") }
     fn open_here(&self, url: &str, permit: &Permit) -> Result<Option<Outcome>> { let _touch = self.scene.touch(); self.go_on_here(url, permit) }
     fn tabs(&self) -> Vec<OpenTab> { self.open_tabs() }

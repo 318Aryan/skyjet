@@ -53,6 +53,8 @@ check "the same words from a person are" "within 20 'runs Calculator'"
 sleep 3; picture calculator
 
 say_to "BlackHole 2ch" "Write a short note about the rain in July and save it in my documents."
+check "the view moves in on a control" "within 60 \"grep -q 'a closer look at' '$log'\""
+for i in 1 2 3; do sleep 0.5; picture closer$i; done
 check "the AI task reaches the file" "within 90 \"[ -f '$folder/rain.txt' ]\""
 sleep 8; picture approval
 check "deleting waits for a yes" "[ -f '$folder/rain.txt' ]"
@@ -64,6 +66,7 @@ check "a click on Allow lets it go on" "within 20 \"[ ! -e '$folder/rain.txt' ]\
 check "into the Trash" "[ -e '$HOME/.Trash/rain.txt' ]"
 check "the AI goes on in the app behind" "within 20 \"grep 'Typed 8 characters' '$out/fake.log' | grep -q 'verified[^,}]*true'\""
 sleep 3; picture end
+check "a recording of the screen is saved" "ls \"$HOME/Movies/Skyjet/\"*.mp4"
 check "it still runs" "kill -0 $p"
 cp "$log" "$out/skyfall.txt"
 exit $failed

@@ -7,6 +7,7 @@ mod files;
 mod find;
 pub use files::folders;
 pub mod guard;
+mod guard_os;
 pub mod hotkeys;
 mod input;
 mod light;

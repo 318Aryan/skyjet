@@ -10,7 +10,7 @@ fn main() {
     std::thread::spawn(|| std::process::exit(match std::panic::catch_unwind(mac::run) { Ok(0) => 0, _ => 1 }));
     // Says where it hangs instead of running into the limit of the job.
     std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_secs(300));
+        std::thread::sleep(std::time::Duration::from_secs(420));
         println!("live: FAIL it hangs");
         let _ = std::process::Command::new("sample").args([&std::process::id().to_string(), "1"]).status();
         std::process::exit(1);
@@ -46,6 +46,33 @@ mod mac {
             let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len());
         });
         url
+    }
+
+    /// Width, height, seconds, whether it has sound, and how bright it is at a place (0 to 1 across it) near its start and its end.
+    const PLAY: &str = r#"
+import AVFoundation
+let a = CommandLine.arguments, movie = AVURLAsset(url: URL(fileURLWithPath: a[1]))
+let length = try await movie.load(.duration).seconds, track = try await movie.loadTracks(withMediaType: .video)[0], size = try await track.load(.naturalSize)
+let sound = try await movie.loadTracks(withMediaType: .audio).count
+let g = AVAssetImageGenerator(asset: movie); g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
+var out = "\(Int(size.width)) \(Int(size.height)) \(length) \(sound)"
+for t in [0.1, length - 0.1] {
+  let i = try await g.image(at: CMTime(seconds: t, preferredTimescale: 600)).image
+  let x = Int(Double(a[2])! * Double(i.width)), y = Int(Double(a[3])! * Double(i.height))
+  var p = [UInt8](repeating: 0, count: 4)
+  let c = CGContext(data: &p, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+  c.draw(i.cropping(to: CGRect(x: x - 4, y: y - 4, width: 8, height: 8))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+  out += " \((Int(p[0]) + Int(p[1]) + Int(p[2])) / 3)"
+}
+print(out)
+"#;
+    fn play(path: &str, (x, y): (f64, f64)) -> Vec<f64> {
+        let dir = std::env::temp_dir();
+        let (source, tool) = (dir.join("play.swift"), dir.join("play"));
+        if !tool.exists() { std::fs::write(&source, PLAY).unwrap(); std::process::Command::new("swiftc").arg("-o").arg(&tool).arg(&source).status().unwrap(); }
+        let o = std::process::Command::new(&tool).args([path, &x.to_string(), &y.to_string()]).output().unwrap();
+        println!("live: {path} {}{}", String::from_utf8_lossy(&o.stdout).trim(), String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).split_whitespace().filter_map(|n| n.parse().ok()).collect()
     }
 
     pub fn run() -> u32 {
@@ -160,6 +187,37 @@ mod mac {
         check("a private app is left out of the screen", all.is_ok() && without.as_ref().is_ok_and(|s| s.jpeg != all.as_ref().unwrap().jpeg), without.as_ref().err().map_or(String::new(), |e| format!("{e:#}")));
         if let Some(dir) = std::env::var_os("SKYJET_LIVE_PICTURES") { for (n, s) in [("all", &all), ("window", &window), ("without", &without)] { if let Ok(s) = s { let _ = std::fs::write(std::path::Path::new(&dir).join(format!("{n}.jpg")), &s.jpeg); } } }
 
+        let screen = d.monitors()[0].rect;
+        let t = Instant::now();
+        let close = skyfall_mac::view(screen, vec![]);
+        check("the screen for a closer look", close.as_ref().is_ok_and(|b| b.starts_with(&[0xFF, 0xD8]) && b.len() > 5000), format!("{:?} bytes after {} ms", close.as_ref().map(Vec::len), t.elapsed().as_millis()));
+        check("no closer look with a private app in sight", skyfall_mac::view(screen, private.to_vec()).is_err(), String::new());
+        let place = |r: &anyhow::Result<Outcome>| r.as_ref().ok().and_then(|o| o.data["path"].as_str().map(str::to_owned)).unwrap_or_default();
+        let record = |target, area, seconds, out: &[String]| d.record(target, area, seconds, out, &gate.permit());
+        let at = d.context().windows.into_iter().find(|w| w.hwnd == note.hwnd).map_or(note.rect, |w| w.rect);
+        let middle = (f64::from(at.center().0 - screen.x) / f64::from(screen.w), f64::from(at.center().1 - screen.y) / f64::from(screen.h));
+        let r = record(ShotTarget::Window { hwnd: note.hwnd }, Some(Rect { h: at.h / 2, ..at }), 0, &[]);
+        let png = std::fs::read(place(&r)).unwrap_or_default();
+        let number = |i: usize| png.get(i..i + 4).map_or(0, |b| u32::from_be_bytes(b.try_into().unwrap()));
+        check("a picture file of a part", r.is_ok() && png.starts_with(b"\x89PNG") && (number(16), number(20)) == (at.w as u32, at.h as u32 / 2), format!("{} {}x{} of {at:?}", show(&r), number(16), number(20)));
+        let r = record(ShotTarget::Window { hwnd: note.hwnd }, None, 2, &[]);
+        let p = play(&place(&r), (0.5, 0.6));
+        check("a recording of a window", p.len() == 6 && (p[0] - f64::from(at.w)).abs() < 3.0 && (p[1] - f64::from(at.h)).abs() < 3.0 && (p[2] - 2.0).abs() < 0.2 && p[3] == 0.0 && p[4] > 200.0 && p[5] > 200.0, show(&r));
+        let r = record(ShotTarget::Monitor { index: 0 }, None, 2, &[]);
+        let p = play(&place(&r), middle);
+        check("a recording of the screen", p.len() == 6 && p[4] > 200.0, show(&r));
+        let r = record(ShotTarget::Monitor { index: 0 }, None, 2, &private);
+        let p = play(&place(&r), middle);
+        check("a private app is black in a recording", p.len() == 6 && p[4] < 20.0 && p[5] < 20.0, show(&r));
+        check("no recording of a private app", record(ShotTarget::Window { hwnd: note.hwnd }, None, 1, &private).is_err(), String::new());
+        let movies = || std::fs::read_dir(format!("{home}/Movies/Skyjet")).map_or(0, Iterator::count);
+        let (had, permit) = (movies(), gate.permit());
+        let g = gate.clone();
+        std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(1200)); g.cancel_all(); });
+        let t = Instant::now();
+        let r = d.record(ShotTarget::Monitor { index: 0 }, None, 10, &[], &permit);
+        check("the stop ends a recording and leaves no file", r.is_err() && t.elapsed().as_secs() < 3 && movies() == had, format!("after {} ms, {}", t.elapsed().as_millis(), show(&r)));
+
         // The stop ends typing in the middle.
         let _ = keys("cmd+a");
         let (d3, permit) = (d.clone(), gate.permit());
@@ -197,6 +255,9 @@ mod mac {
                 let typed = act(Action::TypeText { text: "abc".into() });
                 check("nothing is typed into a password field", focused && typed.is_err(), format!("{} / {}", show(&r), show(&typed)));
             }
+            let r = record(ShotTarget::Monitor { index: 0 }, None, 2, &[]);
+            let p = play(&place(&r), (0.5, 0.5));
+            check("a recording is black while a password field is in sight", p.len() == 6 && p[4] < 20.0 && p[5] < 20.0 && show(&r).contains("a password field"), show(&r));
             if let Some(n) = find("edit", "Name") { let r = act(Action::SetElementText { hwnd: w.hwnd, element: n.id, text: "Asha".into() }); check("fill a field of a page", r.as_ref().is_ok_and(|o| o.verified), show(&r)); } else { check("find a field of a page", false, format!("{:#?}", d.inspect(w.hwnd))); }
             if let Some(b) = find("button", "Show") { let r = act(Action::InvokeElement { hwnd: w.hwnd, element: b.id }); check("press a button of a page", r.is_ok() && wait(5, || front().is_some_and(|w| w.title.contains("Pressed it"))), show(&r)); }
         }

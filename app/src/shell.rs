@@ -11,7 +11,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 #[cfg_attr(windows, path = "shell_win.rs")]
 #[cfg_attr(target_os = "macos", path = "shell_mac.rs")]
-mod native;
+pub mod native;
 use native::{Handle, Reveal, cursor, frame, handle, hindmost, pressed, reveal, visible};
 
 /// Until the page reports its real size. Mirrors `ui/src/bar.tsx`.

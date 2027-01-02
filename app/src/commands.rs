@@ -36,8 +36,11 @@ pub fn control(a: State<App>, op: String) {
 #[tauri::command(async)]
 pub fn view(w: tauri::WebviewWindow, a: State<App>) -> R<tauri::ipc::Response> {
     let private = a.rt.may_look().filter(|_| w.label().starts_with("overlay-")).ok_or("no picture now")?;
-    let (p, s) = (w.inner_position().map_err(e)?, w.inner_size().map_err(e)?);
-    skyfall_win::view(skyfall_core::Rect { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32 }, private).map(tauri::ipc::Response::new).map_err(e)
+    #[cfg(windows)]
+    let area = { let (p, s) = (w.inner_position().map_err(e)?, w.inner_size().map_err(e)?); skyfall_core::Rect { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32 } };
+    #[cfg(target_os = "macos")]
+    let area = shell::native::frame(&w).ok_or("no picture now")?;
+    skyfall_win::view(area, private).map(tauri::ipc::Response::new).map_err(e)
 }
 #[tauri::command(async)] pub fn open_settings(app: AppHandle) -> R<()> { shell::open_settings(&app).map_err(e) }
 

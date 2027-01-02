@@ -5,7 +5,7 @@ use objc2_foundation::{NSFileManager, NSString, NSURL};
 use skyfall_core::{Permit, clean_path as clean};
 use std::{ffi::{CString, c_char, c_int, c_void}, io::{BufRead, BufReader, ErrorKind}, os::unix::{ffi::OsStrExt, fs::MetadataExt}, path::{Path, PathBuf}, process::{Command, Stdio}, sync::mpsc::Sender};
 
-fn home() -> PathBuf { std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default() }
+pub fn home() -> PathBuf { std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default() }
 
 /// Unlike `Path::exists`, true for broken links as well. Where macOS does not let Skyjet look, that is the answer.
 fn exists(p: &Path) -> Result<bool> {

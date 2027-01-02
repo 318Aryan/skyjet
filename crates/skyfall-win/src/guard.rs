@@ -1,13 +1,13 @@
 //! Keeps passwords, payments and messages out of video: knows the windows on the screen and what they show, for `skyfall_core::guard`.
+//! `skyfall-mac` has this same file as its own module. What differs between the systems is in `guard_os` of each.
 //! `look` and `check` go around taking a picture and only compare windows. A thread of its own reads pages, and only while somebody checks.
-use crate::{shot, uia::{Book, Signal, Uia}, win};
-use skyfall_core::{Rect, ShotTarget, guard::{Calm, Kind, Sight, View, decide, kind, secret_field, to_read}, policy::is_browser, lock};
+use crate::{guard_os::{self as os, views}, uia::{Book, Signal, Uia}};
+use skyfall_core::{Rect, ShotTarget, guard::{Calm, Kind, Sight, View, decide, kind, to_read}, policy::is_browser, lock};
 use std::{
     collections::HashMap,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
-use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongW, WS_EX_LAYERED, WS_EX_TRANSPARENT};
 
 const fn ms(n: u64) -> Duration { Duration::from_millis(n) }
 /// A change is on the screen a moment before the app reports it.
@@ -117,33 +117,12 @@ impl Guard {
     fn views(&self) -> (Rect, Vec<View>) { views(self.0.target, &mut self.0.lock().names) }
 }
 
-/// Every window that can be seen, also menus and other small ones without a title, front first; and the part of the desktop it is about.
-fn views(target: ShotTarget, names: &mut HashMap<(i64, u32), String>) -> (Rect, Vec<View>) {
-    let front = win::root(win::foreground());
-    let (screen, only) = match target {
-        ShotTarget::Monitor { index } => (shot::monitor_rect(index).unwrap_or_default(), None),
-        ShotTarget::Window { hwnd } => (win::frame(win::hwnd(hwnd)), Some(win::hwnd(hwnd))),
-    };
-    let all = match only { Some(h) => vec![h], None => win::top_level() };
-    let views = all.into_iter().filter(|h| win::shown(*h) && !win::minimized(*h)).filter_map(|h| {
-        let (pid, hwnd) = (win::pid_of(h), win::id(h));
-        if only.is_none() && (pid == std::process::id() || matches!(win::class(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")) { return None; }
-        let (style, title) = (unsafe { GetWindowLongW(h, GWL_EXSTYLE) } as u32, win::title(h));
-        // A shadow or a frame that other programs draw around their windows.
-        if title.is_empty() && style & WS_EX_TRANSPARENT.0 != 0 && style & WS_EX_LAYERED.0 != 0 { return None; }
-        let app = names.entry((hwnd, pid)).or_insert_with(|| win::owner(h).1.unwrap_or_default()).clone();
-        // A store app that is starting does not have its name yet.
-        if app.is_empty() { names.remove(&(hwnd, pid)); }
-        Some(View { hwnd, app, title, rect: win::frame(h), front: h == front, solid: style & WS_EX_LAYERED.0 == 0, kind: Kind::Unread })
-    }).collect();
-    (screen, views)
-}
-
 /// Where secrets are entered in what `target` shows, for a single picture. A task may need the rest of a sign-in page, so only these go black.
 /// A window that does not answer is shown: many apps never do, and Windows draws passwords as dots anyway.
+#[cfg(windows)]
 pub fn secret_places(uia: &Uia, target: ShotTarget, private: &[String]) -> Vec<Rect> {
     let (screen, views) = views(target, &mut HashMap::new());
-    to_read(&views, screen, private).into_iter().flat_map(|v| uia.fields(v.hwnd).unwrap_or_default()).filter(secret_field).map(|e| e.rect).collect()
+    to_read(&views, screen, private).into_iter().flat_map(|v| uia.fields(v.hwnd).unwrap_or_default()).filter(skyfall_core::guard::secret_field).map(|e| e.rect).collect()
 }
 
 fn keep(shared: &Arc<Shared>) {
@@ -175,7 +154,7 @@ fn keep(shared: &Arc<Shared>) {
         let failed = read.is_err();
         let mut now = kind(&app, &title, read.as_deref().ok());
         // Other apps drawn by Chromium also build their page only after the first question, but some never do.
-        if now == Kind::Plain && !is_browser(&app) && tries < TRIES && !title.is_empty() && win::is_chromium(win::hwnd(hwnd)) && !read.is_ok_and(|v| v.iter().any(|e| e.role == "document")) { now = Kind::Unread; }
+        if now == Kind::Plain && !is_browser(&app) && tries < TRIES && !title.is_empty() && os::is_chromium(hwnd) && !read.is_ok_and(|v| v.iter().any(|e| e.role == "document")) { now = Kind::Unread; }
         s = shared.lock();
         s.pages.insert(hwnd, Page { title, kind: now, started, done: Instant::now(), tries: tries.saturating_add(if failed { 4 } else { 1 }) });
         if s.pages.len() > 200 { let wanted: Vec<i64> = s.wanted.iter().map(|w| w.0).collect(); s.pages.retain(|h, _| wanted.contains(h)); }
@@ -184,9 +163,10 @@ fn keep(shared: &Arc<Shared>) {
     let _ = uia.follow(None);
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
+    use crate::{shot, win};
     use windows::{Win32::{Foundation::{COLORREF, HWND}, UI::WindowsAndMessaging::*}, core::{PCWSTR, w}};
 
     /// A window nobody can see or click, with a field for a name and one for a password. Its thread answers for it.
