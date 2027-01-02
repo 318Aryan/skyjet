@@ -184,6 +184,8 @@ print(out)
             since = c.version;
         };
         check("a change is told", told.changed.iter().any(|e| e.role == "document") && t.elapsed().as_millis() > 600, format!("{} ms after waiting began, {:?}", t.elapsed().as_millis(), told.changed.iter().map(|e| (&e.role, &e.value)).collect::<Vec<_>>()));
+        // While macOS offers another spelling for a word that was begun, TextEdit opens no file.
+        let _ = keys("backspace");
         let hidden = d.changes(0, &["textedit".into()], Duration::from_millis(300)).unwrap();
         check("a private app is not read", hidden.elements.is_empty() && hidden.added.is_empty(), format!("{} elements", hidden.elements.len()));
 

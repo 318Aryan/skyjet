@@ -22,11 +22,13 @@ impl WinDesktop {
             if stays(&now, &url) && let Some(ok) = self.type_address(w.hwnd, &url, permit)? { return done((ok, json!({"hwnd": w.hwnd, "opened_in": "same_tab"}))); }
         }
         // A browser that is still starting has no window to tell of, and is meant all the same.
+        let seen = front.is_some();
         let pid = front.map(|w| w.pid).or_else(|| win::front_app().filter(|p| is_browser(&win::app_of(*p))).map(|p| p as u32));
         if let Some(b) = pid.map(|p| win::app_of(p as i32)).or_else(apps::browser) {
             if let Some(there) = self.open_tab(url, &b, permit)? { return done(there); }
             if let Some(there) = self.existing_tab(url, &b, permit)? { return done(there); }
         }
+        tracing::info!(window = seen, app = ?pid.map(|p| win::app_of(p as i32)), "a web address goes to the browser in front");
         apps::open_url(url, pid, permit)
     }
     pub fn go_on_here(&self, url: &str, permit: &Permit) -> Result<Option<Outcome>> {
