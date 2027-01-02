@@ -2975,7 +2975,7 @@ impl Runtime {
         if gliding { std::thread::sleep(GLIDE.0); }
         let news = self.news(if gliding { GLIDE.1 } else { Duration::ZERO }, NEXT_LOOKS, Duration::from_secs(3));
         // Not the same as no change, or the AI would take a slow page for a step that did nothing.
-        let unread = if news.is_none() && !front.is_null() { "The front window could not be read yet, so it is not known what changed. Call wait, or inspect it.\n" } else { "" };
+        let unread = if news.is_none() && front.is_some() { "The front window could not be read yet, so it is not known what changed. Call wait, or inspect it.\n" } else { "" };
         let mut news = news.unwrap_or_default();
         // The first change may be a place it only glides past.
         if gliding && !news.is_empty() {
