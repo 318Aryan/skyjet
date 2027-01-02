@@ -52,6 +52,16 @@ the AI worked on a practice page in Edge. Times count from sending the request.
 - The two ran on builds one version apart, and one round is too few to tell a difference of two tasks from chance.
 - Eight tasks on real shops, Wikipedia, Canva and YouTube with Claude: 8 of 8, 3.1 to 20.9 s, each in one tab.
 
+## Long tasks
+
+2 January 2027, one run of 30 long requests (`bench/live/long.mjs`) in the real app: shopping with conditions, long forms with corrections, work across programs, several pages, files, planning, things that go wrong, and requests changed halfway. Five are in Hinglish. Each is judged by what is there at the end, not by what the AI says, and has limits on time, steps and new tabs.
+
+- **28 of 30 were scored right,** all 28 within their limits. All 30 took 12.4 s on average, 5.1 to 24.4 s, with 3 to 27 steps and no extra tab.
+- **The two scored wrong were mail drafts.** Both had been saved for the right person with all that was asked for, but the check read only one line of a message and these had several. The check is corrected; on the saved results of that run it accepts both. They have not been run again.
+- **Limits:** practice pages on the same PC, which are simpler and faster than real sites, and files made for the test. The words were typed as written, not spoken, so mishearing is not covered. It was one run, so chance is not ruled out, and the tasks were written by the same hand as some of the fixes before it.
+
+`node bench/live/check.mjs` tests the checks themselves, without Skyjet: nothing done and nearly right must fail, done rightly must pass.
+
 ## Understanding what is meant
 
 `python -I bench/understanding/exam.py 3` gives the AI Skyjet's instructions and made-up screens in 22 situations, such as "search how to factor the numerator" with the fraction on the screen, and checks the first step it answers with. Nothing is clicked.
