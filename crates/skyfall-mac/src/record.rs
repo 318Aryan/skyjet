@@ -99,6 +99,7 @@ fn film(path: &Path, target: ShotTarget, whole: Rect, part: Rect, seconds: u32, 
     let (mut before, mut shown) = (Black::Places(vec![]), None::<Black>);
     let mut number = 0;
     let length = loop {
+        let tick = Instant::now();
         let at = start.map_or(0.0, |s| s.elapsed().as_secs_f64());
         if at >= f64::from(seconds) { break f64::from(seconds); }
         if permit.cancelled() { return Err(Halt::Cancelled.into()); }
@@ -119,13 +120,16 @@ fn film(path: &Path, target: ShotTarget, whole: Rect, part: Rect, seconds: u32, 
             before = now;
             let Some(picture) = &newest else { return Ok(()) };
             if (fresh || shown.as_ref() != Some(&black)) && movie.ready() {
-                movie.add(&covered(picture, &black, part, (w, h))?, at)?;
-                start.get_or_insert_with(Instant::now);
+                let p = covered(picture, &black, part, (w, h))?;
+                // The time begins before the first one, which takes long to write.
+                start.get_or_insert(tick);
+                movie.add(&p, at)?;
                 (fresh, shown) = (false, Some(black));
             }
             Ok(())
         })?;
-        std::thread::sleep((begun + Duration::from_secs(1) * number / FPS).saturating_duration_since(Instant::now()));
+        // Two pictures must not have the same moment.
+        std::thread::sleep((tick + Duration::from_secs(1) / FPS).saturating_duration_since(Instant::now()));
     };
     drop(stream);
     movie.finish(length, permit)?;
@@ -175,7 +179,7 @@ impl Movie {
             Ok(movie)
         }
     }
-    fn why(&self) -> String { format!("could not write the recording: {}", unsafe { self.writer.error() }.map_or("macOS did not say why".into(), |e| e.localizedDescription().to_string())) }
+    fn why(&self) -> String { format!("could not write the recording: {}", unsafe { self.writer.error() }.map_or("macOS did not say why".into(), |e| format!("{} ({})", e.localizedDescription(), e.code()))) }
     fn ready(&self) -> bool { unsafe { self.input.isReadyForMoreMediaData() } }
     /// Shown from `at` seconds on until the next one.
     fn add(&self, p: &Picture, at: f64) -> Result<()> {

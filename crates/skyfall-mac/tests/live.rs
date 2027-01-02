@@ -118,6 +118,7 @@ print(out)
         check("open TextEdit", r.is_ok(), show(&r));
         std::thread::sleep(Duration::from_secs(2));
         println!("live: windows {:?}", d.context().windows);
+        if std::env::var("SKYJET_LIVE").is_ok_and(|v| v == "cost") { cost(&d); return failed.load(SeqCst); }
         let r = keys("cmd+n");
         let is_note = || front().is_some_and(|w| w.app == "textedit" && w.title.starts_with("Untitled"));
         check("a new document", wait(5, is_note), show(&r));
@@ -149,9 +150,6 @@ print(out)
         }
         let r = act(Action::FocusWindow { hwnd: note.hwnd, title: note.title.clone() });
         check("bring it back", r.as_ref().is_ok_and(|o| o.verified), show(&r));
-
-        cost(&d);
-        if std::env::var("SKYJET_LIVE").is_ok_and(|v| v == "cost") { return failed.load(SeqCst); }
 
         // Somebody else changes the window, and waiting for that ends when it happens.
         let t = Instant::now();
@@ -239,7 +237,7 @@ print(out)
         std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(1200)); g.cancel_all(); });
         let t = Instant::now();
         let r = d.record(ShotTarget::Monitor { index: 0 }, None, 10, &[], &permit);
-        check("the stop ends a recording and leaves no file", r.is_err() && t.elapsed().as_secs() < 3 && movies() == had, format!("after {} ms, {}", t.elapsed().as_millis(), show(&r)));
+        check("the stop ends a recording and leaves no file", r.as_ref().is_err_and(|e| e.is::<Halt>()) && t.elapsed().as_secs() < 3 && movies() == had, format!("after {} ms, {}", t.elapsed().as_millis(), show(&r)));
 
         // The stop ends typing in the middle.
         let _ = keys("cmd+a");
