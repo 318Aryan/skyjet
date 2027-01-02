@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useState } from 'react'
+import { MAC } from './icons'
 import { call } from './ipc'
 import logo from './logo.png'
 import { type Props, useLoad } from './settings'
 import { Confirm, Icon } from './shared'
 
-const NAMES: Record<string, string> = { chrome: 'Chrome', msedge: 'Edge', brave: 'Brave', vivaldi: 'Vivaldi', opera: 'Opera' }
+const NAMES: Record<string, string> = { chrome: 'Chrome', msedge: 'Edge', brave: 'Brave', vivaldi: 'Vivaldi', opera: 'Opera', chromium: 'Chromium', arc: 'Arc' }
 const OFFERED: [string, string][] = [['chrome', 'chrome://extensions'], ['msedge', 'edge://extensions']]
 
 /** The extension is the user's own step: nothing is written for browsers before the button is pressed. */
@@ -43,7 +44,9 @@ export function Extensions({ run, simple }: Pick<Props, 'run'> & { simple?: bool
               <ol>
                 <li>In {NAMES[b]}, type <strong>{address}</strong> at the top and press Enter.</li>
                 <li>Switch on <strong>Developer mode</strong>.</li>
-                <li>Press <strong>Load unpacked</strong>, then <strong>Ctrl+V</strong>, then <strong>Select Folder</strong>.</li>
+                {MAC
+                  ? <li>Press <strong>Load unpacked</strong>, then <strong>⌘⇧G</strong>, <strong>⌘V</strong> and <strong>Enter</strong>, then <strong>Select</strong>.</li>
+                  : <li>Press <strong>Load unpacked</strong>, then <strong>Ctrl+V</strong>, then <strong>Select Folder</strong>.</li>}
               </ol>
             )}
           </Fragment>

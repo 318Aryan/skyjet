@@ -63,24 +63,32 @@ mod mac {
         let front = || d.context().windows.into_iter().find(|w| w.foreground);
         let open = |url: &str| act(Action::OpenUrl { url: url.into() });
         let went = |r: &anyhow::Result<Outcome>, how: &str| r.as_ref().is_ok_and(|o| o.verified && o.data["opened_in"] == how);
+        // What the extension tells, and nobody else.
+        let told = || web::web().tabs();
+        let shows = |url: &str| told().iter().any(|t| t.active && t.address == url);
+        let all = || told().into_iter().map(|t| (t.address, t.active)).collect::<Vec<_>>();
         let active = |url: &str| d.tabs().iter().any(|t| t.active && t.address == url);
         let (shop, notes, secret) = (serve("Shop"), serve("Notes"), serve("Secret"));
 
         let start = |args: &[&str]| Command::new(&chromium).args(["--no-first-run", "--no-default-browser-check", "--use-mock-keychain", "--disable-sync"]).arg(format!("--load-extension={}", web::folder(&data).display())).args(args).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-        let mut browser = start(&[&shop, &notes]);
+        let mut browser = start(&["about:blank"]);
         let t = Instant::now();
         check("the extension connects", wait(60, || web::web().browsers() == ["chromium"]), format!("{:?} after {} ms", web::web().browsers(), t.elapsed().as_millis()));
-        check("it lists the tabs", wait(20, || { let t = d.tabs(); t.len() == 2 && [&shop, &notes].iter().all(|u| t.iter().any(|t| t.address == **u)) }), format!("{:?}", d.tabs()));
+        wait(20, || front().is_some_and(|w| w.app == "chromium"));
+        let r = open(&shop);
+        check("an empty tab is used", went(&r, "same_tab"), show(&r));
+        let _ = start(&[&notes]).wait();
+        check("it lists the tabs", wait(20, || { let t = told(); t.len() == 2 && [&shop, &notes].iter().all(|u| t.iter().any(|t| t.address == **u)) }) && d.tabs().len() == 2, format!("{:?} {:?}", all(), d.tabs()));
         println!("web: windows {:?}", d.context().windows);
         let Some(w) = d.context().windows.into_iter().find(|w| w.app == "chromium") else { check("a window", false, String::new()); return 1 };
         let r = act(Action::FocusWindow { hwnd: w.hwnd, title: d.tabs().iter().find(|t| t.address == shop).map(|t| t.title.clone()).unwrap_or_default() });
-        check("go to a tab by its title", r.as_ref().is_ok_and(|o| o.verified) && wait(3, || active(&shop)), show(&r));
+        check("go to a tab by its title", r.as_ref().is_ok_and(|o| o.verified) && wait(3, || shows(&shop)), show(&r));
         let r = open(&notes);
-        check("a site that is open gets its tab, not a new one", went(&r, "existing_tab") && active(&notes) && d.tabs().len() == 2, format!("{} {:?}", show(&r), d.tabs()));
+        check("a site that is open gets its tab, not a new one", went(&r, "existing_tab") && shows(&notes) && told().len() == 2, format!("{} {:?}", show(&r), all()));
 
         check("the page is read through the extension", wait(5, || web::web().read(w.hwnd).is_some()), format!("{:?}", front()));
         let text = d.page_text(w.hwnd).unwrap_or_default();
-        check("the whole text, without the password", text.contains("Top of Notes") && text.contains("Bottom of Notes") && !text.contains("hunter2"), format!("{text:?}"));
+        check("the whole text, without the password", web::web().whole(w.hwnd).is_some_and(|t| t.text(false) == text) && text.contains("Top of Notes") && text.contains("Bottom of Notes") && !text.contains("hunter2"), format!("{text:?}"));
         let links = d.links(w.hwnd).unwrap_or_default();
         check("the links", links == [("A far link".to_owned(), format!("{notes}far"))], format!("{links:?}"));
         let find = |role: &str, name: &str| d.inspect(w.hwnd).unwrap_or_default().into_iter().find(|e| e.role == role && e.name.contains(name));
@@ -99,9 +107,9 @@ mod mac {
         } else { check("find a button", false, String::new()); }
         let far = format!("{notes}far");
         let r = open(&far);
-        check("the same site goes on in its tab", went(&r, "same_tab") && wait(5, || active(&far)) && d.tabs().len() == 2, format!("{} {:?}", show(&r), d.tabs()));
+        check("the same site goes on in its tab", went(&r, "same_tab") && wait(5, || shows(&far)) && told().len() == 2, format!("{} {:?}", show(&r), all()));
         let r = keys("ctrl+w");
-        check("close a tab", r.is_ok() && wait(5, || d.tabs().len() == 1 && active(&shop)), format!("{} {:?}", show(&r), d.tabs()));
+        check("close a tab", r.is_ok() && wait(5, || told().len() == 1 && shows(&shop)) && d.tabs().len() == 1, format!("{} {:?}", show(&r), all()));
 
         // Of a private window the extension is not told, so macOS describes it.
         let _ = start(&["--incognito", &secret]).wait();
@@ -125,21 +133,23 @@ mod mac {
 
         let without = |app: &str, name: &str| {
             let here = || front().is_some_and(|w| w.app == app);
-            check(&format!("{name}: two tabs"), wait(40, || here() && d.tabs().len() == 2), format!("{:?} {:?}", d.tabs(), d.context().windows));
-            let Some(w) = front() else { return };
+            // Safari may have another page open from before.
+            let both = || { let t = d.tabs(); ["Shop", "Notes"].iter().all(|n| t.iter().any(|t| t.title.starts_with(n))) };
+            check(&format!("{name}: the tabs"), wait(40, || here() && both()), format!("{:?} {:?}", d.tabs(), d.context().windows));
+            let (Some(w), n) = (front(), d.tabs().len()) else { return };
             let r = act(Action::FocusWindow { hwnd: w.hwnd, title: d.tabs().iter().find(|t| t.title.starts_with("Shop")).map(|t| t.title.clone()).unwrap_or_default() });
             check(&format!("{name}: go to a tab by its title"), r.is_ok() && wait(5, || active(&shop)), format!("{} {:?}", show(&r), d.tabs()));
             let r = open(&notes);
-            check(&format!("{name}: a site that is open gets its tab"), went(&r, "existing_tab") && active(&notes) && d.tabs().len() == 2, format!("{} {:?}", show(&r), d.tabs()));
+            check(&format!("{name}: a site that is open gets its tab"), went(&r, "existing_tab") && active(&notes) && d.tabs().len() == n, format!("{} {:?}", show(&r), d.tabs()));
             let text = d.page_text(w.hwnd).unwrap_or_default();
             check(&format!("{name}: the whole text"), text.contains("Top of Notes") && text.contains("Bottom of Notes") && !text.contains("hunter2"), format!("{text:?}"));
             let links = d.links(w.hwnd).unwrap_or_default();
             check(&format!("{name}: the links"), links.contains(&("A far link".to_owned(), format!("{notes}far"))), format!("{links:?}"));
             let r = open(&far);
-            check(&format!("{name}: the same site goes on in its tab"), went(&r, "same_tab") && active(&far) && d.tabs().len() == 2, format!("{} {:?}", show(&r), d.tabs()));
+            check(&format!("{name}: the same site goes on in its tab"), went(&r, "same_tab") && active(&far) && d.tabs().len() == n, format!("{} {:?}", show(&r), d.tabs()));
             let r = keys("ctrl+w");
             // With one tab left, Safari shows none.
-            check(&format!("{name}: close a tab"), r.is_ok() && wait(5, || d.tabs().len() < 2), format!("{} {:?}", show(&r), d.tabs()));
+            check(&format!("{name}: close a tab"), r.is_ok() && wait(5, || d.tabs().len() < n), format!("{} {:?}", show(&r), d.tabs()));
         };
         let mut browser = Command::new(&chromium).args(["--no-first-run", "--no-default-browser-check", "--use-mock-keychain", "--disable-sync", "--disable-extensions", &shop, &notes]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
         without("chromium", "without the extension");

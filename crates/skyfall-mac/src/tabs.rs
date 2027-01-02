@@ -119,14 +119,15 @@ impl WinDesktop {
         Ok((win::focus(hwnd, permit)?, Value::Null))
     }
 
-    /// Those of the extension first. Of the others only the one that is shown tells its address.
+    /// Those of the extension first. It does not know sleeping tabs and pages from before it was there; of those only the one that is shown tells its address.
     pub fn open_tabs(&self) -> Vec<OpenTab> {
         let mut all: Vec<OpenTab> = web::web().tabs().into_iter().filter_map(|t| Some(OpenTab { hwnd: t.hwnd?, title: t.title, address: t.address, active: t.active })).collect();
         for w in win::list().into_iter().filter(|w| is_browser(&w.app) && !w.minimized) {
-            if all.iter().any(|t| t.hwnd == w.hwnd) { continue; }
             let Ok(window) = win::open(w.hwnd) else { continue };
             let shown = ax::page_address(&window).unwrap_or_default();
-            all.extend(ax::tabs(&window).into_iter().map(|t| OpenTab { hwnd: w.hwnd, address: if t.active { shown.clone() } else { String::new() }, title: t.title, active: t.active }));
+            // Browsers add to the title what a tab is doing.
+            let new: Vec<_> = ax::tabs(&window).into_iter().filter(|n| !all.iter().any(|t| t.hwnd == w.hwnd && !t.title.is_empty() && n.title.starts_with(&t.title))).collect();
+            all.extend(new.into_iter().map(|t| OpenTab { hwnd: w.hwnd, address: if t.active { shown.clone() } else { String::new() }, title: t.title, active: t.active }));
         }
         all
     }
