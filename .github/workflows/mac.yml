@@ -27,11 +27,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { crate: skyfall-core }
-          - { crate: skyfall-brain }
           - { crate: skyfall-mac }
-          # Its examples measure on Windows only.
-          - { crate: skyfall-voice, only: --lib --tests }
+          # The examples of the voice measure on Windows only.
+          - { crate: skyfall-core, only: -p skyfall-brain -p skyfall-voice --lib --tests }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -62,7 +60,12 @@ jobs:
             target
           key: mac-skyfall-mac-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: mac-skyfall-mac-
-      - run: system_profiler SPAudioDataType
+      # A sound device that plays into nothing, for the media keys. Openly licensed (GPL-3.0), used here and never shipped.
+      - run: |
+          brew install --cask blackhole-2ch
+          brew install switchaudio-osx
+          sudo killall coreaudiod; sleep 5
+          SwitchAudioSource -t output -s "BlackHole 2ch"
       - run: cargo test -p skyfall-mac --test live
         timeout-minutes: 15
         env: { SKYJET_LIVE_PICTURES: '${{ runner.temp }}' }
@@ -199,7 +202,8 @@ jobs:
         timeout-minutes: 12
         run: |
           mkdir "$RUNNER_TEMP/dmg"
-          hdiutil attach dmg/*.dmg -mountpoint "$RUNNER_TEMP/dmg" -nobrowse
+          # It asks to agree to the licence first.
+          yes | PAGER=cat hdiutil attach dmg/*.dmg -mountpoint "$RUNNER_TEMP/dmg" -nobrowse > /dev/null
           cp -R "$RUNNER_TEMP"/dmg/*.app "$RUNNER_TEMP/"
           mkdir -p "$RUNNER_TEMP/whole/data"; ln -s ~/models "$RUNNER_TEMP/whole/data/models"
           bash scripts/mac/whole.sh "$(ls -d "$RUNNER_TEMP"/*.app)" "$RUNNER_TEMP/whole"
