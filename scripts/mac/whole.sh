@@ -3,7 +3,7 @@
 # "BlackHole 2ch" is the microphone and "BlackHole 16ch" the speakers; both only pass sound on. Nobody signs in anywhere.
 set -u
 app=$1 out=$2 here=$(cd "$(dirname "$0")" && pwd)
-export SKYFALL_DATA_DIR=$out/data SKYFALL_LOG=info,skyfall=trace,skyjet=trace,skyfall_voice=debug
+export SKYJET_TRIAL=1 SKYFALL_DATA_DIR=$out/data SKYFALL_LOG=info,skyfall=trace,skyjet=trace,skyfall_voice=debug
 log=$SKYFALL_DATA_DIR/skyfall.log folder="$HOME/Documents/Skyjet trial" failed=0
 check() { if eval "$2"; then echo "whole: PASS $1"; else echo "whole: FAIL $1"; failed=1; fi; }
 within() { local end=$((SECONDS + $1)); until eval "$2"; do [ $SECONDS -lt $end ] || return 1; sleep 0.2; done; }

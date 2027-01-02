@@ -568,8 +568,8 @@ fn overlays(app: &AppHandle, show: bool) -> Result<()> {
                 let w = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html?w=overlay".into())).data_directory(app.state::<App>().data.clone())
                     .title("Skyjet Overlay").decorations(false).transparent(true).shadow(false).always_on_top(true).skip_taskbar(true)
                     .focused(false).focusable(false).resizable(false).visible(false)
-                    // Keeps Skyjet's own marks out of the screenshots Claude sees.
-                    .content_protected(true).build()?;
+                    // Keeps Skyjet's own marks out of the screenshots Claude sees. A Mac leaves them out by the app as well, so there its trial may look at them.
+                    .content_protected(cfg!(windows) || std::env::var_os("SKYJET_TRIAL").is_none()).build()?;
                 w.set_ignore_cursor_events(true)?;
                 w
             }
