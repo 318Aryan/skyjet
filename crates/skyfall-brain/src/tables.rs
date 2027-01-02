@@ -32,7 +32,7 @@ pub const PHRASES: &[(&str, Do)] = &[
     ("pause|wait|hold on|hang on|wait a second|wait a minute|wait a moment|one second|one moment|just a second|ek minute|ek second", Ctl(Control::Pause)),
     ("continue|resume|keep going|carry on|go on|proceed|jaari rakho|chalu rakho|aage badho", Ctl(Control::Resume)),
     ("yes|yeah|yep|yup|yes please|yes do it|do it|go ahead|yes go ahead|yeah go ahead|sure|sure go ahead|confirm|approve|approved|allow it|haan|han|haan karo|haan kar do|theek hai karo", Ctl(Control::Approve)),
-    ("no|nope|nah|not now|not now please|abhi nahi|abhi nahin|no thanks|no thank you|deny|reject|dont|dont do it|dont do that|do not do that|do not do it|no dont|nahi|nahin|mat karo|nahi mat karo", Ctl(Control::Deny)),
+    ("no|nope|nah|no thanks|no thank you|deny|reject|dont|dont do it|dont do that|do not do that|do not do it|no dont|nahi|nahin|mat karo|nahi mat karo", Ctl(Control::Deny)),
     ("stop listening|stop hearing me|mic off|turn off microphone|turn microphone off|sunna band karo", Ctl(Control::StopListening)),
     ("that was wrong|that is wrong|thats wrong|this is wrong|you got that wrong|you got it wrong|you did it wrong|you did that wrong|you heard me wrong|you heard that wrong|thats not what i said|that is not what i said|galat|galat hai|ye galat hai|yeh galat hai|galat kiya|ye galat kiya|galat tha|galat suna", Ctl(Control::Wrong)),
     ("ask mode|switch to ask mode|go to ask mode|go into ask mode|enter ask mode", Ctl(Control::Mode(Mode::Ask))),

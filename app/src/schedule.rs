@@ -256,6 +256,8 @@ impl Runtime {
 
     /// Deals with words about what is scheduled. False if they are about something else.
     pub(super) fn about_schedules(self: &Arc<Self>, text: &str, spoken: bool) -> bool {
+        // Only while a task offers to start: at any other time these words mean nothing by themselves.
+        if ["not now", "no not now", "not now please", "later", "abhi nahi", "abhi nahin", "अभी नहीं", "baad mein", "बाद में"].iter().any(|n| same_words(n, text)) && self.not_now() { self.say("user", text); return true; }
         let asked = { let mut i = lock(&self.inner); let open = i.open.take(); if i.clarify.is_some() { Some(open) } else { None } };
         match asked {
             Some(Some(open)) => return self.answered_open(open, text),
@@ -369,7 +371,7 @@ impl Runtime {
         let ((now, at), all) = ((self.hooks.clock)(), self.plans());
         if let Some(due) = clerk.due.take() {
             let plan = all.into_iter().find(|p| p.0 == due.item).map(|p| p.1);
-            clerk.due = self.count_down(due, plan, now, at);
+            clerk.due = self.look_at_offer(due, plan, now, at);
             if clerk.due.is_none() { clerk.rest = Some(at + APART); }
             return;
         }
@@ -400,7 +402,7 @@ impl Runtime {
     }
 
     /// One look at the offer. None when it is over.
-    fn count_down(self: &Arc<Self>, mut due: Due, plan: Option<Plan>, now: i64, at: Instant) -> Option<Due> {
+    fn look_at_offer(self: &Arc<Self>, mut due: Due, plan: Option<Plan>, now: i64, at: Instant) -> Option<Due> {
         let free = plan.is_some() && self.vacant() && (self.hooks.here)();
         let busy = (self.hooks.since_user_input)().is_some_and(|d| d < HANDS_OFF) || lock(&self.inner).talking();
         let go = {
