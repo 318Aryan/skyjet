@@ -72,13 +72,12 @@ mod mac {
         let (shop, notes, secret) = (serve("Shop"), serve("Notes"), serve("Secret"));
 
         let start = |args: &[&str]| Command::new(&chromium).args(["--no-first-run", "--no-default-browser-check", "--use-mock-keychain", "--disable-sync"]).arg(format!("--load-extension={}", web::folder(&data).display())).args(args).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-        let mut browser = start(&["about:blank"]);
+        let mut browser = start(&[]);
         let t = Instant::now();
         check("the extension connects", wait(60, || web::web().browsers() == ["chromium"]), format!("{:?} after {} ms", web::web().browsers(), t.elapsed().as_millis()));
         wait(20, || front().is_some_and(|w| w.app == "chromium"));
-        println!("web: before: {:?} {:?} {:?}", front(), d.tabs(), d.focused_element());
         let r = open(&shop);
-        check("an empty tab is used", went(&r, "same_tab"), show(&r));
+        check("an empty tab is used", went(&r, "same_tab"), format!("{} {:?}", show(&r), d.tabs()));
         let _ = start(&[&notes]).wait();
         check("it lists the tabs", wait(20, || { let t = told(); t.len() == 2 && [&shop, &notes].iter().all(|u| t.iter().any(|t| t.address == **u)) }), format!("{:?} {:?}", all(), d.tabs()));
         println!("web: windows {:?}", d.context().windows);
