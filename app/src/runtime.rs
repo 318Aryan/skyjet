@@ -809,7 +809,8 @@ impl Runtime {
             return;
         }
         // A refusal can sound like its opposite: "Chrome ko band mat karna".
-        if forbids(heard) {
+        let lost = { let i = lock(&self.inner); i.local.0 == utterance && lost_not(&i.local.1, heard) };
+        if forbids(heard) || lost {
             if lock(&self.inner).attentive.is_some_and(|t| Instant::now() < t) && self.declined(heard) { lock(&self.inner).served = Some((utterance, true)); self.drop_guess(); self.release_hold(utterance); return; }
             // "Write to Rahul, but don't send it": only the AI can tell what is to be left out.
             if !wishes.is_empty() || ask.is_some() { (wishes, ask) = (&[], Some(heard.to_owned())); }
@@ -852,7 +853,8 @@ impl Runtime {
             (ran, shown, broken, before, local)
         };
         // Two recognisers rarely make the same mistake. On Hindi the one on this PC is too weak to help.
-        let doubt = if local.is_empty() || same_words(&local, heard) || heard.contains(|c| matches!(c, '\u{900}'..='\u{97f}')) { String::new() } else { format!("\n(Another speech recogniser, which errs more often, heard: \"{}\")", clip(&local, 300)) };
+        let doubt = if lost { format!("\n(Another speech recogniser heard: \"{}\". That may have a \"mat\" in it, which means don't. Then do nothing.)", clip(&local, 300)) }
+            else if local.is_empty() || same_words(&local, heard) || heard.contains(|c| matches!(c, '\u{900}'..='\u{97f}')) { String::new() } else { format!("\n(Another speech recogniser, which errs more often, heard: \"{}\")", clip(&local, 300)) };
         self.emit(UiEvent::Partial { text: String::new() });
         match shown { Some(id) => self.restate(id, "user", heard), None => { self.say("user", heard); } }
         self.stop_pointing();
@@ -1015,9 +1017,9 @@ impl Runtime {
 
     /// The listening service passes on only what to search for. Where to search is in the words around it, or in the step before: the site it opened, or "" for an empty tab.
     fn search_words(&self, what: &str, heard: &str, opened: Option<&str>) -> Option<String> {
-        let what = what.trim();
+        let mut what = what.trim().to_owned();
         if what.is_empty() { return None; }
-        let named = spoken_words(what);
+        let named = spoken_words(&what);
         let words = spoken_words(heard);
         let any = |list: &[&str]| list.iter().any(|l| words.iter().any(|w| same_letters(l, w) && !named.contains(w)));
         let place = |label: &str| label.strip_prefix("Search ").and_then(|l| l.split_once(" for ")).map(|(p, q)| (p.to_owned(), spoken_words(q)));
@@ -1025,7 +1027,8 @@ impl Runtime {
         let mut read: Vec<_> = self.plan(heard, 1.0, false).commands.into_iter().filter_map(|c| Some((place(&c.label)?, c.actions.len() > 1))).collect();
         if read.len() > 1 { read.retain(|r| r.0.1 == named); }
         let (site, mut tab) = match (read.into_iter().next(), opened) {
-            (Some(((p, _), tab)), _) => (Some(p), tab),
+            // "Amazon wireless mouse": the site came along with the words.
+            (Some(((p, q), tab)), _) => { if what.to_lowercase().contains(&p.to_lowercase()) { what = q.join(" "); } (Some(p), tab) }
             (None, Some("")) => (Some("the web".into()), false),
             (None, Some(o)) => {
                 let said = format!("search {o} for {what}");
@@ -1037,7 +1040,7 @@ impl Runtime {
             }
             (None, None) => (any(&["google", "web", "internet", "online", "गूगल", "वेब", "इंटरनेट", "ऑनलाइन"]).then(|| "the web".into()), false),
         };
-        tab |= opened.is_none() && says_new_tab(heard, what);
+        tab |= opened.is_none() && says_new_tab(heard, &what);
         let here = any(&["yaha", "yahan", "yahi", "yahin", "idhar", "isme", "ismein", "here", "यहाँ", "यहां", "यहा", "यहीं", "यही", "इधर", "इसमें", "इसमे"]);
         let mut said = match site {
             Some(s) if s == "the web" || s == "Google" => format!("google for {what}"),
@@ -1092,7 +1095,7 @@ impl Runtime {
         let words: Vec<&str> = text.split_whitespace().collect();
         let passed = self.brain.read().unwrap_or_else(|e| e.into_inner()).plan(&Input { text: &words[..words.len().saturating_sub(2)].join(" "), alternatives: &[], partial: true, asr_confidence: 1.0, ctx: &ctx, recent: &i.recent }).commands;
         let ready: Vec<Command> = pending(plan.commands, old.map_or(&[], |e| &e.ran)).into_iter().take_while(|c| {
-            c.early && (paused || before.commands.iter().chain(&passed).any(|b| b.actions == c.actions))
+            c.early && !needs_the_right_name(&c.actions) && (paused || before.commands.iter().chain(&passed).any(|b| b.actions == c.actions))
                 && (c.settled || last.as_ref() == Some(&c.actions) || whole && matches!(&r, Resolution::Act { actions, early: true, .. } if *actions == c.actions))
         }).collect();
         let first = old.is_none();
@@ -1307,6 +1310,10 @@ impl Runtime {
             self.release_hold(u);
             return;
         }
+        // A name that was only heard, and by one recogniser, is often spelled wrong: "Eiffel Tover". The AI knows which one is meant.
+        let exact = |t: &str| self.plan(t, 1.0, false).commands.into_iter().map(|c| c.actions).find(|a| needs_the_right_name(a));
+        let unsure = utterance.is_some() && exact(text).is_some_and(|a| !alternatives.iter().any(|t| exact(t).as_ref() == Some(&a)));
+        let r = if unsure { Resolution::Escalate { text: text.to_owned() } } else { r };
         { let mut i = lock(&self.inner); i.spoken = utterance.is_some(); i.fresh = false; }
         match shown { Some(id) => self.restate(id, "user", text), None if !matches!(r, Resolution::Nothing) => { self.say("user", text); } None => {} }
         if matches!(r, Resolution::Nothing) {
@@ -1324,7 +1331,7 @@ impl Runtime {
         self.stop_pointing();
         let clarify = lock(&self.inner).clarify.take();
         let plan = match &r {
-            Resolution::Act { .. } | Resolution::Escalate { .. } if clarify.is_none() && self.settings().mode.acts() => self.plan(text, confidence, false),
+            Resolution::Act { .. } | Resolution::Escalate { .. } if clarify.is_none() && !unsure && self.settings().mode.acts() => self.plan(text, confidence, false),
             _ => Plan::default(),
         };
         // Whoever goes on with the picture has to know its file, and the keys for a screenshot do not tell.
@@ -3159,6 +3166,11 @@ fn forbids(heard: &str) -> bool {
     });
     mat || w.iter().any(|w| ["मत", "don't", "dont", "never"].contains(&w.as_str())) || w.windows(2).any(|p| p[0] == "do" && p[1] == "not")
 }
+/// "Awaaz kam mat karna" comes from the listening service at times without its "mat". The recogniser on this PC still writes what it sounds like: "Matka", "Matt".
+fn lost_not(local: &str, heard: &str) -> bool {
+    let like = |text: &str, sounds: &[&str]| spoken_words(text).iter().any(|w| sounds.iter().any(|s| w.starts_with(s)));
+    spoken_words(local).iter().any(|w| ["mat", "matt", "matka", "math"].contains(&w.as_str())) && !like(heard, &["mat", "मत", "मैट", "मैथ", "मैच", "मटक"])
+}
 /// Whether a new tab is asked for, outside the name of what is to be opened.
 fn says_new_tab(heard: &str, what: &str) -> bool {
     let (words, named) = (spoken_words(heard), spoken_words(what));
@@ -3291,7 +3303,7 @@ fn in_plain_words(w: &Wish) -> Option<String> {
         "volume_set" => { let n: String = t.chars().filter(char::is_ascii_digit).collect(); // 0 is what comes for "a little quieter"; silence has a wish of its own.
             n.parse::<u8>().ok().filter(|n| (1..=100).contains(n)).map(|n| format!("set volume to {n} percent")) }
         "mute" => fixed("mute"), "unmute" => fixed("unmute"), "play" => fixed("play music"), "pause" => fixed("pause the music"), "next" => fixed("next song"), "previous" => fixed("previous song"),
-        "scroll_down" => fixed("scroll down"), "scroll_up" => fixed("scroll up"), "new_tab" => fixed("new tab"), "close_tab" => fixed("close tab"),
+        "scroll_down" => fixed("scroll down"), "scroll_up" => fixed("scroll up"), "scroll_top" => fixed("scroll to top"), "scroll_bottom" => fixed("scroll to bottom"), "go_to_tab" => named("go to tab"), "new_tab" => fixed("new tab"), "close_tab" => fixed("close tab"),
         "next_tab" => fixed("next tab"), "previous_tab" => fixed("previous tab"), "back" => fixed("previous page"), "refresh" => fixed("refresh the page"),
         "screenshot" => fixed("take a screenshot"), "copy" => fixed("copy"), "paste" => fixed("paste"), "save" => fixed("save"), "undo" => fixed("undo"),
         _ => None,
@@ -3372,6 +3384,10 @@ fn pointer(a: &Action, e: Option<&UiElement>) -> Option<Spot> {
     }
 }
 
+/// Goes to the very name it is given. A web search would correct the spelling.
+fn needs_the_right_name(actions: &[Action]) -> bool {
+    actions.iter().any(|a| matches!(a, Action::OpenUrl { url } if url.contains("wikipedia.org/w") || url.contains("google.com/maps/dir/")))
+}
 /// Contains words of the user's own, which a pause does not end: "search for cats ... and dogs".
 fn open_ended(actions: &[Action]) -> bool {
     actions.iter().any(|a| matches!(a, Action::SearchFiles { .. } | Action::OpenPath { .. }) || matches!(a, Action::OpenUrl { url } if url.contains('?')))
