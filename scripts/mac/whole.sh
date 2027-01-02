@@ -53,8 +53,10 @@ check "the same words from a person are" "within 20 'runs Calculator'"
 sleep 3; picture calculator
 
 say_to "BlackHole 2ch" "Write a short note about the rain in July and save it in my documents."
-check "the view moves in on a control" "within 60 \"grep -q 'a closer look at' '$log'\""
-for i in 1 2 3; do sleep 0.5; picture closer$i; done
+within 60 "grep -q 'Showing 1 marks' '$log'"
+for i in 1 2 3; do sleep 0.3; picture closer$i; done
+echo "whole: less motion is asked for: $(defaults read com.apple.universalaccess reduceMotion 2>/dev/null || echo no)"
+check "the view moves in on a control" "grep -q 'a closer look at' '$log'"
 check "the AI task reaches the file" "within 90 \"[ -f '$folder/rain.txt' ]\""
 sleep 8; picture approval
 check "deleting waits for a yes" "[ -f '$folder/rain.txt' ]"
