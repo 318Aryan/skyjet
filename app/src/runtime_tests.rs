@@ -116,7 +116,7 @@ impl Rig {
     /// A Claude turn without Claude.
     pub(super) fn turn(&self) {
         lock(&self.rt.inner).turn = Some(Turn { permit: self.rt.agent_gate.permit(), request: "t".into(), actions: 0, tools_running: 0,
-            circles: Default::default(), unmet: None, parts: vec![], last_event: Instant::now(), started: Instant::now(), spoke: false, drew: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, tab: None, replay: false, coming: None, added: (0, 0) });
+            circles: Default::default(), unmet: None, parts: vec![], last_event: Instant::now(), started: Instant::now(), spoke: false, drew: false, message: None, held: String::new(), retried: false, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, tab: None, replay: false, coming: None, added: (0, 0), spent: Default::default() });
         self.rt.begin("t");
         lock(&self.rt.inner).shot = Some(Shot { origin: (0, 0), scale: 1.0, size: (1000, 1000), of: (ShotTarget::Window { hwnd: 7 }, Rect { x: 0, y: 0, w: 1000, h: 1000 }), stamp: 0 });
     }
