@@ -75,7 +75,11 @@ mod mac {
         let mut browser = start(&[]);
         let t = Instant::now();
         check("the extension connects", wait(60, || web::web().browsers() == ["chromium"]), format!("{:?} after {} ms", web::web().browsers(), t.elapsed().as_millis()));
-        wait(20, || front().is_some_and(|w| w.app == "chromium"));
+        if !wait(20, || front().is_some_and(|w| w.app == "chromium")) {
+            // macOS does not always bring a program to the front that another one starts.
+            println!("web: the browser stayed behind: {:?}", d.context().windows);
+            if let Some(w) = d.context().windows.into_iter().find(|w| w.app == "chromium") { println!("web: {}", show(&act(Action::FocusWindow { hwnd: w.hwnd, title: String::new() }))); }
+        }
         let w0 = front().map_or(0, |w| w.hwnd);
         let r = open(&shop);
         check("an empty tab is used", r.as_ref().is_ok_and(|o| o.verified) && wait(5, || { let t = d.tabs(); t.iter().filter(|t| t.hwnd == w0).count() == 1 && active(&shop) }), format!("{} {:?}", show(&r), d.tabs()));

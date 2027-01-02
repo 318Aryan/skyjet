@@ -102,7 +102,7 @@ pub fn list() -> Vec<WindowInfo> {
     for d in &all { if let Some((app, w)) = seen.get(&d.id) { let mut i = info(d.id, d.pid, app, w, false); i.foreground = focused.as_ref() == Some(w); out.push(i); } }
     out.extend(hidden);
     // Not for long if an app is still starting, or if titles can change unseen because the screen may not be captured.
-    let sure = all.iter().all(|d| seen.contains_key(&d.id)) && all.iter().any(|d| !d.title.is_empty());
+    let sure = all.iter().all(|d| seen.contains_key(&d.id)) && (front == Some(ours()) || out.iter().any(|w| w.foreground)) && all.iter().any(|d| !d.title.is_empty());
     *known = Some(Known { at, keep: Duration::from_millis(if sure { 2000 } else { 200 }), front, drawn: all, list: out.clone() });
     out
 }
