@@ -163,6 +163,15 @@ pub fn me() -> std::io::Result<std::path::PathBuf> {
 /// Plans have an allowance; keys are billed by use.
 pub fn is_plan(provider: &str) -> bool { matches!(provider, "claude_code" | "chatgpt") }
 pub fn is_openai(provider: &str) -> bool { matches!(provider, "chatgpt" | "openai_api") }
+/// Those Skyjet talks to itself.
+pub fn is_other(provider: &str) -> bool { matches!(provider, "gemini" | "grok" | "local") }
+pub fn name(provider: &str) -> &'static str {
+    match provider { "chatgpt" | "openai_api" => "ChatGPT", "gemini" => "Gemini", "grok" => "Grok", "local" => "Local AI", _ => "Claude" }
+}
+/// Who gets what is sent.
+pub fn maker(provider: &str) -> &'static str {
+    match provider { "chatgpt" | "openai_api" => "OpenAI", "gemini" => "Google", "grok" => "xAI", "local" => "the model on this PC", _ => "Anthropic" }
+}
 
 /// An inherited key, address or cloud setting would silently change who is billed.
 pub fn quiet(exe: &std::path::Path) -> Command {
@@ -201,6 +210,7 @@ pub fn leash(child: &mut Child) -> Result<()> {
 
 /// Takes no locks, so the emergency-stop thread can always call it.
 pub fn kill_all() {
+    crate::chat::stop_all();
     if let Some(j) = job() { let _ = unsafe { TerminateJobObject(j.0, 1) }; }
 }
 

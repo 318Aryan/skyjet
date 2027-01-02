@@ -110,6 +110,30 @@ fn searchable(name: &str) -> Option<(&'static str, &'static str)> {
     t::SITES.iter().filter(|s| !s.2.is_empty()).find(|s| s.0.split('|').any(|n| norm(n) == name)).map(|s| (s.0.split('|').next().unwrap_or(s.0), s.2))
 }
 
+/// Marks a search for `page_search`.
+const IN_FIELD: &str = "Search the page in front";
+
+fn known_site(name: &str) -> bool { t::SITES.iter().any(|s| s.0.split('|').any(|n| norm(n) == name)) }
+
+/// Whether a spoken name ("canva", "my gmail", "chess dot com") is that of the site at this address.
+pub fn is_site(name: &str, address: &str) -> bool {
+    let host = |a: &str| { let a = a.trim().to_lowercase(); let a = a.split_once("://").map_or(a.as_str(), |(_, r)| r).split(['/', '?', '#', ':']).next().unwrap_or_default().to_owned(); a.strip_prefix("www.").map_or(a.clone(), str::to_owned) };
+    let (host, name) = (host(address), norm(name));
+    let name = name.trim_start_matches("the ").trim_start_matches("my ");
+    let letters: String = name.replace(" dot ", " ").split(' ').collect();
+    let labels: Vec<&str> = host.split('.').collect();
+    !letters.is_empty() && labels.len() > 1 && (labels[..labels.len() - 1].contains(&letters.as_str()) || labels.concat() == letters || t::SITES.iter().any(|s| s.0.split('|').any(|n| norm(n) == name) && {
+        let site = s.1.trim_start_matches("https://").trim_start_matches("www.").split('/').next().unwrap_or_default();
+        site == host || host.ends_with(&format!(".{site}"))
+    }))
+}
+
+/// A page that may have a search field of its own, which only the AI can find. Not an empty tab and not the web search itself.
+fn page_in_front(ctx: &DesktopContext) -> bool {
+    let empty = |t: &str| t.is_empty() || ["new tab", "untitled", "about blank", "start page"].iter().any(|e| t.starts_with(e)) || t == "google" || t.split(' ').all(|w| has(plan::BROWSERS, w) || w == "google" || w == "mozilla");
+    browser_in_front(ctx) && ctx.foreground().is_some_and(|w| !empty(&norm(w.title.split(" - ").next().unwrap_or_default())))
+}
+
 /// The searchable site that the browser in front shows, judged by the name at the end of its title: "cats - YouTube - Google Chrome".
 fn site_in_front(ctx: &DesktopContext) -> Option<(&'static str, &'static str)> {
     let browser = |s: &str| s.split(' ').any(|w| has(plan::BROWSERS, w));
@@ -118,8 +142,7 @@ fn site_in_front(ctx: &DesktopContext) -> Option<(&'static str, &'static str)> {
     let mut parts: Vec<String> = title.split(" - ").map(norm).collect();
     // Edge puts the profile before its own name.
     while parts.last().is_some_and(|p| browser(p) || has(&["personal", "work", "inprivate"], p)) { parts.pop(); }
-    let known = |p: &str| t::SITES.iter().any(|s| s.0.split('|').any(|n| norm(n) == p));
-    if w.app == "msedge" && parts.len() > 1 && !parts.last().is_some_and(|p| known(p)) && known(&parts[parts.len() - 2]) { parts.pop(); }
+    if w.app == "msedge" && parts.len() > 1 && !parts.last().is_some_and(|p| known_site(p)) && known_site(&parts[parts.len() - 2]) { parts.pop(); }
     let last = parts.pop()?;
     // "YouTube and 3 more pages", "(3) YouTube"
     let last = last.split_once(" and ").filter(|(_, r)| r.contains("more page")).map_or(last.as_str(), |(site, _)| site).trim_start_matches(|c: char| c.is_ascii_digit() || c == ' ');
@@ -1142,6 +1165,10 @@ impl Brain {
 
         let mut site: Option<(&'static str, &'static str)> = None;
         let mut query = q;
+        // For the search field of the page in front, when that is asked about. Playing is not searching, and a new tab has another page.
+        let page = cx.page.filter(|_| !play_only && !google && !new_tab);
+        let here_on = |place: &str| page.is_some_and(|a| place.is_empty() || is_site(place, a));
+        let mut in_field = false;
         let site_of = |w: &[Tok]| {
             let text = join(after(w, &["the"]).unwrap_or(w));
             let key = Key::new(&text);
@@ -1151,8 +1178,13 @@ impl Brain {
         let question = google && has(t::ASKING, &q[0].norm);
         if !question && let Some(at) = q.iter().rposition(|w| matches!(w.norm.as_str(), "on" | "in" | "at")) && at > 0 && at + 1 < q.len() {
             let place = &q[at + 1..];
+            // "search skyjet in canva search", "search for shoes in the search bar"
+            let field = ["search bar", "search box", "search field", "search"].iter().find_map(|f| ends(place, f)).filter(|_| !has(t::ASKING, &q[0].norm));
+            let place = &place[..field.unwrap_or(place.len())];
             let p = join(after(place, &["my", "the", "this"]).unwrap_or(place));
             if let Some(s) = site_of(place) { site = Some(s); query = &q[..at]; }
+            else if here_on(&p) { in_field = true; query = &q[..at]; }
+            else if field.is_some() || known_site(&p) || page.is_some() && q[at].norm == "on" { return give_up(); }
             else if p == "downloads" || has(t::ON_DISK, &p) { return self.files(&q[..at], cx); }
             else if p == "page" && !play_only { return find_on_page(&q[..at], cx).or_else(give_up); }
             else if matches!(p.as_str(), "page" | "document" | "file" | "code" | "email" | "inbox" | "tab" | "window" | "contacts" | "calendar" | "notes") || self.known_app(&p) { return give_up(); }
@@ -1160,30 +1192,34 @@ impl Brain {
         if site.is_none() && !play && !google && let Some(at) = q.iter().position(|w| w.norm == "for") && at > 0 && at + 1 < q.len() {
             let place = join(after(&q[..at], &["my", "the"]).unwrap_or(&q[..at]));
             if let Some(s) = site_of(&q[..at]) { site = Some(s); query = &q[at + 1..]; }
+            else if here_on(&place) { in_field = true; query = &q[at + 1..]; }
+            else if known_site(&place) { return give_up(); }
             else if matches!(place.as_str(), "this page" | "page") { return find_on_page(&q[at + 1..], cx).or_else(give_up); }
             else if has(t::ON_DISK, &place) { return self.files(&q[at + 1..], cx); }
             else if matches!(place.as_str(), "email" | "emails" | "inbox" | "messages" | "calendar" | "document" | "sheet" | "spreadsheet" | "chat" | "folder" | "pdf" | "notes" | "contacts") || self.known_app(&place) { return give_up(); }
         }
         // Without a named place the search belongs to the site the user is on.
         let named_web = verb.iter().any(|w| has(t::ON_THE_WEB, &w.norm));
-        if !play && site.is_none() && q.iter().any(|w| matches!(w.norm.as_str(), "file" | "files")) && matches!(q[0].norm.as_str(), "my" | "file" | "the" | "a") {
+        if !play && site.is_none() && !in_field && q.iter().any(|w| matches!(w.norm.as_str(), "file" | "files")) && matches!(q[0].norm.as_str(), "my" | "file" | "the" | "a") {
             return self.files(q, cx);
         }
-        if site.is_none() && (here || !play && !named_web) {
+        if site.is_none() && !in_field && (here || !play && !named_web) {
             site = site_in_front(cx.ctx);
             // Only Claude can find the search field of a page we do not know. A window that is still to open has no title.
-            if site.is_none() && here && cx.ctx.foreground().is_some_and(|w| !w.title.is_empty()) { return give_up(); }
+            if site.is_none() && (here && cx.ctx.foreground().is_some_and(|w| !w.title.is_empty()) || !new_tab && page_in_front(cx.ctx)) { if page.is_none() || q[0].norm == "on" { return give_up(); } in_field = true; }
         }
-        if play && site.is_none() { return if toks[0].norm == "find" { self.files(q, cx) } else { None }; }
+        if play && site.is_none() && !in_field { return if toks[0].norm == "find" { self.files(q, cx) } else { None }; }
         // "google this", "my liked songs": points at something only Claude can look up.
         if matches!(query.first().map(|w| w.norm.as_str()), None | Some("pe" | "par" | "this" | "that" | "it" | "my" | "these" | "him" | "her" | "them")) { return give_up(); }
         // "find the article about the taj mahal": a search finds the topic, not the wish.
         if let Some(topic) = after(query, &["the article about", "an article about", "article about", "the article on", "an article on", "the page about", "a page about", "the page on"]).filter(|t| !t.is_empty()) { query = topic; }
         let (name, prefix) = site.unwrap_or(("the web", t::WEB_SEARCH));
         let query = join_raw(query);
+        if in_field { return act(vec![Action::TypeText { text: query }], 0.96, IN_FIELD, false); }
         let mut actions = vec![Action::OpenUrl { url: format!("{}{}", self.at_home(prefix), encode(&query)) }];
         // A search stays in the tab of its site, so a new tab has to be there first. Outside a browser every link gets one.
-        if new_tab && browser_in_front(cx.ctx) { actions.insert(0, key_action("ctrl+t")); }
+        // There the empty fragment keeps it out of a tab with other results.
+        if new_tab && browser_in_front(cx.ctx) { actions.insert(0, key_action("ctrl+t")); } else if new_tab && let [Action::OpenUrl { url }] = actions.as_mut_slice() && !url.contains('#') { url.push('#'); }
         act(actions, 0.96, format!("Search {name} for {query}"), false)
     }
 
@@ -1452,12 +1488,21 @@ impl Brain {
         }
     }
 
-    fn resolve_text(&self, text: &str, ctx: &DesktopContext, recent: &Recent) -> Found {
+    /// What to type into the search field of the page in front, at this address, if the words ask for nothing but a search there.
+    pub fn page_search(&self, text: &str, ctx: &DesktopContext, address: &str) -> Option<String> {
+        match self.resolve_on(text, ctx, &Recent::default(), Some(address)).res {
+            Resolution::Act { actions, label, .. } if label == IN_FIELD => actions.into_iter().find_map(|a| match a { Action::TypeText { text } => Some(text), _ => None }),
+            _ => None,
+        }
+    }
+
+    fn resolve_text(&self, text: &str, ctx: &DesktopContext, recent: &Recent) -> Found { self.resolve_on(text, ctx, recent, None) }
+    fn resolve_on(&self, text: &str, ctx: &DesktopContext, recent: &Recent, page: Option<&str>) -> Found {
         let text = &decapitalize(text);
         let nothing = || Found { res: Resolution::Nothing, closed: false };
         let mut toks = self.prepare(text);
         if toks.is_empty() { return nothing(); }
-        let base = Cx { ctx, recent, said: &[], depth: 0, guessed: false };
+        let base = Cx { ctx, recent, said: &[], depth: 0, guessed: false, page };
         if let Some(f) = self.exact_offer(text, base).or_else(|| folder_at(text)) { return f; }
         let body = strip_wrapping(&toks);
         // Before any repair: dictated words are the user's, stutters included. TAIL words are part of the text.
@@ -1551,5 +1596,5 @@ impl Brain {
 }
 
 #[derive(Clone, Copy)]
-struct Cx<'a> { ctx: &'a DesktopContext, recent: &'a Recent, /** The corrected sentence, for escalation. */ said: &'a [Tok], depth: u8, /** Some words were replaced by what they sound like. */ guessed: bool }
+struct Cx<'a> { ctx: &'a DesktopContext, recent: &'a Recent, /** The corrected sentence, for escalation. */ said: &'a [Tok], depth: u8, /** Some words were replaced by what they sound like. */ guessed: bool, /** Address of the page in front, for `page_search`. */ page: Option<&'a str> }
 impl Cx<'_> { fn deeper(self) -> Self { Self { depth: self.depth + 1, ..self } } }

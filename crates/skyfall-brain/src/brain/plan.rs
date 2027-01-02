@@ -219,7 +219,7 @@ impl Brain {
         let toks = match self_correct(said) { Repair::Same => said.to_vec(), Repair::To(new) => new, Repair::Nothing => return Heard::Withdrawn, Repair::Unclear => return Heard::Unclear };
         let mut toks = strip_wrapping(&toks).to_vec();
         if front.ctx.is_some() && let Some(at) = ["there", "on there", "in there", "over there", "on it", "in it", "usme", "uspe", "waha"].iter().filter_map(|p| ends(&toks, p)).min().filter(|at| *at > 1) { toks.truncate(at); }
-        let cx = Cx { ctx, recent: input.recent, said: &toks, depth: 0, guessed: false };
+        let cx = Cx { ctx, recent: input.recent, said: &toks, depth: 0, guessed: false, page: None };
         let named = toks.iter().any(|w| matches!(w.norm.as_str(), "and" | "then")) && !free(&toks);
         let mut guessed = false;
         let mut res = if named { self.clause(&toks, cx) } else { self.whole(toks.clone(), cx) }.map(|f| f.res);
@@ -290,7 +290,7 @@ impl Brain {
             let mut heard = if typing(said) {
                 let to = c.end.checked_sub(1).map_or(0, |i| toks[i].src + 1);
                 let words = if c.joined { spoken[..to].join(" ").trim_end_matches([',', ';']).to_owned() } else { text.clone() };
-                let cx = Cx { ctx: input.ctx, recent: input.recent, said, depth: 0, guessed: false };
+                let cx = Cx { ctx: input.ctx, recent: input.recent, said, depth: 0, guessed: false, page: None };
                 // "open whatsapp and type hello to rahul": the end says to whom.
                 let to = core.len().saturating_sub(3)..core.len().saturating_sub(1);
                 let addressed = done.iter().any(|d| d.0.actions.iter().any(|a| matches!(a, Action::LaunchApp { .. } | Action::OpenUrl { .. }))) && core.len() > 3 && core[to].iter().any(|w| w.norm == "to");
@@ -301,7 +301,7 @@ impl Brain {
             } else { self.hear(&clause, front, input) };
             // "notepad aur calculator band karo": the verb comes last and is not known until then.
             let verbless = bare && slot.is_none() && c.joined && {
-                let cx = Cx { ctx: front.ctx.as_ref().unwrap_or(input.ctx), recent: input.recent, said, depth: 0, guessed: false };
+                let cx = Cx { ctx: front.ctx.as_ref().unwrap_or(input.ctx), recent: input.recent, said, depth: 0, guessed: false, page: None };
                 self.open(core, ACT, cx).is_some_and(|f| matches!(f.res, Resolution::Act { .. }))
             };
             if verbless {

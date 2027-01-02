@@ -1,14 +1,15 @@
 # How Skyjet works
 
-What each part does, where it runs, what it costs and where it falls short. Measured numbers come from one laptop with
-Windows 11. Yours will differ.
+What each part does, where it runs, what it costs and where it falls short. Measured numbers come from
+one ordinary laptop with Windows 11. Yours will differ.
 
 ## The path of a request
 
 1. You speak or type. Speech becomes text on your PC, and the text is refined several times a second while you talk.
 2. The local engine looks for a command it knows. If it finds one, it acts. No model or internet is involved.
-   A sentence can hold several: each clear, easily undone command starts while you are still talking.
-3. What is left goes to Claude or ChatGPT, together with a note of what is already done, the titles of your
+   A sentence can hold several: each clear, easily undone command starts while you are still talking. When you say
+   "do this and then…", the AI too can begin with the first part before you have finished.
+3. What is left goes to the AI you chose, together with a note of what is already done, the titles of your
    open windows and the contents of the one in front (never of a private app). It asks Skyjet for steps: press this button, fill in this field.
    Each answer tells it only what changed on the screen, so it rarely has to look again.
 4. Before **every** step, from any source, fixed rules decide: allow, ask you first, or refuse. A few kinds of steps of the AI that the rules allow get a [second look](#the-second-look). Then the stop switch is checked, and
@@ -27,7 +28,9 @@ Windows 11. Yours will differ.
 
 All of them run on the processor through ONNX Runtime and sherpa-onnx. Nothing is sent anywhere and audio is not saved.
 
-**Listen with Gemini** (Settings, AI, off by default) lets Google Gemini hear what you say instead, which is meant for Hindi and Hinglish. Your voice then leaves the PC
+**Listening with ChatGPT** is part of choosing a ChatGPT plan in Settings, AI: OpenAI's Codex then also gets the sound of what Skyjet hears as speech, and its words replace the local ones when they come in time (about a second after you stop). The local model listens along for "stop" and takes over when ChatGPT cannot be reached. Nothing that ChatGPT says is played.
+
+**Listen with Google Gemini** (Settings, AI, off by default, not needed with a ChatGPT plan) lets Google Gemini hear what you say instead, which is meant for Hindi and Hinglish. Your voice then leaves the PC
 while you speak, at about 0.4 cents per spoken command with a paid key and more with people talking nearby, paid with a key of its own. Quick commands and "stop" still use the models on this PC, and so does everything when the answer is late, the
 internet is gone or the daily limit is reached.
 
@@ -60,29 +63,29 @@ A new Word, Excel or PowerPoint file is written in one go with headings, lists, 
 
 ### Tasks it has learned
 
-When the AI finishes a task well, Skyjet keeps its steps on this PC. The next time you say the same words it does them itself, at once and in front of you.
+When the AI finishes a task well, Skyjet keeps its steps on this PC. The next time you ask for it, it does them itself, at once and in front of you. What it learned for "search amazon for yoga mat" also works for "find me a desk lamp on amazon" and "amazon pe chappal dikhao".
 
 - It keeps the steps up to the first one that needed judgement: something the AI found, wrote or pressed in a picture without a name, or anything that asks for your yes. The AI goes on from there and is told what is done. An answer never comes from memory.
 - Buttons are found again by name, app and website. If one is missing, or there are two alike, the AI takes over and that step is not repeated from memory again.
 - Every step passes the same rules as a step of the AI. Only apps and websites you name are opened this way. Requests that point at something, such as "close this" or "do the same again", are never learned.
-- Say "that was wrong" and it forgets the task. What you asked, what was done and what you ask for next is kept on this PC under Settings, Memory, Mistakes (the latest 200). From then on the AI gets that note with the same or a similar request, and Skyjet does not do the same words by itself any more. Delete the entry and it is as before. If a private or blocked app was involved, nothing is kept.
-- Settings, Memory, Learned tasks lists them all; it keeps the latest 200.
+- Say "that was wrong" and it forgets the task. What you asked, what was done and what you ask for next is kept on this PC in Settings, Memory, under Mistakes (the latest 200). From then on the AI gets that note with the same or a similar request, and Skyjet does not do the same words by itself any more. Delete the entry and it is as before. If a private or blocked app was involved, nothing is kept.
+- Learned tasks in Settings, Memory lists them all; it keeps the latest 200.
 
 ChatGPT works the same way through OpenAI's Codex, which Skyjet also keeps running between requests with its own tools switched off.
 
 Signing in is those programs' business; Skyjet asks them who is signed in and how much allowance is left. Settings, AI has
-four choices: a Claude plan, a ChatGPT plan, an Anthropic key and an OpenAI key. Bedrock, Google Cloud and other providers are not supported.
+seven choices: a Claude plan, a ChatGPT plan, a key from Anthropic, OpenAI, Google or xAI, and a model on this PC through Ollama or LM Studio. With the last three Skyjet keeps the conversation itself (`app/src/chat.rs`).
 
 ## Connections
 
-With Gmail, Google Calendar or WhatsApp Business connected in Settings, the AI gets a few more tools and uses the service directly instead of its page. Setup, limits, cost and safety: [CONNECTIONS.md](CONNECTIONS.md).
+The page for connecting services is left out of the app for now. With Gmail, Google Calendar or WhatsApp Business connected, the AI gets a few more tools and uses the service directly instead of its page. Setup, limits, cost and safety: [CONNECTIONS.md](CONNECTIONS.md).
 It has been tested against a stand-in for Google and Meta on the same PC, **not yet with a real account**.
 
 ## Camera
 
-With "Let the AI use the camera" switched on, you can hold something up and say "read this recipe and make a list". Skyjet asks for your yes once per task, counts down two seconds on
+With "Camera" switched on in Settings, Privacy, you can hold something up and say "read this recipe and make a list". Skyjet asks for your yes once per task, counts down two seconds on
 the screen, opens the first camera Windows lists, waits about a second for exposure and focus, and keeps the sharpest of five pictures, at most 1568 pixels wide or high. Then the camera is
-closed. There is no video. The picture goes to Anthropic or OpenAI like a screenshot, and Skyjet neither saves nor logs it. "Stop", Esc twice and the emergency stop close the camera at once.
+closed. There is no video. The picture goes to the AI you chose, like a screenshot, and Skyjet neither saves nor logs it. "Stop", Esc twice and the emergency stop close the camera at once.
 It uses Media Foundation, a part of Windows, without administrator rights. **It has not been tried with a real camera yet**, only with a video file and simulated cameras.
 
 ## Controlling the computer
@@ -90,8 +93,8 @@ It uses Media Foundation, a part of Windows, without administrator rights. **It 
 Skyjet prefers a control's real identity ("the Save button in this window") to a position on the screen. It uses Windows UI Automation first, which
 also works for pages in Chrome and Edge, and falls back to mouse and keyboard input. There is no action that runs a command or script.
 
-**Browser extension** (Settings, General, Browser; optional). Browsers tell Windows about a new part of a page only 0.5 to 0.65 s after scrolling. The extension tells Skyjet at once, scrolls, fills
-fields and makes sure that a press lands on exactly the element that was meant, also among many of the same name. You load it yourself in Chrome or Edge, version 125 or newer. Private windows, the browser's own pages and
+**Browser extension** (Settings, Extensions; optional). Browsers tell Windows about a new part of a page only 0.5 to 0.65 s after scrolling. The extension tells Skyjet at once, scrolls, fills
+fields and makes sure that a press lands on exactly the element that was meant, also among many of the same name. It also finds the site's own search field, so that "search for red shoes" on a shop needs no AI, and the tabs that are open, so that "open Canva" or "switch to the invoices tab" goes to the tab you have, in any window of that browser. A new search of a site goes on in a tab that shows its front page or other results, never in one with a product, a mail or a document. Where it is not sure which field is meant, the AI looks; sleeping tabs are found the old way, by their titles. When the AI reads a whole page, the extension also tells what is out of view, with a table row or a product on one line. You load it yourself in Chrome or Edge, version 125 or newer; after an update of Skyjet it reloads itself. Private windows, the browser's own pages and
 pages open since before are read the old way, and so is everything if it does not answer.
 
 **Pictures and recordings as files.** "Take a screenshot of this chart" or "make a three second recording of this window" saves a PNG in Pictures\Skyjet or an MP4 in
@@ -194,6 +197,7 @@ million tokens: Haiku 5.5 $0.10 in and $0.50 out (more for requests over 100,000
   most of this: a voice that is clearly not yours is neither obeyed nor sent to Gemini, unless it says "stop" or only a word or two.
   Without "Only accept my voice" no voice can approve a step.
 - Without echo cancellation in the PC's audio driver, speaking over loud speakers is often missed.
+- Languages other than English and Hindi have not been tried with real speakers. Commands in them go to the AI, so they take a few seconds, and "stop" has to be said in English.
 - Hindi and Hinglish work for common commands, not for free conversation. No native Hindi speaker has reviewed the test phrases.
 - Muffled speech and rooms with several speakers are the weakest cases. See [BENCHMARKS.md](../BENCHMARKS.md).
 

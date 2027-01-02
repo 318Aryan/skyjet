@@ -2,17 +2,20 @@
 use crate::App;
 use anyhow::{Context, Result, bail};
 use skyfall_core::{Rect, TaskState, ui::{Settings, UiEvent}, lock};
-use std::{sync::{Mutex, atomic::Ordering::Relaxed}, time::{Duration, Instant}};
+use std::{sync::{Mutex, atomic::{AtomicBool, Ordering::Relaxed}}, time::{Duration, Instant}};
 use tauri::{image::Image, webview::PageLoadEvent, Theme, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri::{menu::{Menu, MenuItem}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
+use skyfall_win::taskbar::Press;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
-use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_TRANSPARENT, GW_HWNDNEXT, GetClassNameW, GetCursorPos, GetSystemMetrics, GetWindow, GetWindowRect, HWND_BOTTOM, IsWindowVisible, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, HWND_TOPMOST, SM_SWAPBUTTON, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow};
+use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_TRANSPARENT, GW_HWNDNEXT, GetClassNameW, GetCursorPos, GetSystemMetrics, GetWindow, GetWindowRect, HWND_BOTTOM, IsIconic, IsWindowVisible, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOW, HWND_TOPMOST, SM_SWAPBUTTON, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow};
 
 /// Until the page reports its real size. Mirrors `ui/src/bar.tsx`.
 const WIDTH: f64 = 640.0;
 const HEIGHT: f64 = 1200.0;
+/// How long the orb takes to leave. Mirrors `vanish` in `ui/src/style.css`.
+const VANISH: Duration = Duration::from_millis(260);
 /// From the middle of the orb to where the screen may end.
 const ORB: f64 = 31.0;
 const SPARE: [&str; 4] = ["Ctrl+Alt+K", "Ctrl+Alt+J", "Ctrl+Shift+Space", "Ctrl+Alt+F9"];
@@ -50,6 +53,18 @@ pub fn build(app: &AppHandle) -> Result<()> {
 
     let st = app.state::<App>();
     let s = st.rt.settings();
+    let a = app.clone();
+    match skyfall_win::taskbar::button("Skyjet Home", move |p| {
+        // Not on the button's own thread, which has to go on answering Windows.
+        let a = a.clone();
+        std::thread::spawn(move || match p {
+            Press::Open => if let Err(e) = open_settings(&a) { tracing::error!("settings: {e:#}") },
+            Press::Close => quit(&a),
+        });
+    }) {
+        Ok(b) => { let _ = st.taskbar.set(b); in_taskbar(app, true); }
+        Err(e) => tracing::warn!("taskbar: {e:#}"),
+    }
     set_theme(app, &s.theme);
     let warn = |what: &str, keys: &str, e: anyhow::Error| { st.rt.say("notice", &format!("The {what} shortcut {keys} is not active: {e:#}. Choose another in Settings, Shortcuts.")); };
     if let Err(e) = register_listen(app, &s.listen_shortcut) {
@@ -77,7 +92,15 @@ pub fn build(app: &AppHandle) -> Result<()> {
         Ok(t) => *lock(&st.stop) = Some(t),
         Err(e) => warn("EMERGENCY STOP", &s.stop_shortcut, e),
     }
-    if s.onboarded { show_bar(app); prepare(app); Ok(()) } else { open_setup(app) }
+    // `--setup` shows the first start again.
+    if s.onboarded && !std::env::args().any(|a| a == "--setup") {
+        show_bar(app);
+        prepare(app);
+        // The orb's page is still loading and would not hear the first one.
+        let app = app.clone();
+        std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(1200)); if bar_visible(&app) { chime(&app, "appear"); } });
+        Ok(())
+    } else { open_setup(app) }
 }
 
 pub fn set_theme(app: &AppHandle, theme: &str) {
@@ -99,7 +122,9 @@ pub fn quit(app: &AppHandle) {
     app.state::<App>().rt.halt();
     crate::agent::kill_all();
     crate::models::cancel();
-    app.exit(0);
+    chime(app, if bar_visible(app) { "vanish" } else { "close" });
+    let app = app.clone();
+    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(450)); app.exit(0); });
 }
 
 fn register_open(app: &AppHandle, keys: &str) -> Result<()> {
@@ -182,12 +207,17 @@ pub fn apply_shortcuts(app: &AppHandle, old: &Settings, new: &Settings) -> Resul
 
 fn bar(app: &AppHandle) -> Option<WebviewWindow> { app.get_webview_window("bar") }
 
-fn bar_visible(app: &AppHandle) -> bool { bar(app).is_some_and(|b| b.is_visible().unwrap_or(false)) }
+/// The orb is on its way out: still there, but as good as gone.
+static GOING: AtomicBool = AtomicBool::new(false);
+fn bar_visible(app: &AppHandle) -> bool { !GOING.load(Relaxed) && bar(app).is_some_and(|b| b.is_visible().unwrap_or(false)) }
 
 fn toggle_bar(app: &AppHandle) {
     // A bar the talk key brought up does not have the keyboard yet: give it that before hiding it.
     if bar_visible(app) && !app.state::<App>().summoned.load(Relaxed) { hide_bar(app) } else { show_bar(app) }
 }
+
+/// The orb's page plays it, because that one is always there.
+fn chime(app: &AppHandle, what: &str) { let _ = app.emit("chime", what); }
 
 /// Shows or hides the bar natively: Tauri's own `show` always takes the keyboard.
 fn reveal(b: &WebviewWindow, how: SHOW_WINDOW_CMD) {
@@ -197,7 +227,8 @@ fn reveal(b: &WebviewWindow, how: SHOW_WINDOW_CMD) {
 pub fn show_bar(app: &AppHandle) {
     let Some(b) = bar(app) else { return };
     app.state::<App>().summoned.store(false, Relaxed);
-    if !bar_visible(app) { place(app, &b); }
+    if !bar_visible(app) { place(app, &b); chime(app, "appear"); }
+    GOING.store(false, Relaxed);
     // The first time Tauri has to do it, or it never lets the window have the keyboard.
     if app.state::<App>().shown.swap(true, Relaxed) { reveal(&b, SW_SHOW); } else { let _ = b.show(); }
     let _ = b.set_focus();
@@ -208,6 +239,8 @@ fn peek(app: &AppHandle) -> bool {
     let Some(b) = bar(app) else { return false };
     if bar_visible(app) { return false; }
     place(app, &b);
+    chime(app, "appear");
+    GOING.store(false, Relaxed);
     reveal(&b, SW_SHOWNOACTIVATE);
     true
 }
@@ -215,7 +248,14 @@ fn summon(app: &AppHandle) { if peek(app) { app.state::<App>().summoned.store(tr
 
 pub fn hide_bar(app: &AppHandle) {
     app.state::<App>().summoned.store(false, Relaxed);
-    if let Some(b) = bar(app) { reveal(&b, SW_HIDE); }
+    if bar_visible(app) && let Some(b) = bar(app) {
+        GOING.store(true, Relaxed);
+        chime(app, "vanish");
+        std::thread::spawn(move || {
+            std::thread::sleep(VANISH);
+            if GOING.swap(false, Relaxed) { reveal(&b, SW_HIDE); }
+        });
+    }
     let rt = app.state::<App>().rt.clone();
     std::thread::spawn(move || rt.set_listening(false));
 }
@@ -266,14 +306,13 @@ fn follow_pointer(app: &AppHandle) {
     });
 }
 /// A step needs a spot under the bar: it stays in view, but the mouse goes to the app behind it. Not while the user is asked
-/// something or has taken over, so that the bar can always be used by hand. A quick command only has the first moment.
+/// something or has taken over, nor afterwards until the next such step, so that the bar can always be used by hand. A quick command only has the first moment.
 fn passing(app: &AppHandle) -> bool {
-    let Some(st) = app.try_state::<App>() else { return false };
-    let Some(since) = *lock(&st.aside) else { return false };
-    if st.rt.users_turn() { return false; }
-    if st.rt.acting() || since.elapsed() < QUICK { return true; }
-    *lock(&st.aside) = None;
-    false
+    app.try_state::<App>().is_some_and(|st| lets_through(&mut lock(&st.aside), st.rt.users_turn(), st.rt.acting()))
+}
+fn lets_through(aside: &mut Option<Instant>, users_turn: bool, acting: bool) -> bool {
+    aside.take_if(|since| users_turn || !acting && since.elapsed() >= QUICK);
+    aside.is_some()
 }
 /// What the bar shows, on the desktop.
 fn drawn(app: &AppHandle, h: HWND) -> Vec<Rect> {
@@ -392,21 +431,27 @@ fn hide_overlays(app: &AppHandle) {
 
 pub fn open_settings(app: &AppHandle) -> Result<()> { page(app, "settings", "Skyjet Home") }
 pub fn open_setup(app: &AppHandle) -> Result<()> { hide_bar(app); page(app, "setup", "Set up Skyjet") }
-/// The window may be closed in the middle of the voice training, which would leave Skyjet deaf to requests.
+/// The window may be closed in the middle of the voice training, which would leave Skyjet deaf to requests, and then open to every voice.
+fn end_training(app: &AppHandle) {
+    let a = app.state::<App>();
+    if let Some(v) = a.voice.get() { v.train(false) }
+    a.rt.rehearse(false);
+}
+/// A page that is open has a button of its own.
+fn in_taskbar(app: &AppHandle, on: bool) { if let Some(b) = app.state::<App>().taskbar.get() { b.show(on) } }
 pub fn settings_closed(app: &AppHandle) {
+    in_taskbar(app, true);
+    chime(app, "close");
     let app = app.clone();
-    std::thread::spawn(move || {
-        let a = app.state::<App>();
-        if let Some(v) = a.voice.get() { v.train(false) }
-        a.rt.rehearse(false);
-    });
+    std::thread::spawn(move || end_training(&app));
 }
 /// Also runs when the user closes the setup window themselves.
 pub fn setup_closed(app: &AppHandle) {
+    in_taskbar(app, true);
     let app = app.clone();
     std::thread::spawn(move || {
+        end_training(&app);
         let rt = &app.state::<App>().rt;
-        rt.rehearse(false);
         // The last step really listens.
         rt.set_listening(false);
         show_bar(&app);
@@ -420,7 +465,13 @@ fn page(app: &AppHandle, name: &str, title: &str) -> Result<()> {
     WebviewWindowBuilder::new(app, name, WebviewUrl::App(format!("index.html?w={name}").into()))
         .title(title).inner_size(920.0, 680.0).min_inner_size(680.0, 480.0).prevent_overflow().center()
         // Shown once it has something to show, so it never flashes white.
-        .visible(false).on_page_load(|w, p| if p.event() == PageLoadEvent::Finished { let _ = w.show(); let _ = w.set_focus(); }).build()?;
+        .visible(false).on_page_load(|w, p| if p.event() == PageLoadEvent::Finished {
+            let _ = w.show();
+            let _ = w.set_focus();
+            in_taskbar(w.app_handle(), false);
+            // The first start has a sound of its own.
+            if w.label() != "setup" { chime(w.app_handle(), "open"); }
+        }).build()?;
     Ok(())
 }
 
@@ -448,7 +499,7 @@ pub fn on_event(app: &AppHandle, e: &UiEvent) {
     match e {
         // Behind the other windows, where the user still finds it, so that the step reaches the app it is meant for.
         UiEvent::Aside => {
-            if let Some(st) = app.try_state::<App>() { *lock(&st.aside) = Some(std::time::Instant::now()); }
+            if let Some(st) = app.try_state::<App>() { *lock(&st.aside) = Some(Instant::now()); }
             for w in pages(app) { if let Ok(h) = w.hwnd() { let _ = unsafe { SetWindowPos(HWND(h.0), Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) }; } }
         }
         UiEvent::Approval { .. } => {
@@ -469,13 +520,15 @@ pub fn on_event(app: &AppHandle, e: &UiEvent) {
 
 fn pages(app: &AppHandle) -> impl Iterator<Item = WebviewWindow> { ["settings", "setup"].into_iter().filter_map(|l| app.get_webview_window(l)) }
 
-/// Nothing but the desktop is behind it.
+/// Nothing that can be seen is behind it but the desktop. A window that is minimized later lands there too, and so do empty ones of consoles.
 fn hindmost(h: HWND) -> bool {
     let mut next = h;
     while let Ok(n) = unsafe { GetWindow(next, GW_HWNDNEXT) } {
         let mut class = [0u16; 16];
         let len = unsafe { GetClassNameW(n, &mut class) }.max(0) as usize;
-        if unsafe { IsWindowVisible(n) }.as_bool() && !matches!(String::from_utf16_lossy(&class[..len]).as_str(), "Progman" | "WorkerW") { return false; }
+        let mut r = RECT::default();
+        let seen = unsafe { IsWindowVisible(n).as_bool() && !IsIconic(n).as_bool() && GetWindowRect(n, &mut r).is_ok() } && r.right > r.left && r.bottom > r.top;
+        if seen && !matches!(String::from_utf16_lossy(&class[..len]).as_str(), "Progman" | "WorkerW") { return false; }
         next = n;
     }
     true
@@ -542,6 +595,15 @@ pub fn own_focused(app: &AppHandle) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_bar_takes_the_mouse_again_once_the_user_reached_for_it() {
+        let mut aside = Some(Instant::now());
+        assert!(lets_through(&mut aside, false, true));
+        assert!(!lets_through(&mut aside, true, true), "the user moved the mouse");
+        assert!(!lets_through(&mut aside, false, true), "a still hand on the orb is about to press it");
+        aside = Instant::now().checked_sub(QUICK);
+        assert!(lets_through(&mut aside, false, true) && !lets_through(&mut aside, false, false));
+    }
     #[test]
     fn the_orb_rests_anywhere_but_whole() {
         let areas = [Rect { x: 0, y: 0, w: 1920, h: 1040 }, Rect { x: -2560, y: -300, w: 2560, h: 1400 }];

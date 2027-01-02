@@ -35,6 +35,23 @@ pub fn sign_in() -> Value {
     let out = agent::quiet(&exe).args(["auth", "status"]).stdin(Stdio::null()).output();
     out.ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or_default()
 }
+/// How much of the plan is used. Claude Code answers this itself, without a request to the model.
+pub fn allowance() -> Option<Vec<Value>> {
+    let out = agent::quiet(&find_cli()?).args(["-p", "/usage", "--model", "haiku", "--output-format", "json", "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--tools", ""])
+        .current_dir(std::env::temp_dir()).stdin(Stdio::null()).output().ok()?;
+    let v: Value = serde_json::from_slice(&out.stdout).ok()?;
+    Some(windows(v["result"].as_str()?)).filter(|w| !w.is_empty())
+}
+/// Reads lines such as "Current week (all models): 21% used · resets Jan 2, 2027, 2:30pm (Asia/Kolkata)".
+fn windows(text: &str) -> Vec<Value> {
+    text.lines().filter_map(|l| {
+        let (what, rest) = l.trim().strip_prefix("Current ")?.split_once(": ")?;
+        let used: f64 = rest.split_once("% used")?.0.trim().parse().ok()?;
+        let resets = rest.split_once("resets ").map(|(_, r)| r.split(" (").next().unwrap_or(r).trim());
+        let label = match what { "session" => "5 hours".into(), "week (all models)" => "Week".into(), w => w.replace("week (", "Week, ").replace(')', "") };
+        Some(json!({"label": label, "used_percent": used, "resets_at": null, "resets": resets}))
+    }).collect()
+}
 /// A Claude Code sign-in can also be a Console account, which is billed by use.
 pub fn on_a_plan(v: &Value) -> bool { v["loggedIn"] == true && matches!(v["authMethod"].as_str(), Some("claude.ai" | "oauth_token")) }
 
@@ -203,6 +220,8 @@ mod tests {
 
     #[test]
     fn reads_the_plan_allowance() {
+        let w = windows("You are using your subscription\n\nCurrent session: 4% used · resets 3:45pm (Asia/Kolkata)\nCurrent week (all models): 21% used · day 6 of 7 · resets Jan 2, 2027, 2:30pm (Asia/Kolkata)\nCurrent week (Fable): 0% used\nLast 24h · 845 requests");
+        assert_eq!(json!(w), json!([{"label": "5 hours", "used_percent": 4.0, "resets_at": null, "resets": "3:45pm"}, {"label": "Week", "used_percent": 21.0, "resets_at": null, "resets": "Jan 2, 2027, 2:30pm"}, {"label": "Week, Fable", "used_percent": 0.0, "resets_at": null, "resets": null}]));
         let u = |s: &str| match parse(&json!({"type": "rate_limit_event", "rate_limit_info": serde_json::from_str::<Value>(s).unwrap()})) { Some(Event::Usage(u)) => u, _ => panic!() };
         let ok = u(r#"{"status":"allowed","resetsAt":9,"rateLimitType":"seven_day","isUsingOverage":false,"unifiedWindows":{"seven_day":{"utilization":0.02,"resetsAt":9,"status":"allowed"}}}"#);
         assert_eq!(ok, Usage { windows: vec![Window { label: "Week".into(), used_percent: Some(2.0), resets_at: Some(9) }], exhausted: false, paid: false });

@@ -70,7 +70,9 @@ pub struct Settings {
     pub model: String,
     /// OpenAI model id. Empty means the one Codex recommends.
     pub openai_model: String,
-    /// On a plan: `claude_code`, `chatgpt`. Billed by use: `api` (Anthropic), `openai_api`. Keys live in Windows Credential Manager.
+    /// Of Gemini, Grok or the program for local models, whichever is in use. Empty means the usual one.
+    pub other_model: String,
+    /// On a plan: `claude_code`, `chatgpt`. Billed by use: `api` (Anthropic), `openai_api`, `gemini`, `grok`. On this PC: `local`. Keys live in Windows Credential Manager.
     pub provider: String,
     /// Go on with credits the user bought once a plan's allowance is used up.
     pub paid_extra: bool,
@@ -110,7 +112,7 @@ impl Default for Settings {
     fn default() -> Self {
         let private = ["1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "protonpass"].map(String::from).to_vec();
         Self {
-            theme: "system".into(), mode: Mode::Execute, model: "auto".into(), openai_model: String::new(), provider: "api".into(), paid_extra: false,
+            theme: "system".into(), mode: Mode::Execute, model: "auto".into(), openai_model: String::new(), other_model: String::new(), provider: "api".into(), paid_extra: false,
             shortcut: "Ctrl+Alt+Space".into(), stop_shortcut: "Ctrl+Alt+Backspace".into(), listen_shortcut: "Ctrl+Alt+S".into(), listen_mode: "toggle".into(),
             screen_capture: true, camera: false, second_look: true, allow_all: false, countdown: false, typing: false, instructions: String::new(), pace: "fast".into(), cloud_listening: false, cloud_limit: 0.5,
             voice: VoiceConfig::default(), blocked_apps: private.clone(), private_apps: private, onboarded: false,

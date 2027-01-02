@@ -15,8 +15,8 @@ The two were **not** measured side by side. The Skydive column was put together 
 | Seeing the screen | Live video of the whole desktop (OpenAI) | Reads windows as text and takes still pictures. It does not watch while it acts |
 | Reacting to something new | 276 ms, or 178 ms in its fastest setting (reported, from a test video by OpenAI) | About a second for each AI step. Too slow for reaction games |
 | Understanding speech | The AI hears your voice itself (OpenAI) | The AI gets text. Words that were misheard reach it wrong |
-| Starting while you talk | Often starts the first step of a task (OpenAI) | Only clear, easily undone commands. The AI may think ahead but not act |
-| Sounds as a signal, such as a finger snap | In OpenAI's launch film (reported) | Missing |
+| Starting while you talk | Often starts the first step of a task (OpenAI) | Clear, easily undone commands, and the first part of "do this and then…". Otherwise the AI may think ahead but not act |
+| Sounds as a signal, such as a finger snap | In OpenAI's launch film (reported) | Only two claps or snaps to start listening. It misses many claps, and finger snaps were never tried |
 | Camera | Reads a recipe held up in the film; keeps score over a live camera picture (reported) | One still picture after your yes. **Never tried with a real camera** |
 | Other people talking | Told background talk apart in a demo (reported) | **Fails**: it interrupts a running task every time |
 | Tests on standard tasks | OSWorld 2.1: about 2 minutes per task (OpenAI) | None run |
@@ -60,7 +60,7 @@ run of an earlier build on 28 December; **parts tested** means the pieces have t
 | | Skydive | Skyjet |
 |---|---|---|
 | Screen | Sent to OpenAI as live video. Not saved, but a transcript, a text summary of the screen and a list of actions may be kept if a check raises an alarm (OpenAI) | Everyday commands send nothing. For the rest, window text and screenshots the AI asks for go to Anthropic or OpenAI, under your account with them |
-| Voice | Sent to OpenAI (OpenAI) | Recognised on your PC. Sent to Google only if you switch on "Listen with Gemini" |
+| Voice | Sent to OpenAI (OpenAI) | Recognised on your PC. Sent to OpenAI only while a ChatGPT plan is your chosen AI, to Google only if you switch on "Listen with Google Gemini" |
 | Price | Part of ChatGPT Pro and Business Premium, with 5 to 25 hours of use a week in its default speed (OpenAI). Plans reported at $100 to $500 a month. Free for up to 60 minutes a week until 2 January 2027 (OpenAI) | Free and open source, MIT licence. The AI uses the allowance of a Claude or ChatGPT plan you already have, or an API key that is billed by use |
 | Without the internet | Unknown | Everyday commands and speech recognition work |
 

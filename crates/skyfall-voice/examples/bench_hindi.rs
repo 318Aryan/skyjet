@@ -130,7 +130,7 @@ fn main() -> Result<()> {
         v.set_vocabulary(common::APPS.iter().map(|s| s.to_string()).collect());
         if cloud {
             let key = std::fs::read_to_string(std::env::var_os("GEMINI_KEY_FILE").context("GEMINI_KEY_FILE is not set")?)?.trim_start_matches('\u{feff}').trim().to_owned();
-            match std::env::var("CLOUD_URL") { Ok(u) => v.set_cloud_at(Some(key), &u), Err(_) => v.set_cloud(Some(key)) }
+            match std::env::var("CLOUD_URL") { Ok(u) => v.set_cloud_at(Some(key), &u), Err(_) => v.set_cloud(Some(key), "hi") }
         }
         v.set_busy(std::env::var_os("BUSY").is_some());
         Model::Engine(v, rx)

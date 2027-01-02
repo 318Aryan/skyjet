@@ -99,6 +99,20 @@ pub struct Outcome {
     pub data: serde_json::Value,
 }
 
+/// The search field of the site that a browser window shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SearchField {
+    pub address: String,
+    /// Its number in `inspect`, if it was brought into view.
+    pub element: u32,
+    /// It is a button that only brings the field out.
+    pub opens: bool,
+}
+
+/// A tab of a browser window. Title and address were written by the page.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OpenTab { pub hwnd: i64, pub title: String, pub address: String, pub active: bool }
+
 /// The computer. Implemented by `skyfall-win`; faked in runtime tests.
 /// Every method is synchronous and is called from a worker thread.
 pub trait Desktop: Send + Sync {
@@ -106,6 +120,8 @@ pub trait Desktop: Send + Sync {
     fn apps(&self) -> Arc<Vec<AppEntry>>;
     /// Must call `permit.check()` immediately before every input event or state change.
     fn execute(&self, action: &Action, permit: &Permit) -> Result<Outcome>;
+    /// Opens a link in the tab in front, whatever site that shows. None if that would end something or is not possible: then it opens as usual.
+    fn open_here(&self, _url: &str, _permit: &Permit) -> Result<Option<Outcome>> { Ok(None) }
     fn inspect(&self, hwnd: i64) -> Result<Vec<UiElement>>;
     fn element_at(&self, x: i32, y: i32) -> Result<Option<UiElement>>;
     fn focused_element(&self) -> Result<Option<UiElement>>;
@@ -120,8 +136,16 @@ pub trait Desktop: Send + Sync {
     }
     /// The whole text of the page or document in this window, also what is not in view.
     fn page_text(&self, _hwnd: i64) -> Result<String> { anyhow::bail!("its text cannot be read") }
+    /// The same with the address behind each link, if the browser's extension tells it.
+    fn linked_text(&self, _hwnd: i64) -> Option<String> { None }
+    /// The number of the page in this window, if the last action brought it and it is known to be there completely.
+    fn loaded(&self, _hwnd: i64) -> Option<u32> { None }
     /// Name and address of every link of the page in this browser window, also of those that are not in view.
     fn links(&self, _hwnd: i64) -> Result<Vec<(String, String)>> { Ok(vec![]) }
+    /// Where this browser window's page is searched, if that is known at once and for sure. `show` brings it into view.
+    fn search_field(&self, _hwnd: i64, _show: bool) -> Option<SearchField> { None }
+    /// Tabs of browsers that tell them, used last first. `FocusWindow` with the title of one shows it.
+    fn tabs(&self) -> Vec<OpenTab> { vec![] }
     /// Saves `target`, or the part of it inside `area`, as a file and names its path. 0 seconds is a still picture.
     /// Ends as soon as the permit is cancelled, and then leaves no file. A pause or a takeover does not end it.
     fn record(&self, target: ShotTarget, area: Option<Rect>, seconds: u32, excluded: &[String], permit: &Permit) -> Result<Outcome> {

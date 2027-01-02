@@ -2,6 +2,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import type { Sound } from './sound'
 
 export type TaskState =
   | 'idle' | 'listening' | 'interpreting' | 'preparing' | 'executing' | 'paused'
@@ -17,17 +18,20 @@ export type VoiceConfig = {
   input_device: string | null
   sensitivity: number
   secondary_enabled: boolean
+  /** What the user speaks besides English; `en` for English only. */
+  language: string
   verify_speaker: boolean
   snap: boolean
 }
 /** On a plan: `claude_code`, `chatgpt`. Billed by use: `api` (Anthropic), `openai_api`. */
-export type Provider = 'claude_code' | 'api' | 'chatgpt' | 'openai_api'
+export type Provider = 'claude_code' | 'api' | 'chatgpt' | 'openai_api' | 'gemini' | 'grok' | 'local'
 export type Settings = {
   theme: string
   mode: Mode
   model: string
   /** Empty: the model Codex recommends. */
   openai_model: string
+  other_model: string
   provider: Provider
   paid_extra: boolean
   shortcut: string
@@ -118,6 +122,8 @@ export type SetupStatus = {
   download: { active: boolean; done: number; total: number; doing: string; error: string | null }
   voice: Diagnostics['voice']
 }
+/** `resets` is what the provider itself wrote, where there is no time in seconds. */
+export type Window = { label: string; used_percent: number | null; resets_at: number | null; resets?: string | null }
 export type ProviderStatus = {
   installed: boolean
   connected: boolean
@@ -125,13 +131,13 @@ export type ProviderStatus = {
   plan: string | null
   problem: string | null
   /** `resets_at` is Unix seconds. */
-  usage: { windows: { label: string; used_percent: number | null; resets_at: number | null }[]; exhausted: boolean; paid: boolean } | null
+  usage: { windows: Window[]; exhausted: boolean; paid: boolean } | null
   /** Estimated dollars since Skyjet started; only for keys. */
   cost: number | null
   last_limit: [number, string] | null
 }
 export type Connecting = { provider: Provider; stage: 'install' | 'sign_in' | 'done' | 'failed'; error: string | null }
-export type Page = `${'claude' | 'openai'}_${'keys' | 'install' | 'terms'}` | 'gemini_keys' | 'google_client' | 'google_apis' | 'whatsapp_setup'
+export type Page = `${'claude' | 'openai'}_${'keys' | 'install' | 'terms'}` | `${'gemini' | 'grok'}_${'keys' | 'terms'}` | 'ollama' | 'google_client' | 'google_apis' | 'whatsapp_setup'
 
 export type Service = 'gmail' | 'calendar' | 'whatsapp'
 export type Connected = {
@@ -197,6 +203,7 @@ export type Commands = {
   disconnect_service(a: { service: Service }): void
   /** Id and name. */
   openai_models(): [string, string][]
+  other_models(a: { provider: Provider }): [string, string][]
   open_page(a: { page: Page }): void
   setup_status(): SetupStatus
   download_models(a: { optional: boolean }): void
@@ -204,9 +211,11 @@ export type Commands = {
   rehearse(a: { on: boolean }): void
   finish_setup(): void
   /** `allowed`: browsers may start Skyjet for its extension. `connected`: program names. */
+  /** Null when Claude Code cannot tell. */
+  claude_allowance(): Window[] | null
   browser_status(): { allowed: boolean; connected: string[]; folder: string }
   browser_allow(a: { on: boolean }): void
-  browser_folder(): void
+  browser_show(a: { browser: string }): void
 }
 
 const mock = import.meta.env.DEV && !('__TAURI_INTERNALS__' in globalThis) ? import('./mock') : null
@@ -227,7 +236,7 @@ export type Room = { left: number; right: number; top: number; bottom: number }
 /** Whether the AI's pointer is out of the orb, which is at `at` in physical virtual-desktop pixels unless it is hidden. */
 export type Trip = { trip: number; out: boolean; at: [number, number] | null }
 /** `hover`: the mouse is over a drawn part of the bar. */
-type Native = { hover: boolean; room: Room; trip: Trip }
+type Native = { chime: Sound; hover: boolean; room: Room; trip: Trip }
 
 /** What the windows themselves have to say. In a plain browser `dispatchEvent(new CustomEvent('trip', { detail }))` says it. */
 export function onNative<K extends keyof Native>(name: K, fn: (x: Native[K]) => void): () => void {

@@ -1,36 +1,56 @@
 import { useEffect, useState } from 'react'
-import { Browser } from './browser'
 import { call, type Diagnostics as Diag, type Settings, type Which } from './ipc'
 import { accelerator, ms, plain, target } from './logic'
+import { Extensions } from './browser'
+import { History, Memory, Usage } from './pages'
 import { Providers } from './providers'
 import { Models } from './setup'
 import { Choice, Confirm, Dialog, Icon, Keys, MODES, type Run } from './shared'
+import { LANGUAGES } from './lines'
 import { Training } from './train'
 
 export type Props = { settings: Settings; save: (p: Partial<Settings>) => void; run: Run }
 
-const TABS = [['General', General, 'settings'], ['Voice', Voice, 'mic'], ['AI', Providers, 'ai'], ['Shortcuts', Shortcuts, 'keyboard'], ['Privacy', Privacy, 'lock'], ['Advanced', Diagnostics, 'pulse']] as const
+/** The last column is what people may look for that the name does not say. */
+const TABS = [
+  ['General', General, 'settings', 'appearance theme dark light mode speed text box typing'],
+  ['Voice', Voice, 'mic', 'microphone claps snaps my voice training sensitivity download language'],
+  ['AI', Providers, 'ai', 'claude chatgpt gemini grok local model key account listening'],
+  ['Usage', Usage, 'usage', 'plan limit allowance cost'],
+  ['Extensions', Extensions, 'extension', 'browser chrome edge'],
+  ['Shortcuts', Shortcuts, 'keyboard', 'keys hotkey emergency stop hold to talk'],
+  ['Memory', Memory, 'memory', 'custom instructions aliases websites vocabulary rules learned mistakes start fresh wipe'],
+  ['History', History, 'history', 'actions log clear'],
+  ['Privacy', Privacy, 'lock', 'risky steps ask camera screen capture private blocked apps second look'],
+  ['Advanced', Diagnostics, 'pulse', 'diagnostics response times monitors versions'],
+] as const
 export const SUBS: string[] = TABS.map(([n]) => n)
 
-/** Settings, over whatever page was open. `error` is shown here because the page is behind it. */
+/** Settings, over Home. `error` is shown here because Home is behind it. */
 export function SettingsWindow({ sub, error, onClose, ...props }: Props & { sub: string; error: React.ReactNode; onClose: () => void }) {
-  const [tab, setTab] = useState(Math.max(0, SUBS.indexOf(sub)))
-  const [name, Page] = TABS[tab]!
+  const [at, setAt] = useState(sub)
+  const [find, setFind] = useState('')
+  const shown = TABS.filter(([n, , , words]) => `${n} ${words}`.toLowerCase().includes(find.trim().toLowerCase()))
+  const tab = Math.max(0, shown.findIndex(([n]) => n === at))
+  const [name, Page] = shown[tab] ?? []
 
   function keys(e: React.KeyboardEvent<HTMLElement>) {
-    const next = { ArrowDown: tab + 1, ArrowUp: tab - 1, Home: 0, End: TABS.length - 1 }[e.key]
+    const next = { ArrowDown: tab + 1, ArrowUp: tab - 1, Home: 0, End: shown.length - 1 }[e.key]
     if (next === undefined) return
     e.preventDefault()
-    const i = (next + TABS.length) % TABS.length
-    setTab(i)
+    const i = (next + shown.length) % shown.length
+    setAt(shown[i]![0])
     ;(e.currentTarget.children[i] as HTMLElement).focus()
   }
   return (
     <Dialog title="Settings" className="prefs" onClose={onClose}>
-      <div className="nav" role="tablist" aria-label="Settings" aria-orientation="vertical" onKeyDown={keys}>
-        {TABS.map(([n, , icon], i) => <button key={n} id={`tab-${i}`} role="tab" title={n} aria-selected={i === tab} aria-controls="panel" tabIndex={i === tab ? 0 : -1} onClick={() => setTab(i)}><Icon name={icon} />{n}</button>)}
+      <div className="side">
+        <input type="text" aria-label="Search settings" placeholder="Search" value={find} onChange={(e) => setFind(e.target.value)} />
+        <div className="nav" role="tablist" aria-label="Settings" aria-orientation="vertical" onKeyDown={keys}>
+          {shown.map(([n, , icon], i) => <button key={n} id={`tab-${n}`} role="tab" title={n} aria-selected={i === tab} aria-controls="panel" tabIndex={i === tab ? 0 : -1} onClick={() => setAt(n)}><Icon name={icon} />{n}</button>)}
+        </div>
       </div>
-      <div id="panel" className="pane" role="tabpanel" aria-labelledby={`tab-${tab}`} key={name}><h2 className="pane-title">{name}</h2>{error}<Page {...props} /></div>
+      <div id="panel" className="pane" role="tabpanel" aria-labelledby={`tab-${name}`} key={name}>{Page ? <><h2 className="pane-title">{name}</h2>{error}<Page {...props} go={(page: string) => { setFind(''); setAt(page) }} /></> : <p className="lead">Nothing found.</p>}</div>
     </Dialog>
   )
 }
@@ -115,7 +135,7 @@ export function Shortcut({ label, hint, which, value, active, onChange }: { labe
   )
 }
 
-function Shortcuts({ settings, save, run }: Props) {
+export function Shortcuts({ settings, save, run }: Props) {
   const { shortcut, listen_shortcut, stop_shortcut, listen_mode } = settings
   const [active] = useLoad(run, () => call('shortcut_status'), [shortcut, listen_shortcut, stop_shortcut].join())
   const hold = listen_mode === 'hold'
@@ -132,7 +152,7 @@ function Shortcuts({ settings, save, run }: Props) {
   )
 }
 
-function General({ settings, save, run }: Props) {
+function General({ settings, save }: Props) {
   return (
     <>
       <section>
@@ -140,10 +160,13 @@ function General({ settings, save, run }: Props) {
         <Field label="Mode" hint={{ ask: 'Only answers you.', guide: 'Points at the screen, you do the clicking.', execute: 'Does it for you.' }[settings.mode]}><Choice label="Mode" value={settings.mode} options={MODES} onChange={(mode) => save({ mode })} /></Field>
         <Field label="Speed" hint={settings.pace === 'careful' ? 'Points at each button for a moment first, so you can stop it.' : undefined}><Choice label="Speed" value={settings.pace} options={[['fast', 'Fast'], ['careful', 'Careful']]} onChange={(pace) => save({ pace })} /></Field>
         <Switch label="Text box" hint="Type to Skyjet as well as talk." checked={settings.typing} onChange={(typing) => save({ typing })} />
-        <Browser run={run} />
       </section>
     </>
   )
+}
+
+export function Language({ settings: { voice: v }, save }: Pick<Props, 'settings' | 'save'>) {
+  return <Field label="I speak"><Choice label="I speak" value={v.language} options={LANGUAGES} onChange={(language) => save({ voice: { ...v, language } })} /></Field>
 }
 
 export function Microphone({ settings: { voice: v }, save, run }: Props) {
@@ -169,6 +192,7 @@ function Voice({ settings, save, run }: Props) {
       <section>
         <Switch label="Start with two claps or snaps" hint="Keeps the microphone on in the background." more="Windows shows the microphone as in use. Skyjet only checks how loud and sharp each sound is, on this PC, and saves nothing. A video or a noise can set it off." checked={v.snap} onChange={(snap) => voice({ snap })} />
         <Models />
+        <Language settings={settings} save={save} />
         <Microphone settings={settings} save={save} run={run} />
         <Slider label="Interruption sensitivity" min={0} max={1} low="Harder" high="Easier" value={v.sensitivity} onCommit={(sensitivity) => voice({ sensitivity })} />
         <Switch label="Second recognition pass" hint="Checks unclear speech with a larger model." more="Uses about 700 MB more memory until five minutes after it was last needed." checked={v.secondary_enabled} onChange={(secondary_enabled) => voice({ secondary_enabled })} />
@@ -180,34 +204,39 @@ function Voice({ settings, save, run }: Props) {
         </Field>
         <Switch label="Only accept my voice" hint="Ignores other voices, except for “stop”." more="With this on you can also approve steps by voice. It is strict, and may sometimes not know you either." checked={v.verify_speaker && !!enrolled} disabled={!enrolled} onChange={(verify_speaker) => voice({ verify_speaker })} />
       </section>
-      {training && <Training onClose={() => { setTraining(false); reload() }} />}
+      {training && <Training language={v.language} onClose={() => { setTraining(false); reload() }} />}
     </>
+  )
+}
+
+/** The key that Gemini listens with. */
+export function ListeningKey({ run, onSaved }: Pick<Props, 'run'> & { onSaved: () => unknown }) {
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    if (await run(call('set_api_key', { provider: 'listening', key: key.trim() }))) { setKey(''); await onSaved() }
+    setBusy(false)
+  }
+  return (
+    <form className="row gap" onSubmit={submit}>
+      <input type="password" aria-label="Google Gemini API key" placeholder="Paste a Gemini API key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+      <button className="primary" disabled={!key.trim() || busy}>{busy ? 'Checking' : 'Save key'}</button>
+      <button type="button" className="link" onClick={() => run(call('open_page', { page: 'gemini_keys' }))}>Get a key</button>
+    </form>
   )
 }
 
 /** Off by default: the only part of Skyjet that sends a voice away. */
 export function CloudListening({ settings, save, run }: Props) {
   const [st, reload] = useLoad(run, () => call('listening_status'))
-  const [key, setKey] = useState('')
-  const [busy, setBusy] = useState(false)
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
-    setBusy(true)
-    if (await run(call('set_api_key', { provider: 'listening', key: key.trim() }))) { setKey(''); await reload() }
-    setBusy(false)
-  }
   const on = settings.cloud_listening && !!st?.key
   return (
-    <Fold label="Listen with Google Gemini" hint={on ? 'On. Your voice is sent to Google.' : 'Off. Best for Hindi and Hinglish.'}>
+    <Fold label="Listen with Google Gemini" hint={on ? 'On. Your voice is sent to Google.' : 'Off. Better when you mix languages.'}>
       <p className="hint">While this is on, <strong>your voice is sent to Google</strong> whenever Skyjet hears speech, with your own key.</p>
       <More title="Cost and privacy">With a free key it costs nothing, but Google may use what it hears to improve its products. With a paid key it does not, and it costs about 0.4 cents per spoken command, and up to a few dollars for an hour of people talking non-stop nearby. That is Google’s own information from December 2026. Gemini does quick things at once; bigger tasks still go to your chosen AI.</More>
-      {!st ? <p className="hint">Checking</p> : !st.key ? (
-        <form className="row gap" onSubmit={submit}>
-          <input type="password" aria-label="Google Gemini API key" placeholder="Paste a Gemini API key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
-          <button className="primary" disabled={!key.trim() || busy}>{busy ? 'Checking' : 'Save key'}</button>
-          <button type="button" className="link" onClick={() => run(call('open_page', { page: 'gemini_keys' }))}>Get a key</button>
-        </form>
-      ) : (
+      {!st ? <p className="hint">Checking</p> : !st.key ? <ListeningKey run={run} onSaved={reload} /> : (
         <>
           <Switch label="Listen with Gemini" hint="This PC listens along, so “stop” never waits." checked={on} onChange={(cloud_listening) => save({ cloud_listening })} />
           <Field label="Most it may cost per day" hint={`About $${st.used.toFixed(2)} today at paid prices. After the limit, speech stays on this PC.`}>

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { onUiEvent, type TaskState } from './ipc'
 import { swell } from './logic'
 import { Arrow } from './look'
@@ -7,8 +7,8 @@ import { Arrow } from './look'
 const LOOKS = {
   //      flow  turn  breath think work amber dusk mute  size  light shape
   rest:   [0,   0,    0,     0,    0,   0,    0,   0.12, 0.94, 0,    0.02],
-  listen: [0.9, 0.4,  0.012, 0,    0,   0,    0,   0,    0.96, 0.2,  0.055],
-  think:  [1.6, 1,    0.01,  1,    0,   0,    0,   0,    0.95, 0.5,  0.065],
+  listen: [0.7, 0.15, 0.03,  0,    0,   0,    0,   0,    0.96, 0.2,  0.055],
+  think:  [1.6, 2,    0.01,  1,    0,   0,    0,   0,    0.95, 0.5,  0.065],
   work:   [1.3, 0.7,  0.01,  0,    1,   0,    0,   0,    0.96, 0.28, 0.06],
   ask:    [0.8, 0.25, 0.03,  0,    0,   1,    0,   0,    0.97, 0.25, 0.035],
   pause:  [0,   0,    0,     0,    0,   1,    0,   0.3,  0.94, 0,    0.02],
@@ -38,6 +38,15 @@ export function Orb({ state, listening, large = false, hollow = false }: { state
     return () => { dead = true; off() }
   }, [listening])
   return <span className="orb" aria-hidden="true" data-hollow={hollow}><canvas ref={canvas} />{!large && <Arrow />}</span>
+}
+
+/** Petals thrown out of the orb. Their paths are fixed when it appears. */
+export function Burst() {
+  const [petals] = useState(() => Array.from({ length: 44 }, (_, i) => {
+    const a = (i / 44) * 2 * Math.PI + Math.random() * 0.3, far = 170 + Math.random() * 330
+    return { '--dx': `${Math.cos(a) * far}px`, '--dy': `${Math.sin(a) * far * 0.8 - 90}px`, '--r': `${Math.random() * 900 - 450}deg`, '--s': 0.5 + Math.random() * 1.1, '--t': `${1100 + Math.random() * 900}ms`, '--g': `${120 + Math.random() * 45} ${45 + Math.random() * 35}% ${40 + Math.random() * 38}%` } as React.CSSProperties
+  }))
+  return <span className="burst" aria-hidden="true">{petals.map((p, i) => <i key={i} style={p} />)}</span>
 }
 
 /** Twenty half turns: every wave in the shader is back where it was, and the numbers stay small enough to be exact. */
