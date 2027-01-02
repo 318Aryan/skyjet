@@ -7,6 +7,7 @@ fn main() {
     // The browser starts this same program for the extension.
     if skyfall_mac::web::is_host() { if let Err(e) = skyfall_mac::web::host() { eprintln!("{e:#}"); std::process::exit(1); } return; }
     let (Some(_), Some(chromium)) = (std::env::var_os("SKYJET_LIVE"), std::env::var_os("SKYJET_CHROMIUM")) else { println!("web: not asked for"); return };
+    tracing_subscriber::fmt().with_ansi(false).init();
     let mtm = objc2::MainThreadMarker::new().unwrap();
     let _app = objc2_app_kit::NSApplication::sharedApplication(mtm);
     std::thread::spawn(move || std::process::exit(match std::panic::catch_unwind(|| mac::run(chromium)) { Ok(0) => 0, _ => 1 }));
@@ -75,6 +76,7 @@ mod mac {
         let t = Instant::now();
         check("the extension connects", wait(60, || web::web().browsers() == ["chromium"]), format!("{:?} after {} ms", web::web().browsers(), t.elapsed().as_millis()));
         wait(20, || front().is_some_and(|w| w.app == "chromium"));
+        println!("web: before: {:?} {:?} {:?}", front(), d.tabs(), d.focused_element());
         let r = open(&shop);
         check("an empty tab is used", went(&r, "same_tab"), show(&r));
         let _ = start(&[&notes]).wait();

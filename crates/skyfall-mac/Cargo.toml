@@ -24,6 +24,9 @@ objc2-core-graphics = "0.3"
 objc2-foundation = "0.3"
 objc2-screen-capture-kit = "0.3"
 
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+tracing-subscriber = "0.3"
+
 # On a real desktop, which it uses for a minute: SKYJET_LIVE=1 cargo test -p skyfall-mac --test live
 [[test]]
 name = "live"

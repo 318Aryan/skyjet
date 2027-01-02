@@ -3914,6 +3914,7 @@ dependencies = [
  "skyfall-core",
  "tokio",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

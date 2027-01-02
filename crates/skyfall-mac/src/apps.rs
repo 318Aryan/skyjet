@@ -56,11 +56,12 @@ pub fn browser() -> Option<String> {
         Some(win::app_name(&objc2_app_kit::NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&any)?.path()?.to_string()))
     }).ok().flatten()
 }
-/// Verified once a browser in front shows a page of that site.
-pub fn open_url(url: &str, permit: &Permit) -> Result<(bool, String, serde_json::Value)> {
+/// In the browser with this process, or else in the one for links. Verified once a browser in front shows a page of that site.
+pub fn open_url(url: &str, browser: Option<u32>, permit: &Permit) -> Result<(bool, String, serde_json::Value)> {
     let url = valid_url(url)?;
     permit.check()?;
-    tool("/usr/bin/open", &[url])?;
+    let app = browser.and_then(win::program).and_then(|p| Some(p[..p.find(".app/")? + 4].to_owned()));
+    match &app { Some(app) => tool("/usr/bin/open", &["-a", app, url])?, None => tool("/usr/bin/open", &[url])? };
     let shown = || front().filter(|w| is_browser(&w.app)).filter(|w| win::open(w.hwnd).ok().and_then(|w| ax::page_address(&w)).is_some_and(|a| host(&a) == host(url)));
     let ok = poll(Duration::from_secs(8), || permit.cancelled() || shown().is_some());
     permit.check()?;
@@ -104,6 +105,6 @@ mod tests {
     #[test]
     fn only_web_links_are_opened() {
         let p = skyfall_core::Gate::new().permit();
-        for u in ["file:///etc/passwd", "https://", "ssh://x", "https://a b", "/Applications"] { assert!(open_url(u, &p).is_err(), "{u}"); }
+        for u in ["file:///etc/passwd", "https://", "ssh://x", "https://a b", "/Applications"] { assert!(open_url(u, None, &p).is_err(), "{u}"); }
     }
 }

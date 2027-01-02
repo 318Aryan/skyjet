@@ -11,7 +11,7 @@ fn front() -> Option<WindowInfo> { win::list().into_iter().find(|w| w.foreground
 fn address(hwnd: i64) -> Option<String> { ax::page_address(&win::open(hwnd).ok()?) }
 
 impl WinDesktop {
-    /// In the tab that shows the site already, or else as macOS opens links.
+    /// In the tab that shows the site already, or else in a new one of the browser in front.
     pub fn open_url(&self, url: &str, permit: &Permit) -> Result<(bool, String, Value)> {
         let url = valid_url(url)?;
         let done = |(ok, data)| Ok((ok, format!("Opened {url}"), data));
@@ -21,11 +21,11 @@ impl WinDesktop {
             let url = own_shop(&now, url);
             if stays(&now, &url) && let Some(ok) = self.type_address(w.hwnd, &url, permit)? { return done((ok, json!({"hwnd": w.hwnd, "opened_in": "same_tab"}))); }
         }
-        if let Some(b) = front.map(|w| w.app).or_else(apps::browser) {
+        if let Some(b) = front.as_ref().map(|w| w.app.clone()).or_else(apps::browser) {
             if let Some(there) = self.open_tab(url, &b, permit)? { return done(there); }
             if let Some(there) = self.existing_tab(url, &b, permit)? { return done(there); }
         }
-        apps::open_url(url, permit)
+        apps::open_url(url, front.map(|w| w.pid), permit)
     }
     pub fn go_on_here(&self, url: &str, permit: &Permit) -> Result<Option<Outcome>> {
         permit.check()?;
@@ -40,7 +40,7 @@ impl WinDesktop {
         let hands = permit.takeovers();
         let mine = || win::foreground() == Some(h) && permit.takeovers() == hands;
         if !mine() || key(&["ctrl", "l"], permit).is_err() { permit.check()?; return Ok(None); }
-        let give_up = || { if mine() && ax::in_address_bar() { for _ in 0..2 { key(&["esc"], permit)?; } } Ok(None) };
+        let give_up = || { tracing::warn!("the address bar was given up: hands still {}, in the address bar {}, as typed {}", mine(), ax::in_address_bar(), ax::focused_text().is_some_and(|t| t.trim() == url)); if mine() && ax::in_address_bar() { for _ in 0..2 { key(&["esc"], permit)?; } } Ok(None) };
         // Typing before the address bar has the keys would write into the page.
         if !poll(ms(2000), || permit.cancelled() || !mine() || ax::in_address_bar()) || !mine() { return give_up(); }
         input::type_text(h, url, permit)?;
