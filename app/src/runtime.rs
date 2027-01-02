@@ -715,7 +715,7 @@ impl Runtime {
             VoiceEvent::Level { rms } => self.emit(UiEvent::Level { rms }),
             VoiceEvent::Ready | VoiceEvent::Snap => {}
             // The second opinion is dropped once the user talks again, so the first reading has to do.
-            VoiceEvent::SpeechStart { utterance } => { self.settle_unsure(); { let mut i = lock(&self.inner); i.voice_since = Some(Instant::now()); i.breath = i.talk.is_some_and(|(talking, t)| !talking && t.elapsed() < BREATH); i.talk = Some((true, Instant::now())); } self.warm(); }
+            VoiceEvent::SpeechStart { .. } => { self.settle_unsure(); { let mut i = lock(&self.inner); i.voice_since = Some(Instant::now()); i.breath = i.talk.is_some_and(|(talking, t)| !talking && t.elapsed() < BREATH); i.talk = Some((true, Instant::now())); } self.warm(); }
             VoiceEvent::Error { message } => { self.say("notice", &format!("Voice: {message}")); }
             VoiceEvent::Partial { utterance, text, audio_lag_ms, paused } => {
                 // Going on after a pause in which the listening service has answered already.
@@ -1268,7 +1268,8 @@ impl Runtime {
         if !steps.is_empty() && plan.rest.is_none() && steps.iter().all(instant) { return None; }
         let known = !steps.is_empty() || matches!(r, Resolution::RunWorkflow { .. });
         let asked = known || sounds_like_a_request(&rest) || no && rest.split_whitespace().count() > 2 && rest.to_lowercase().starts_with("do ");
-        let ours = sure || known || attentive || names_us(text) || self.voice().is_some_and(|v| v.verifies_speaker());
+        // "No, do this" answers what is being done, however long ago it was asked for.
+        let ours = sure || known || no || attentive || names_us(text) || self.voice().is_some_and(|v| v.verifies_speaker());
         (asked && ours).then_some(rest)
     }
     /// Ends the running task, because a new one takes its place.
