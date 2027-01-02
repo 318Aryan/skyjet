@@ -2745,38 +2745,38 @@ fn a_correction_comes_with_what_it_corrects() {
 
 #[path = "../../crates/skyfall-brain/tests/common/mod.rs"]
 mod common;
-/// What the app does with clips that examples/bench_hindi.rs has heard: REPLAY=<its .jsonl files, with ; between them> cargo test -p skyfall replay -- --ignored --nocapture
+/// What the app does with computer voices that Gemini and the engine heard: every event of examples/bench_hindi.rs, one clip in a line.
 #[test]
-#[ignore = "needs the events of a measurement"]
 fn replay_of_heard_clips() {
+    use std::io::Write;
+    // Past the test harness, which hides what a passing test prints.
+    let mut out = std::io::stderr();
     let mut count = std::collections::BTreeMap::<String, [usize; 4]>::new();
-    for file in std::env::var("REPLAY").unwrap().split(';') {
-        for line in std::fs::read_to_string(file).unwrap().lines() {
-            let clip: Value = serde_json::from_str(line).unwrap();
-            let (said, heard, want) = (clip[3].as_str().unwrap(), clip[4].as_str().unwrap(), clip[5].as_str().unwrap());
-            let r = rig();
-            let ai = Arc::new(Notes::default());
-            *lock(&r.rt.session) = Some(ai.clone());
-            *lock(&r.fake.windows) = common::desktop().windows;
-            *r.rt.brain.write().unwrap() = common::brain();
-            r.rt.attend();
-            let (mut first, mut wished) = (None, json!([]));
-            for e in clip[8].as_array().unwrap() {
-                if e["kind"] == "request" { wished = json!([e["actions"], e["ask"]]); }
-                r.rt.on_voice(serde_json::from_value(e.clone()).unwrap());
-                std::thread::sleep(Duration::from_millis(30));
-                if r.acts() > 0 && first.is_none() { first = e["kind"].as_str().map(str::to_owned); }
-            }
-            std::thread::sleep(Duration::from_millis(100));
-            let did = common::signature(&Resolution::Act { actions: lock(&r.fake.log).clone(), confidence: 1.0, label: String::new(), early: false }).replace(":chrome", ":fg");
-            let (stopped, asked) = { let i = lock(&r.rt.inner); (i.state == TaskState::Cancelled, i.guess.is_none() && i.turn.as_ref().is_some_and(|t| !t.permit.cancelled())) };
-            let did = if stopped { format!("stop {did}") } else { did };
-            let fits = want.replace(":chrome", ":fg").split('|').any(|w| w == did || w == "control:stop" && stopped);
-            let n = if fits { 0 } else if !did.is_empty() { 1 } else if asked { 2 } else { 3 };
-            let kind = format!("{} {} {}", clip[0].as_str().unwrap(), clip[1].as_str().unwrap(), if want == "-" { "no command" } else { "command" });
-            count.entry(kind).or_default()[n] += 1;
-            println!("{}\t{said}\t{heard}\twant {want}\tdid {did} ({})\t{wished}", ["right", "WRONG", "ai", "nothing"][n], first.unwrap_or_default());
+    for line in include_str!("../../bench/voice/heard_with_gemini.jsonl").lines() {
+        let clip: Value = serde_json::from_str(line).unwrap();
+        let (said, heard, want) = (clip[3].as_str().unwrap(), clip[4].as_str().unwrap(), clip[5].as_str().unwrap());
+        let r = rig();
+        let ai = Arc::new(Notes::default());
+        *lock(&r.rt.session) = Some(ai.clone());
+        *lock(&r.fake.windows) = common::desktop().windows;
+        *r.rt.brain.write().unwrap() = common::brain();
+        r.rt.attend();
+        let (mut first, mut wished) = (None, json!([]));
+        for e in clip[8].as_array().unwrap() {
+            if e["kind"] == "request" { wished = json!([e["actions"], e["ask"]]); }
+            r.rt.on_voice(serde_json::from_value(e.clone()).unwrap());
+            std::thread::sleep(Duration::from_millis(30));
+            if r.acts() > 0 && first.is_none() { first = e["kind"].as_str().map(str::to_owned); }
         }
+        std::thread::sleep(Duration::from_millis(100));
+        let did = common::signature(&Resolution::Act { actions: lock(&r.fake.log).clone(), confidence: 1.0, label: String::new(), early: false }).replace(":chrome", ":fg");
+        let (stopped, asked) = { let i = lock(&r.rt.inner); (i.state == TaskState::Cancelled, i.guess.is_none() && i.turn.as_ref().is_some_and(|t| !t.permit.cancelled())) };
+        let did = if stopped { format!("stop {did}") } else { did };
+        let fits = want.replace(":chrome", ":fg").split('|').any(|w| w == did || w == "control:stop" && stopped);
+        let n = if fits { 0 } else if !did.is_empty() { 1 } else if asked { 2 } else { 3 };
+        let kind = format!("{} {} {}", clip[0].as_str().unwrap(), clip[1].as_str().unwrap(), if want == "-" { "no command" } else { "command" });
+        count.entry(kind).or_default()[n] += 1;
+        let _ = writeln!(out, "{}\t{said}\t{heard}\twant {want}\tdid {did} ({})\t{wished}", ["right", "WRONG", "ai", "nothing"][n], first.unwrap_or_default());
     }
-    for (kind, n) in count { println!("{kind}: right {}, wrong thing done {}, given to the AI {}, nothing {}", n[0], n[1], n[2], n[3]); }
+    for (kind, n) in count { let _ = writeln!(out, "{kind}: right {}, wrong thing done {}, given to the AI {}, nothing {}", n[0], n[1], n[2], n[3]); }
 }
