@@ -295,16 +295,21 @@ impl Book {
     }
 }
 
-/// The page in a browser window.
+/// The page in a browser window. Chromium has it only a moment after it was asked for the first time.
 pub fn page(window: &Ax) -> Option<Ax> {
     wake(window);
-    let (mut todo, until) = (std::collections::VecDeque::from([window.clone()]), Instant::now() + Duration::from_millis(700));
-    while let Some(e) = todo.pop_front() {
-        if Instant::now() > until { return None; }
-        if e.text("AXRole").as_deref() == Some("AXWebArea") { return Some(e); }
-        todo.extend(e.children("AXChildren"));
+    let late = crate::web_os::BROWSERS.contains(&crate::win::app_of(window.pid()).as_str());
+    let until = Instant::now() + Duration::from_millis(if late { 1500 } else { 700 });
+    loop {
+        let mut todo = std::collections::VecDeque::from([window.clone()]);
+        while let Some(e) = todo.pop_front() {
+            if Instant::now() > until { return None; }
+            if e.text("AXRole").as_deref() == Some("AXWebArea") { return Some(e); }
+            todo.extend(e.children("AXChildren"));
+        }
+        if !late { return None; }
+        std::thread::sleep(Duration::from_millis(50));
     }
-    None
 }
 /// The address of the page in a browser window, from the page itself.
 pub fn page_address(window: &Ax) -> Option<String> { page(window)?.text("AXURL") }

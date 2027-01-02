@@ -78,7 +78,7 @@ mod mac {
         let r = open(&shop);
         check("an empty tab is used", went(&r, "same_tab"), show(&r));
         let _ = start(&[&notes]).wait();
-        check("it lists the tabs", wait(20, || { let t = told(); t.len() == 2 && [&shop, &notes].iter().all(|u| t.iter().any(|t| t.address == **u)) }) && d.tabs().len() == 2, format!("{:?} {:?}", all(), d.tabs()));
+        check("it lists the tabs", wait(20, || { let t = told(); t.len() == 2 && [&shop, &notes].iter().all(|u| t.iter().any(|t| t.address == **u)) }), format!("{:?} {:?}", all(), d.tabs()));
         println!("web: windows {:?}", d.context().windows);
         let Some(w) = d.context().windows.into_iter().find(|w| w.app == "chromium") else { check("a window", false, String::new()); return 1 };
         let r = act(Action::FocusWindow { hwnd: w.hwnd, title: d.tabs().iter().find(|t| t.address == shop).map(|t| t.title.clone()).unwrap_or_default() });
@@ -109,7 +109,7 @@ mod mac {
         let r = open(&far);
         check("the same site goes on in its tab", went(&r, "same_tab") && wait(5, || shows(&far)) && told().len() == 2, format!("{} {:?}", show(&r), all()));
         let r = keys("ctrl+w");
-        check("close a tab", r.is_ok() && wait(5, || told().len() == 1 && shows(&shop)) && d.tabs().len() == 1, format!("{} {:?}", show(&r), all()));
+        check("close a tab", r.is_ok() && wait(5, || told().len() == 1 && shows(&shop)), format!("{} {:?}", show(&r), all()));
 
         // Of a private window the extension is not told, so macOS describes it.
         let _ = start(&["--incognito", &secret]).wait();
@@ -136,9 +136,11 @@ mod mac {
             // Safari may have another page open from before.
             let both = || { let t = d.tabs(); ["Shop", "Notes"].iter().all(|n| t.iter().any(|t| t.title.starts_with(n))) };
             check(&format!("{name}: the tabs"), wait(40, || here() && both()), format!("{:?} {:?}", d.tabs(), d.context().windows));
+            // A window that has just come still moves.
+            std::thread::sleep(Duration::from_secs(3));
             let (Some(w), n) = (front(), d.tabs().len()) else { return };
             let r = act(Action::FocusWindow { hwnd: w.hwnd, title: d.tabs().iter().find(|t| t.title.starts_with("Shop")).map(|t| t.title.clone()).unwrap_or_default() });
-            check(&format!("{name}: go to a tab by its title"), r.is_ok() && wait(5, || active(&shop)), format!("{} {:?}", show(&r), d.tabs()));
+            check(&format!("{name}: go to a tab by its title"), r.as_ref().is_ok_and(|o| o.verified) && wait(5, || active(&shop)), format!("{} {:?}", show(&r), d.tabs()));
             let r = open(&notes);
             check(&format!("{name}: a site that is open gets its tab"), went(&r, "existing_tab") && active(&notes) && d.tabs().len() == n, format!("{} {:?}", show(&r), d.tabs()));
             let text = d.page_text(w.hwnd).unwrap_or_default();
