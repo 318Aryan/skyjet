@@ -179,7 +179,8 @@ jobs:
         timeout-minutes: 12
         run: |
           mkdir "$RUNNER_TEMP/dmg"
-          hdiutil attach dmg/*.dmg -mountpoint "$RUNNER_TEMP/dmg" -nobrowse
+          # It asks to agree to the licence first.
+          yes | PAGER=cat hdiutil attach dmg/*.dmg -mountpoint "$RUNNER_TEMP/dmg" -nobrowse > /dev/null
           cp -R "$RUNNER_TEMP"/dmg/*.app "$RUNNER_TEMP/"
           mkdir -p "$RUNNER_TEMP/whole/data"; ln -s ~/models "$RUNNER_TEMP/whole/data/models"
           bash scripts/mac/whole.sh "$(ls -d "$RUNNER_TEMP"/*.app)" "$RUNNER_TEMP/whole"
