@@ -94,8 +94,12 @@ pub fn foreground() -> Option<i64> {
     let app = Ax::front_app()?;
     let (pid, w) = (app.pid(), app.child("AXFocusedWindow")?);
     if pid == ours() { return None; }
-    let (f, all) = (w.frame()?, drawn());
-    all.iter().find(|d| d.pid == pid && d.layer == 0 && same(d.frame, f)).map(|d| d.id)
+    // While a window moves, the two sides tell different places for a moment.
+    (0..10).find_map(|n| {
+        if n > 0 { std::thread::sleep(Duration::from_millis(30)); }
+        let f = w.frame()?;
+        drawn().iter().find(|d| d.pid == pid && d.layer == 0 && same(d.frame, f)).map(|d| d.id)
+    })
 }
 
 /// The window as the Accessibility API knows it.
@@ -104,8 +108,12 @@ pub fn open(id: i64) -> Result<Ax> {
     let gone = || anyhow!("that window no longer exists");
     let d = listed(CGWindowListOption::OptionIncludingWindow, u32::try_from(id).map_err(|_| gone())?).into_iter().next().ok_or_else(gone)?;
     ensure!(d.pid != ours(), "Skyjet does not operate its own windows; focus the target window first");
-    let mine: Vec<Drawn> = listed(CGWindowListOption::OptionAll, 0).into_iter().filter(|o| o.pid == d.pid && o.layer == 0).collect();
-    pair(&mine, Ax::app(d.pid).children("AXWindows")).into_iter().find(|(i, _)| *i == id).map(|(_, w)| w).ok_or_else(gone)
+    // While a window moves, the two sides tell different places for a moment.
+    (0..20).find_map(|n| {
+        if n > 0 { std::thread::sleep(Duration::from_millis(50)); }
+        let mine: Vec<Drawn> = listed(CGWindowListOption::OptionAll, 0).into_iter().filter(|o| o.pid == d.pid && o.layer == 0).collect();
+        pair(&mine, Ax::app(d.pid).children("AXWindows")).into_iter().find(|(i, _)| *i == id).map(|(_, w)| w)
+    }).ok_or_else(gone)
 }
 
 pub fn focus(id: i64, permit: &Permit) -> Result<bool> {

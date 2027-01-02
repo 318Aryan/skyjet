@@ -1,5 +1,5 @@
 //! What the app itself needs from macOS, in place of the Windows calls beside it.
-#![allow(non_snake_case)] // `SYSTEMTIME` and `GetLocalTime` stand in for the Windows ones.
+#![allow(non_snake_case, clippy::upper_case_acronyms)] // `SYSTEMTIME` and `GetLocalTime` stand in for the Windows ones.
 use anyhow::{Result, ensure};
 use std::{ffi::CString, os::unix::{ffi::OsStrExt, process::CommandExt}, path::{Path, PathBuf}, process::Command, sync::atomic::{AtomicI32, Ordering::SeqCst}};
 

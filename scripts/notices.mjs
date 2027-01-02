@@ -62,12 +62,13 @@ for (const p of list) for (const f of readdirSync(p.dir)) if (/^(licen[cs]e|copy
 }
 // Texts that do not come with the package. The file name says whose text it is.
 const extra = join(root, 'scripts/licences')
-for (const f of readdirSync(extra)) {
-  const t = readFileSync(join(extra, f), 'utf8').replace(/\r\n/g, '\n').trim(), name = f.replace(/\.txt$/, '')
+for (const f of [...readdirSync(extra), ...(mac ? readdirSync(join(extra, 'mac')).map((f) => `mac/${f}`) : [])].filter((f) => f.endsWith('.txt'))) {
+  const t = readFileSync(join(extra, f), 'utf8').replace(/\r\n/g, '\n').trim(), name = f.replace(/^mac\/|\.txt$/g, '')
   texts.set(t, [...(texts.get(t) ?? []), name])
 }
 const covered = new Set([...texts.values()].flat())
-const bare = list.filter((p) => !covered.has(`${p.name} ${p.version}`) && !covered.has(p.name) && !covered.has(p.name.replace(/-(sys|macros)$/, '')))
+// block2, dispatch2 and all of objc2-* come from the repository of objc2.
+const bare = list.filter((p) => !covered.has(`${p.name} ${p.version}`) && !(covered.has('objc2') && /^(block2|dispatch2|objc2-.*)$/.test(p.name)) && !covered.has(p.name) && !covered.has(p.name.replace(/-(sys|macros)$/, '')))
 if (bare.length) { console.error('Add the licence text to scripts/licences: ' + bare.map((p) => `${p.name} ${p.version}`).join(', ')); process.exit(1) }
 const models = JSON.parse(readFileSync(join(root, 'scripts/models.json')))
 const line = '='.repeat(78)

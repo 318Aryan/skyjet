@@ -149,9 +149,13 @@ pub fn hotkey(names: &[String], permit: &Permit) -> Result<()> {
     permit.check()?;
     keys_ready()?;
     let _guard = Release;
+    // The modifiers as keys of their own: with the flags alone, macOS goes on counting them as held.
+    let mut down = 0;
+    for (m, c) in [(CONTROL, 59), (OPTION, 58), (SHIFT, 56), (COMMAND, 55)] { if mods & m != 0 { down |= m; held(c, || key(c as u16, down, true), permit)?; } }
     held(code.into(), || key(code, mods, true), permit)?;
     HELD[usize::from(code)].store(false, SeqCst);
     key(code, mods, false)?;
+    release_all();
     std::thread::sleep(Duration::from_millis(15));
     Ok(())
 }

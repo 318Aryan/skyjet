@@ -28,7 +28,12 @@ mod mac {
 
     fn wait(s: u64, ok: impl Fn() -> bool) -> bool { let t = Instant::now(); while t.elapsed().as_secs() < s { if ok() { return true; } std::thread::sleep(Duration::from_millis(50)); } false }
     /// As a person would: without Skyjet's mark.
-    fn press(code: u16, flags: CGEventFlags) { for down in [true, false] { let e = CGEvent::new_keyboard_event(None, code, down); CGEvent::set_flags(e.as_deref(), flags); CGEvent::post(CGEventTapLocation::HIDEventTap, e.as_deref()); } }
+    fn press(code: u16, flags: CGEventFlags) {
+        let key = |code, down, flags| { let e = CGEvent::new_keyboard_event(None, code, down); CGEvent::set_flags(e.as_deref(), flags); CGEvent::post(CGEventTapLocation::HIDEventTap, e.as_deref()); };
+        if flags.0 != 0 { key(59, true, CGEventFlags::MaskControl); key(58, true, flags); }
+        key(code, true, flags); key(code, false, flags);
+        if flags.0 != 0 { key(58, false, CGEventFlags::MaskControl); key(59, false, CGEventFlags(0)); }
+    }
 
     /// A page with a password field.
     fn serve() -> String {
@@ -93,7 +98,7 @@ mod mac {
         check("own input is no takeover", seen.is_empty(), format!("{seen:?}"));
         for (op, name) in [(WindowOp::SnapLeft, "snap left"), (WindowOp::Maximize, "maximize"), (WindowOp::Restore, "restore"), (WindowOp::Minimize, "minimize")] {
             let r = act(Action::Window { op, hwnd: Some(note.hwnd) });
-            check(name, r.as_ref().is_ok_and(|o| o.verified), show(&r));
+            check(name, r.as_ref().is_ok_and(|o| o.verified), format!("{} {:?}", show(&r), d.context().windows.iter().map(|w| (w.hwnd, w.rect, w.minimized)).collect::<Vec<_>>()));
         }
         let r = act(Action::FocusWindow { hwnd: note.hwnd, title: note.title.clone() });
         check("bring it back", r.as_ref().is_ok_and(|o| o.verified), show(&r));
@@ -127,6 +132,9 @@ mod mac {
         let url = serve();
         let r = act(Action::OpenUrl { url: url.clone() });
         check("open a web address", r.as_ref().is_ok_and(|o| o.verified), show(&r));
+        let slow = Instant::now();
+        let r = act(Action::OpenUrl { url });
+        check("open it once more", r.as_ref().is_ok_and(|o| o.verified), format!("{} after {} ms, {:?}", show(&r), slow.elapsed().as_millis(), d.context().windows));
         if let Some(w) = front() {
             let find = |role: &str, name: &str| d.inspect(w.hwnd).unwrap_or_default().into_iter().find(|e| e.role == role && e.name.contains(name));
             wait(10, || find("button", "Show").is_some());

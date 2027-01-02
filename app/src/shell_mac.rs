@@ -9,7 +9,7 @@ pub fn handle(w: &WebviewWindow) -> Option<Handle> { Some(w.clone()) }
 
 pub enum Reveal { Show, /** Without the keyboard. */ Quietly, Hide }
 pub fn reveal(w: &WebviewWindow, how: Reveal) {
-    match how { Reveal::Show => { let _ = w.show(); } Reveal::Hide => { let _ = w.hide(); } Reveal::Quietly => on_main(w, |w| skyfall_mac::window::to_front(w)) }
+    match how { Reveal::Show => { let _ = w.show(); } Reveal::Hide => { let _ = w.hide(); } Reveal::Quietly => on_main(w, skyfall_mac::window::to_front) }
 }
 pub fn visible(w: &Handle) -> bool { w.is_visible().unwrap_or(false) }
 pub fn cursor() -> Option<(i32, i32)> { skyfall_mac::cursor() }
@@ -32,12 +32,12 @@ pub fn cover(w: &WebviewWindow, m: &Monitor) -> tauri::Result<()> {
     w.set_size(m.size().to_logical::<f64>(m.scale_factor()))
 }
 
-pub fn to_back(w: &WebviewWindow) { on_main(w, |w| skyfall_mac::window::to_back(w)); }
-pub fn to_top(w: &WebviewWindow) { on_main(w, |w| skyfall_mac::window::to_front(w)); }
+pub fn to_back(w: &WebviewWindow) { on_main(w, skyfall_mac::window::to_back); }
+pub fn to_top(w: &WebviewWindow) { on_main(w, skyfall_mac::window::to_front); }
 /// Asks the system, which also knows when Tauri's order has really arrived.
-pub fn lets_mouse_through(w: &Handle) -> bool { ask_main(w, |w| skyfall_mac::window::ignores_mouse(w)).unwrap_or(false) }
+pub fn lets_mouse_through(w: &Handle) -> bool { ask_main(w, skyfall_mac::window::ignores_mouse).unwrap_or(false) }
 /// Nothing that can be seen is behind it but the desktop.
-pub fn hindmost(w: &Handle) -> bool { ask_main(w, |w| skyfall_mac::window::number(w)).is_some_and(skyfall_mac::window::hindmost) }
+pub fn hindmost(w: &Handle) -> bool { ask_main(w, skyfall_mac::window::number).is_some_and(skyfall_mac::window::hindmost) }
 
 /// AppKit may only be used on the main thread.
 fn on_main(w: &WebviewWindow, f: impl FnOnce(*mut std::ffi::c_void) + Send + 'static) {
