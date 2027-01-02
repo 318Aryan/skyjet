@@ -142,7 +142,7 @@ jobs:
       - name: A browser starts the host inside the app
         run: |
           app=$(ls -d "$PWD"/target/release/bundle/macos/*.app); exe="$app/Contents/MacOS/skyjet"; id=chrome-extension://kbooepfinfbmojnccpacpbeidabipdhe/
-          ! "$exe" chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ < /dev/null
+          if "$exe" chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/ < /dev/null; then exit 1; fi
           npx --yes @puppeteer/browsers install chromium@latest --path "$RUNNER_TEMP/browser"
           mkdir -p "$HOME/Library/Application Support/Chromium"
           # As after the button in the settings; the app then writes the rest when it starts.
