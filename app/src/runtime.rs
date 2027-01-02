@@ -79,8 +79,14 @@ const GUESSES: u8 = 2;
 const HOLD: Duration = Duration::from_secs(5);
 /// The microphone stays open this long after the talk key is released.
 const TALK_TAIL: Duration = Duration::from_millis(200);
-/// Tokens. A new session starts with about 7,000 and a big job adds 10,000 to 40,000.
+/// Tokens. A new session starts with about 7,000 and a big job adds 10,000 to 40,000. From the first size on it is replaced once nothing was asked for `REST`, from the second at once.
+const WORN_SESSION: u64 = 20_000;
 const LONG_SESSION: u64 = 50_000;
+const REST: Duration = Duration::from_secs(20);
+/// A new session has its tools ready by then.
+const STARTS: Duration = Duration::from_millis(1500);
+/// Pages that one call may read.
+const READS: usize = 6;
 /// How long doubtful words wait for the larger speech model.
 const SECOND_OPINION: Duration = Duration::from_secs(4);
 /// Longest silent freeze on a voice that has not said anything yet.
@@ -140,6 +146,8 @@ struct Inner {
     recent: Recent,
     /// Which Claude process is current; output from older ones is ignored.
     session_gen: u64,
+    /// How many tasks have ended, to see whether another one came since.
+    ended: u64,
     last_partial: Option<Plan>,
     early: Option<Early>,
     guess: Option<Guess>,
@@ -230,7 +238,7 @@ struct Money { usage: Option<Usage>, cost: f64, last_limit: Option<(i64, String)
 struct Unsure { utterance: u64, text: String, confidence: f32, alternatives: Vec<String>, since: Instant }
 
 /// One Claude turn. Tool calls run under this permit, so calls from a stopped turn can never act.
-struct Turn { permit: Permit, circles: crate::circles::Circles, /** What was not yet so when the AI last said it would be finished. */ unmet: Option<(Value, String)>, /** What the user asked for, one thing each, and whether it was seen to be done. */ parts: Vec<(String, bool)>, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, /** Text that may still turn out to be just `ok`. */ held: String, retried: bool, /** It had nothing to say. */ idle: bool, /** What it showed on the screen may be the answer. */ drew: bool, /** The user said yes to the camera. */ camera: bool, /** The steps so far that can be done again without the AI. */ searched: std::collections::HashMap<String, Vec<Vec<String>>>, route: Vec<routes::Step>, /** One of them was a matter of judgement, so the route ends there. */ judged: bool, /** The browser tab that this task opened, as long as it is in front. */ tab: Option<OwnTab>, /** A remembered route is running, and the AI knows nothing of this task yet. */ replay: bool, /** The second look at the call that is being written. */ coming: Option<Look>, /** What the user added to the request, and how much of that the AI had when it wrote its latest call. */ added: (u32, u32) }
+struct Turn { permit: Permit, circles: crate::circles::Circles, /** What was not yet so when the AI last said it would be finished. */ unmet: Option<(Value, String)>, /** What the user asked for, one thing each, and whether it was seen to be done. */ parts: Vec<(String, bool)>, request: String, actions: u32, tools_running: u32, last_event: Instant, started: Instant, spoke: bool, message: Option<u64>, /** Text that may still turn out to be just `ok`. */ held: String, retried: bool, /** It had nothing to say. */ idle: bool, /** What it showed on the screen may be the answer. */ drew: bool, /** The user said yes to the camera. */ camera: bool, /** The steps so far that can be done again without the AI. */ searched: std::collections::HashMap<String, Vec<Vec<String>>>, route: Vec<routes::Step>, /** One of them was a matter of judgement, so the route ends there. */ judged: bool, /** The browser tab that this task opened, as long as it is in front. */ tab: Option<OwnTab>, /** A remembered route is running, and the AI knows nothing of this task yet. */ replay: bool, /** The second look at the call that is being written. */ coming: Option<Look>, /** What the user added to the request, and how much of that the AI had when it wrote its latest call. */ added: (u32, u32), /** Where its time went: how often, and how long in all. */ spent: HashMap<&'static str, (u32, Duration)> }
 /// `title`: what the window showed after the latest step, which ended `at` this time. `done`: how many parts of the request were done when it opened. `typed`: text in it was not sent off yet.
 struct OwnTab { hwnd: i64, title: String, at: Instant, done: usize, typed: bool }
 
@@ -1785,6 +1793,7 @@ impl Runtime {
     }
     /// Waits for the second look at this step. The answer is what to ask the user, if anything.
     fn doubt(self: &Arc<Self>, step: &str, permit: &Permit) -> Result<Option<String>> {
+        let asked = Instant::now();
         let mut slot = lock(&self.look);
         let mut l = match slot.take() { Some(l) if l.steps.iter().any(|s| s == step) => l, _ => self.look_at(vec![step.to_owned()]) };
         while l.known.is_none() {
@@ -1794,6 +1803,7 @@ impl Runtime {
                 r => l.known = Some(r.ok().flatten()),
             }
         }
+        self.spent("look", asked);
         let fits = l.known.flatten();
         *slot = Some(l);
         Ok(match fits { Some(true) => None, Some(false) => Some("This may not be what you asked for".into()), None => Some("Skyjet could not make sure that you asked for this".into()) })
@@ -2068,7 +2078,7 @@ impl Runtime {
         let weak = Arc::downgrade(self);
         let generation = self.id();
         let started = self.start_ai(true, move |e| if let Some(rt) = weak.upgrade() { rt.on_agent(e, generation) })?;
-        { let mut i = lock(&self.inner); i.session_gen = generation; i.session_cost = 0.0; i.seen = 0; i.shot = None; }
+        self.fresh_session(generation);
         *slot = Some(started.clone());
         Ok(started)
     }
@@ -2132,7 +2142,7 @@ impl Runtime {
         let mut i = lock(&self.inner);
         i.done.clear();
         i.asked = text.to_owned();
-        i.turn = Some(Turn { permit, circles: Default::default(), unmet: None, parts: vec![], request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, drew: false, message: None, held: String::new(), retried, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, tab: None, replay, coming: None, added: (0, 0) });
+        i.turn = Some(Turn { permit, circles: Default::default(), unmet: None, parts: vec![], request: text.to_owned(), actions: 0, tools_running: 0, last_event: now, started: now, spoke: false, drew: false, message: None, held: String::new(), retried, idle: false, camera: false, searched: Default::default(), route: vec![], judged: false, tab: None, replay, coming: None, added: (0, 0), spent: Default::default() });
     }
 
     // ---- remembered routes ------------------------------------------------------------------------------
@@ -2264,17 +2274,37 @@ impl Runtime {
         else if self.settings().mode.acts() { self.prepare_checker(); }
     }
 
-    /// Every step reads the whole session again. That does not make a step slower, but it uses up the plan, and after a break the first answer
-    /// took 4.9 s with 219,000 tokens instead of 1.9 s with 8,000. Done between tasks, nobody waits for it.
+    /// Every step reads the whole session again: with 40,000 tokens each answer began 1.1 to 1.3 s after the question, with 1,000 after 0.7 s.
+    /// The new session is started beside the old one and takes its place when it is ready, so nobody waits for it.
     fn renew(self: &Arc<Self>) {
-        let old = { let mut s = lock(&self.session); if s.as_ref().is_none_or(|s| s.size() < LONG_SESSION) { return; } s.take() };
-        let Some(old) = old else { return };
-        // Its last events belong to nobody.
-        { let gone = self.id(); let mut i = lock(&self.inner); i.session_gen = gone; i.recap = true; }
+        let ended = { let mut i = lock(&self.inner); i.ended += 1; i.ended };
+        let Some(old) = lock(&self.session).clone().filter(|s| s.size() >= WORN_SESSION) else { return };
+        let weak = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            // What comes right after a task is often about it.
+            if old.size() < LONG_SESSION { std::thread::sleep(REST); }
+            let Some(rt) = weak.upgrade().filter(|rt| rt.at_rest(ended)) else { return };
+            let (generation, listener) = (rt.id(), weak.clone());
+            match rt.start_ai(true, move |e| if let Some(rt) = listener.upgrade() { rt.on_agent(e, generation) }) {
+                Ok(new) => { std::thread::sleep(STARTS); rt.replace_session(&old, new, generation, ended); }
+                Err(e) => tracing::warn!("new session: {e:#}"),
+            }
+        });
+    }
+    /// Nothing was asked since the task with this number ended, and nobody is about to.
+    fn at_rest(&self, ended: u64) -> bool { let i = lock(&self.inner); i.ended == ended && i.turn.is_none() && !i.talking() }
+    fn replace_session(&self, old: &Arc<dyn Agent>, new: Arc<dyn Agent>, generation: u64, ended: u64) {
+        let mut slot = lock(&self.session);
+        // A task begins before it takes its session, so none can be given the old one from here on.
+        if !new.alive() || !slot.as_ref().is_some_and(|s| Arc::ptr_eq(s, old)) || !self.at_rest(ended) { new.kill(); return; }
+        self.fresh_session(generation);
+        lock(&self.inner).recap = true;
+        *slot = Some(new);
+        drop(slot);
         tracing::info!("a new session after {} tokens", old.size());
         old.kill();
-        self.prewarm();
     }
+    fn fresh_session(&self, generation: u64) { let mut i = lock(&self.inner); i.session_gen = generation; i.session_cost = 0.0; i.seen = 0; i.shot = None; }
 
     /// What was said lately, for a session that was not there.
     fn recap(&self, request: &str) -> String {
@@ -2282,6 +2312,9 @@ impl Runtime {
         if !std::mem::take(&mut i.recap) { return String::new(); }
         let mut said: Vec<String> = i.messages.iter().rev().filter(|m| m.role != "notice").skip_while(|m| m.text == request).take(10).map(|m| format!("{}: {}", if m.role == "user" { "me" } else { "you" }, clip(&m.text, 300))).collect();
         said.reverse();
+        // What the last task did, which its words alone do not tell.
+        let asked = i.messages.iter().filter(|m| m.role == "user" && m.text != request).map(|m| m.id).max().filter(|id| i.private_at <= *id);
+        if let Some(id) = asked { let did: Vec<String> = i.steps.iter().filter(|s| s.id > id && s.status == StepStatus::Done).map(|s| clip(&s.label, 80)).collect(); if !did.is_empty() { said.push(format!("you did: {}", did[did.len().saturating_sub(10)..].join("; "))); } }
         if said.is_empty() { String::new() } else { format!("\n\n<earlier note=\"already done; only to understand what I refer to\">{}</earlier>", said.join("\n").replace('<', "\\u003c")) }
     }
 
@@ -2355,6 +2388,7 @@ impl Runtime {
         std::thread::spawn(move || { let _ = tx.send(me.look(since, wait)); });
         let c = rx.recv_timeout(patience).ok()??;
         self.metrics.record("screen.changes", t.elapsed());
+        self.spent("screen", t);
         let front = c.front?;
         let title = self.desktop.context().windows.iter().find(|w| w.hwnd == front).map(|w| clip(&w.title, 80)).unwrap_or_default();
         let out = report(front, &title, &c, max);
@@ -2431,6 +2465,8 @@ impl Runtime {
                 if lock(&self.inner).pointing.is_none() { self.keep_drawn(); }
                 if turn.permit.cancelled() { return; }
                 self.metrics.record("claude.turn", turn.started.elapsed());
+                let ms = |k: &str| turn.spent.get(k).map_or(0, |(_, d)| d.as_millis());
+                tracing::info!("time of a task: {} ms; first call after {}, {} calls, tools {}; of these steps {}, second look {}, screen {}, finish line {}", turn.started.elapsed().as_millis(), ms("first"), turn.spent.get("tools").map_or(0, |(n, _)| *n), ms("tools"), ms("steps"), ms("look"), ms("screen"), ms("finish"));
                 let done = turn.parts.iter().filter(|p| p.1).count();
                 // Its own words say what is missing; without any, the user must not think that all is done.
                 let short = done < turn.parts.len() && (turn.idle || r.is_err());
@@ -2485,6 +2521,7 @@ impl Runtime {
             let mut i = lock(&self.inner);
             let t = i.turn.as_mut().context("no task is running")?;
             t.tools_running += 1;
+            t.spent.entry("first").or_insert((1, t.started.elapsed()));
             // Marks, pictures and rules are not among the steps that can be done again.
             t.judged |= ["read", "shop", "camera", "selected_text", "highlight", "rule"].contains(&name) || crate::mcp::connected(name);
             t.permit.clone()
@@ -2498,11 +2535,16 @@ impl Runtime {
         let r = if looks { Ok(()) } else { permit.check().map_err(anyhow::Error::from) }.and_then(|()| self.tool_inner(name, args, &permit));
         tracing::trace!(name, answer = ?r.as_ref().map(|v| v.iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>()), "tool");
         self.metrics.record(&format!("tool.{name}"), t.elapsed());
+        self.spent("tools", t);
         if ["act", "shop"].contains(&name) { self.progress(|i| i.count = None); }
         // `act` looks at what came of its steps first.
         if name != "act" && crate::mcp::ticks(name) && r.is_ok() { self.tick(&did); }
         if let Some(t) = &mut lock(&self.inner).turn { t.tools_running = t.tools_running.saturating_sub(1); t.last_event = Instant::now(); t.added.1 = t.added.0; }
         r.map_err(|e| if e.downcast_ref() == Some(&Halt::Cancelled) { anyhow!("The user stopped this task. Do nothing further.") } else { e })
+    }
+
+    fn spent(&self, on: &'static str, since: Instant) {
+        if let Some(t) = &mut lock(&self.inner).turn { let s = t.spent.entry(on).or_default(); *s = (s.0 + 1, s.1 + since.elapsed()); }
     }
 
     fn tool_inner(self: &Arc<Self>, name: &str, args: Value, permit: &Permit) -> Result<Vec<Value>> {
@@ -2733,13 +2775,15 @@ impl Runtime {
     fn finish_line(&self, goal: &Value, already: bool, permit: &Permit) -> Result<String> {
         let start = Instant::now();
         let mut left = self.missing(goal, false);
-        // Looking for a text reads the whole page each time.
-        let pause = Duration::from_millis(if goal["text"].is_string() { 600 } else { 150 });
+        // Looking for a text reads the whole page each time, so less and less often.
+        let mut pause = Duration::from_millis(150);
         while left.is_some() && start.elapsed() < Duration::from_secs(3) {
             permit.check()?;
             std::thread::sleep(pause);
+            if goal["text"].is_string() { pause = (pause * 2).min(Duration::from_millis(600)); }
             left = self.missing(goal, false);
         }
+        self.spent("finish", start);
         if let Some(t) = &mut lock(&self.inner).turn {
             t.unmet = left.clone().map(|why| (goal.clone(), why));
             // Steps that did not get there are not the way to do it the next time.
@@ -2877,6 +2921,22 @@ impl Runtime {
         }
     }
 
+    /// The text of the page in front once it no longer changes, or why there is none.
+    fn read_when_there(self: &Arc<Self>, find: &str, permit: &Permit) -> Result<String> {
+        let (start, mut last) = (Instant::now(), String::new());
+        loop {
+            permit.check()?;
+            let now = match self.tool_inner("read", json!({"find": find}), permit) {
+                Ok(v) => v[0]["text"].as_str().unwrap_or_default().to_owned(),
+                Err(e) if e.is::<Halt>() => return Err(e),
+                Err(e) => format!("Not read: {e:#}"),
+            };
+            if now == last && !now.starts_with("Not read") || start.elapsed() > ARRIVES { return Ok(now); }
+            last = now;
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+
     fn act(self: &Arc<Self>, args: Value, permit: &Permit) -> Result<Vec<Value>> {
         if let Some(goal) = args["goal"].as_str().map(str::trim).filter(|g| !g.is_empty()) {
             let e = { let mut i = lock(&self.inner); i.task = Some(clip(goal, 32)); Self::state_event(&i) };
@@ -2923,7 +2983,11 @@ impl Runtime {
             if !steps.is_empty() && look.as_ref().is_none_or(|l| l.steps != steps) { *look = Some(self.look_at(steps)); }
         }
         let (mut results, mut enough) = (vec![], String::new());
-        let several = actions.iter().filter(|a| matches!(a, Action::OpenUrl { .. })).count() > 1;
+        // The text of the pages it opens, instead of their controls. Then none of them has to stay.
+        let (find, mut pages) = (args["read"].as_str(), vec![]);
+        if find.is_some() && let Some(t) = &mut lock(&self.inner).turn { t.judged = true; }
+        let opens = |a: &Action| matches!(a, Action::OpenUrl { .. } | Action::OpenPath { .. });
+        let several = find.is_none() && actions.iter().filter(|a| matches!(a, Action::OpenUrl { .. })).count() > 1;
         if several && let Some(t) = &mut lock(&self.inner).turn { t.tab = None; }
         let entries = args["each"].as_u64().unwrap_or(0) as usize;
         for (n, a) in actions.iter().enumerate() {
@@ -2943,8 +3007,9 @@ impl Runtime {
                 }
             }
             let label = lock(&self.inner).elements.as_ref().map_or_else(|| describe(a), |(_, els)| describe_with(a, els));
-            let step = self.repeatable(a);
+            let (step, began) = (self.repeatable(a), Instant::now());
             let r = if matches!(a, Action::CreateFile { .. }) && self.more_to_come(permit)? { Err(anyhow!("not written yet: the user said more while you wrote this, and you get it with this answer. Then write the file once, with all of it")) } else { self.perform(a, Origin::Agent, permit, label, None) };
+            self.spent("steps", began);
             if let Some(t) = &mut lock(&self.inner).turn && !t.judged {
                 match step.filter(|_| r.as_ref().is_ok_and(|o| worked(a, o))) {
                     // The same press twice in a row could come twice on the first page.
@@ -2953,7 +3018,11 @@ impl Runtime {
                 }
             }
             match r {
-                Ok(o) => { self.note_tab(a, &o, several); results.push(json!({"ok": true, "verified": o.verified, "detail": o.detail, "data": o.data})) }
+                Ok(o) => {
+                    self.note_tab(a, &o, several);
+                    if let Some(find) = find && pages.len() < READS && (opens(a) || n + 1 == actions.len()) { pages.push(self.read_when_there(find, permit)?); }
+                    results.push(json!({"ok": true, "verified": o.verified, "detail": o.detail, "data": o.data}));
+                }
                 Err(e) if e.downcast_ref() == Some(&Halt::Cancelled) => return Err(e),
                 Err(e) => { results.push(json!({"ok": false, "error": format!("{e:#}")})); break; }
             }
@@ -2973,12 +3042,13 @@ impl Runtime {
         let failed = results.iter().any(|r| r["ok"] == false);
         let results = json!({"results": results, "not_run": skipped, "front_window": front});
         if gliding { std::thread::sleep(GLIDE.0); }
-        let news = self.news(if gliding { GLIDE.1 } else { Duration::ZERO }, NEXT_LOOKS, Duration::from_secs(3));
+        // What was not told of the controls is still news at the next step.
+        let news = if pages.is_empty() { self.news(if gliding { GLIDE.1 } else { Duration::ZERO }, NEXT_LOOKS, Duration::from_secs(3)) } else { Some(format!("{}{}", pages.join("\n\n"), if pages.len() == READS { format!("\n(Only {READS} pages are read in one call. Open the others, if any, in the next one.)") } else { String::new() })) };
         // Not the same as no change, or the AI would take a slow page for a step that did nothing.
         let unread = if news.is_none() && front.is_some() { "The front window could not be read yet, so it is not known what changed. Call wait, or inspect it.\n" } else { "" };
         let mut news = news.unwrap_or_default();
         // The first change may be a place it only glides past.
-        if gliding && !news.is_empty() {
+        if gliding && pages.is_empty() && !news.is_empty() {
             std::thread::sleep(GLIDE.2);
             news += &self.news(Duration::ZERO, NEXT_LOOKS, Duration::from_secs(3)).unwrap_or_default();
         }

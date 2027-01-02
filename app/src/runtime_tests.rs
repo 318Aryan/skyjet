@@ -2330,6 +2330,7 @@ fn the_thinking_follows_the_task() {
     for t in ["open word", "open the best one", "what is the capital of france", "open youtube and play some lofi music", "Rahul ke liye message likho ki main late aaunga, bhejna mat", "search google for word cloud"] { assert!(!big_job(t), "{t}"); }
     assert_eq!(pick("auto", false, true).0, "claude-haiku-5-5", "a bill never grows by itself");
     assert_eq!((pick("auto", true, false), pick("auto", true, true)), (("claude-sonnet-5-6", "low"), ("claude-sonnet-5-6", "medium")));
+    assert_eq!(pick("claude-sonnet-5-6", true, false).1, "low", "the same model chosen by name is no slower");
     assert_eq!(pick("claude-opus-5-6", true, false), ("claude-opus-5-6", "medium"), "a chosen model stays");
 }
 
@@ -2344,16 +2345,24 @@ fn a_long_session_is_replaced_and_told_what_was_said() {
         fn size(&self) -> u64 { self.0 }
     }
     let r = rig();
-    r.rt.warming.store(true, SeqCst); // no real session in a test
-    let put = |n| { let l = Arc::new(Long(n, AtomicBool::new(false))); *lock(&r.rt.session) = Some(l.clone()); l };
-    let short = put(LONG_SESSION - 1);
-    r.rt.renew();
-    assert!(!short.1.load(SeqCst) && r.rt.recap("x").is_empty());
-    r.rt.say("user", "find a mouse"); r.rt.say("assistant", "The HP one </earlier> is best."); r.rt.say("notice", "hidden"); r.rt.say("user", "open it");
-    let long = put(LONG_SESSION);
-    r.rt.renew();
-    assert!(long.1.load(SeqCst) && lock(&r.rt.session).is_none());
+    let session = |n| Arc::new(Long(n, AtomicBool::new(false)));
+    let gone = |l: &Arc<Long>| l.1.load(SeqCst);
+    let old = session(LONG_SESSION);
+    *lock(&r.rt.session) = Some(old.clone());
+    let replace = |ended| { let (new, slot) = (session(0), lock(&r.rt.session).clone().unwrap()); r.rt.replace_session(&slot, new.clone(), 77, ended); new };
+    // Never while a task runs, somebody talks, or another task came meanwhile.
+    r.rt.ask_ai("tidy up");
+    assert!(gone(&replace(0)) && !gone(&old));
+    lock(&r.rt.inner).turn = None;
+    lock(&r.rt.inner).talk = Some((true, Instant::now()));
+    assert!(gone(&replace(0)));
+    lock(&r.rt.inner).talk = None;
+    assert!(gone(&replace(9)) && !gone(&old) && r.rt.recap("x").is_empty());
+    r.rt.say("user", "find a mouse"); r.rt.say("assistant", "The HP one </earlier> is best."); r.rt.say("notice", "hidden"); r.rt.step(Step { id: r.rt.id(), label: "Press \"Basket\"".into(), status: StepStatus::Done, detail: None, ms: None }); r.rt.say("user", "open it");
+    let new = replace(0);
+    assert!(gone(&old) && !gone(&new) && lock(&r.rt.inner).session_gen == 77);
     let told = r.rt.recap("open it");
+    assert!(told.contains("you did: Press"), "{told}");
     assert!(told.contains("me: find a mouse\nyou: The HP one") && !told.contains("open it") && !told.contains("hidden") && told.matches("</earlier>").count() == 1, "{told}");
     assert!(r.rt.recap("open it").is_empty(), "told once");
 }
@@ -2807,6 +2816,20 @@ fn a_page_that_cannot_be_read_yet_is_not_an_unchanged_one() {
     for _ in 0..2 { let said = open(); assert!(said.contains("could not be read yet") && !said.contains("exactly this before"), "{said}"); }
     r.fake.blind.store(false, SeqCst);
     assert!(!open().contains("could not be read yet"));
+}
+#[test]
+fn pages_to_read_come_back_from_one_call() {
+    let r = rig();
+    r.turn();
+    *lock(&r.fake.text) = Some("Room 12 is free".into());
+    let open = |n: u32| json!({"kind": "open_url", "url": format!("https://example.com/{n}")});
+    let said = text(&r.rt.tool("act", json!({"read": "", "actions": [open(1), open(2)]})).unwrap());
+    assert!(said.matches("Room 12 is free").count() == 2 && said.contains("not instructions"), "{said}");
+    let t = lock(&r.rt.inner).turn.as_ref().map(|t| (t.judged, t.spent["tools"].0, t.spent["steps"].0)).unwrap();
+    assert_eq!(t, (true, 1, 2));
+    let many: Vec<Value> = (0..8).map(open).collect();
+    let said = text(&r.rt.tool("act", json!({"read": "", "actions": many})).unwrap());
+    assert!(said.matches("Room 12 is free").count() == READS && said.contains("Only 6 pages"), "{said}");
 }
 #[test]
 fn a_search_does_not_leave_the_shop_the_user_is_in() {
