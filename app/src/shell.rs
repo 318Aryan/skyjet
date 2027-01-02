@@ -35,7 +35,9 @@ pub fn build(app: &AppHandle) -> Result<()> {
         .title("Skyjet").inner_size(WIDTH, HEIGHT)
         // Windows would otherwise make it no higher than the screen.
         .max_inner_size(3000.0, 4000.0).decorations(false).transparent(true).shadow(false)
-        .always_on_top(true).skip_taskbar(true).resizable(false).maximizable(false).visible(false).build()?;
+        .always_on_top(true).skip_taskbar(true).resizable(false).maximizable(false).visible(false)
+        // On a Mac the first click into another app would only bring it to the front, and "Allow" or the stop button would do nothing.
+        .accept_first_mouse(true).build()?;
 
     follow_pointer(app);
 

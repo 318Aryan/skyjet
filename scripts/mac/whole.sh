@@ -25,6 +25,11 @@ cat > "$out/press.swift" <<'S'
 import CoreGraphics
 import Foundation
 func key(_ c: CGKeyCode, _ d: Bool, _ f: CGEventFlags) { let e = CGEvent(keyboardEventSource: nil, virtualKey: c, keyDown: d); e?.flags = f; e?.post(tap: .cghidEventTap); usleep(20000) }
+let to = CommandLine.arguments.dropFirst().compactMap { Double($0) }
+if to.count == 2 {
+  for t in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: CGPoint(x: to[0], y: to[1]), mouseButton: .left)?.post(tap: .cghidEventTap); usleep(200000) }
+  exit(0)
+}
 key(59, true, .maskControl); key(58, true, [.maskControl, .maskAlternate]); key(1, true, [.maskControl, .maskAlternate]); key(1, false, [.maskControl, .maskAlternate]); key(58, false, .maskControl); key(59, false, [])
 S
 swiftc -o "$out/press" "$out/press.swift" && "$out/press"
@@ -49,10 +54,13 @@ say_to "BlackHole 2ch" "Write a short note about the rain in July and save it in
 check "the AI task reaches the file" "within 90 \"[ -f '$folder/rain.txt' ]\""
 sleep 8; picture approval
 check "deleting waits for a yes" "[ -f '$folder/rain.txt' ]"
-say_to "BlackHole 2ch" "Yes."
-check "a spoken yes lets it go on" "within 20 \"[ ! -e '$folder/rain.txt' ]\""
+say_to "BlackHole 2ch" "Yes."; sleep 5
+check "a yes in a voice that Skyjet does not know is not enough" "[ -f '$folder/rain.txt' ]"
+# Where the button Allow is on the runner's screen of 1024 by 768.
+"$out/press" 578 413
+check "a click on Allow lets it go on" "within 20 \"[ ! -e '$folder/rain.txt' ]\""
 check "into the Trash" "[ -e '$HOME/.Trash/rain.txt' ]"
-check "the AI gets every answer" "within 20 \"[ \$(grep -c '\\\"answer\\\": \\[\\\"' '$out/fake.log') -ge 4 ]\""
+check "the AI goes on in the app behind" "within 20 \"grep 'Typed 8 characters' '$out/fake.log' | grep -q 'verified[^,}]*true'\""
 sleep 3; picture end
 check "it still runs" "kill -0 $p"
 cp "$log" "$out/skyfall.txt"

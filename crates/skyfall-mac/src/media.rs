@@ -1,8 +1,8 @@
 //! The media keys, and whether any app makes sound. macOS tells no app what is playing, only who uses the speakers.
 use crate::{input, poll};
 use anyhow::{Result, bail};
-use skyfall_core::{MediaOp, Permit};
-use std::{ffi::c_void, time::Duration};
+use skyfall_core::{MediaOp, Permit, lock};
+use std::{ffi::c_void, sync::Mutex, time::{Duration, Instant}};
 
 #[repr(C)]
 struct Address { what: u32, scope: u32, element: u32 }
@@ -28,8 +28,13 @@ pub fn playing() -> Option<bool> {
     Some(ask(1, b"prs#")?.into_iter().any(|p| one(p, b"ppid") != Some(std::process::id()) && one(p, b"piro") == Some(1)))
 }
 
+/// What the last key should have led to. Browsers hold on to the speakers for some seconds after a pause, so until then this is known better.
+static LED_TO: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+const HOLD_ON: Duration = Duration::from_secs(10);
+
 pub fn media(op: MediaOp, permit: &Permit) -> Result<(bool, String)> {
-    let was = playing();
+    let heard = playing();
+    let was = lock(&LED_TO).filter(|l| l.0.elapsed() < HOLD_ON).map(|l| l.1).or(heard);
     let (key, what) = match op {
         MediaOp::Next => (17, "Pressed the key for the next one"),
         MediaOp::Previous => (18, "Pressed the key for the one before"),
@@ -40,7 +45,8 @@ pub fn media(op: MediaOp, permit: &Permit) -> Result<(bool, String)> {
         _ => (16, "Pressed the play and pause key"),
     };
     input::media_key(key, permit)?;
-    let toggled = key == 16 && was.is_some() && poll(Duration::from_secs(3), || permit.cancelled() || playing() != was);
+    if key == 16 { *lock(&LED_TO) = was.map(|w| (Instant::now(), !w)); }
+    let toggled = key == 16 && was.is_some() && heard == was && poll(Duration::from_millis(1500), || permit.cancelled() || playing() != was);
     permit.check()?;
     Ok((toggled, what.into()))
 }
