@@ -3005,6 +3005,29 @@
       }
     }
   },
+  "free_talk_cut_offs": {
+    "_conditions": "160 seconds from each of three meeting recordings per split, on battery; before is commit c64b4d6 with the 30 second limit",
+    "held": {
+      "after": {
+        "cut_off_mid_sentence": 8,
+        "turns": 25
+      },
+      "before": {
+        "cut_off_mid_sentence": 10,
+        "turns": 29
+      }
+    },
+    "tune": {
+      "after": {
+        "cut_off_mid_sentence": 4,
+        "turns": 19
+      },
+      "before": {
+        "cut_off_mid_sentence": 11,
+        "turns": 29
+      }
+    }
+  },
   "gemini_live": {
     "_conditions": {
       "clips": "70 random held-out clips (seed 1), synthetic voices: 47 commands, 23 sentences that are not commands",
@@ -3076,15 +3099,15 @@
     "cloud": {
       "cloud": {
         "allowed": true,
-        "answers": 69,
+        "answers": 26,
         "connected": true,
-        "dollars": 0.28699274999999996,
+        "dollars": 0.110512578,
         "fallbacks": 0,
         "on": true,
         "problem": null,
-        "seconds_sent": 147.688
+        "seconds_sent": 73.372
       },
-      "peak_ram_mb": 1464.0,
+      "peak_ram_mb": 1462.0,
       "synthetic devanagari heldout": {
         "answer_after_speech": {
           "n": 27,
@@ -3103,6 +3126,24 @@
         "seconds_per_second": 1.73,
         "wer": 0.783,
         "wrong_command_ran": 1
+      },
+      "synthetic hinglish heldb": {
+        "answer_after_speech": {
+          "n": 18,
+          "p50": 1688.0,
+          "p95": 4586.0
+        },
+        "clips": 26,
+        "commands_ignored": 0,
+        "gemini_answered": 24,
+        "interruptions": 0,
+        "non_commands_given_to_the_assistant": 4,
+        "nothing_heard": 0,
+        "right_command": 21,
+        "right_from_written_text": 19,
+        "right_or_recoverable": 23,
+        "seconds_per_second": 1.63,
+        "wrong_command_ran": 3
       },
       "synthetic hinglish heldout": {
         "answer_after_speech": {
@@ -3753,8 +3794,12 @@
       "max_ms": 142.59050000000002,
       "name": "ms",
       "p50_ms": 37.1424,
-      "p95_ms": 93.74300000000001,
+      "p95_ms": 93.743,
       "p99_ms": 119.2178
+    },
+    "limit": {
+      "clear_stranger_below": 0.25,
+      "only_accept_my_voice": 0.45
     },
     "model": "speaker.onnx",
     "owner": {
@@ -4019,33 +4064,6 @@
           "0.40": 2217,
           "0.45": 2251
         }
-      }
-    },
-    "limit": {
-      "clear_stranger_below": 0.25,
-      "only_accept_my_voice": 0.45
-    }
-  },
-  "free_talk_cut_offs": {
-    "_conditions": "160 seconds from each of three meeting recordings per split, on battery; before is commit c64b4d6 with the 30 second limit",
-    "tune": {
-      "before": {
-        "turns": 29,
-        "cut_off_mid_sentence": 11
-      },
-      "after": {
-        "turns": 19,
-        "cut_off_mid_sentence": 4
-      }
-    },
-    "held": {
-      "before": {
-        "turns": 29,
-        "cut_off_mid_sentence": 10
-      },
-      "after": {
-        "turns": 25,
-        "cut_off_mid_sentence": 8
       }
     }
   }

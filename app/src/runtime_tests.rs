@@ -2768,9 +2768,13 @@ fn replay_of_heard_clips() {
             std::thread::sleep(Duration::from_millis(30));
             if r.acts() > 0 && first.is_none() { first = e["kind"].as_str().map(str::to_owned); }
         }
+        let sent = || lock(&ai.sent).len() as u64 > ai.stopped.load(SeqCst);
+        // The AI is written to from a thread of its own.
+        let t = Instant::now();
+        while r.acts() == 0 && !sent() && t.elapsed() < Duration::from_millis(700) { std::thread::sleep(Duration::from_millis(5)); }
         std::thread::sleep(Duration::from_millis(100));
-        let did = common::signature(&Resolution::Act { actions: lock(&r.fake.log).clone(), confidence: 1.0, label: String::new(), early: false }).replace(":chrome", ":fg");
-        let (stopped, asked) = { let i = lock(&r.rt.inner); (i.state == TaskState::Cancelled, i.guess.is_none() && i.turn.as_ref().is_some_and(|t| !t.permit.cancelled())) };
+        let did = common::signature(&Resolution::Act { actions: lock(&r.fake.log).clone(), confidence: 1.0, label: String::new(), early: false }).replace(":chrome", ":fg").to_lowercase();
+        let (stopped, asked) = (wished[0].as_array().is_some_and(|w| w.iter().any(|w| w["action"] == "stop")), sent());
         let did = if stopped { format!("stop {did}") } else { did };
         let fits = want.replace(":chrome", ":fg").split('|').any(|w| w == did || w == "control:stop" && stopped);
         let n = if fits { 0 } else if !did.is_empty() { 1 } else if asked { 2 } else { 3 };
