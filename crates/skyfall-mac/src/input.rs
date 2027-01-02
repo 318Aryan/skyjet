@@ -170,16 +170,22 @@ pub fn hotkey(names: &[String], permit: &Permit) -> Result<()> {
     Ok(())
 }
 
-/// Types only into `target`, which the caller has looked at.
+/// Whether text may go on into `target`. `hands`: how often the person had taken over when it began.
+pub fn still(target: i64, hands: u64, permit: &Permit) -> Result<()> {
+    ensure!(win::foreground() == Some(target), "the focus moved to another window while typing, so Skyjet stopped");
+    permit.check()?;
+    keys_ready()?;
+    ensure!(permit.takeovers() == hands, "the person took over while Skyjet was typing, so it stopped; look at the text before going on");
+    Ok(())
+}
+
+/// The keys alone. What a person is to read goes through `write`.
 pub fn type_text(target: i64, text: &str, permit: &Permit) -> Result<()> {
     keys_ready()?;
     let hands = permit.takeovers();
     free_modifiers(permit)?;
     for c in text.replace("\r\n", "\n").chars() {
-        ensure!(win::foreground() == Some(target), "the focus moved to another window while typing, so Skyjet stopped");
-        permit.check()?;
-        keys_ready()?;
-        ensure!(permit.takeovers() == hands, "the person took over while Skyjet was typing, so it stopped; look at the text before going on");
+        still(target, hands, permit)?;
         let code = match c { '\n' | '\r' => 36, '\t' => keys::TAB, _ => 0 };
         // Down and up together, so nothing is ever left held.
         for down in [true, false] {

@@ -1,7 +1,7 @@
 //! Windows and their contents through the Accessibility API.
 use anyhow::{Result, anyhow, bail, ensure};
 use objc2_application_services::{AXCopyMultipleAttributeOptions, AXError, AXIsProcessTrusted, AXUIElement, AXValue, AXValueType};
-use objc2_core_foundation::{CFArray, CFBoolean, CFNumber, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize};
+use objc2_core_foundation::{CFArray, CFBoolean, CFNumber, CFRange, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize};
 use crate::web::{self, Piece, Whole};
 use skyfall_core::{Permit, Rect, UiElement, lock};
 use std::{collections::HashMap, hash::{Hash, Hasher}, ptr::NonNull, sync::{Arc, Mutex, Once}, time::{Duration, Instant}};
@@ -54,6 +54,11 @@ fn frame_of(position: Option<&CFType>, size: Option<&CFType>) -> Option<CGRect> 
 }
 pub fn to_rect(r: CGRect) -> Rect { crate::pixels(r.origin.x, r.origin.y, r.size.width, r.size.height) }
 
+/// Beside `CFRange` only because that has no default.
+#[repr(transparent)]
+struct Span(CFRange);
+impl Default for Span { fn default() -> Self { Self(CFRange { location: 0, length: 0 }) } }
+
 impl Ax {
     fn system() -> Self {
         static PATIENT: Once = Once::new();
@@ -96,6 +101,15 @@ impl Ax {
         match unsafe { self.0.set_attribute_value(&CFString::from_static_str(name), v) } { AXError::Success => Ok(()), e => bail!("the app refused it ({})", e.0) }
     }
     pub fn set_bool(&self, name: &'static str, on: bool) -> Result<()> { self.set(name, CFBoolean::new(on)) }
+    /// All of what it holds, also if that is nothing, as macOS counts it.
+    pub fn content(&self) -> Option<Vec<u16>> { Some(self.attr("AXValue")?.downcast_ref::<CFString>()?.to_string().encode_utf16().collect()) }
+    /// Where the selection, or else the cursor, begins and how long it is.
+    pub fn selection(&self) -> Option<(usize, usize)> { let r = of_kind::<Span>(self.attr("AXSelectedTextRange").as_deref(), AXValueType::CFRange)?; Some((r.0.location.try_into().ok()?, r.0.length.try_into().ok()?)) }
+    pub fn select(&self, from: usize, n: usize) -> Result<()> {
+        let r = CFRange { location: from as _, length: n as _ };
+        self.set("AXSelectedTextRange", &*unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&r).cast()) }.ok_or_else(|| anyhow!("no range"))?)
+    }
+    pub fn replace_selection(&self, text: &str) -> Result<()> { self.set("AXSelectedText", &CFString::from_str(text)) }
     pub fn set_text(&self, text: &str) -> Result<()> { self.set("AXValue", &CFString::from_str(text)) }
     pub fn set_frame(&self, r: CGRect) -> Result<()> {
         let size = unsafe { AXValue::new(AXValueType::CGSize, NonNull::from(&r.size).cast()) }.ok_or_else(|| anyhow!("no size"))?;

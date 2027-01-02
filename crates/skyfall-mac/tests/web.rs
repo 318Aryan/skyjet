@@ -165,6 +165,13 @@ mod mac {
             check(&format!("{name}: the whole text"), text.contains("Top of Notes") && text.contains("Bottom of Notes") && !text.contains("hunter2"), format!("{text:?}"));
             let links = d.links(w.hwnd).unwrap_or_default();
             check(&format!("{name}: the links"), links.contains(&("A far link".to_owned(), format!("{notes}far"))), format!("{links:?}"));
+            if let Some(f) = d.inspect(w.hwnd).unwrap_or_default().into_iter().find(|e| e.role == "edit" && e.name.contains("Name")) {
+                let (x, y) = f.rect.center();
+                let _ = act(Action::Click { x, y, button: MouseButton::Left, count: 1 });
+                let r = act(Action::TypeText { text: "teh Skyjet, recieve it".into() });
+                let text = d.page_text(w.hwnd).unwrap_or_default();
+                check(&format!("{name}: words typed on a page are not corrected"), r.as_ref().is_ok_and(|o| o.verified) && text.contains("Typed teh Skyjet, recieve it"), format!("{} {text:?}", show(&r)));
+            } else { check(&format!("{name}: a field"), false, String::new()); }
             let r = open(&far);
             check(&format!("{name}: the same site goes on in its tab"), went(&r, "same_tab") && active(&far) && d.tabs().len() == n, format!("{} {:?}", show(&r), d.tabs()));
             let r = keys("ctrl+w");

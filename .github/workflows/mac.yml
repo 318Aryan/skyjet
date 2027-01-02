@@ -39,6 +39,15 @@ jobs:
             target
           key: mac-${{ matrix.crate }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: mac-${{ matrix.crate }}-
+      - name: The second speech model, for its test
+        if: matrix.crate == 'skyfall-core'
+        run: |
+          mkdir models
+          jq -r '.[] | select(.to == "hindi.tzf" or .to == "second_vad.onnx") | [.to, .url, .sha256] | @tsv' scripts/models.json | while IFS=$'\t' read -r to url sum; do
+            curl -fsSL --retry 5 -o part "$url"
+            echo "$sum  part" | shasum -a 256 -c
+            gunzip < part > models/$to; rm part
+          done
       - run: cargo test -p ${{ matrix.crate }} ${{ matrix.only }}
         env: { CARGO_PROFILE_DEV_DEBUG: 0 }
       - run: cargo clippy -p ${{ matrix.crate }} ${{ matrix.only }} -- -D warnings

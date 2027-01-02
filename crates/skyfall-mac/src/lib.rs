@@ -31,7 +31,10 @@ pub mod web;
 mod web_os;
 mod win;
 pub mod window;
+mod write;
 
+#[doc(hidden)]
+pub use write::KEYS_ONLY;
 pub use permission::{Permissions, ask_permission, missing_permissions, permissions};
 use anyhow::{Result, anyhow, bail, ensure};
 use objc2_core_graphics::{CGDirectDisplayID, CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode, CGEvent, CGEventSource, CGEventSourceStateID, CGGetActiveDisplayList, CGMainDisplayID, CGMouseButton};
@@ -153,7 +156,7 @@ impl WinDesktop {
         let target = win::foreground().ok_or_else(|| anyhow!("no window has the keyboard focus"))?;
         let count = |t: Option<String>| t.map(|t| t.matches(text).count());
         let before = count(ax::focused_text());
-        input::type_text(target, text, permit)?;
+        write::write(target, text, permit)?;
         Ok(!text.is_empty() && poll(Duration::from_millis(800), || count(ax::focused_text()).is_some_and(|n| n > before.unwrap_or(0))))
     }
     fn fill(&self, hwnd: i64, id: u32, text: &str, permit: &Permit) -> Result<(bool, String)> {
@@ -165,7 +168,7 @@ impl WinDesktop {
         ensure!(!text.contains(['\n', '\r', '\t']), "this field only takes typed text, where a line break may send it; click it and use type_text, which asks the user first");
         ensure!(win::focus(hwnd, permit)?, "could not bring the window of \"{name}\" to the front");
         input::hotkey(&["ctrl".into(), "a".into()], permit)?;
-        if text.is_empty() { input::hotkey(&["backspace".into()], permit)?; } else { input::type_text(hwnd, text, permit)?; }
+        if text.is_empty() { input::hotkey(&["backspace".into()], permit)?; } else { write::write(hwnd, text, permit)?; }
         Ok((poll(Duration::from_millis(500), || self.book.holds(hwnd, id, text)), detail))
     }
 }

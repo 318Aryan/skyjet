@@ -124,7 +124,7 @@ print(out)
         let is_note = || front().is_some_and(|w| w.app == "textedit" && w.title.starts_with("Untitled") && Some(w.hwnd) != first);
         check("a new document", wait(5, is_note), show(&r));
         let Some(note) = front() else { check("a window in front", false, format!("{:?}", d.context())); return 1 };
-        let r = act(Action::TypeText { text: "Hello from this Mac, नमस्ते 😀.".into() });
+        let r = act(Action::TypeText { text: "Hello from Skyjet, नमस्ते 😀.".into() });
         check("type text", r.as_ref().is_ok_and(|o| o.verified), format!("{} {:?}", show(&r), d.focused_element()));
         let rows = d.inspect(note.hwnd).unwrap_or_default();
         let paper = rows.iter().find(|e| e.role == "document").cloned();
@@ -151,6 +151,21 @@ print(out)
         }
         let r = act(Action::FocusWindow { hwnd: note.hwnd, title: note.title.clone() });
         check("bring it back", r.as_ref().is_ok_and(|o| o.verified), show(&r));
+
+        // What macOS would correct stays as it is meant, also when the last word is ended by a Return of its own, and where only keys work.
+        for only_keys in [false, true] {
+            skyfall_mac::KEYS_ONLY.store(only_keys, SeqCst);
+            let _ = keys("cmd+a");
+            let (text, t) = ("teh Skyjet, recieve\nhallo Skyjet wrold, \"so\"\nSkyjet", Instant::now());
+            let r = act(Action::TypeText { text: text.into() });
+            let took = t.elapsed().as_millis();
+            let now = || d.focused_element().ok().flatten().and_then(|e| e.value).unwrap_or_default();
+            check("words are not corrected", r.as_ref().is_ok_and(|o| o.verified) && now() == text, format!("keys only: {only_keys}, {took} ms, {} {:?}", show(&r), now()));
+            let _ = keys("enter");
+            std::thread::sleep(Duration::from_millis(700));
+            check("nor by the Return after them", now().trim_end() == text, format!("keys only: {only_keys}, {:?}", now()));
+        }
+        skyfall_mac::KEYS_ONLY.store(false, SeqCst);
 
         // Somebody else changes the window, and waiting for that ends when it happens.
         let t = Instant::now();
@@ -243,13 +258,13 @@ print(out)
         // The stop ends typing in the middle.
         let _ = keys("cmd+a");
         let (d3, permit) = (d.clone(), gate.permit());
-        let typing = std::thread::spawn(move || d3.execute(&Action::TypeText { text: "x".repeat(2000) }, &permit));
+        let typing = std::thread::spawn(move || d3.execute(&Action::TypeText { text: "word ".repeat(20_000) }, &permit));
         std::thread::sleep(Duration::from_millis(700));
         press(51, CGEventFlags::MaskControl | CGEventFlags::MaskAlternate);
         let t = Instant::now();
         let ended = typing.join().unwrap();
         let typed = d.focused_element().ok().flatten().and_then(|e| e.value).map_or(0, |v| v.len());
-        check("the emergency stop ends typing", stops.load(SeqCst) == 1 && ended.is_err() && typed < 2000, format!("after {} ms, {typed} characters, {}", t.elapsed().as_millis(), show(&ended)));
+        check("the emergency stop ends typing", stops.load(SeqCst) == 1 && ended.is_err() && typed < 100_000, format!("after {} ms, {typed} characters, {}", t.elapsed().as_millis(), show(&ended)));
         touches.lock().unwrap().clear();
         for i in 0..20 { let e = CGEvent::new_mouse_event(None, CGEventType::MouseMoved, CGPoint { x: 200.0 + 10.0 * f64::from(i), y: 300.0 }, CGMouseButton::Left); CGEvent::set_integer_value_field(e.as_deref(), CGEventField::MouseEventDeltaX, 10); CGEvent::post(CGEventTapLocation::HIDEventTap, e.as_deref()); std::thread::sleep(Duration::from_millis(10)); }
         press(53, CGEventFlags(0));

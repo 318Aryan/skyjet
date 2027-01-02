@@ -1,5 +1,5 @@
 //! Tabs and pages: through the browser extension where that is connected, else as far as the Accessibility API tells.
-use crate::{WinDesktop, apps, ax, input, poll, web, win};
+use crate::{WinDesktop, apps, ax, input, poll, web, win, write};
 use anyhow::{Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 use skyfall_core::{address::*, policy::is_browser, *};
@@ -166,7 +166,7 @@ impl WinDesktop {
         ensure!(win::focus(hwnd, permit)?, "could not bring the window of \"{name}\" to the front");
         ensure!(!ax::in_address_bar(), "that field did not accept the keyboard focus");
         key(&["ctrl", "a"], permit)?;
-        if text.is_empty() { key(&["backspace"], permit)?; } else { input::type_text(hwnd, text, permit)?; }
+        if text.is_empty() { key(&["backspace"], permit)?; } else { write::write(hwnd, text, permit)?; }
         done(poll(ms(500), || e.ask("holds", name, text).is_ok_and(|r| r["done"] == true)))
     }
 }
