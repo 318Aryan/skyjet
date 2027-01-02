@@ -72,6 +72,8 @@ What the app does with a page is described above. Without the extension, Skyjet 
 | An entry that lets your browser find Skyjet | Your part of the Windows registry | Settings, Extensions, "Remove" |
 | With Ollama: a model entry named `skyjet-…` | In Ollama | `ollama rm` and its name |
 
+The app from the Microsoft Store keeps its files in its own folder instead, `%LOCALAPPDATA%\Packages\…Skyjet…`. Windows deletes that folder, and a voice profile made there, when you uninstall.
+
 The sound from the microphone, camera pictures and the screenshots the AI looks at are not saved.
 
 **To remove everything:** first delete the voice profile, keys and sign-ins and press "Remove" on the Extensions page, as in the table. Then uninstall from Windows Settings, Apps, and tick **Delete the application data**. What a company already received has to be deleted there.
