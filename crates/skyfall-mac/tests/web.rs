@@ -76,8 +76,9 @@ mod mac {
         let t = Instant::now();
         check("the extension connects", wait(60, || web::web().browsers() == ["chromium"]), format!("{:?} after {} ms", web::web().browsers(), t.elapsed().as_millis()));
         wait(20, || front().is_some_and(|w| w.app == "chromium"));
+        let w0 = front().map_or(0, |w| w.hwnd);
         let r = open(&shop);
-        check("an empty tab is used", went(&r, "same_tab"), format!("{} {:?}", show(&r), d.tabs()));
+        check("an empty tab is used", r.as_ref().is_ok_and(|o| o.verified) && wait(5, || { let t = d.tabs(); t.iter().filter(|t| t.hwnd == w0).count() == 1 && active(&shop) }), format!("{} {:?}", show(&r), d.tabs()));
         let _ = start(&[&notes]).wait();
         check("it lists the tabs", wait(20, || { let t = told(); t.len() == 2 && [&shop, &notes].iter().all(|u| t.iter().any(|t| t.address == **u)) }), format!("{:?} {:?}", all(), d.tabs()));
         println!("web: windows {:?}", d.context().windows);
