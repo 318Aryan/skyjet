@@ -76,6 +76,9 @@ the AI worked on a practice page in Edge. Times count from sending the request.
 - **What a shop page costs to read:** a made-up list of 40 products with the long link addresses shops use took 8,521 tokens and was cut off after 30, so the cheapest was missed. Without the addresses all 40 took 3,991 tokens, the answer began after 0.8 instead of 1.2 s, and it was right. One try each.
 - **Smaller pictures did not help:** 1092 instead of 1568 pixels saved 934 tokens, but the answer took 7.0 instead of 1.9 s and gave places that do not lie in the smaller picture. One try each; the size stays.
 
+- **Three open pages into a Word document with its sources** took 7.0 s with 2 answers and the closing one: one reads all three tabs, one writes the file. Three towns from a list of links into an Excel sheet took 6.5 s, also with 2. One try each.
+- **"The PDF I got today, as a Word file"** took one answer and 1.7 s until its step began; said as "convert the PDF I downloaded today to Word" it needs no AI. The conversion itself comes on top, see below.
+
 In the real app, 27 of the long tasks above took 12.1 s on average, 3.1 s of that until the first step. What the steps themselves take there was not measured; the log now has a line for each task, "time of a task".
 
 ## Understanding what is meant
@@ -203,3 +206,17 @@ Skyjet uses it for the first five, and for Hindi and English. In the last four i
 
 A person speaking into a microphone, a real camera, other laptops, more than one monitor, ChatGPT, and any AI model but Haiku 5.5
 on everyday tasks.
+
+## Converting files
+
+2 January 2027, one-page files made for the test, each in an Office started for it that shows no window (`office_files_there_and_back` in `crates/skyfall-win/src/convert.rs`), on the slow cores of the PC. One to three runs.
+
+| From | To | Seconds |
+|---|---|---|
+| Word | PDF | 2.3 to 4.9 |
+| Excel | PDF | 1.9 to 3.4 |
+| PowerPoint | PDF | 4.1 to 4.9 |
+| PDF | Word, or text with its lines | 2.3 to 2.7 |
+| PDF | png, without Office | 0.2 |
+
+**What is lost:** Word rebuilds a PDF from where things stand on the page. Words and a simple table came through; a heading became ordinary text and two lines became one paragraph. Columns, forms and fonts were not tried. A scanned PDF becomes pictures in Word, and no text file is made of it; Skyjet says so. A wide Excel sheet is cut into pages as when printed. A picture loses a little in jpg and PDF.

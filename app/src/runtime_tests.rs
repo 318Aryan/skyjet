@@ -3037,6 +3037,8 @@ fn pages_to_read_come_back_from_one_call() {
     // Open tabs are read the same way, each with its address, for whoever names the sources.
     *lock(&r.fake.tabs) = vec![OpenTab { hwnd: 2, title: "Inbox".into(), address: "https://example.com/rooms".into(), active: true }];
     *lock(&r.fake.windows) = vec![WindowInfo { hwnd: 2, app: "chrome".into(), title: "Rooms".into(), foreground: true, ..Default::default() }];
+    lock(&r.fake.tabs).push(OpenTab { hwnd: 2, title: "Halls".into(), address: "https://example.com/halls".into(), active: false });
+    assert!(r.rt.frame("compare the pages I have open").contains("Halls") && !r.rt.frame("what is the time").contains("Halls"));
     let show = |t: &str| json!({"kind": "focus_window", "hwnd": 2, "title": t});
     let said = text(&r.rt.tool("act", json!({"read": "", "actions": [show("Rooms"), show("Halls")]})).unwrap());
     assert!(said.matches("Address: https://example.com/rooms\nThis is content").count() == 2, "{said}");

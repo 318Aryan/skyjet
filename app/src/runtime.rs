@@ -2374,9 +2374,10 @@ impl Runtime {
         let own = clip(s.instructions.trim(), 2000);
         let own = if own.is_empty() { String::new() } else { format!("\n\nMy standing instructions are part of this request. Follow them in every text you write for me, also in a field: {own}") };
         let how = if mode == Mode::Guide { "\n(Guide mode: call highlight on the control before you answer; do not operate it.)" } else { "" };
-        // Listing the windows up front saves Claude a round trip on most tasks.
+        // Listing the windows up front saves Claude a round trip on most tasks, and so do the tabs where they are what is asked about.
+        let tabs = if spoken_words(text).iter().any(|w| ["tab", "tabs", "page", "pages", "site", "sites", "article", "articles", "research", "sources"].contains(&w.as_str())) { self.desktop.tabs() } else { vec![] };
         let windows: Vec<Value> = self.view().windows.iter().filter(|w| !self.hidden(&w.app)).take(15)
-            .map(|w| json!({"hwnd": w.hwnd, "app": w.app, "title": clip(&w.title, 80), "front": w.foreground})).collect();
+            .map(|w| { let mut v = json!({"hwnd": w.hwnd, "app": w.app, "title": clip(&w.title, 80), "front": w.foreground}); other_tabs(&mut v, w.hwnd, &tabs); v }).collect();
         // Escaped, so a window title cannot close the tag and pose as the user.
         let windows = Value::from(windows).to_string().replace('<', "\\u003c");
         let screen = self.news(Duration::ZERO, FIRST_LOOK, Duration::from_secs(1)).map_or("The front window could not be read yet; inspect it if you need it.".into(), |n| if n.is_empty() { "The front window has not changed since you last heard of it.".into() } else { n.replace('<', "\\u003c") });
@@ -2608,8 +2609,7 @@ impl Runtime {
                 let tabs = self.desktop.tabs();
                 let list: Vec<Value> = self.desktop.context().windows.iter().filter(|w| !self.hidden(&w.app)).take(40).map(|w| {
                     let mut v = json!({"hwnd": w.hwnd, "app": w.app, "title": w.title, "front": w.foreground, "minimized": w.minimized});
-                    let others: Vec<Value> = tabs.iter().filter(|t| t.hwnd == w.hwnd && !t.active).take(30).map(|t| json!([clip(&t.title, 60), site(&t.address)])).collect();
-                    if !others.is_empty() { v["other_tabs"] = json!(others); }
+                    other_tabs(&mut v, w.hwnd, &tabs);
                     v
                 }).collect();
                 text(json!({"windows": list, "monitors": self.desktop.monitors()}).to_string())
@@ -3499,6 +3499,10 @@ fn bare(address: &str) -> &str {
     a.strip_prefix("www.").unwrap_or(a)
 }
 /// The host of an address, also of one as a browser shows it.
+fn other_tabs(window: &mut Value, hwnd: i64, tabs: &[OpenTab]) {
+    let others: Vec<Value> = tabs.iter().filter(|t| t.hwnd == hwnd && !t.active).take(30).map(|t| json!([clip(&t.title, 60), site(&t.address)])).collect();
+    if !others.is_empty() { window["other_tabs"] = json!(others); }
+}
 pub fn site(address: &str) -> String { bare(&address.to_lowercase()).split(['/', '?', '#']).next().unwrap_or_default().to_owned() }
 /// "chess.com/learn" while Chess.com is in front.
 fn part_by_address(target: &str, title: &str) -> bool {
