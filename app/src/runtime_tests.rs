@@ -263,6 +263,8 @@ fn a_yes_that_only_the_second_model_heard_is_no_approval() {
     *lock(&r.fake.element) = button("Buy now");
     let h = r.act(json!({"kind": "click", "x": 5, "y": 5}));
     until("approval", || r.approval().is_some());
+    // Before this no yes counts at all.
+    std::thread::sleep(READ_FIRST + Duration::from_millis(20));
     let said = |utterance, text: &str, confidence, secondary| r.rt.on_voice(VoiceEvent::Final { utterance, text: text.into(), confidence, alternatives: vec![], since_speech_end_ms: 1.0, secondary });
     for (utterance, text) in [(1, "haan"), (2, "हाँ."), (3, "हाँ, कर दो.")] {
         said(utterance, "hmm so", 0.6, false);
