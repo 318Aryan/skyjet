@@ -175,7 +175,8 @@ jobs:
       - name: Speak to it
         timeout-minutes: 12
         run: |
-          hdiutil attach dmg/*.dmg -mountpoint "$RUNNER_TEMP/dmg" -nobrowse -quiet
+          mkdir "$RUNNER_TEMP/dmg"
+          hdiutil attach dmg/*.dmg -mountpoint "$RUNNER_TEMP/dmg" -nobrowse
           cp -R "$RUNNER_TEMP"/dmg/*.app "$RUNNER_TEMP/"
           mkdir -p "$RUNNER_TEMP/whole/data"; ln -s ~/models "$RUNNER_TEMP/whole/data/models"
           bash scripts/mac/whole.sh "$(ls -d "$RUNNER_TEMP"/*.app)" "$RUNNER_TEMP/whole"
