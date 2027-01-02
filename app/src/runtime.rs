@@ -1249,7 +1249,7 @@ impl Runtime {
         let mut steps: Vec<Action> = plan.commands.into_iter().flat_map(|c| c.actions).collect();
         match r {
             Resolution::Control { .. } | Resolution::Nothing => return None,
-            Resolution::Act { actions, .. } if steps.is_empty() => steps = actions,
+            Resolution::Act { ref actions, .. } if steps.is_empty() => steps.clone_from(actions),
             _ => {}
         }
         // The volume, the music and the page can change while the task goes on.
