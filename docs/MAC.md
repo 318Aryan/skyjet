@@ -84,7 +84,7 @@ Please do this on a Mac where nothing can go wrong, with no private windows open
 
 **Looking (4 minutes)**
 
-12. Open a page in Safari and ask "where do I find the address bar?". Does the view move in on it and come back, without flicker?
+12. Open a page in Safari and ask "where do I find the address bar?". Does the view move in on it and come back, without flicker? With "Reduce motion" on in System Settings it stays still, as it should.
 13. Say "record this window for five seconds". Does the file in Movies/Skyjet play, and is it sharp?
 14. In Settings, Privacy add Notes as a private app, open Notes and say "take a screenshot of the screen". Is Notes missing in the picture in Pictures/Skyjet?
 15. Open a sign-in page, and record the screen for three seconds. Is all of it black?
