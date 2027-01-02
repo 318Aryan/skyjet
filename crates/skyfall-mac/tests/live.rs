@@ -42,7 +42,7 @@ mod mac {
         std::thread::spawn(move || for s in l.incoming() {
             let Ok(mut s) = s else { continue };
             let _ = s.read(&mut [0; 4096]);
-            let page = "<title>Skyjet test</title><h1>Test page</h1><label>Name <input id=n></label><label>Password <input type=password id=p value=secret></label><button onclick=\"document.title='Pressed it'\">Show</button>";
+            let page = "<title>Skyjet test</title><h1>Test page</h1><label>Name <input id=n></label><label>Password <input type=password id=p value=secret></label><button onclick=\"document.title='Pressed it'\">Show</button><p><button style=\"font-size:40px\" onclick=\"a.play()\">Sound</button><audio id=a loop onplay=\"document.title='It plays'\" onpause=\"document.title='It rests'\"></audio><script>let n=480000,b=new Uint8Array(44+n),v=new DataView(b.buffer);'RIFF....WAVEfmt ................data'.split('').forEach((c,i)=>b[i]=c.charCodeAt());v.setUint32(4,36+n,1);v.setUint32(16,16,1);v.setUint16(20,1,1);v.setUint16(22,1,1);v.setUint32(24,8000,1);v.setUint32(28,8000,1);v.setUint16(32,1,1);v.setUint16(34,8,1);v.setUint32(40,n,1);for(let i=0;i<n;i++)b[44+i]=128+20*Math.sin(i/3);a.src=URL.createObjectURL(new Blob([b],{type:'audio/wav'}))</script>";
             let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len());
         });
         url
@@ -103,6 +103,52 @@ mod mac {
         let r = act(Action::FocusWindow { hwnd: note.hwnd, title: note.title.clone() });
         check("bring it back", r.as_ref().is_ok_and(|o| o.verified), show(&r));
 
+        // Somebody else changes the window, and waiting for that ends when it happens.
+        let t = Instant::now();
+        let all = d.context().windows.len();
+        println!("live: listing {all} windows took {} ms", t.elapsed().as_millis());
+        let was = d.changes(0, &[], Duration::from_secs(5)).unwrap();
+        check("the front window is followed", was.front == Some(note.hwnd) && was.elements.iter().any(|e| e.role == "document"), format!("{:?}, {} elements", was.front, was.elements.len()));
+        let quiet = d.changes(was.version, &[], Duration::from_millis(1500)).unwrap();
+        println!("live: meanwhile {} new, {} changed, {} gone", quiet.added.len(), quiet.changed.len(), quiet.removed.len());
+        std::thread::spawn(|| { std::thread::sleep(Duration::from_millis(700)); press(7, CGEventFlags(0)); });
+        let t = Instant::now();
+        let mut since = quiet.version;
+        let told = loop {
+            let c = d.changes(since, &[], Duration::from_secs(5)).unwrap();
+            if c.changed.iter().any(|e| e.role == "document") || t.elapsed().as_secs() > 8 { break c; }
+            since = c.version;
+        };
+        check("a change is told", told.changed.iter().any(|e| e.role == "document") && t.elapsed().as_millis() > 600, format!("{} ms after waiting began, {:?}", t.elapsed().as_millis(), told.changed.iter().map(|e| (&e.role, &e.value)).collect::<Vec<_>>()));
+        let hidden = d.changes(0, &["textedit".into()], Duration::from_millis(300)).unwrap();
+        check("a private app is not read", hidden.elements.is_empty() && hidden.added.is_empty(), format!("{} elements", hidden.elements.len()));
+
+        let home = std::env::var("HOME").unwrap();
+        let (dir, word) = (format!("{home}/Documents/Skyjet trial {}", std::process::id()), format!("zebra{}", std::process::id()));
+        let file = format!("{dir}/{word} note.txt");
+        let r = act(Action::CreateFolder { path: dir.clone() });
+        check("create a folder", r.as_ref().is_ok_and(|o| o.verified), show(&r));
+        let r = act(Action::CreateFile { path: file.clone(), text: "One line.".into() });
+        check("create a file", r.as_ref().is_ok_and(|o| o.verified), show(&r));
+        let t = Instant::now();
+        let r = act(Action::SearchFiles { query: word.clone() });
+        check("find it by name", r.as_ref().is_ok_and(|o| o.data[0]["path"] == file.as_str()), format!("{} after {} ms", show(&r), t.elapsed().as_millis()));
+        let copy = format!("{dir}/copy.txt");
+        let r = act(Action::CopyPath { from: file.clone(), to: copy.clone() });
+        check("copy it", r.as_ref().is_ok_and(|o| o.verified), show(&r));
+        let r = act(Action::MovePath { from: copy.clone(), to: file.clone() });
+        check("nothing is written over", r.is_err() && std::path::Path::new(&copy).exists(), show(&r));
+        let r = act(Action::DeletePath { path: copy.clone(), permanent: false });
+        check("into the Trash", r.as_ref().is_ok_and(|o| o.verified) && !std::path::Path::new(&copy).exists() && std::path::Path::new(&format!("{home}/.Trash/copy.txt")).exists(), show(&r));
+        let r = act(Action::OpenPath { path: file });
+        check("open a file", r.as_ref().is_ok_and(|o| o.verified), show(&r));
+        let _ = keys("cmd+w");
+        let r = act(Action::DeletePath { path: dir.clone(), permanent: true });
+        check("delete for good", r.as_ref().is_ok_and(|o| o.verified), show(&r));
+        let r = act(Action::DeletePath { path: format!("{home}/Documents"), permanent: false });
+        check("the Documents folder is not deleted", r.is_err(), show(&r));
+        let _ = act(Action::FocusWindow { hwnd: note.hwnd, title: note.title.clone() });
+
         let shot = |t, out: &[String]| d.screenshot(t, 1280, out);
         let all = shot(ShotTarget::Monitor { index: 0 }, &[]);
         check("picture of the screen", all.as_ref().is_ok_and(|s| s.jpeg.len() > 5000 && s.width > 500), all.as_ref().map_or_else(|e| format!("{e:#}"), |s| format!("{}x{}, {} bytes", s.width, s.height, s.jpeg.len())));
@@ -154,12 +200,26 @@ mod mac {
             if let Some(n) = find("edit", "Name") { let r = act(Action::SetElementText { hwnd: w.hwnd, element: n.id, text: "Asha".into() }); check("fill a field of a page", r.as_ref().is_ok_and(|o| o.verified), show(&r)); } else { check("find a field of a page", false, format!("{:#?}", d.inspect(w.hwnd))); }
             if let Some(b) = find("button", "Show") { let r = act(Action::InvokeElement { hwnd: w.hwnd, element: b.id }); check("press a button of a page", r.is_ok() && wait(5, || front().is_some_and(|w| w.title.contains("Pressed it"))), show(&r)); }
         }
+        if let Some((b, w)) = front().and_then(|w| Some((d.inspect(w.hwnd).ok()?.into_iter().find(|e| e.role == "button" && e.name == "Sound")?, w))) {
+            let r = act(Action::Media { op: MediaOp::Pause });
+            check("nothing plays, so nothing is paused", r.is_err(), show(&r));
+            let (x, y) = b.rect.center();
+            let _ = act(Action::Click { x, y, button: MouseButton::Left, count: 1 });
+            let title = || d.context().windows.into_iter().find(|v| v.hwnd == w.hwnd).map_or(String::new(), |w| w.title);
+            check("a page plays", wait(10, || title().contains("It plays")), title());
+            std::thread::sleep(Duration::from_secs(2));
+            for (op, want) in [(MediaOp::Pause, "It rests"), (MediaOp::Play, "It plays"), (MediaOp::Pause, "It rests")] {
+                let r = act(Action::Media { op });
+                check(&format!("media: {op:?}"), r.as_ref().is_ok_and(|o| o.verified) && wait(3, || title().contains(want)), format!("{}, {}", show(&r), title()));
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        } else { check("find the button for sound", false, String::new()); }
         let r = act(Action::Volume { op: VolumeOp::Set(30) });
         println!("live: volume: {}", show(&r));
         let r = act(Action::PreviousWindow);
         check("the window before", front().is_some_and(|w| w.app == "textedit"), show(&r));
-        let r = act(Action::Media { op: MediaOp::Play });
-        check("what is missing says so", r.as_ref().is_err_and(|e| e.to_string().contains("not available on Mac yet")), show(&r));
+        let r = d.photo(100, &gate.permit());
+        check("what is missing says so", r.as_ref().is_err_and(|e| e.to_string().contains("not available on Mac yet")), String::new());
         failed.load(SeqCst)
     }
 }

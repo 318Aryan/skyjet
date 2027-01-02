@@ -1,12 +1,11 @@
 //! File search and file operations through the shell.
-use crate::apps::take;
+use crate::{apps::take, find::search_in};
 use anyhow::{Result, anyhow, bail, ensure};
 use skyfall_core::{Permit, clean_path as clean};
 use std::{
-    collections::HashSet,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, mpsc::{Sender, channel}},
-    time::{Duration, Instant},
+    sync::{Arc, Mutex, mpsc::Sender},
+    time::Duration,
 };
 use windows::Win32::{
     Foundation::E_ABORT,
@@ -18,10 +17,6 @@ use windows::Win32::{
     UI::Shell::*,
 };
 use windows::core::{HRESULT, HSTRING, PCWSTR, Ref};
-
-const MAX_HITS: usize = 20;
-/// Enough to rank from.
-const MAX_CANDIDATES: usize = 200;
 
 /// Unlike `Path::exists`, true for broken links as well.
 fn exists(p: &Path) -> bool { p.symlink_metadata().is_ok() }
@@ -185,21 +180,6 @@ pub fn delete(path: &str, permanent: bool, permit: &Permit) -> Result<(bool, Str
     Ok((!exists(&p) && (permanent || r.recycled), format!("{verb} {}", p.display())))
 }
 
-fn words(q: &str) -> Vec<String> { q.split_whitespace().map(str::to_lowercase).collect() }
-fn matches(name: &str, words: &[String]) -> bool { let n = name.to_lowercase(); words.iter().all(|w| n.contains(w)) }
-
-/// Lower is better: exact name, then prefix, then the rest; short names first.
-fn rank(p: &Path, q: &str) -> (u8, usize) {
-    let l = |s: Option<&std::ffi::OsStr>| s.map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let (stem, name) = (l(p.file_stem()), l(p.file_name()));
-    let q = q.trim().to_lowercase();
-    (if stem == q || name == q { 0 } else if name.starts_with(&q) { 1 } else { 2 }, name.len())
-}
-
-fn hidden(p: &Path) -> bool {
-    p.components().any(|c| { let c = c.as_os_str().to_string_lossy().to_lowercase(); c == "appdata" || c == "node_modules" || c.starts_with('.') || c.starts_with('$') })
-}
-
 fn index_search(home: &Path, words: &[String], out: &Sender<PathBuf>) -> Result<()> {
     let _sta = crate::sta()?;
     unsafe {
@@ -222,54 +202,10 @@ fn index_search(home: &Path, words: &[String], out: &Sender<PathBuf>) -> Result<
     }
 }
 
-/// Breadth first, so that files near the top of the user's folders come before deep project trees.
-fn walk(roots: Vec<PathBuf>, words: &[String], end: Instant, mut found: impl FnMut(PathBuf) -> bool) {
-    let mut queue = std::collections::VecDeque::from(roots);
-    while let Some(dir) = queue.pop_front() {
-        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            if Instant::now() > end { return; }
-            let p = e.path();
-            if hidden(Path::new(&e.file_name())) { continue; }
-            // `file_type` does not follow links, so loops are impossible.
-            if e.file_type().is_ok_and(|t| t.is_dir()) { queue.push_back(p.clone()); }
-            if matches(&e.file_name().to_string_lossy(), words) && !found(p) { return; }
-        }
-    }
-}
-
-fn search_in(home: PathBuf, query: &str, permit: &Permit) -> Result<Vec<PathBuf>> {
-    let w = words(query);
-    ensure!(!w.is_empty(), "say what to search for");
-    permit.check()?;
-    let end = Instant::now() + Duration::from_millis(1500);
-    let (tx, rx) = channel();
-    let (dir, terms) = (home.clone(), w.clone());
-    // Left behind if it is slow; it stops at the next hit once nobody listens.
-    std::thread::spawn(move || if let Err(e) = index_search(&dir, &terms, &tx) { tracing::warn!("Windows Search failed: {e:#}") });
-    let mut hits: Vec<PathBuf> = vec![];
-    let mut seen = HashSet::new();
-    let mut add = |hits: &mut Vec<PathBuf>, p: PathBuf| {
-        if p.strip_prefix(&home).is_ok_and(|r| !hidden(r)) && exists(&p) && seen.insert(p.clone()) { hits.push(p); }
-        hits.len() < MAX_CANDIDATES
-    };
-    while let Ok(p) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
-        if permit.cancelled() || !add(&mut hits, p) { break; }
-    }
-    permit.check()?;
-    if hits.is_empty() {
-        walk(vec![home.clone()], &w, Instant::now() + Duration::from_millis(1500), |p| !permit.cancelled() && add(&mut hits, p));
-        permit.check()?;
-    }
-    hits.sort_by_key(|p| rank(p, query));
-    hits.truncate(MAX_HITS);
-    Ok(hits)
-}
-
 pub fn search(query: &str, permit: &Permit) -> Result<(String, serde_json::Value)> {
     let home = std::env::var_os("USERPROFILE").ok_or_else(|| anyhow!("no user folder"))?;
-    let hits = search_in(home.into(), query, permit)?;
-    let data = hits.iter().map(|p| serde_json::json!({ "path": p, "name": p.file_name().map(|n| n.to_string_lossy()) })).collect();
-    Ok((format!("Found {} for \"{query}\"", match hits.len() { 1 => "1 item".into(), n => format!("{n} items") }), data))
+    let hits = search_in(home.into(), query, permit, index_search)?;
+    Ok(crate::find::told(query, &hits))
 }
 
 #[cfg(test)]
@@ -296,27 +232,6 @@ mod tests {
         let home = std::env::var("USERPROFILE").unwrap();
         for p in ["C:\\", "c:\\users", &home, &home.to_uppercase(), "C:\\WINDOWS", "C:\\Windows\\System32\\drivers", "C:\\PROGRA~1", &format!("{home}\\AppData")] { assert!(ensure_expendable(Path::new(p)).is_err(), "{p}"); }
         assert!(ensure_expendable(&Path::new(&home).join("Documents\\x")).is_ok());
-    }
-
-    #[test]
-    fn ranking_and_filters() {
-        let mut v: Vec<PathBuf> = ["C:\\my budget old.xlsx", "C:\\budget 2024.xlsx", "C:\\Budget.xlsx"].map(PathBuf::from).into();
-        v.sort_by_key(|p| rank(p, "budget"));
-        assert_eq!(v[0], Path::new("C:\\Budget.xlsx"));
-        assert_eq!(v[1], Path::new("C:\\budget 2024.xlsx"));
-        assert!(matches("Tax Report.pdf", &words("report tax")) && !matches("Tax.pdf", &words("report tax")));
-        assert!(hidden(Path::new("AppData\\x")) && !hidden(Path::new("Documents\\x")));
-    }
-
-    #[test]
-    fn walk_finds_nested_files() {
-        let d = scratch("walk");
-        std::fs::create_dir_all(d.join("a\\b")).unwrap();
-        std::fs::write(d.join("a\\b\\Quarterly Plan.txt"), "x").unwrap();
-        let mut got = vec![];
-        walk(vec![d.clone()], &words("plan quarterly"), Instant::now() + Duration::from_secs(5), |p| { got.push(p); true });
-        assert_eq!(got, [d.join("a\\b\\Quarterly Plan.txt")]);
-        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

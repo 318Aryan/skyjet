@@ -125,6 +125,8 @@ pub fn listed(app: &str, list: &[String]) -> bool { let k = app_key(app); list.i
 pub fn clean_path(p: &str) -> anyhow::Result<PathBuf> {
     let p = p.trim_matches(|c: char| c.is_whitespace() || c.is_control() || c == '"');
     anyhow::ensure!(Path::new(p).is_absolute() && !p.starts_with(r"\\?\") && !p.starts_with(r"\\.\") && !p.contains('"'), "\"{p}\" is not a full path");
+    // Only Windows settles these here. On a Mac they could lead past the checks below.
+    anyhow::ensure!(cfg!(windows) || !Path::new(p).components().any(|c| c == std::path::Component::ParentDir), "\"{p}\" is not a full path");
     Ok(std::path::absolute(p)?)
 }
 
@@ -160,6 +162,9 @@ fn cleaned(a: &Action) -> Action {
 fn network_path(p: &str) -> bool { p.replace('/', "\\").starts_with("\\\\") }
 
 /// Folders whose programs Windows starts by itself. A short name such as `STARTU~1` could be one.
+#[cfg(target_os = "macos")]
+fn autostart(p: &str) -> bool { let l = format!("{}/", p.to_lowercase()); l.contains("/library/") || l.contains("/.") }
+#[cfg(not(target_os = "macos"))]
 fn autostart(p: &str) -> bool { let l = p.replace('/', "\\").to_lowercase(); l.contains("\\startup") || l.contains("shell:") || l.contains("\\start menu") || l.split('~').skip(1).any(|x| x.starts_with(|c: char| c.is_ascii_digit())) }
 
 /// A control named after a program file. Endings that are also web addresses or source code are left to `open_path`.
@@ -214,7 +219,7 @@ pub fn judge(a: &Action, origin: Origin, mode: Mode, t: &Target, perms: &Permiss
         OpenUrl { url } if url.starts_with("https://chatgpt.com/?q=") && url.len() <= 1500 => Verdict::Allow,
         OpenUrl { url } if url.len() > 200 || url.split('/').nth(2).is_some_and(|h| h.contains('@')) => ask(format!("Open this unusual link: {url}")),
         OpenPath { path } if active(path) => ask(format!("Open {path}, which can run code of its own")),
-        DeletePath { path, .. } => ask(format!("Move {path} to the Recycle Bin")),
+        DeletePath { path, .. } => ask(format!("Move {path} to the {}", if cfg!(target_os = "macos") { "Trash" } else { "Recycle Bin" })),
         MovePath { from, to } => ask(format!("Move {from} to {to}")),
         Window { op: WindowOp::Close, .. } => ask(format!("Close the window{}", on(&t.window))),
         // A network path is another computer; a program in the Startup folder runs at every start.
@@ -691,6 +696,12 @@ mod tests {
     #[test]
     fn a_mac_is_judged_by_the_same_rules() {
         for app in ["terminal", "iterm", "script editor", "systemsettings", "keychain access", "securityagent"] { assert!(asks(agent(Action::TypeText { text: "x".into() }, &at(app, "x", "edit", ""))), "{app}"); }
+        for to in ["/Users/me/Library/LaunchAgents", "/Library/LaunchDaemons", "/Users/me/.ssh", "/Users/me/.zshrc"] {
+            assert!(asks(agent(Action::CreateFolder { path: to.into() }, &Target::default())) && asks(agent(Action::CopyPath { from: "/Users/me/a.txt".into(), to: to.into() }, &Target::default())), "{to}");
+        }
+        assert_eq!(agent(Action::CopyPath { from: "/Users/me/a.txt".into(), to: "/Users/me/Documents".into() }, &Target::default()), Verdict::Allow);
+        assert!(asks(agent(Action::DeletePath { path: "/Users/me/a.txt".into(), permanent: false }, &Target::default())) && asks(agent(Action::MovePath { from: "/Users/me/a".into(), to: "/Users/me/b".into() }, &Target::default())));
+        assert!(clean_path("/Users/me/Documents/../.ssh/x").is_err() && clean_path("/Users/me/a.txt").is_ok());
         for p in ["/a/x.app", "/a/x.command", "/a/x.pkg", "/a/x.sh ", "//evil/share/x.txt"] { assert!(asks(judge(&Action::OpenPath { path: p.into() }, Origin::User, Mode::Execute, &Target::default(), &Permissions::default())), "{p}"); }
         let page = at("safari", "News", "hyperlink", "Weather");
         for (k, free) in [("cmd+c", true), ("command+t", true), ("cmd+q", false), ("cmd+enter", false), ("win+r", false)] { assert_eq!(agent(key(k), &page) == Verdict::Allow, free, "{k}"); }

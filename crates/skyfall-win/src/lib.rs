@@ -4,6 +4,7 @@ mod audio;
 mod camera;
 pub mod capture;
 mod files;
+mod find;
 pub use files::folders;
 pub mod guard;
 pub mod hotkeys;

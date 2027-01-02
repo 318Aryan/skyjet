@@ -40,7 +40,7 @@ fn source() -> Option<CFRetained<CGEventSource>> {
     CGEventSource::set_local_events_suppression_interval(Some(&s), 0.0);
     Some(s)
 }
-fn send(e: Option<CFRetained<CGEvent>>) -> Result<()> {
+fn send(e: Option<impl std::ops::Deref<Target = CGEvent>>) -> Result<()> {
     let e = e.ok_or_else(|| anyhow!("macOS did not take the input"))?;
     CGEvent::set_integer_value_field(Some(&e), CGEventField::EventSourceUserData, MARK);
     CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&e));
@@ -50,6 +50,16 @@ fn key(code: u16, mods: u64, down: bool) -> Result<()> {
     let e = CGEvent::new_keyboard_event(source().as_deref(), code, down);
     CGEvent::set_flags(e.as_deref(), CGEventFlags(mods));
     send(e)
+}
+/// The keys above the numbers, which reach whatever plays. AppKit alone can make such an event.
+pub fn media_key(code: isize, permit: &Permit) -> Result<()> {
+    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
+    ready()?;
+    permit.check()?;
+    for state in [0xa, 0xb] {
+        send(NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(NSEventType::SystemDefined, CGPoint { x: 0.0, y: 0.0 }, NSEventModifierFlags(state << 8), 0.0, 0, None, 8, code << 16 | (state as isize) << 8, -1).and_then(|e| e.CGEvent()))?;
+    }
+    Ok(())
 }
 fn here() -> CGPoint { CGEvent::location(CGEvent::new(None).as_deref()) }
 fn mouse(kind: CGEventType, at: CGPoint, button: u32, count: i64) -> Result<()> {

@@ -3,7 +3,7 @@ use anyhow::{Result, anyhow, bail, ensure};
 use objc2_application_services::{AXCopyMultipleAttributeOptions, AXError, AXIsProcessTrusted, AXUIElement, AXValue, AXValueType};
 use objc2_core_foundation::{CFArray, CFBoolean, CFNumber, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize};
 use skyfall_core::{Permit, Rect, UiElement, lock};
-use std::{collections::HashMap, ptr::NonNull, sync::{Mutex, Once}, time::{Duration, Instant}};
+use std::{collections::HashMap, ptr::NonNull, sync::{Arc, Mutex, Once}, time::{Duration, Instant}};
 
 /// An element of some app. macOS answers questions about it from any thread.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -52,6 +52,7 @@ impl Ax {
         PATIENT.call_once(|| { let _ = unsafe { s.set_messaging_timeout(PATIENCE) }; });
         Self(s)
     }
+    pub fn element(&self) -> &AXUIElement { &self.0 }
     pub fn app(pid: i32) -> Self { Self::system(); Self(unsafe { AXUIElement::new_application(pid) }) }
     /// The app that has the keyboard.
     pub fn front_app() -> Option<Self> { Self::system().child("AXFocusedApplication") }
@@ -208,28 +209,31 @@ pub fn selected_text() -> Option<String> { let e = focused()?; if e.secure() { N
 
 /// Numbers for elements. The same element keeps its number, and a number is never given twice.
 #[derive(Default)]
-#[allow(clippy::type_complexity)]
-pub struct Book(Mutex<(u32, HashMap<Ax, u32>, HashMap<u32, Entry>)>);
+struct Ids { last: u32, of: HashMap<Ax, u32>, told: HashMap<u32, Entry> }
+#[derive(Clone, Default)]
+pub struct Book(Arc<Mutex<Ids>>);
+/// More than any window has; then those that are not shown to anyone are forgotten.
+const KNOWN: usize = 20_000;
 #[derive(Clone)]
 struct Entry { window: i64, e: Ax, role: String, name: String }
 
 impl Book {
-    pub fn tell(&self, window: i64, seen: Vec<(UiElement, Ax)>) -> Vec<UiElement> {
+    pub fn number(&self, _window: i64, rows: &mut [(UiElement, Ax)]) {
         let mut b = lock(&self.0);
-        let (last, ids, entries) = &mut *b;
-        let out: Vec<UiElement> = seen.into_iter().map(|(mut row, e)| {
-            row.id = *ids.entry(e.clone()).or_insert_with(|| { *last += 1; *last });
-            entries.insert(row.id, Entry { window, e, role: row.role.clone(), name: row.name.clone() });
-            row
-        }).collect();
-        let now: std::collections::HashSet<u32> = out.iter().map(|r| r.id).collect();
-        entries.retain(|id, e| e.window != window || now.contains(id));
-        ids.retain(|_, id| entries.contains_key(id));
-        out
+        let Ids { last, of, told } = &mut *b;
+        if of.len() > KNOWN { of.retain(|_, id| told.contains_key(id)); }
+        for (row, e) in rows { row.id = *of.entry(e.clone()).or_insert_with(|| { *last += 1; *last }); }
+    }
+    /// Records what the caller is shown. Only that can be acted on, and only while it still has the name it was shown with.
+    pub fn tell(&self, window: i64, rows: &[(UiElement, Ax)]) -> Vec<UiElement> {
+        let told = &mut lock(&self.0).told;
+        told.retain(|_, e| e.window != window);
+        told.extend(rows.iter().map(|(row, e)| (row.id, Entry { window, e: e.clone(), role: row.role.clone(), name: row.name.clone() })));
+        rows.iter().map(|r| r.0.clone()).collect()
     }
     /// The element, if it is still what was told.
     fn get(&self, window: i64, id: u32, editor: bool) -> Result<(Ax, UiElement)> {
-        let entry = lock(&self.0).2.get(&id).filter(|e| e.window == window).cloned().ok_or_else(|| anyhow!("no element {id} in that window; inspect it again"))?;
+        let entry = lock(&self.0).told.get(&id).filter(|e| e.window == window).cloned().ok_or_else(|| anyhow!("no element {id} in that window; inspect it again"))?;
         let now = one(&entry.e, editor).filter(|n| n.role == entry.role && n.name == entry.name).ok_or_else(|| anyhow!("\"{}\" is not there any more; inspect the window again", entry.name))?;
         ensure!(!now.is_password, "Skyjet never types into or operates password fields");
         ensure!(now.enabled, "\"{}\" is switched off", now.name);
@@ -262,7 +266,7 @@ impl Book {
         ensure!(crate::poll(Duration::from_millis(500), || e.is("AXFocused")), "\"{}\" did not accept the keyboard focus", was.name);
         Ok((false, was.name))
     }
-    pub fn holds(&self, window: i64, id: u32, text: &str) -> bool { lock(&self.0).2.get(&id).filter(|e| e.window == window).cloned().is_some_and(|e| !e.e.secure() && e.e.text("AXValue").unwrap_or_default().trim() == text.trim()) }
+    pub fn holds(&self, window: i64, id: u32, text: &str) -> bool { lock(&self.0).told.get(&id).filter(|e| e.window == window).cloned().is_some_and(|e| !e.e.secure() && e.e.text("AXValue").unwrap_or_default().trim() == text.trim()) }
 }
 
 /// The address of the page in a browser window, from the page itself.
@@ -289,10 +293,10 @@ mod tests {
     fn an_element_keeps_its_number_and_an_unknown_one_is_refused() {
         let (b, e) = (Book::default(), Ax::app(1));
         let row = || UiElement { role: "button".into(), name: "Go".into(), ..Default::default() };
-        let first = b.tell(7, vec![(row(), e.clone())])[0].id;
-        assert_eq!(b.tell(7, vec![(row(), e.clone()), (row(), Ax::app(2))]).iter().map(|r| r.id).collect::<Vec<_>>(), [first, first + 1]);
-        b.tell(7, vec![]);
-        assert!(b.get(7, first, false).is_err());
-        assert!(b.tell(7, vec![(row(), e)])[0].id > first + 1, "a number is never given twice");
+        let tell = |mut v: Vec<_>| { b.number(7, &mut v); b.tell(7, &v).iter().map(|r| r.id).collect::<Vec<_>>() };
+        assert_eq!((tell(vec![(row(), e.clone())]), tell(vec![(row(), e.clone()), (row(), Ax::app(2))])), (vec![1], vec![1, 2]));
+        tell(vec![]);
+        assert!(b.get(7, 1, false).is_err());
+        assert_eq!(tell(vec![(row(), Ax::app(3)), (row(), e)]), [3, 1]);
     }
 }

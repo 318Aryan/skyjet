@@ -3558,7 +3558,7 @@ pub fn describe(a: &Action) -> String {
         CreateFolder { path } => format!("Create folder {path}"),
         MovePath { from, to } => format!("Move {from} to {to}"),
         CopyPath { from, to } => format!("Copy {from} to {to}"),
-        DeletePath { path, permanent } => format!("{} {path}", if *permanent { "Permanently delete" } else { "Recycle" }),
+        DeletePath { path, permanent } => format!("{} {path}", if *permanent { "Permanently delete" } else if cfg!(windows) { "Recycle" } else { "Move to the Trash" }),
     }
 }
 

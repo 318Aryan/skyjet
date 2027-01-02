@@ -1,10 +1,19 @@
 //! The browser extension is Windows only so far.
-use crate::NOT_YET;
+use crate::{NOT_YET, uia::Row};
 use anyhow::{Result, bail};
-use std::path::{Path, PathBuf};
+use skyfall_core::Rect;
+use std::{path::{Path, PathBuf}, time::Instant};
 
 pub struct Web;
-impl Web { pub fn browsers(&self) -> Vec<String> { vec![] } }
+/// The page in front, read by the extension.
+pub struct Front { pub rows: Vec<Row>, pub view: Rect }
+pub type News = Box<dyn Fn() + Send + Sync>;
+impl Web {
+    pub fn browsers(&self) -> Vec<String> { vec![] }
+    pub fn read(&self, _: i64) -> Option<Front> { None }
+    pub fn follow(&self, _: Option<(i64, News)>) {}
+    pub fn loaded(&self, _: i64, _: Instant) -> Option<u32> { None }
+}
 pub fn web() -> Web { Web }
 pub fn is_host() -> bool { false }
 pub fn host() -> Result<()> { no() }

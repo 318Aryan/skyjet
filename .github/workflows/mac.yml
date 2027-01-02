@@ -62,6 +62,7 @@ jobs:
             target
           key: mac-skyfall-mac-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: mac-skyfall-mac-
+      - run: system_profiler SPAudioDataType
       - run: cargo test -p skyfall-mac --test live
         timeout-minutes: 15
         env: { SKYJET_LIVE_PICTURES: '${{ runner.temp }}' }
