@@ -23,21 +23,27 @@ impl Circles {
     }
 }
 
-/// The parts of a long text that hold one of the words, each with the lines around it. Without words, its beginning.
-pub fn passages(text: &str, find: &str, most: usize) -> String {
-    let lines: Vec<&str> = text.split(['\n', '\r']).map(|l| l.trim_matches(|c: char| c.is_whitespace() || c == '\u{fffc}')).filter(|l| !l.is_empty()).collect();
+/// The parts of a long text that hold one of the words, each with the lines around it. Without words, all of it. At most `most` bytes at once; `part` counts from 1.
+pub fn passages(text: &str, find: &str, most: usize, part: u64) -> String {
+    // A page may come as one endless line.
+    let pieces = |mut l| std::iter::from_fn(move || { let (a, b) = str::split_at(l, l.floor_char_boundary(most / 4 + 4)); l = b; (!a.is_empty()).then_some(a) });
+    let lines: Vec<&str> = text.split(['\n', '\r']).flat_map(pieces).map(|l| l.trim_matches(|c: char| c.is_whitespace() || c == '\u{fffc}')).filter(|l| !l.is_empty()).collect();
     let words: Vec<String> = find.to_lowercase().split_whitespace().filter(|w| w.chars().count() > 2).map(Into::into).collect();
     let hits: Vec<bool> = lines.iter().map(|l| { let l = l.to_lowercase(); words.iter().any(|w| l.contains(w)) }).collect();
     let near = |n: usize| words.is_empty() || hits[n.saturating_sub(2)..(n + 3).min(hits.len())].contains(&true);
-    let (mut out, mut gap) = (String::new(), false);
+    let (mut out, mut gap, mut at) = (String::new(), false, 1);
     for (n, l) in lines.iter().enumerate() {
         if !near(n) { gap = true; continue; }
-        if out.len() + l.len() > most { out += "(more follows; call read with find for the part you need)\n"; break; }
+        if out.len() + l.len() > most {
+            if at == part { out += &format!("(more follows; call read with part {}, or with find for what you need)\n", part + 1); break; }
+            at += 1;
+            out.clear();
+        }
         if std::mem::take(&mut gap) { out += "...\n"; }
         out += l;
         out.push('\n');
     }
-    out
+    if at < part { String::new() } else { out }
 }
 
 #[cfg(test)]
@@ -60,7 +66,14 @@ mod tests {
     #[test]
     fn a_long_text_is_cut_to_what_is_looked_for() {
         let text = (0..100).map(|n| format!("line {n}")).chain(["Opening hours: 9 to 5".into()]).collect::<Vec<_>>().join("\n");
-        assert_eq!(passages(&text, "opening", 999), "...\nline 98\nline 99\nOpening hours: 9 to 5\n");
-        assert!(passages(&text, "", 60).starts_with("line 0\n") && passages(&text, "", 60).contains("more follows") && passages("", "x", 9).is_empty());
+        assert_eq!(passages(&text, "opening", 999, 1), "...\nline 98\nline 99\nOpening hours: 9 to 5\n");
+        assert!(passages(&text, "", 60, 1).starts_with("line 0\n") && passages(&text, "", 60, 1).contains("read with part 2") && passages("", "x", 9, 1).is_empty());
+        // Part after part gives all of it, once, also of a page without line breaks.
+        for long in [text, "नमस्ते दुनिया ".repeat(200)] {
+            let parts: Vec<String> = (1..).map(|n| passages(&long, "", 500, n)).take_while(|p| !p.is_empty()).collect();
+            let all: String = parts.iter().flat_map(|p| p.lines()).filter(|l| !l.starts_with("(more follows")).collect();
+            assert!(parts.len() > 2 && parts.iter().all(|p| p.len() < 600), "{}", parts.len());
+            assert_eq!(all.replace(' ', ""), long.replace(['\n', ' '], ""));
+        }
     }
 }
