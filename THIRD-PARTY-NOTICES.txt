@@ -347,6 +347,10 @@ Silero VAD  [MIT]  https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-m
 WeSpeaker ResNet34  [CC BY 4.0]  https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx
 NVIDIA Parakeet TDT 0.6B v3  [CC BY 4.0]  https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
 TinyASR Hindi  [Apache 2.0]  https://huggingface.co/TelegramMessenger/TinyASR/resolve/a0af25f631486ab93cc7dcc692123e968d31830d/models/hi-mr-ur.tzf.gz
+TinyASR Italian  [Apache 2.0]  https://huggingface.co/TelegramMessenger/TinyASR/resolve/a0af25f631486ab93cc7dcc692123e968d31830d/models/en-es-it-pt.tzf.gz
+TinyASR French  [Apache 2.0]  https://huggingface.co/TelegramMessenger/TinyASR/resolve/a0af25f631486ab93cc7dcc692123e968d31830d/models/fr-de.tzf.gz
+TinyASR Polish  [Apache 2.0]  https://huggingface.co/TelegramMessenger/TinyASR/resolve/a0af25f631486ab93cc7dcc692123e968d31830d/models/pl-cs-sk.tzf.gz
+TinyASR Russian and Ukrainian  [Apache 2.0]  https://huggingface.co/TelegramMessenger/TinyASR/resolve/a0af25f631486ab93cc7dcc692123e968d31830d/models/en-ru-uk.tzf.gz
 Silero VAD 6  [MIT]  https://huggingface.co/TelegramMessenger/TinyASR/resolve/a0af25f631486ab93cc7dcc692123e968d31830d/models/silero_vad.onnx.gz
 
 ==============================================================================
@@ -19010,12 +19014,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-TinyASR Hindi speech model
+TinyASR speech models
 ==============================================================================
-TinyASR Hindi speech model (hi-mr-ur.tzf), https://huggingface.co/TelegramMessenger/TinyASR
+TinyASR speech models (.tzf), https://huggingface.co/TelegramMessenger/TinyASR
 Apache License 2.0; the licence text is printed with the library "tinyasr". Unpacked by Skyjet, otherwise unchanged.
 
-Its publisher trained it primarily on YODAS v3 (ESPnet, Creative Commons Attribution 3.0,
+Its publisher trained them primarily on YODAS v3 (ESPnet, Creative Commons Attribution 3.0,
 https://creativecommons.org/licenses/by/3.0/), a collection of Creative Commons audio from YouTube. Who made which
 recording: https://huggingface.co/datasets/espnet/yodas3
 
