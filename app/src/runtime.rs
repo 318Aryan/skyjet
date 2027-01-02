@@ -1261,7 +1261,13 @@ impl Runtime {
         (asked && ours).then_some(rest)
     }
     /// Ends the running task, because a new one takes its place.
-    fn replace(&self) { self.stop(); lock(&self.inner).replaced = true; }
+    fn replace(&self) {
+        // What was drawn for the user is no part of the task.
+        let drawn: Vec<Mark> = lock(&self.inner).marks.iter().filter(|m| m.id.is_some()).cloned().collect();
+        self.stop();
+        { let mut i = lock(&self.inner); (i.replaced, i.marks) = (true, drawn); }
+        self.show_marks();
+    }
     /// The window in front in words, kept for the AI before a command covers it.
     fn in_front(&self) -> String {
         let Some(w) = self.view().foreground().filter(|w| !self.hidden(&w.app)).cloned() else { return String::new() };

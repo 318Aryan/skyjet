@@ -30,6 +30,8 @@ const LOOK_EVERY: usize = 16 * 64;
 /// it waits until no newer sound than this is there. On a slow PC a look takes 300 ms, and the next one would begin with old sound.
 /// Silence added at the end made "stop" readable 50 ms sooner, but other sentences often came out empty.
 const NEWEST: Duration = Duration::from_millis(50);
+/// But never longer than for this much sound, should a PC not keep up at all.
+const LATEST: usize = 16 * 300;
 /// So far behind the microphone, old sound is not read on the way: one reading once it has caught up has all of it.
 const BEHIND: Duration = Duration::from_millis(1000);
 /// Below this share of the loudest frame (-28 dB) the voice has probably stopped, which shows 60 ms or more before the
@@ -544,7 +546,7 @@ impl Pipeline {
                 let short = self.heard.len() - self.fixed.settled.1 < SHORT;
                 let over = voice && self.hush == 2 && short || paused && (self.seen.is_none() || self.hush > FAINT);
                 let behind = at.elapsed() > BEHIND;
-                if !behind && (over || voice && self.hush < 2 && self.heard.len() >= self.next_look && (!self.eager() || at.elapsed() < NEWEST)) { self.look(at, over) }
+                if !behind && (over || voice && self.hush < 2 && self.heard.len() >= self.next_look && (!self.eager() || at.elapsed() < NEWEST || self.heard.len() >= self.next_look + LATEST)) { self.look(at, over) }
                 else if !behind && !voice && !self.confirmed && self.clock - self.turn.last_voice() + VAD_HANGOVER_MS >= CONFIRM_MS && self.turn.may_settle() {
                     self.confirmed = true;
                     if self.hypothesis(&self.decode(true, 0)).text == self.turn.text() { self.turn.settle() }

@@ -1391,7 +1391,8 @@ fn weak_evidence_does_not_end_a_task() {
     r.heard(6, "put all the names on one list");
     assert!(!cancelled() && sent() == 5);
     for t in ["don't open that", "make it eleven", "isko bada karo", "phir mail bhejo", "close it", "no, the other one", "nahi, wo nahi", "the bus stop is near the station"] { assert_eq!(r.rt.new_task(t, Some(9), true), None, "{t}"); }
-    for (t, want) in [("no, open Gmail", "open Gmail"), ("leave it, play some jazz", "play some jazz"), ("stop and then open Gmail", "open Gmail"), ("no wait, stop, search for cats not dogs", "search for cats not dogs"), ("nahi, Gmail kholo", "Gmail kholo"), ("phir se Gmail kholo", "phir se Gmail kholo"), ("find flights to Delhi", "find flights to Delhi")] { assert_eq!(r.rt.new_task(t, Some(9), true).as_deref(), Some(want), "{t}"); }
+    for (t, want) in [("no, open Gmail", "open Gmail"), ("leave it, play some jazz", "play some jazz"), ("stop and then open Gmail", "open Gmail"), ("no wait, stop, search for cats not dogs", "search for cats not dogs"), ("nahi, Gmail kholo", "Gmail kholo"), ("find flights to Delhi", "find flights to Delhi")] { assert_eq!(r.rt.new_task(t, Some(9), true).as_deref(), Some(want), "{t}"); }
+    assert!(adds("phir mail bhejo") && !adds("phir se Gmail kholo") && !adds("also") && adds("close it too"));
     r.hear(10, "nahi ruko"); r.heard(10, "nahi ruko");
     until("stopped", || lock(&r.rt.inner).turn.is_none());
 }

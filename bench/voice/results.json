@@ -2019,6 +2019,135 @@
         }
       }
     },
+    "new2-held": {
+      "held": {
+        "stops": {
+          "_conditions": {
+            "other_programs_cpu_percent": 5.0,
+            "own_cpu_cores": 0.926,
+            "peak_ram_mb": 1468.0,
+            "power": {
+              "battery_percent": 97,
+              "plugged_in": true
+            }
+          },
+          "correction, synthetic": {
+            "clips": 10,
+            "held": {
+              "n": 10,
+              "p50": 598.0,
+              "p95": 1098.0
+            },
+            "no_words": 0,
+            "speech_start": {
+              "n": 10,
+              "p50": 83.0,
+              "p95": 122.0
+            },
+            "stopped": {
+              "n": 0,
+              "p50": 0.0,
+              "p95": 0.0
+            }
+          },
+          "no stop, real sentences": {
+            "clips": 12,
+            "held": {
+              "n": 12,
+              "p50": 534.0,
+              "p95": 1034.0
+            },
+            "no_words": 0,
+            "speech_start": {
+              "n": 12,
+              "p50": 92.0,
+              "p95": 132.0
+            },
+            "stopped": {
+              "n": 0,
+              "p50": 0.0,
+              "p95": 0.0
+            }
+          },
+          "no stop, real words": {
+            "clips": 12,
+            "held": {
+              "n": 10,
+              "p50": 1253.0,
+              "p95": 1383.0
+            },
+            "no_words": 2,
+            "speech_start": {
+              "n": 11,
+              "p50": 83.0,
+              "p95": 151.0
+            },
+            "stopped": {
+              "n": 0,
+              "p50": 0.0,
+              "p95": 0.0
+            }
+          },
+          "no stop, synthetic": {
+            "clips": 34,
+            "held": {
+              "n": 34,
+              "p50": 566.0,
+              "p95": 1133.0
+            },
+            "no_words": 0,
+            "speech_start": {
+              "n": 34,
+              "p50": 73.0,
+              "p95": 172.0
+            },
+            "stopped": {
+              "n": 0,
+              "p50": 0.0,
+              "p95": 0.0
+            }
+          },
+          "stop, real": {
+            "clips": 24,
+            "held": {
+              "n": 19,
+              "p50": 503.0,
+              "p95": 1414.0
+            },
+            "no_words": 5,
+            "speech_start": {
+              "n": 20,
+              "p50": 102.0,
+              "p95": 692.0
+            },
+            "stopped": {
+              "n": 19,
+              "p50": 1323.0,
+              "p95": 1863.0
+            }
+          },
+          "stop, synthetic": {
+            "clips": 20,
+            "held": {
+              "n": 20,
+              "p50": 416.0,
+              "p95": 1003.0
+            },
+            "no_words": 0,
+            "speech_start": {
+              "n": 20,
+              "p50": 93.0,
+              "p95": 181.0
+            },
+            "stopped": {
+              "n": 20,
+              "p50": 1346.0,
+              "p95": 1723.0
+            }
+          }
+        }
+      }
+    },
     "not_amplified": {
       "held": {
         "cutoff": {
