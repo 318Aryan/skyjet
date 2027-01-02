@@ -1,5 +1,5 @@
 //! Stills and recordings kept as files. ScreenCaptureKit leaves out private apps, and `guard` watches for what else must not be in a recording.
-use crate::{ax, files, frames::{Frames, Picture}, guard::Guard, points, shot, win};
+use crate::{files, frames::{Frames, Picture}, guard::Guard, points, shot, win};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;

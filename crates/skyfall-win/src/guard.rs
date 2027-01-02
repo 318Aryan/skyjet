@@ -104,6 +104,7 @@ impl Guard {
     }
 
     /// Takes a picture and says what may be shown of it. Gives up with `Wait` after `limit`.
+    #[cfg(windows)]
     pub fn frame<T>(&self, limit: Duration, grab: impl FnOnce() -> T) -> (T, Sight) {
         let mut look = self.look();
         let picture = grab();
