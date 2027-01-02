@@ -139,7 +139,7 @@ impl Ax {
             e => bail!("the app refused it ({})", e.0),
         }
     }
-    fn secure(&self) -> bool { self.text("AXSubrole").is_some_and(|s| s == "AXSecureTextField") }
+    pub fn secure(&self) -> bool { self.text("AXSubrole").is_some_and(|s| s == "AXSecureTextField") }
 }
 
 /// The names of Windows, which the rest of Skyjet judges by.
