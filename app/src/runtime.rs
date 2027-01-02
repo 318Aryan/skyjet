@@ -792,6 +792,13 @@ impl Runtime {
             self.release_hold(utterance);
             return;
         }
+        if let Some(places) = unread::asked(heard) {
+            { let mut i = lock(&self.inner); i.served = Some((utterance, true)); i.last_partial = None; i.early = None; }
+            self.emit(UiEvent::Partial { text: String::new() });
+            self.check_messages(heard, places);
+            self.release_hold(utterance);
+            return;
+        }
         // A refusal can sound like its opposite: "Chrome ko band mat karna".
         let lost = { let i = lock(&self.inner); i.local.0 == utterance && lost_not(&i.local.1, heard) };
         if forbids(heard) || lost {
@@ -1116,7 +1123,7 @@ impl Runtime {
     fn guess(self: &Arc<Self>, utterance: u64, text: &str, paused: bool) {
         let stale = lock(&self.inner).guess.as_ref().is_some_and(|g| !same_words(&g.text, text));
         if stale { self.drop_guess(); }
-        if !paused || text.split_whitespace().count() < 3 || !self.meant_for_us(text) { return; }
+        if !paused || text.split_whitespace().count() < 3 || !self.meant_for_us(text) || unread::asked(text).is_some() { return; }
         // Starting the AI here would keep the next words waiting.
         if !lock(&self.session).as_ref().is_some_and(|s| s.alive()) { return; }
         {
@@ -1313,6 +1320,7 @@ impl Runtime {
         // A name that was only heard, and by one recogniser, is often spelled wrong: "Eiffel Tover". The AI knows which one is meant.
         let exact = |t: &str| self.plan(t, 1.0, false).commands.into_iter().map(|c| c.actions).find(|a| needs_the_right_name(a));
         let unsure = utterance.is_some() && exact(text).is_some_and(|a| !alternatives.iter().any(|t| exact(t).as_ref() == Some(&a)));
+        if lock(&self.inner).clarify.is_none() && let Some(places) = unread::asked(text) && (utterance.is_none() || self.meant_for_us(text)) { return self.check_messages(text, places); }
         // Two recognisers that disagree, or words of the second model alone, are no reason to give up a running task.
         let new = self.new_task(text, utterance, utterance.is_none()).filter(|_| (!unsure || alternatives.is_empty()) && confidence > skyfall_voice::SECOND_CONFIDENCE);
         if new.is_some() { self.replace(); }
@@ -3200,6 +3208,8 @@ impl Runtime {
 
 #[path = "connect_tools.rs"]
 mod connect_tools;
+#[path = "unread.rs"]
+mod unread;
 
 /// While it lives, the user sees that the screen is being recorded.
 struct Sign<'a>(&'a Runtime);

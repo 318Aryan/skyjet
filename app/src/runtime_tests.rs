@@ -1408,6 +1408,33 @@ fn a_task_is_replaced_while_the_session_is_renewed() {
     }
 }
 #[test]
+fn new_messages_are_told_without_the_ai_and_without_touching_anything() {
+    let r = rig();
+    let w = |hwnd, app: &str, title: &str| WindowInfo { hwnd, app: app.into(), title: title.into(), ..Default::default() };
+    *lock(&r.fake.windows) = vec![WindowInfo { foreground: true, ..w(7, "chrome", "(7) Home / X") }, w(8, "telegram", "Telegram (2)"), WindowInfo { minimized: true, ..w(9, "discord", "(1) Discord | Friends") }];
+    *lock(&r.fake.screen) = vec![UiElement { role: "listitem".into(), name: "Asha 10:24 the secret word 2 unread messages".into(), ..Default::default() }, UiElement { role: "hyperlink".into(), name: "Direct Messages (1 unread conversation)".into(), ..Default::default() }];
+    let ai = Arc::new(Notes::default());
+    *lock(&r.rt.session) = Some(ai.clone());
+    let told = || lock(&r.rt.inner).messages.iter().rev().find(|m| m.role == "notice").map(|m| m.text.clone()).unwrap_or_default();
+    let ask = "check if there is a new message on X, Discord, WhatsApp, Telegram, if any";
+    for cloud in [false, true] {
+        lock(&r.rt.inner).messages.clear();
+        if cloud { r.wish(2, &[], Some(ask), ask); r.heard(2, ask); } else { r.rt.submit(ask); }
+        until("told", || !told().is_empty());
+        assert_eq!(told(), "X: 1 new. Discord: 1 new. WhatsApp: not open. Telegram: 1 chat, from Asha (2 in all).");
+    }
+    // Beside a running task, which goes on.
+    r.turn();
+    let permit = lock(&r.rt.inner).turn.as_ref().unwrap().permit.clone();
+    lock(&r.rt.inner).messages.clear();
+    lock(&r.rt.inner).settings.private_apps = vec!["telegram".into()];
+    r.rt.submit("any new messages on Telegram and Gmail?");
+    until("told", || !told().is_empty());
+    assert_eq!(told(), "Telegram: on your list of private apps, so not read. Gmail: not open.");
+    assert!(!permit.cancelled() && lock(&ai.sent).is_empty() && r.acts() == 0);
+    assert!(!r.rt.recap("x").contains("Asha") && lock(&r.rt.inner).steps.iter().all(|s| !s.label.contains("Asha")));
+}
+#[test]
 fn a_command_of_this_pc_replaces_a_task_too_and_small_things_leave_it_running() {
     for cloud in [false, true] {
         let r = rig();
