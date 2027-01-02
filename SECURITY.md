@@ -32,17 +32,19 @@ Skyjet can click and type on a real computer. The design assumes the model can b
 
 ## What leaves your computer
 
-Speech recognition and local commands stay on this machine, with two exceptions. While a ChatGPT plan is your chosen AI, the audio of what you say also goes to OpenAI through Codex. The other is off until you switch it on: "Listen with Google Gemini" in Settings, AI sends the audio of what you say to Google under your own key (with a free key Google may use it to improve its products). It sends only while Skyjet hears a voice, not what your speakers play, and stops at the daily limit you set or when the microphone hears only talk that is not for Skyjet. When a request needs the AI, your words, the titles of
-open windows, the controls and text of the window in front (never of private apps), and what the AI reads or photographs after that go to the service you selected (Anthropic, OpenAI, Google or xAI) under your own account, or to a model on this PC. The second look sends
+Speech recognition and local commands stay on this machine, with two exceptions. While a ChatGPT plan is your chosen AI, the audio of what you say also goes to OpenAI through Codex. The other is off until you switch it on: "Listen with Google Gemini" in Settings, AI sends the audio of what you say to Google under your own key (with a free key Google may use it to improve its products). It sends only while Skyjet hears a voice, tries to leave out what your speakers play, and stops at the daily limit you set or when the microphone hears only talk that is not for Skyjet. When a request needs the AI, your words, the titles of
+open windows, the controls and text of the window in front (never of private apps), what the AI reads or photographs after that, your country, and the paths of your Desktop, Documents, Downloads and Pictures folders (they usually contain your Windows user name) go to the service you selected (Anthropic, OpenAI, Google or xAI) under your own account, or to a model on this PC. The second look sends
 your last few requests, your standing instructions and the step in question to the same company. Turn screen capture off in
 Settings to stop screenshots and recordings. A picture or recording saved as a file stays on this PC until you send it, unless OneDrive or another program copies your Pictures or Videos folder to the internet. "Camera" in Settings, Privacy is off until you switch it on; then a still picture goes to the same company when you ask about something you hold up and say yes.
 When Skyjet shows you where something is, it enlarges a picture of your screen for about two seconds; that
 picture stays in memory on this PC, goes to no AI, and is not taken with screen capture off or while a private app is in sight.
 
+[PRIVACY.md](PRIVACY.md) has the full list, and how to turn each part off.
+
 ## What is stored
 
-In `%LOCALAPPDATA%\app.skyfall.desktop`: settings, the memory you can see and edit in the Home window, your last 1000 requests as you gave them, up to 200 cases of what you called wrong (shown with the memory; your AI gets a case with a similar request; earlier versions wrote them to "wrong.jsonl"), a list of actions without typed
-text or link parameters, and an error log. "Add" on the Extensions page also puts the browser extension there and one entry for Chrome and Edge into your part of the registry; "Remove" takes both away. "Wipe memory" on the Memory page deletes the memory, the requests, those notes and the list of actions. No microphone audio, no camera pictures
+In `%LOCALAPPDATA%\app.skyfall.desktop`: settings, the memory you can see and edit in the Home window, up to 200 learned tasks with the words of the request, up to 200 cases of what you called wrong (shown with the memory; your AI gets a case with a similar request; earlier versions wrote them to "wrong.jsonl"), a list of the last 10,000 actions without typed
+text or link parameters, and an error log. "Add" on the Extensions page also puts the browser extension there and one entry for Chrome and Edge into your part of the registry; "Remove" takes both away. "Wipe memory" on the Memory page deletes the memory, the learned tasks, those notes and the list of actions. No microphone audio, no camera pictures
 and no screenshots, except the pictures and recordings you ask for: they are kept in a folder "Skyjet" inside your Pictures and Videos folders until you delete them.
  A voice profile, if you make one, is a numeric fingerprint in `%LOCALAPPDATA%\Skyfall\voice_profile.json` (the app's earlier name); Settings, Voice deletes it. An API key, if you use one, is in Windows Credential Manager.
 
@@ -53,7 +55,7 @@ Skyjet starts the official, unmodified Claude Code and Codex programs, and signi
 - **Claude plan:** Skyjet runs `claude auth status` and shows the account's email, plan and sign-in state on your screen. Disconnecting runs
   Claude Code's own sign-out, which also signs out other programs that use it on this PC.
 - **ChatGPT plan:** Codex runs with its own folder inside Skyjet's data folder, so your normal Codex sign-in and settings are neither read nor
-  changed. Codex keeps its sign-in there itself. Its own file, terminal, web and connector tools are off, and its sandbox is read-only.
+  changed. Codex keeps its sign-in itself, in Windows Credential Manager or in that folder. Its own file, terminal, web and connector tools are off, and its sandbox is read-only.
 - Skyjet never opens credential files, reads tokens or calls private endpoints.
 - **API keys** are checked against the company's own model list, stored in Windows Credential Manager, and given only to the program that needs
   them. A key for one provider is never used for another, and a plan never falls back to a key.
