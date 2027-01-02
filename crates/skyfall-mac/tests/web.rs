@@ -81,7 +81,19 @@ mod mac {
             if let Some(w) = d.context().windows.into_iter().find(|w| w.app == "chromium") { println!("web: {}", show(&act(Action::FocusWindow { hwnd: w.hwnd, title: String::new() }))); }
         }
         let w0 = front().map_or(0, |w| w.hwnd);
-        let r = open(&shop);
+        // Who is in front, as the system itself and as Skyjet tell it, while the address opens.
+        let r = std::thread::scope(|s| {
+            s.spawn(|| {
+                let (t, mut last) = (Instant::now(), String::new());
+                while t.elapsed().as_secs() < 4 {
+                    let ask = |a: &[&str]| Command::new("/usr/bin/lsappinfo").args(a).output().map_or(String::new(), |o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
+                    let now = format!("system {} / Skyjet {:?}", ask(&["info", "-only", "name", &ask(&["front"])]), d.context().windows.iter().find(|w| w.foreground).map(|w| (w.hwnd, w.app.clone())));
+                    if now != last { println!("web: in front after {} ms: {now}", t.elapsed().as_millis()); last = now; }
+                    std::thread::sleep(Duration::from_millis(30));
+                }
+            });
+            open(&shop)
+        });
         check("an empty tab is used", r.as_ref().is_ok_and(|o| o.verified) && wait(5, || { let t = d.tabs(); t.iter().filter(|t| t.hwnd == w0).count() == 1 && active(&shop) }), format!("{} {:?}", show(&r), d.tabs()));
         let _ = start(&[&notes]).wait();
         check("it lists the tabs", wait(20, || { let t = told(); t.len() == 2 && [&shop, &notes].iter().all(|u| t.iter().any(|t| t.address == **u)) }), format!("{:?} {:?}", all(), d.tabs()));
