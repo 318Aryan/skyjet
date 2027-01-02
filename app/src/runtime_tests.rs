@@ -1397,7 +1397,8 @@ fn a_task_is_replaced_while_the_session_is_renewed() {
         // A new session that gets ready during the work is not taken; one that gets ready right after the task was cut off is.
         if late { r.rt.stop(); until("over", || lock(&r.rt.inner).turn.is_none()); }
         r.rt.replace_session(&old, fresh.clone(), r.rt.id(), ended);
-        r.heard(1, "no, summarise this page in three points");
+        // After the end a "no" would mean what was done, so the AI would be told of it.
+        r.heard(1, if late { "summarise this page in three points" } else { "no, summarise this page in three points" });
         let (to, other) = if late { (&fresh, &ai) } else { (&ai, &fresh) };
         until("asked", || lock(&to.sent).len() == 1);
         assert!(lock(&other.sent).is_empty());
@@ -1462,6 +1463,7 @@ fn weak_evidence_does_not_end_a_task() {
     r.rt.on_voice(VoiceEvent::SpeechStart { utterance: 8 });
     r.heard(8, "put all the names on one list");
     assert!(!cancelled() && sent() == 6);
+    lock(&r.rt.inner).breath = false;
     for t in ["don't open that", "make it eleven", "isko bada karo", "phir mail bhejo", "close it", "no, the other one", "nahi, wo nahi", "the bus stop is near the station"] { assert_eq!(r.rt.new_task(t, Some(9), true), None, "{t}"); }
     for (t, want) in [("no, open Gmail", "open Gmail"), ("leave it, play some jazz", "play some jazz"), ("stop and then open Gmail", "open Gmail"), ("no wait, stop, search for cats not dogs", "search for cats not dogs"), ("nahi, Gmail kholo", "Gmail kholo"), ("find flights to Delhi", "find flights to Delhi")] { assert_eq!(r.rt.new_task(t, Some(9), true).as_deref(), Some(want), "{t}"); }
     assert!(adds("phir mail bhejo") && !adds("phir se Gmail kholo") && !adds("also") && adds("close it too"));
