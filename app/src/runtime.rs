@@ -1016,9 +1016,9 @@ impl Runtime {
 
     /// The listening service passes on only what to search for. Where to search is in the words around it, or in the step before: the site it opened, or "" for an empty tab.
     fn search_words(&self, what: &str, heard: &str, opened: Option<&str>) -> Option<String> {
-        let what = what.trim();
+        let mut what = what.trim().to_owned();
         if what.is_empty() { return None; }
-        let named = spoken_words(what);
+        let named = spoken_words(&what);
         let words = spoken_words(heard);
         let any = |list: &[&str]| list.iter().any(|l| words.iter().any(|w| same_letters(l, w) && !named.contains(w)));
         let place = |label: &str| label.strip_prefix("Search ").and_then(|l| l.split_once(" for ")).map(|(p, q)| (p.to_owned(), spoken_words(q)));
@@ -1026,7 +1026,8 @@ impl Runtime {
         let mut read: Vec<_> = self.plan(heard, 1.0, false).commands.into_iter().filter_map(|c| Some((place(&c.label)?, c.actions.len() > 1))).collect();
         if read.len() > 1 { read.retain(|r| r.0.1 == named); }
         let (site, mut tab) = match (read.into_iter().next(), opened) {
-            (Some(((p, _), tab)), _) => (Some(p), tab),
+            // "Amazon wireless mouse": the site came along with the words.
+            (Some(((p, q), tab)), _) => { if what.to_lowercase().contains(&p.to_lowercase()) { what = q.join(" "); } (Some(p), tab) }
             (None, Some("")) => (Some("the web".into()), false),
             (None, Some(o)) => {
                 let said = format!("search {o} for {what}");
@@ -1038,7 +1039,7 @@ impl Runtime {
             }
             (None, None) => (any(&["google", "web", "internet", "online", "गूगल", "वेब", "इंटरनेट", "ऑनलाइन"]).then(|| "the web".into()), false),
         };
-        tab |= opened.is_none() && says_new_tab(heard, what);
+        tab |= opened.is_none() && says_new_tab(heard, &what);
         let here = any(&["yaha", "yahan", "yahi", "yahin", "idhar", "isme", "ismein", "here", "यहाँ", "यहां", "यहा", "यहीं", "यही", "इधर", "इसमें", "इसमे"]);
         let mut said = match site {
             Some(s) if s == "the web" || s == "Google" => format!("google for {what}"),
