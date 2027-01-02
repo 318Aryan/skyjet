@@ -88,6 +88,7 @@ fn redacted(a: &Action) -> String {
         CreateFolder { path } => format!("Create folder {path}"),
         MovePath { from, to } => format!("Move {from} to {to}"),
         CopyPath { from, to } => format!("Copy {from} to {to}"),
+        ConvertFile { paths, to } => format!("Make {} of {}", to.ending(), if paths.is_empty() { "the file in front".into() } else { paths.join(", ") }),
         DeletePath { path, permanent } => format!("{} {path}", if *permanent { "Permanently delete" } else { "Recycle" }),
     }
 }

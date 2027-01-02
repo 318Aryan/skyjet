@@ -362,7 +362,7 @@ pub const NEGATION: &[&str] = &["dont", "not", "never", "mat", "nahi", "nahin", 
 /// Verbs that can start a local command. Used to spot where one clause ends and the next begins.
 pub const VERBS: &[&str] = &["open", "launch", "start", "run", "close", "quit", "exit", "minimize", "maximize", "hide", "restore", "switch", "focus", "go", "snap", "put", "bring", "pull", "fire",
     "mute", "unmute", "volume", "turn", "set", "make", "increase", "decrease", "raise", "lower", "play", "pause", "resume", "skip", "stop", "scroll", "type", "dictate", "search", "google", "look",
-    "find", "copy", "paste", "undo", "redo", "save", "refresh", "reload", "take", "show", "press", "reopen", "zoom", "select", "do", "check", "browse", "kholo", "chalao"];
+    "find", "convert", "copy", "paste", "undo", "redo", "save", "refresh", "reload", "take", "show", "press", "reopen", "zoom", "select", "do", "check", "browse", "kholo", "chalao"];
 
 /// Verbs that carry over to the next name: "open chrome and notepad".
 pub const SLOTS: &[&str] = &["open", "launch", "start", "close", "minimize", "maximize", "snap", "put", "dock"];

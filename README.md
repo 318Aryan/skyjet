@@ -44,6 +44,7 @@ An open-source, voice-first operator for Windows. It opens your apps, clicks the
 | "No, the second one" | It knows what you mean and opens the other video |
 | "Compare the price of the Logitech M185 on Amazon and Flipkart" | It looks at both and tells you which is cheaper |
 | "Write an email to Andrew and ask if Thursday at one works" | It fills in the page. Before it sends, it asks you |
+| "Convert this PDF to Word" | It makes the new file beside the old one and shows it. Word, Excel and PowerPoint files need Office on the PC |
 | "Where do I export this?" | It moves the view in on the button and points at it |
 | "Ouvre YouTube et cherche du jazz" | You can speak English, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Russian, Ukrainian or Hindi. The newer ones are not yet tried with native speakers |
 | "When I say *good night*, mute the sound" | It learns your own commands |

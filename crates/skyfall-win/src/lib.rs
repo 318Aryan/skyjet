@@ -3,6 +3,7 @@ mod apps;
 mod audio;
 mod camera;
 pub mod capture;
+mod convert;
 mod files;
 pub use files::folders;
 pub mod guard;
@@ -23,7 +24,7 @@ pub mod web;
 mod win;
 
 use skyfall_core::lock;
-use anyhow::{Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use skyfall_core::*;
 use std::{
     collections::HashMap,
@@ -739,6 +740,18 @@ impl Desktop for WinDesktop {
             Action::CreateFile { path, text } => files::create_file(path, text, permit)?,
             Action::MovePath { from, to } => files::transfer(from, to, false, permit)?,
             Action::CopyPath { from, to } => files::transfer(from, to, true, permit)?,
+            Action::ConvertFile { paths, to } => {
+                let paths = if !paths.is_empty() { paths.clone() } else {
+                    let ctx = self.context();
+                    let w = ctx.foreground().or_else(|| ctx.windows.iter().find(|w| !w.minimized)).context("no window is in front")?;
+                    convert::in_front(w.hwnd, &w.title, || if policy::is_browser(&w.app) { self.uia.browser(w.hwnd)?.address } else { None })?
+                };
+                let (detail, made) = convert::convert(&paths, *to, permit)?;
+                permit.check()?;
+                if let Err(e) = convert::show(&made) { tracing::warn!("the new file is not shown: {e:#}"); }
+                data = serde_json::json!({ "files": made });
+                (true, detail)
+            }
             Action::DeletePath { path, permanent } => files::delete(path, *permanent, permit)?,
             Action::Record { .. } => bail!("a recording needs to know the private apps"),
         };

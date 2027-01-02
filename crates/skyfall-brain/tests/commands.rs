@@ -398,3 +398,16 @@ fn what_only_sounds_like_a_command_is_left_to_the_ai() {
     }).collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+#[test]
+fn files_are_converted_without_the_ai() {
+    let b = brain();
+    let got = |text: &str| match say(&b, text) { Resolution::Act { actions, .. } => match &actions[..] { [Action::ConvertFile { paths, to }] => Some((*to, paths.first().map(|p| p.rsplit('\\').next().unwrap().to_owned()))), _ => None }, _ => None };
+    for (text, to, newest) in [
+        ("convert this pdf to word", FileKind::Docx, None), ("Please convert this PDF into a Word document.", FileKind::Docx, None), ("turn this into a pdf", FileKind::Pdf, None),
+        ("convert these pictures to pdf", FileKind::Pdf, None), ("convert this picture to jpg", FileKind::Jpg, None), ("convert this pdf to text", FileKind::Txt, None),
+        ("convert the pdf I downloaded today to word", FileKind::Docx, Some("*.pdf")), ("convert the latest pdf to pictures", FileKind::Png, Some("*.pdf")), ("convert the pdf I just downloaded to a word file", FileKind::Docx, Some("*.pdf")),
+    ] { assert_eq!(got(text), Some((to, newest.map(str::to_owned))), "{text}"); }
+    for text in ["convert 20 dollars to euros", "convert this pdf to word and send it to Sam", "convert the tax pdf to word", "convert the pdf I downloaded yesterday to word", "turn this into a poem", "don't convert this pdf to word", "turn it into a pdf", "convert this page to german",
+        "how do I convert a pdf to word", "convert the latest picture to pdf", "change this to dark mode", "save this as a pdf"] { assert_eq!(got(text), None, "{text}"); }
+}

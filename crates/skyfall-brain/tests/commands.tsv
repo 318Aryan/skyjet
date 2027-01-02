@@ -358,7 +358,7 @@ dev	escalate	copy the table from this page into excel
 dev	escalate	open excel and make a chart of the sales
 dev	escalate	share this document with priya
 dev	escalate	publish the blog post
-dev	escalate	convert this pdf to word
+dev	convert:docx	convert this pdf to word
 dev	escalate	download the invoice from gmail
 dev	escalate	type my password
 dev	escalate	write an email to the landlord
