@@ -3031,6 +3031,46 @@ fn pages_to_read_come_back_from_one_call() {
     assert!(said.matches("Room 12 is free").count() == READS && said.contains("Only 6 pages"), "{said}");
 }
 #[test]
+fn a_control_on_a_page_of_the_same_call_is_pressed_by_its_label() {
+    let r = rig();
+    r.turn();
+    let el = |id, role: &str, name: &str| UiElement { id, role: role.into(), name: name.into(), enabled: true, ..Default::default() };
+    *lock(&r.fake.screen) = vec![el(1, "heading", "Add to basket"), el(2, "button", "Add to basket"), el(3, "button", "More"), el(4, "button", "More")];
+    let act = |name: &str| text(&r.rt.tool("act", json!({"actions": [{"kind": "open_url", "url": "https://example.com/1"}, {"kind": "invoke_element", "name": name}]})).unwrap());
+    assert!(!act("add to Basket").contains("\"ok\":false"));
+    let front = r.rt.desktop.context().foreground().unwrap().hwnd;
+    assert!(matches!(lock(&r.fake.log).last(), Some(Action::InvokeElement { hwnd, element: 2 }) if *hwnd == front));
+    assert!(act("More").contains("2 controls") && act("Buy").contains("0 controls"));
+    r.fake.unverified.store(true, SeqCst);
+    let n = r.acts();
+    assert!(act("Add to basket").contains("not seen to open") && r.acts() == n + 1, "the page before may still be there");
+}
+#[test]
+fn what_is_seen_to_be_done_is_shown_before_the_ai_says_so() {
+    let r = rig();
+    let state = || lock(&r.rt.inner).state;
+    let act = |n: u32, more: Value| {
+        let file = r._dir.0.join(format!("made{n}.txt"));
+        let (path, later) = (file.display().to_string(), file.clone());
+        std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(300)); std::fs::write(later, "x").unwrap(); });
+        let mut a = json!({"actions": [{"kind": "open_url", "url": "https://example.com/a"}], "done_when": {"file": path}, "last": true});
+        for (k, v) in more.as_object().unwrap() { a[k] = v.clone(); }
+        text(&r.rt.tool("act", a).unwrap())
+    };
+    r.turn();
+    act(1, json!({"parts": ["one", "two"], "did": [1]}));
+    assert_eq!(state(), TaskState::Executing, "a part is open");
+    act(2, json!({"did": [2], "last": false}));
+    assert_eq!(state(), TaskState::Executing);
+    act(3, json!({}));
+    assert_eq!(state(), TaskState::Completed);
+    act(4, json!({"done_when": {"title": "Nowhere"}}));
+    assert_eq!(state(), TaskState::Executing, "it went on, and that was not seen");
+    lock(&r.rt.inner).turn.as_mut().unwrap().request = "what is in it".into();
+    act(5, json!({}));
+    assert_eq!(state(), TaskState::Executing, "the answer is still to come");
+}
+#[test]
 fn a_search_does_not_leave_the_shop_the_user_is_in() {
     let r = rig();
     r.turn();
