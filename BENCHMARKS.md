@@ -71,6 +71,8 @@ the AI worked on a practice page in Edge. Times count from sending the request.
 - **Three pages to look up** took 5.7 and 6.0 s with one answer for each, and 3.0 and 3.1 s since one call can open and read them all. Real pages add their loading time to both.
 - **A long session is slower:** an answer began after 1.1 and 1.3 s with 39,500 tokens before it, and after 0.7 s with 1,100 (two tries each).
 
+- **Three products into a basket**, medium effort: 9.5, 9.8 and 12.2 s with 7 to 9 answers, and 5.3 and 5.6 s with 3 since one call can open a page and press a button on it by its label.
+- **The closing "ok"** took 0.76 to 1.12 s in six tasks. When the AI said beforehand that only this was left, as it did in four of them, and the end was seen on the screen, the task now shows as done without waiting for it. The times of the live exam end with the last step, so they do not show this.
 - **What a shop page costs to read:** a made-up list of 40 products with the long link addresses shops use took 8,521 tokens and was cut off after 30, so the cheapest was missed. Without the addresses all 40 took 3,991 tokens, the answer began after 0.8 instead of 1.2 s, and it was right. One try each.
 - **Smaller pictures did not help:** 1092 instead of 1568 pixels saved 934 tokens, but the answer took 7.0 instead of 1.9 s and gave places that do not lie in the smaller picture. One try each; the size stays.
 
