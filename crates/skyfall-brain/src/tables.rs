@@ -28,7 +28,7 @@ use Do::*;
 /// Exact phrases, and the examples the Tier 2 classifier generalises from. `|` separates phrasings.
 /// "the", "a", "an", "my" and "please" are ignored on both sides.
 pub const PHRASES: &[(&str, Do)] = &[
-    ("stop|stop it|stop that|stop now|stop everything|cancel|cancel that|cancel it|cancel this|abort|halt|never mind|nevermind|forget it|leave it|kuch mat karo|kuch mat karna|enough|no stop|wait stop|cancelled that|canceled that|band karo|roko|roko ruko|ruko roko|juco|bas|bas karo|ruko|rehne do|rehne dijiye|jaane do|chhodo|chodo", Ctl(Control::Stop)),
+    ("stop|stop it|stop that|stop now|stop everything|cancel|cancel that|cancel it|cancel this|abort|halt|never mind|nevermind|forget it|leave it|kuch mat karo|kuch mat karna|enough|no stop|wait stop|cancelled that|canceled that|band karo|roko|roko ruko|ruko roko|juco|bas|bas karo|ruko|no ruko|nahi ruko|nahi roko|arre ruko|are ruko|nahi stop|arre stop|wait wait stop|no wait stop|no cancel|no cancel that|rehne do|rehne dijiye|jaane do|chhodo|chodo", Ctl(Control::Stop)),
     ("pause|wait|hold on|hang on|wait a second|wait a minute|wait a moment|one second|one moment|just a second|ek minute|ek second", Ctl(Control::Pause)),
     ("continue|resume|keep going|carry on|go on|proceed|jaari rakho|chalu rakho|aage badho", Ctl(Control::Resume)),
     ("yes|yeah|yep|yup|yes please|yes do it|do it|go ahead|yes go ahead|yeah go ahead|sure|sure go ahead|confirm|approve|approved|allow it|haan|han|haan karo|haan kar do|theek hai karo", Ctl(Control::Approve)),

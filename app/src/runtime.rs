@@ -90,17 +90,12 @@ const STARTS: Duration = Duration::from_millis(1500);
 const READS: usize = 6;
 /// How long doubtful words wait for the larger speech model.
 const SECOND_OPINION: Duration = Duration::from_secs(4);
-/// Longest silent freeze on a voice that has not said anything yet.
-const FLINCH: Duration = Duration::from_millis(1500);
-/// After this many needless freezes close together (a television, a crowded room) Skyjet waits for words first.
-const JUMPY: u8 = 3;
 /// Whoever goes on with a long request does so within 0.2 s of the last piece, measured on a real one.
 const BREATH: Duration = Duration::from_millis(1000);
 /// The provider that also listens.
 const EAR: &str = "chatgpt";
 /// A file waits no longer than this for the end of the talking.
 const LISTS: Duration = Duration::from_secs(20);
-const CALM: Duration = Duration::from_secs(20);
 /// The longest a step waits for the second look before the user is asked instead.
 const SECOND_LOOK: Duration = Duration::from_millis(2500);
 
@@ -206,9 +201,10 @@ struct Inner {
     /// The page that `wait` has called loaded.
     loaded: Option<u32>,
     held_by: Option<(u64, Instant)>,
-    /// The task froze when a voice started, before it was known whether anyone is talking to Skyjet. Not shown.
-    flinch: Option<(u64, Instant)>,
-    needless: Option<(u8, Instant)>,
+    /// The latest words began so soon after the ones before that they belong to them.
+    breath: bool,
+    /// A new task took the place of a running one, which the AI still has to be told.
+    replaced: bool,
     clarify: Option<(String, Vec<String>)>,
     /// Words the recogniser doubted and that are not a local command. Its second opinion follows, so Claude is not asked yet.
     unsure: Option<Unsure>,
@@ -225,6 +221,8 @@ struct Inner {
 struct Guess { utterance: u64, text: String, since: Instant }
 impl Inner {
     fn progress(&self) -> Option<String> { self.count.clone().or_else(|| self.part.clone()) }
+    /// The AI or a remembered route is at work, and not only on a guess.
+    fn running(&self) -> bool { self.guess.is_none() && self.turn.as_ref().is_some_and(|t| !t.permit.cancelled()) }
     /// Somebody talks, or it is not certain yet what they said.
     fn talking(&self) -> bool { self.unsure.is_some() || self.talk.is_some_and(|(talking, _)| talking) }
     fn heard_here(&mut self, utterance: u64, text: &str) {
@@ -506,12 +504,14 @@ impl Runtime {
         let t = Instant::now();
         self.halt();
         self.metrics.record("stop", t.elapsed());
+        // Whoever stops something says next what they want instead.
+        if lock(&self.inner).turn.is_some() { self.attend(); }
         self.close_approval(false);
         let turn = lock(&self.inner).turn.as_ref().is_some_and(|t| !t.replay);
         // Taken out first: inside the condition the lock would still be held when `drop_session` wants it.
         let session = lock(&self.session).clone();
         if turn && session.is_some_and(|s| s.interrupt().is_err()) { self.drop_session(); }
-        { let mut i = lock(&self.inner); i.held_by = None; i.flinch = None; i.hands = false; i.clarify = None; i.unsure = None; i.pointing = None; i.marks.clear(); i.guess = None; }
+        { let mut i = lock(&self.inner); i.held_by = None; i.hands = false; i.clarify = None; i.unsure = None; i.pointing = None; i.marks.clear(); i.guess = None; }
         self.show_marks();
         self.set_state(TaskState::Cancelled);
     }
@@ -541,7 +541,7 @@ impl Runtime {
             // A recording does not use the mouse, and what the user does may be what is to be recorded.
             if i.recording.is_some() { return; }
             // A pause of the user's own stays until they end it.
-            if i.hands || self.agent_gate.is_paused() && i.flinch.is_none() && i.held_by.is_none() { return; }
+            if i.hands || self.agent_gate.is_paused() && i.held_by.is_none() { return; }
             i.hands = true;
             self.agent_gate.take_over();
             self.user_gate.take_over();
@@ -550,27 +550,26 @@ impl Runtime {
         self.set_state(TaskState::Paused);
     }
     pub fn pause(&self) {
-        { let mut i = lock(&self.inner); i.flinch = None; i.held_by = None; i.hands = false; }
+        { let mut i = lock(&self.inner); i.held_by = None; i.hands = false; }
         self.user_gate.set_paused(false);
         // Like a takeover: the half-finished step must not go on later in whatever is in front then.
         self.agent_gate.take_over();
         self.set_state(TaskState::Paused);
     }
     pub fn resume(&self) {
-        { let mut i = lock(&self.inner); i.held_by = None; i.flinch = None; i.hands = false; }
+        { let mut i = lock(&self.inner); i.held_by = None; i.hands = false; }
         self.user_gate.set_paused(false);
         self.agent_gate.set_paused(false);
         let next = if lock(&self.approvals).waiting.is_some() { TaskState::AwaitingApproval } else { TaskState::Executing };
         if lock(&self.inner).state == TaskState::Paused { self.set_state(next); }
     }
 
-    /// Pauses the task because the user started to talk, until it is clear what they want.
+    /// Pauses the task because the words object to it, until the sentence is over.
     fn hold(&self, utterance: u64) {
         {
             let mut i = lock(&self.inner);
-            let own_pause = self.agent_gate.is_paused() && i.flinch.is_none() && i.held_by.is_none() && !i.hands;
+            let own_pause = self.agent_gate.is_paused() && i.held_by.is_none() && !i.hands;
             if i.turn.is_none() || own_pause { return; }
-            i.flinch = None;
             i.held_by = Some((utterance, Instant::now()));
             self.agent_gate.set_paused(true);
         }
@@ -578,7 +577,7 @@ impl Runtime {
     }
     /// Goes on after the user talked, unless their hand is on the mouse: then the watchdog does it.
     fn let_go(&self) {
-        let hands = { let mut i = lock(&self.inner); i.held_by = None; i.flinch = None; i.hands };
+        let hands = { let mut i = lock(&self.inner); i.held_by = None; i.hands };
         if !hands { self.resume(); }
     }
 
@@ -612,7 +611,7 @@ impl Runtime {
             if !over { i.counted.1 = false; }
             // Listening must not be what spends credits the user did not allow.
             let out = ear && !s.paid_extra && i.money.get(EAR).and_then(|m| m.usage.as_ref()).is_some_and(|u| u.exhausted);
-            (!out && (i.strangers < STRANGERS || i.attentive.is_some_and(|t| Instant::now() < t)), announce)
+            (!out && (i.strangers < STRANGERS || i.turn.is_some() || i.attentive.is_some_and(|t| Instant::now() < t)), announce)
         };
         v.allow_cloud(!over && for_us);
         if announce { self.say("notice", &format!("Listening with Gemini reached today's limit of ${:.2}. Speech stays on this PC until tomorrow.", s.cloud_limit)); }
@@ -625,10 +624,9 @@ impl Runtime {
         self.mind_listening();
         if lock(&self.inner).hands && (self.hooks.since_user_input)().is_none_or(|d| d > HANDS_OFF) {
             // Someone who is still talking keeps the task held.
-            let talking = { let mut i = lock(&self.inner); i.hands = false; i.held_by.is_some() || i.flinch.is_some() };
+            let talking = { let mut i = lock(&self.inner); i.hands = false; i.held_by.is_some() };
             if talking { self.user_gate.set_paused(false); } else { self.resume(); }
         }
-        if lock(&self.inner).flinch.is_some_and(|(_, t)| t.elapsed() > FLINCH) { self.unflinch(None); }
         if lock(&self.inner).unsure.as_ref().is_some_and(|u| u.since.elapsed() > SECOND_OPINION) { self.settle_unsure(); }
         self.go_ahead();
         let pointing = lock(&self.inner).pointing;
@@ -715,7 +713,7 @@ impl Runtime {
             VoiceEvent::Level { rms } => self.emit(UiEvent::Level { rms }),
             VoiceEvent::Ready | VoiceEvent::Snap => {}
             // The second opinion is dropped once the user talks again, so the first reading has to do.
-            VoiceEvent::SpeechStart { utterance } => { self.settle_unsure(); { let mut i = lock(&self.inner); i.voice_since = Some(Instant::now()); i.talk = Some((true, Instant::now())); } self.flinch(utterance); self.warm(); }
+            VoiceEvent::SpeechStart { utterance } => { self.settle_unsure(); { let mut i = lock(&self.inner); i.voice_since = Some(Instant::now()); i.breath = i.talk.is_some_and(|(talking, t)| !talking && t.elapsed() < BREATH); i.talk = Some((true, Instant::now())); } self.warm(); }
             VoiceEvent::Error { message } => { self.say("notice", &format!("Voice: {message}")); }
             VoiceEvent::Partial { utterance, text, audio_lag_ms, paused } => {
                 // Going on after a pause in which the listening service has answered already.
@@ -723,13 +721,8 @@ impl Runtime {
                 self.metrics.record("partial.lag", Duration::from_secs_f32(audio_lag_ms.max(0.0) / 1e3));
                 self.partial(utterance, &text, paused);
             }
-            VoiceEvent::Interruption { utterance, latency_ms } => {
-                self.metrics.record("interruption.recognised", Duration::from_secs_f32(latency_ms.max(0.0) / 1e3));
-                let t = Instant::now();
-                let harmless = { let mut i = lock(&self.inner); i.needless = None; i.local.0 == utterance && adds(&i.local.1) };
-                if harmless { self.unflinch(Some(utterance)); } else { self.hold(utterance); }
-                self.metrics.record("interruption.suspend", t.elapsed());
-            }
+            // Somebody talks, which alone stops nothing. Their words come as a `Partial`.
+            VoiceEvent::Interruption { latency_ms, .. } => self.metrics.record("interruption.recognised", Duration::from_secs_f32(latency_ms.max(0.0) / 1e3)),
             VoiceEvent::Request { utterance, actions, ask, heard, since_speech_end_ms } => {
                 self.metrics.record("request.after_speech", Duration::from_secs_f32(since_speech_end_ms.max(0.0) / 1e3));
                 self.requested(utterance, &actions, ask, &heard);
@@ -740,7 +733,6 @@ impl Runtime {
                 self.drop_guess();
                 // Begun on a voice that was not the user's.
                 if lock(&self.inner).begun.take_if(|b| b.0 == utterance).is_some() && ["playback", "other speaker"].contains(&reason.as_str()) { self.stop(); }
-                self.unflinch(Some(utterance));
                 self.release_hold(utterance);
                 // Once: who has just switched the microphone on waits for something to happen. A cough is shorter.
                 let waits = { let mut i = lock(&self.inner); i.voice_since.is_some_and(|t| t.elapsed() > SPOKE) && ["no words", "unclear sound", "playback"].contains(&reason.as_str()) && std::mem::take(&mut i.fresh) };
@@ -748,7 +740,6 @@ impl Runtime {
             }
             VoiceEvent::Final { utterance, text, confidence, alternatives, since_speech_end_ms, secondary } => {
                 self.metrics.record(if secondary { "final.second_opinion" } else { "final.after_speech" }, Duration::from_secs_f32(since_speech_end_ms.max(0.0) / 1e3));
-                self.unflinch(Some(utterance));
                 lock(&self.inner).heard_here(utterance, &text);
                 if secondary && lock(&self.inner).dealt_with == Some(utterance) { return; }
                 let served = lock(&self.inner).served.filter(|(u, _)| *u == utterance);
@@ -772,26 +763,6 @@ impl Runtime {
             }
         }
     }
-    /// Freezes the task the moment a voice starts. Words turn this into an interruption; anything else lets the task go on.
-    fn flinch(&self, utterance: u64) {
-        let mut i = lock(&self.inner);
-        let jumpy = i.needless.is_some_and(|(n, t)| n >= JUMPY && t.elapsed() < CALM);
-        if i.turn.is_none() || jumpy || self.agent_gate.is_paused() { return; }
-        i.flinch = Some((utterance, Instant::now()));
-        self.agent_gate.set_paused(true);
-    }
-    /// `None` for whichever utterance it was. Does nothing once the freeze became an interruption or the user's own pause.
-    fn unflinch(&self, utterance: Option<u64>) {
-        let mut i = lock(&self.inner);
-        let Some((u, since)) = i.flinch else { return };
-        if utterance.is_some_and(|x| x != u) { return; }
-        i.flinch = None;
-        i.needless = Some((i.needless.filter(|(_, t)| t.elapsed() < CALM).map_or(1, |(n, _)| n.saturating_add(1)), Instant::now()));
-        if !i.hands { self.agent_gate.set_paused(false); }
-        drop(i);
-        self.metrics.record("interruption.false_freeze", since.elapsed());
-    }
-
     fn finished(self: &Arc<Self>, utterance: u64, text: &str, alternatives: &[String], confidence: f32) {
         { let mut i = lock(&self.inner); (i.unsure, i.dealt_with, i.talk) = (None, Some(utterance), Some((true, Instant::now()))); }
         self.emit(UiEvent::Partial { text: String::new() });
@@ -824,6 +795,9 @@ impl Runtime {
             // "Write to Rahul, but don't send it": only the AI can tell what is to be left out.
             if !wishes.is_empty() || ask.is_some() { (wishes, ask) = (&[], Some(heard.to_owned())); }
         }
+        // Where it found nothing for us, no running task gives way.
+        let new = self.new_task(heard, Some(utterance), true).filter(|_| !lost && !(wishes.is_empty() && ask.is_none()));
+        if new.is_none() && self.redirects(heard) && !wishes.is_empty() && !wishes.iter().any(|w| w.action == "stop") { (wishes, ask) = (&[], Some(heard.to_owned())); }
         let begun = lock(&self.inner).begun.as_ref().is_some_and(|b| b.0 == utterance);
         if begun && !wishes.iter().any(|w| w.action == "stop") {
             lock(&self.inner).served = Some((utterance, true));
@@ -839,7 +813,8 @@ impl Runtime {
             let awaited = !named && i.attentive.is_some_and(|t| Instant::now() < t) && spoken_words(heard).len() > 1;
             // The service has its doubts, but the user has just switched the microphone on or asked for something: the AI decides.
             if awaited && i.fresh { i.tried = true; ask = Some(heard.to_owned()); }
-            else if (awaited || !named && i.turn.is_some()) && corrects(heard) || awaited && sounds_like_a_request(heard) { ask = Some(heard.to_owned()); }
+            // While a task runs, its AI decides what was meant for it.
+            else if !named && i.running() && (corrects(heard) || adds(heard) || refers(heard) || sounds_like_a_request(heard)) || awaited && (corrects(heard) || sounds_like_a_request(heard)) { ask = Some(heard.to_owned()); }
             else {
                 i.served = Some((utterance, false));
                 i.strangers = i.strangers.saturating_add(1);
@@ -849,7 +824,15 @@ impl Runtime {
                 return;
             }
         }
-        if wishes.iter().any(|w| w.action == "stop") { lock(&self.inner).served = Some((utterance, true)); self.stop(); return; }
+        // "Stop, open Gmail": the stop is not all of it.
+        let (said, others): (_, Vec<Wish>) = (heard, wishes.iter().filter(|w| w.action != "stop").cloned().collect());
+        let heard = new.as_deref().unwrap_or(heard);
+        if others.len() < wishes.len() {
+            if others.is_empty() && ask.is_none() { ask = new.clone().or_else(|| { let (rest, no) = after_no(said); (no && sounds_like_a_request(&rest)).then_some(rest) }); }
+            if others.is_empty() && ask.is_none() { lock(&self.inner).served = Some((utterance, true)); self.stop(); return; }
+            self.replace();
+        } else if new.is_some() { self.replace(); }
+        let mut wishes = if others.len() < wishes.len() { &others[..] } else { wishes };
         self.attend();
         let (ran, shown, broken, before, local) = {
             let mut i = lock(&self.inner);
@@ -862,9 +845,9 @@ impl Runtime {
         };
         // Two recognisers rarely make the same mistake. On Hindi the one on this PC is too weak to help.
         let doubt = if lost { format!("\n(Another speech recogniser heard: \"{}\". That may have a \"mat\" in it, which means don't. Then do nothing.)", clip(&local, 300)) }
-            else if local.is_empty() || same_words(&local, heard) || heard.contains(|c| matches!(c, '\u{900}'..='\u{97f}')) { String::new() } else { format!("\n(Another speech recogniser, which errs more often, heard: \"{}\")", clip(&local, 300)) };
+            else if local.is_empty() || same_words(&local, said) || heard.contains(|c| matches!(c, '\u{900}'..='\u{97f}')) { String::new() } else { format!("\n(Another speech recogniser, which errs more often, heard: \"{}\")", clip(&local, 300)) };
         self.emit(UiEvent::Partial { text: String::new() });
-        match shown { Some(id) => self.restate(id, "user", heard), None => { self.say("user", heard); } }
+        match shown { Some(id) => self.restate(id, "user", said), None => { self.say("user", said); } }
         self.stop_pointing();
         lock(&self.inner).spoken = true;
         let received = Instant::now();
@@ -1075,10 +1058,9 @@ impl Runtime {
         if let Some((u, t)) = &mut lock(&self.inner).held_by && *u == utterance { *t = received; }
         let r = self.resolve(text, &[], 1.0, true);
         if let Some(v) = self.voice() { v.set_endpoint_hint(self.brain.read().unwrap_or_else(|e| e.into_inner()).is_complete(text)); }
-        // The one word that must not wait for the end of the sentence.
-        if matches!(r, Resolution::Control { control: Control::Stop }) || objects(text) { self.hold(utterance); }
-        // Whoever adds something does not want the work to stand still meanwhile.
-        else if adds(text) && !matches!(r, Resolution::Control { .. }) { self.unflinch(Some(utterance)); self.release_hold(utterance); }
+        // The one thing that must not wait for the end of the sentence. Whatever else is said, the work goes on meanwhile.
+        if matches!(r, Resolution::Control { control: Control::Stop }) || halts(text) { self.hold(utterance); self.metrics.record("interruption.suspend", received.elapsed()); }
+        else if !matches!(r, Resolution::Control { .. }) { self.release_hold(utterance); }
         if lock(&self.inner).begun.as_ref().is_some_and(|b| b.0 == utterance) { lock(&self.inner).heard_here(utterance, text); return; }
         if matches!(r, Resolution::Escalate { .. }) { self.prewarm(); }
         // Whether the page has it is looked up once the words are final.
@@ -1109,6 +1091,9 @@ impl Runtime {
         let first = old.is_none();
         i.heard_here(utterance, text);
         if ready.is_empty() { return; }
+        drop(i);
+        if self.new_task(text, Some(utterance), false).is_some() { self.replace(); }
+        i = lock(&self.inner);
         if first {
             drop(i);
             let (shown, before) = (self.say("user", text), self.in_front());
@@ -1171,7 +1156,7 @@ impl Runtime {
         if !turn.idle { return; }
         let n = { let mut i = lock(&self.inner); i.attentive = None; i.overheard = i.overheard.saturating_add(1); i.overheard };
         if tried { self.say("notice", "I heard you, but did not find anything to do in it. Please say it another way."); }
-        else if n == OVERHEARD { self.say("notice", "I hear talk that is not for me. Say \"Skyjet\" first, or click the orb."); }
+        else if n == OVERHEARD { self.say("notice", "I hear talk that is not for me. Say \"Skyjet\" first."); }
     }
     /// "Spotify mat kholna": says that it stays undone, if that is all there is to it.
     fn declined(&self, text: &str) -> bool {
@@ -1249,10 +1234,48 @@ impl Runtime {
         let r = self.brain.read().unwrap_or_else(|e| e.into_inner())
             .resolve(&Input { text, alternatives, partial, asr_confidence, ctx: &ctx, recent: &recent });
         self.metrics.record("intent", t.elapsed());
+        // "No, open Gmail" changes what the AI is doing. A command of its own would run beside it, and the AI would go on with the old request.
+        if !matches!(r, Resolution::Control { .. }) && self.redirects(text) { return Resolution::Escalate { text: text.trim().to_owned() }; }
         // "Search how to factor the numerator": only the AI can put in what stands on the screen.
         // What was done here for these words was wrong, so the AI does it, knowing that.
         if !matches!(r, Resolution::Control { .. }) && about_screen(text) || match &r { Resolution::Act { label, .. } => self.repeats(text, &[label]), Resolution::Clarify { .. } => self.repeats(text, &[]), _ => false } { return Resolution::Escalate { text: text.trim().to_owned() }; }
         r
+    }
+    /// Said into a running task, about that task or for after it.
+    fn redirects(&self, text: &str) -> bool { (corrects(text) || adds(text)) && lock(&self.inner).running() }
+    /// Words said into a running task that are a task of their own: that task, without the "no" or "stop" before it.
+    /// `sure`: it is certain that they are meant for Skyjet. Otherwise a television could end the work, so the running AI decides.
+    fn new_task(&self, text: &str, utterance: Option<u64>, sure: bool) -> Option<String> {
+        let (rest, no) = after_no(text);
+        let attentive = {
+            let i = lock(&self.inner);
+            let same = utterance.is_some() && (i.breath && !no || i.begun.as_ref().is_some_and(|b| Some(b.0) == utterance));
+            if !i.running() || i.clarify.is_some() || same { return None; }
+            i.attentive.is_some_and(|t| Instant::now() < t)
+        };
+        if !no && adds(text) || refers(&rest) || forbids(text) { return None; }
+        let (r, plan) = (self.resolve(&rest, &[], 1.0, false), self.plan(&rest, 1.0, false));
+        let mut steps: Vec<Action> = plan.commands.into_iter().flat_map(|c| c.actions).collect();
+        match r {
+            Resolution::Control { .. } | Resolution::Nothing => return None,
+            Resolution::Act { ref actions, .. } if steps.is_empty() => steps.clone_from(actions),
+            _ => {}
+        }
+        // The volume, the music and the page can change while the task goes on.
+        let instant = |a: &Action| matches!(a, Action::Volume { .. } | Action::Brightness { .. } | Action::Media { .. } | Action::Scroll { .. });
+        if !steps.is_empty() && plan.rest.is_none() && steps.iter().all(instant) { return None; }
+        let known = !steps.is_empty() || matches!(r, Resolution::RunWorkflow { .. });
+        let asked = known || sounds_like_a_request(&rest) || no && rest.split_whitespace().count() > 2 && rest.to_lowercase().starts_with("do ");
+        let ours = sure || known || attentive || names_us(text) || self.voice().is_some_and(|v| v.verifies_speaker());
+        (asked && ours).then_some(rest)
+    }
+    /// Ends the running task, because a new one takes its place.
+    fn replace(&self) {
+        // What was drawn for the user is no part of the task.
+        let drawn: Vec<Mark> = lock(&self.inner).marks.iter().filter(|m| m.id.is_some()).cloned().collect();
+        self.stop();
+        { let mut i = lock(&self.inner); (i.replaced, i.marks) = (true, drawn); }
+        self.show_marks();
     }
     /// The window in front in words, kept for the AI before a command covers it.
     fn in_front(&self) -> String {
@@ -1264,7 +1287,7 @@ impl Runtime {
 
     /// The commands in a sentence, and what is left for the AI.
     fn plan(&self, text: &str, asr_confidence: f32, partial: bool) -> Plan {
-        if about_screen(text) { return Plan::default(); }
+        if about_screen(text) || self.redirects(text) { return Plan::default(); }
         let ctx = self.view();
         let recent = lock(&self.inner).recent.clone();
         let plan = self.brain.read().unwrap_or_else(|e| e.into_inner()).plan(&Input { text, alternatives: &[], partial, asr_confidence, ctx: &ctx, recent: &recent });
@@ -1282,6 +1305,13 @@ impl Runtime {
         let ruled = self.rule_for(text);
         if ruled.is_some() { self.drop_guess(); self.attend(); }
         let text = ruled.as_deref().unwrap_or(text);
+        // A name that was only heard, and by one recogniser, is often spelled wrong: "Eiffel Tover". The AI knows which one is meant.
+        let exact = |t: &str| self.plan(t, 1.0, false).commands.into_iter().map(|c| c.actions).find(|a| needs_the_right_name(a));
+        let unsure = utterance.is_some() && exact(text).is_some_and(|a| !alternatives.iter().any(|t| exact(t).as_ref() == Some(&a)));
+        // Two recognisers that disagree are no reason to give up a running task.
+        let new = self.new_task(text, utterance, utterance.is_none()).filter(|_| !unsure || alternatives.is_empty());
+        if new.is_some() { self.replace(); }
+        let text = new.as_deref().unwrap_or(text);
         let early = {
             let mut i = lock(&self.inner);
             i.last_partial = None;
@@ -1314,9 +1344,6 @@ impl Runtime {
             self.release_hold(u);
             return;
         }
-        // A name that was only heard, and by one recogniser, is often spelled wrong: "Eiffel Tover". The AI knows which one is meant.
-        let exact = |t: &str| self.plan(t, 1.0, false).commands.into_iter().map(|c| c.actions).find(|a| needs_the_right_name(a));
-        let unsure = utterance.is_some() && exact(text).is_some_and(|a| !alternatives.iter().any(|t| exact(t).as_ref() == Some(&a)));
         let r = if unsure { Resolution::Escalate { text: text.to_owned() } } else { r };
         { let mut i = lock(&self.inner); i.spoken = utterance.is_some(); i.fresh = false; }
         match shown { Some(id) => self.restate(id, "user", text), None if !matches!(r, Resolution::Nothing) => { self.say("user", text); } None => {} }
@@ -2118,12 +2145,16 @@ impl Runtime {
         if corrects(text) && lock(&self.approvals).waiting.is_some() { self.close_approval(false); }
         let steering = lock(&self.inner).turn.as_ref().is_some_and(|t| !t.permit.cancelled());
         if steering {
+            let mut replay = false;
             // Part of the request from now on: for a new start, for whether a question was answered, and so that these steps are not remembered for the first words alone.
             // A remembered route gives way: the AI goes on with both.
-            if let Some(t) = &mut lock(&self.inner).turn { t.request += &format!("\n(Then I said: {text})"); if t.replay { return; } }
+            if let Some(t) = &mut lock(&self.inner).turn { t.request += &format!("\n(Then I said: {text})"); if t.replay { replay = true; } }
+            if replay { return self.let_go(); }
             // Claude reads this at its next step and adjusts, so nothing done so far is lost.
             let session = lock(&self.session).clone();
-            let sent = session.context("no session").and_then(|s| s.send(&self.frame(text)));
+            let first = text.lines().next().unwrap_or_default();
+            let note = if sounds_like_a_request(first) && !adds(first) { "\n(This may be a new task, a part of what you are doing, or talk that is not meant for you. If it is a new task, drop the old one at once and do only this.)" } else { "" };
+            let sent = session.context("no session").and_then(|s| s.send(&(self.frame(text) + note)));
             if let Some(t) = &mut lock(&self.inner).turn { t.added.0 += 1; }
             match sent { Ok(()) => self.let_go(), Err(e) => self.fail(&format!("Could not reach {}: {e:#}", self.who())) }
             return;
@@ -2131,7 +2162,9 @@ impl Runtime {
         // A stopped turn may still be winding down. Its permit is dead, so it cannot act meanwhile.
         let deadline = Instant::now() + Duration::from_secs(2);
         while lock(&self.inner).turn.is_some() {
-            if Instant::now() > deadline { self.drop_session(); lock(&self.inner).turn = None; break; }
+            // An AI that is gone will not say that it is done.
+            let gone = lock(&self.session).is_none() && lock(&self.inner).turn.as_ref().is_some_and(|t| !t.replay);
+            if gone || Instant::now() > deadline { self.drop_session(); lock(&self.inner).turn = None; break; }
             std::thread::sleep(Duration::from_millis(10));
         }
         self.begin(""); // What was said is not shown; the AI names the task.
@@ -2275,7 +2308,7 @@ impl Runtime {
     fn start_turn(self: &Arc<Self>, text: &str, retried: bool, guess: bool, permit: Permit) {
         self.new_turn(text, retried, permit, false);
         if !guess { self.set_state(TaskState::Preparing); }
-        let sent = self.ensure_session().and_then(|s| match self.out_of_allowance(&*s) { Some(why) => bail!(why), None => { if self.settings().provider == "claude_code" { s.think(agent::pick(&self.settings().model, true, agent::big_job(text)).1); } s.send(&(self.frame(text) + &self.recap(text))) } });
+        let sent = self.ensure_session().and_then(|s| match self.out_of_allowance(&*s) { Some(why) => bail!(why), None => { if self.settings().provider == "claude_code" { s.think(agent::pick(&self.settings().model, true, agent::big_job(text)).1); } let over = if std::mem::take(&mut lock(&self.inner).replaced) { "\n(What I asked before is over, finished or not. Do only this now, unless these words make sense only as a change to it.)" } else { "" }; s.send(&(self.frame(text) + over + &self.recap(text))) } });
         // The same request fails again, and then visibly, once the words are final.
         if guess && sent.is_err() { self.drop_guess(); lock(&self.inner).turn = None; return; }
         if let Err(e) = sent { self.fail(&format!("{e:#}")); }
@@ -2405,6 +2438,7 @@ impl Runtime {
     }
     fn fail(&self, why: &str) {
         lock(&self.inner).turn = None;
+        self.attend();
         self.say("notice", why);
         self.set_state(TaskState::Failed);
     }
@@ -3218,8 +3252,51 @@ fn first_part(text: &str) -> Option<&str> {
     let holds = ["if", "when", "once", "until", "unless", "before", "after", "agar", "jab", "write", "type", "say", "saying", "says", "tell", "ask", "reply", "send", "message", "mail", "email", "text", "note", "dictate", "remind", "reminder", "remember", "add", "called", "named", "draft", "compose", "post", "comment", "tweet", "translate", "likho", "likh", "bolo", "bol"];
     (part.split_whitespace().count() >= 3 && !objects(text) && !spoken_words(part).iter().any(|w| holds.contains(&w.as_str()))).then_some(part)
 }
-/// Enough words to know that they object to nothing.
-fn adds(text: &str) -> bool { spoken_words(text).len() > 1 && !objects(text) }
+/// Words that stop the work until the sentence is over: it begins or ends with a "no" or "stop", or forbids something.
+fn halts(text: &str) -> bool {
+    let w = spoken_words(text);
+    after_no(text).1 || forbids(text) || w.last().is_some_and(|w| NO.iter().any(|n| n.len() == 1 && same_letters(n[0], w)))
+}
+const NO: &[&[&str]] = &[&["not", "that"], &["not", "this"], &["leave", "it"], &["leave", "that"], &["forget", "it"], &["forget", "that"], &["forget", "about", "it"], &["forget", "about", "that"], &["drop", "it"], &["drop", "that"],
+    &["never", "mind"], &["nevermind"], &["cancel", "that"], &["cancel", "it"], &["stop", "it"], &["stop", "that"], &["stop", "this"], &["rehne", "do"], &["chhod", "do"], &["chod", "do"], &["chhodo"], &["chodo"], &["hold", "on"],
+    &["no"], &["nope"], &["nah"], &["nahi"], &["nahin"], &["stop"], &["wait"], &["cancel"], &["ruko"], &["ruk"], &["bas"], &["actually"], &["wrong"],
+    &["नहीं"], &["नही"], &["रुको"], &["रुक"], &["बस"], &["छोड़ो"], &["रहने", "दो"]];
+/// "No, stop, open Gmail" without what comes before the wish, and whether there was a "no" among it.
+fn after_no(text: &str) -> (String, bool) {
+    const SMALL: &[&str] = &["oh", "sorry", "hey", "arre", "are", "ok", "okay", "skyjet", "please", "अरे"];
+    const JOIN: &[&str] = &["and", "then", "just", "instead", "aur", "phir", "और", "फिर"];
+    let all: Vec<&str> = text.split_whitespace().collect();
+    let (mut at, mut no) = (0, false);
+    while at < all.len() {
+        let starts = |p: &[&str]| all.len() >= at + p.len() && p.iter().zip(&all[at..]).all(|(p, w)| same_letters(p, &spoken_words(w).concat()));
+        if let Some(p) = NO.iter().find(|p| starts(p)) { (at, no) = (at + p.len(), true); }
+        else if SMALL.iter().chain(JOIN.iter().filter(|_| no)).any(|w| starts(&[w])) { at += 1; }
+        else { break; }
+    }
+    // "No need to open it", "no one is home".
+    if no && all.get(at).is_some_and(|w| ["need", "one", "problem"].contains(&w.to_lowercase().as_str())) { return (text.trim().to_owned(), true); }
+    (all[at..].join(" "), no)
+}
+/// Comes on top of what is being done: "and also", "after that", "aur", "iske baad".
+fn adds(text: &str) -> bool {
+    let w = spoken_words(text);
+    let w: Vec<&String> = w.iter().skip_while(|w| ["ok", "okay", "oh", "skyjet", "please", "um", "uh"].contains(&w.as_str())).collect();
+    let starts = |p: &[&str]| w.len() > p.len() && p.iter().zip(&w).all(|(p, w)| same_letters(p, w));
+    let again = w.get(1).is_some_and(|w| ["se", "bhi", "से", "भी"].iter().any(|s| same_letters(s, w)));
+    ["and", "also", "then", "plus", "afterwards", "aur", "और"].iter().any(|p| starts(&[p])) || !again && ["phir", "fir", "फिर"].iter().any(|p| starts(&[p]))
+        || [["after", "that"], ["after", "this"], ["when", "done"], ["iske", "baad"], ["uske", "baad"], ["इसके", "बाद"], ["उसके", "बाद"]].iter().any(|p| starts(p))
+        || w.len() > 1 && (w.last().is_some_and(|w| ["also", "too"].contains(&w.as_str())) || w[w.len() - 2..].iter().map(|w| w.as_str()).eq(["as", "well"]))
+}
+/// Makes sense only with the task that is running: "the blue one", "make it eleven", "isko bada karo", "add a title".
+fn refers(text: &str) -> bool {
+    let w = spoken_words(text);
+    let w: Vec<&str> = w.iter().map(String::as_str).skip_while(|w| ["can", "could", "you", "please", "just", "now"].contains(w)).collect();
+    let Some(first) = w.first() else { return false };
+    ["add", "change", "put", "insert", "replace", "use"].contains(first) || w.starts_with(&["make", "the"])
+        || ["isko", "usko", "ise", "use", "inko", "unko", "isme", "ismein", "usme", "usmein", "इसको", "उसको", "इसे", "उसे", "इसमें", "उसमें"].iter().any(|p| same_letters(p, first))
+        || w.get(1).is_some_and(|o| ["it", "them"].contains(o)) || w.len() == 2 && ["that", "this", "these", "those"].contains(&w[1])
+        || w.starts_with(&["make", "that"]) || first == &"the" && w.last().is_some_and(|l| ["one", "ones"].contains(l))
+}
 /// "Don't", in any of the languages Skyjet hears. Whatever comes with it is not to be done.
 fn forbids(heard: &str) -> bool {
     let w = spoken_words(heard);
@@ -3258,6 +3335,8 @@ pub fn corrects(text: &str) -> bool {
     let rest: Vec<&String> = w.iter().copied().skip_while(|w| any(NO, w)).collect();
     if rest.is_empty() { return false; }
     let starts = |p: &[&str]| rest.len() >= p.len() && p.iter().zip(&rest).all(|(p, w)| same_letters(p, w));
+    // "Nahi, wo nahi". With more after it, it tells of somebody: "wo nahi aaya".
+    if rest.len() == 2 && (starts(&["ye", "nahi"]) || starts(&["wo", "nahi"]) || starts(&["woh", "nahi"]) || starts(&["ये", "नहीं"]) || starts(&["वो", "नहीं"]) || starts(&["वह", "नहीं"])) { return true; }
     if rest.len() < w.len() {
         let asked = rest.iter().map(|w| w.as_str()).collect::<Vec<_>>().join(" ");
         return !starts(&["one"]) && rest.iter().take(6).any(|w| any(OTHER, w)) || rest.len() < 15 && sounds_like_a_request(&asked);

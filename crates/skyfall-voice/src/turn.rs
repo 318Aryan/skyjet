@@ -24,10 +24,12 @@ const AFTER_MS: u64 = 5000;
 /// After the push-to-talk key is released, the last syllable is still travelling through the audio buffers.
 const RELEASE_MS: u64 = 120;
 
+/// How they were seen to write a short or faint "stop".
+const CLIPPED: &[&str] = &["sto", "стоп", "ста"];
 const STOP: &[&str] = &["stop", "wait", "cancel", "cancelled", "canceled", "pause", "बस", "bas"];
 /// How the recognisers were seen to write "ruko" (Hindi for "stop").
-const RUKO: &[&str] = &["ruko", "rukko", "rukho", "ruk", "ruco", "rucko", "ruka", "ruku", "juco", "juko", "rooko", "roko", "roka", "rokko", "жуко", "руко", "роко", "रुको", "रूको", "रुक", "रोको"];
-fn is_stop(word: &str) -> bool { STOP.contains(&word) || RUKO.contains(&word) }
+const RUKO: &[&str] = &["ruko", "rukko", "rukho", "ruk", "ruco", "rucko", "ruka", "ruku", "juco", "juko", "rooko", "roko", "roka", "rokko", "aruko", "nahiruko", "nahiroko", "жукожу", "жуко", "руко", "роко", "रुको", "रूको", "रुक", "रोको"];
+fn is_stop(word: &str) -> bool { STOP.contains(&word) || CLIPPED.contains(&word) || RUKO.contains(&word) }
 const FILLER: &[&str] = &["uh", "um", "hm", "hmm", "mm", "mhm", "mmhmm", "ah", "eh", "er", "erm", "oh", "ooh", "huh", "ha", "haha", "ugh", "shh", "हम्म", "अह"];
 const DANGLING: &[&str] = &["and", "to", "the", "a", "an", "for", "in", "on", "of", "with", "then", "or", "from", "my", "called", "saying", "so", "but", "because", "if", "which", "aur", "lekin", "agar", "kyunki", "ko", "se", "ka", "ki", "ke", "phir", "और", "को", "से", "का", "की", "के", "कि", "लेकिन", "अगर", "क्योंकि"];
 
@@ -41,13 +43,16 @@ pub fn words(s: &str) -> Vec<String> {
 }
 pub fn real_words(s: &str) -> Vec<String> { words(s).into_iter().filter(|w| !FILLER.contains(&w.as_str())).collect() }
 
+/// What people say around a call to stop: "no, stop it", "arre ruko".
+const WITH_STOP: &[&str] = &["no", "nahi", "nahin", "arre", "are", "hey", "please", "it", "that", "now", "skyjet", "karo", "नहीं", "अरे", "करो"];
 /// Only a call to stop, in any spelling.
-pub fn only_stop(text: &str) -> bool { let r = real_words(text); !r.is_empty() && r.iter().all(|w| is_stop(w)) }
+pub fn only_stop(text: &str) -> bool { let r = real_words(text); says_stop(&r) && r.iter().all(|w| is_stop(w) || WITH_STOP.contains(&w.as_str())) }
 
 /// One spelling for the stop commands, so that the runtime knows them whether or not a task is running.
 pub fn canonical(text: String) -> String {
     let r = real_words(&text);
     if !r.is_empty() && r.iter().all(|w| RUKO.contains(&w.as_str())) { return "Ruko".into() }
+    if !r.is_empty() && r.iter().all(|w| CLIPPED.contains(&w.as_str())) { return "Stop".into() }
     if matches!(r.iter().map(String::as_str).collect::<Vec<_>>()[..], ["cancelled" | "canceled", "that" | "it"]) { return "Cancel that".into() }
     text
 }
@@ -289,7 +294,7 @@ mod tests {
     }
     #[test]
     fn stop_commands_get_one_spelling() {
-        for (heard, meant) in [("Juco.", "Ruko"), ("Roko Ruko", "Ruko"), ("रुको", "Ruko"), ("Cancelled that.", "Cancel that"), ("Open Roku.", "Open Roku."), ("Stop.", "Stop."), ("", "")] { assert_eq!(canonical(heard.into()), meant) }
+        for (heard, meant) in [("Juco.", "Ruko"), ("Roko Ruko", "Ruko"), ("Nahiroko", "Ruko"), ("sto", "Stop"), ("Store", "Store"), ("रुको", "Ruko"), ("Cancelled that.", "Cancel that"), ("Open Roku.", "Open Roku."), ("Stop.", "Stop."), ("", "")] { assert_eq!(canonical(heard.into()), meant) }
     }
     #[test]
     fn only_real_words_interrupt() {
@@ -302,6 +307,7 @@ mod tests {
     }
     #[test]
     fn stop_words_pass_at_once() {
+        for (text, only) in [("No, stop it!", true), ("arre ruko", true), ("no, not that", false), ("stop the video", false), ("bus stop", false), ("non-stop", false)] { assert_eq!(only_stop(text), only, "{text}"); }
         for w in ["Stop", "ruko", "Wait.", "रुको"] {
             let mut t = Turn::default();
             t.frame(0, true);

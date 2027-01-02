@@ -394,6 +394,37 @@ fn latency(rig: &Rig, all: &[Clip], rounds: usize) -> Result<Value> {
     Ok(out.into())
 }
 
+/// What is said into a running task, in real time and from the true onset: a stop, a correction, or words that only sound like a stop.
+/// `held`: the task pauses until the end of the sentence. `stopped`: the app would end or pause it for good.
+fn stops(rig: &Rig, all: &[Clip]) -> Result<Value> {
+    use {skyfall_brain::{Brain, Input, MemorySnapshot, Recent}, skyfall_core::{Control, DesktopContext, Resolution}};
+    rig.calibrate(all)?;
+    rig.engine.set_busy(true);
+    let (brain, ctx, recent) = (Brain::new(&MemorySnapshot::default()), DesktopContext::default(), Recent::default());
+    let stop = |e: &VoiceEvent| matches!(e, VoiceEvent::Final { text, .. } if matches!(brain.resolve(&Input { text, alternatives: &[], partial: false, asr_confidence: 1.0, ctx: &ctx, recent: &recent }), Resolution::Control { control: Control::Stop | Control::Pause }));
+    let mut by: BTreeMap<&str, (usize, usize, [Vec<f64>; 3])> = BTreeMap::new();
+    for (n, c) in all.iter().enumerate() {
+        let line: usize = c.file.trim_end_matches(".wav").rsplit('_').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+        let kind = match c.set.as_str() { "real_stop" => "stop, real", "stops" if line < 10 => "stop, synthetic", "stops" if line < 15 => "correction, synthetic", "stops" => "no stop, synthetic", "real_word" if n % 2 == 0 => "no stop, real words", "indian_english" if n % 2 == 0 => "no stop, real sentences", _ => continue };
+        let x = load(&c.file)?;
+        let (start, ev) = rig.play(&x, None, true);
+        let on = start + Duration::from_secs_f64(speech_onset(&x));
+        let t = [started(&ev), interrupted(&ev), ev.iter().find(|(_, e)| stop(e)).map(|e| e.0)].map(|t| t.map(|t| t.saturating_duration_since(on).as_secs_f64() * 1e3));
+        let g = by.entry(kind).or_default();
+        g.0 += 1;
+        for (all, t) in g.2.iter_mut().zip(t) { all.extend(t) }
+        g.1 += answer(&ev).is_empty() as usize;
+        eprintln!("{kind} | {} | {} | {:?} | {}", c.file, c.text, t.map(|t| t.map(f64::round)), answer(&ev));
+    }
+    let out: serde_json::Map<_, _> = by.into_iter().map(|(k, (n, silent, t))| {
+        let row = |t: &[f64]| { let s = summarize("", t.iter().copied()); json!({ "n": t.len(), "p50": s.p50_ms.round(), "p95": s.p95_ms.round() }) };
+        let v = json!({ "clips": n, "no_words": silent, "speech_start": row(&t[0]), "held": row(&t[1]), "stopped": row(&t[2]) });
+        println!("  {k}: {v}");
+        (k.to_owned(), v)
+    }).collect();
+    Ok(out.into())
+}
+
 /// Sounds that must not interrupt a running task, and "stop" said over background talk, which must.
 fn rejection(rig: &Rig, all: &[Clip]) -> Result<Value> {
     rig.calibrate(all)?;
@@ -723,10 +754,10 @@ fn eval(split: &str, label: &str, only: &str) -> Result<()> {
     let t = Instant::now();
     let rig = Rig::new()?;
     println!("{label} {split}: ready after {:.1} s, {}", t.elapsed().as_secs_f64(), power());
-    for (name, run) in [("latency", &(|| latency(&rig, &all, std::env::var("ROUNDS").map_or(3, |v| v.parse().unwrap()))) as &dyn Fn() -> Result<Value>), ("rejection", &|| rejection(&rig, &all)), ("video_simulated_echo", &|| video(&rig, &all)), ("flow", &|| flow(&rig, &all)), ("cutoff", &|| cutoff(&rig, &all)), ("quality", &|| quality(&rig, &all))] {
+    for (name, run) in [("latency", &(|| latency(&rig, &all, std::env::var("ROUNDS").map_or(3, |v| v.parse().unwrap()))) as &dyn Fn() -> Result<Value>), ("stops", &|| stops(&rig, &all)), ("rejection", &|| rejection(&rig, &all)), ("video_simulated_echo", &|| video(&rig, &all)), ("flow", &|| flow(&rig, &all)), ("cutoff", &|| cutoff(&rig, &all)), ("quality", &|| quality(&rig, &all))] {
         if !name.contains(only) { continue }
         println!("{name}");
-        priority(!["latency", "flow", "video_simulated_echo"].contains(&name));
+        priority(!["latency", "stops", "flow", "video_simulated_echo"].contains(&name));
         let (a, wall) = (cpu(), Instant::now());
         let mut v = run()?;
         let b = cpu();
@@ -824,6 +855,6 @@ fn main() -> Result<()> {
         Some("say") => say(&a[1..]),
         Some("speakers") => save("voice_profile", speakers(&root().join("models/speaker.onnx"))?),
         Some("one") => { println!("{}", one(a[1].as_ref(), &a[2], &a[3], a[4].parse()?, a.len() > 5)?); Ok(()) }
-        _ => anyhow::bail!("usage: bench_voice eval <tune|held> <label> [latency|flow|rejection|video|cutoff|quality] | say <clip>... | memory | second <tune|held> | faint <tune|held> <label> <dBFS>... | decode | asr [every-nth-clip] [name] | speakers"),
+        _ => anyhow::bail!("usage: bench_voice eval <tune|held> <label> [latency|stops|flow|rejection|video|cutoff|quality] | say <clip>... | memory | second <tune|held> | faint <tune|held> <label> <dBFS>... | decode | asr [every-nth-clip] [name] | speakers"),
     }
 }
