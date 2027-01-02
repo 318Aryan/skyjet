@@ -85,7 +85,8 @@ try {
     if ($Models) {
       $t = Get-Date
       $null = Call 'download_models' '{optional:true}'
-      do { Start-Sleep 2; $s = Call 'setup_status' } while (($s.download.active -or (-not $s.voice.ready -and -not $s.voice.error)) -and ((Get-Date) - $t).TotalMinutes -lt 20)
+      # The page keeps saying "not downloaded yet" while the voice loads afterwards.
+      do { Start-Sleep 2; $s = Call 'setup_status' } while (($s.download.active -or (-not $s.voice.ready -and -not $s.download.error -and (-not $s.voice.error -or $s.voice.error -like '*not downloaded yet*'))) -and ((Get-Date) - $t).TotalMinutes -lt 20)
       Check 'models download and voice starts' $s.voice.ready "$([int]((Get-Date) - $t).TotalSeconds) s $($s.download.error) $($s.voice.error)"
     }
     $null = Js "[...document.querySelectorAll('button')].find(b=>b.textContent==='Skip').click()"
@@ -114,7 +115,7 @@ try {
       $null = Call 'browser_allow' '{on:false}'
       Check 'the entry can be removed' (-not (Test-Path $hosts))
 
-      function Press($keys) { foreach ($k in $keys) { [Win.Api]::keybd_event($k, 0, 0, 0) }; foreach ($k in $keys[-1..-$keys.Count]) { [Win.Api]::keybd_event($k, 0, 2, 0) } }
+      function Press($keys) { foreach ($k in $keys) { [Win.Api]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }; foreach ($k in $keys[-1..-$keys.Count]) { [Win.Api]::keybd_event($k, 0, 2, [UIntPtr]::Zero) } }
       function Shown { [Win.Api]::IsWindowVisible([Win.Api]::FindWindow('Tauri Window', 'Skyjet')) }
       Press 0x11, 0x12, 0x20; $gone = Soon { -not (Shown) }
       Press 0x11, 0x12, 0x20
