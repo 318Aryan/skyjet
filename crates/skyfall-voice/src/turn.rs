@@ -41,8 +41,10 @@ pub fn words(s: &str) -> Vec<String> {
 }
 pub fn real_words(s: &str) -> Vec<String> { words(s).into_iter().filter(|w| !FILLER.contains(&w.as_str())).collect() }
 
+/// What people say around a call to stop: "no, stop it", "arre ruko".
+const WITH_STOP: &[&str] = &["no", "nahi", "nahin", "arre", "are", "hey", "please", "it", "that", "now", "skyjet", "karo", "नहीं", "अरे", "करो"];
 /// Only a call to stop, in any spelling.
-pub fn only_stop(text: &str) -> bool { let r = real_words(text); !r.is_empty() && r.iter().all(|w| is_stop(w)) }
+pub fn only_stop(text: &str) -> bool { let r = real_words(text); says_stop(&r) && r.iter().all(|w| is_stop(w) || WITH_STOP.contains(&w.as_str())) }
 
 /// One spelling for the stop commands, so that the runtime knows them whether or not a task is running.
 pub fn canonical(text: String) -> String {
@@ -302,6 +304,7 @@ mod tests {
     }
     #[test]
     fn stop_words_pass_at_once() {
+        for (text, only) in [("No, stop it!", true), ("arre ruko", true), ("no, not that", false), ("stop the video", false), ("bus stop", false), ("non-stop", false)] { assert_eq!(only_stop(text), only, "{text}"); }
         for w in ["Stop", "ruko", "Wait.", "रुको"] {
             let mut t = Turn::default();
             t.frame(0, true);

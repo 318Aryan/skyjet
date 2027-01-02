@@ -1296,7 +1296,10 @@ fn a_correction_changes_the_running_task_and_a_stop_in_a_sentence_does_not_end_i
     std::thread::sleep(Duration::from_millis(60));
     assert_eq!(r.acts(), 0, "nothing ran beside the task");
     for (u, said) in [(5, "the bus stop is near the station"), (6, "play some non-stop party songs")] { hear(u, said); end(u, said); assert!(!frozen() && !cancelled(), "{said}"); }
-    for (u, said) in [(7, "nahi ruko")] { hear(u, said); assert!(frozen()); end(u, said); assert!(cancelled(), "{said}"); }
+    hear(7, "nahi ruko");
+    assert!(frozen());
+    end(7, "nahi ruko");
+    assert!(cancelled());
 }
 #[test]
 fn the_ai_starts_in_the_pause_but_does_nothing_until_the_words_are_final() {

@@ -20,12 +20,16 @@ const MOST_GAIN: f32 = 10.0;
 const FAINT_VOICE: f32 = 0.006;
 /// Per frame, so that the gain returns within a second or two after something loud.
 const LOUDNESS_FADES: f32 = 0.98;
-/// The detector needs this much speech before it opens.
-const VAD_ONSET_MS: u64 = 50;
+/// The detector needs this much speech before it opens. It counts whole frames, so this is two of them; 50 would be three.
+const VAD_ONSET_MS: u64 = 30;
 
 /// Speech after the detector opened before the first decode, and between decodes.
 const FIRST_LOOK: usize = 16 * 64;
 const LOOK_EVERY: usize = 16 * 64;
+/// While a task runs and it is not certain yet that the user is talking to it, every look counts, for it may find a "stop". It gets this
+/// much silence at the end, with which a word is read about 50 ms sooner, and it waits until no newer sound than this is there.
+const SOONER: usize = 16 * 100;
+const NEWEST: Duration = Duration::from_millis(50);
 /// So far behind the microphone, old sound is not read on the way: one reading once it has caught up has all of it.
 const BEHIND: Duration = Duration::from_millis(1000);
 /// Below this share of the loudest frame (-28 dB) the voice has probably stopped, which shows 60 ms or more before the
@@ -527,7 +531,7 @@ impl Pipeline {
                 (self.seen, self.good) = (None, None);
                 (self.doubt, self.unsure, self.sent) = (false, 0, 0);
                 (self.voiced, self.peak, self.hush) = (0, loudest, 0);
-                self.next_look = self.heard.len() + FIRST_LOOK;
+                self.next_look = self.heard.len() + if self.eager() { 0 } else { FIRST_LOOK };
             }
             Some(Edge::End) => { self.heard.extend_from_slice(f); self.finish(at) }
             None if self.turn.active() => {
@@ -540,7 +544,7 @@ impl Pipeline {
                 let short = self.heard.len() - self.fixed.settled.1 < SHORT;
                 let over = voice && self.hush == 2 && short || paused && (self.seen.is_none() || self.hush > FAINT);
                 let behind = at.elapsed() > BEHIND;
-                if !behind && (over || voice && self.hush < 2 && self.heard.len() >= self.next_look) { self.look(at, over) }
+                if !behind && (over || voice && self.hush < 2 && self.heard.len() >= self.next_look && (!self.eager() || at.elapsed() < NEWEST)) { self.look(at, over) }
                 else if !behind && !voice && !self.confirmed && self.clock - self.turn.last_voice() + VAD_HANGOVER_MS >= CONFIRM_MS && self.turn.may_settle() {
                     self.confirmed = true;
                     if self.hypothesis(&self.decode(true, 0)).text == self.turn.text() { self.turn.settle() }
@@ -686,7 +690,7 @@ impl Pipeline {
     /// decoding never falls behind the voice.
     fn look(&mut self, at: Instant, over: bool) {
         let began = Instant::now();
-        let now = self.decode(over, 0);
+        let now = self.decode(over, if !over && self.eager() { SOONER } else { 0 });
         let mut whole = self.hypothesis(&now);
         // A live reading that suddenly misses several words is a slip of the model; the next one has them again.
         let slip = !over && now.len() + 2 <= self.reading.len();
@@ -704,7 +708,7 @@ impl Pipeline {
         self.doubt |= self.unsure > 1 && self.voiced >= HINDI && !only_stop(&whole.text) && !self.playback && self.peak >= WORTH_LOADING
             && self.shared.config.read().unwrap().secondary_enabled;
         // The first words are urgent. Later a look that is still running when the voice stops only delays the Final.
-        let rest = if self.voiced < 30 { 1.2 } else { 2.0 };
+        let rest = if self.eager() { 1.0 } else if self.voiced < 30 { 1.2 } else { 2.0 };
         self.next_look = self.heard.len() + LOOK_EVERY.max((began.elapsed().as_secs_f32() * rest * asr::RATE as f32) as usize);
         if over { self.seen = Some(whole.clone()) }
         let sure = self.sure(&whole) && !slip;
@@ -714,10 +718,13 @@ impl Pipeline {
         let text = whole.text;
         self.tell(text, false, at)
     }
+    fn eager(&self) -> bool { self.busy && !self.turn.interrupted() }
     fn sure(&self, h: &Hypothesis) -> bool { !h.text.is_empty() && h.confidence >= if only_stop(&h.text) { 0.35 } else { 0.45 } }
 
     fn tell(&mut self, text: String, paused: bool, at: Instant) {
         let (guarded, playback) = self.scene();
+        // Anyone may say stop, so that does not wait for the check whose voice it is.
+        if guarded && only_stop(&text) && self.turn.interrupt() { self.interrupt(at) }
         let owner = self.is_owner();
         self.ours = owner;
         let sensitivity = self.shared.config.read().unwrap().sensitivity;
