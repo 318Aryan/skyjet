@@ -26,9 +26,9 @@ const VAD_ONSET_MS: u64 = 30;
 /// Speech after the detector opened before the first decode, and between decodes.
 const FIRST_LOOK: usize = 16 * 64;
 const LOOK_EVERY: usize = 16 * 64;
-/// While a task runs and it is not certain yet that the user is talking to it, every look counts, for it may find a "stop". It gets this
-/// much silence at the end, with which a word is read about 50 ms sooner, and it waits until no newer sound than this is there.
-const SOONER: usize = 16 * 100;
+/// While a task runs and it is not certain yet that the user is talking to it, every look counts, for it may find a "stop". So
+/// it waits until no newer sound than this is there. On a slow PC a look takes 300 ms, and the next one would begin with old sound.
+/// Silence added at the end made "stop" readable 50 ms sooner, but other sentences often came out empty.
 const NEWEST: Duration = Duration::from_millis(50);
 /// So far behind the microphone, old sound is not read on the way: one reading once it has caught up has all of it.
 const BEHIND: Duration = Duration::from_millis(1000);
@@ -690,7 +690,7 @@ impl Pipeline {
     /// decoding never falls behind the voice.
     fn look(&mut self, at: Instant, over: bool) {
         let began = Instant::now();
-        let now = self.decode(over, if !over && self.eager() { SOONER } else { 0 });
+        let now = self.decode(over, 0);
         let mut whole = self.hypothesis(&now);
         // A live reading that suddenly misses several words is a slip of the model; the next one has them again.
         let slip = !over && now.len() + 2 <= self.reading.len();
