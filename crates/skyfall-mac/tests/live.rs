@@ -89,7 +89,8 @@ mod mac {
         check("click", r.is_ok() && d.selected_text().ok().flatten().is_none(), show(&r));
         let r = act(Action::Scroll { x, y, dx: 0, dy: 3 });
         check("scroll", r.is_ok(), show(&r));
-        check("own input is no takeover", touches.lock().unwrap().is_empty(), format!("{:?}", touches.lock().unwrap()));
+        let seen = touches.lock().unwrap().clone();
+        check("own input is no takeover", seen.is_empty(), format!("{seen:?}"));
         for (op, name) in [(WindowOp::SnapLeft, "snap left"), (WindowOp::Maximize, "maximize"), (WindowOp::Restore, "restore"), (WindowOp::Minimize, "minimize")] {
             let r = act(Action::Window { op, hwnd: Some(note.hwnd) });
             check(name, r.as_ref().is_ok_and(|o| o.verified), show(&r));
