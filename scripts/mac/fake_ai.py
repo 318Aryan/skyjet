@@ -9,6 +9,7 @@ STEPS = [
     {'actions': [{'kind': 'type_text', 'text': 'It rains a lot in July.'}]},
     {'actions': [{'kind': 'create_folder', 'path': FOLDER}, {'kind': 'create_file', 'path': FILE, 'text': 'It rains a lot in July.'}]},
     {'actions': [{'kind': 'delete_path', 'path': FILE}]},
+    {'actions': [{'kind': 'type_text', 'text': ' Really.'}]},
 ]
 
 class Fake(BaseHTTPRequestHandler):

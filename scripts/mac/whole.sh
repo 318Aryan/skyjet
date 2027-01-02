@@ -60,7 +60,7 @@ check "a yes in a voice that Skyjet does not know is not enough" "[ -f '$folder/
 "$out/press" 578 413
 check "a click on Allow lets it go on" "within 20 \"[ ! -e '$folder/rain.txt' ]\""
 check "into the Trash" "[ -e '$HOME/.Trash/rain.txt' ]"
-check "the AI gets every answer" "within 20 \"[ \$(grep -c '\\\"answer\\\": \\[\\\"' '$out/fake.log') -ge 4 ]\""
+check "the AI goes on in the app behind" "within 20 \"grep 'Typed 8 characters' '$out/fake.log' | grep -q 'verified[^,}]*true'\""
 sleep 3; picture end
 check "it still runs" "kill -0 $p"
 cp "$log" "$out/skyfall.txt"
