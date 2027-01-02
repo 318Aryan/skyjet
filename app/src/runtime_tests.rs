@@ -2779,7 +2779,7 @@ fn a_page_or_a_way_by_a_name_that_was_only_heard_is_left_to_the_ai() {
     until("typed", || r.acts() == 1);
     r.rt.on_voice(VoiceEvent::Final { utterance: 2, text: "open the wikipedia page about lions".into(), confidence: 0.95, alternatives: vec!["Open the Wikipedia page about lions.".into()], since_speech_end_ms: 1.0, secondary: false });
     until("both heard the same", || r.acts() == 2);
-    r.heard(3, "search for eiffel tover");
+    r.heard(3, "google eiffel tover");
     until("a search stays instant", || r.acts() == 3);
 }
 /// What the app does with computer voices that Gemini and the engine heard: every event of examples/bench_hindi.rs, one clip in a line.
