@@ -94,8 +94,8 @@ These are small samples from several builds. [BENCHMARKS.md](BENCHMARKS.md) has 
 
 ## Install
 
-1. Get `Skyjet_…_x64-setup.exe` from [Releases](../../releases) and open it. It does not need administrator rights. If there is no release yet, [build it yourself](#build-from-source) with one command.
-2. Windows may say **"Windows protected your PC"**, because the installer is not signed with a paid certificate. Compare its SHA-256 with `SHA256SUMS.txt` on the release page, then choose **More info**, **Run anyway**.
+1. Get `Skyjet_…_x64-setup.exe` from [Releases](../../releases) and open it. It does not need administrator rights. You can also [build it yourself](#build-from-source) with one command.
+2. Windows may say **"Windows protected your PC"**, because the installer is not signed with a paid certificate. Compare its SHA-256 with `SHA256SUMS.txt` on the release page, then choose **More info**, **Run anyway**. If there is no such button, Smart App Control is on and Skyjet cannot be installed; we do not advise switching it off for this.
 3. Skyjet opens its setup: how it **listens**, which **AI** it uses and, if you want it, the browser **extension**. Then you say "open YouTube" and it opens.
 
 <picture>
@@ -103,7 +103,7 @@ These are small samples from several builds. [BENCHMARKS.md](BENCHMARKS.md) has 
   <img src="docs/screens/setup.png" width="640" alt="The first step of setup: listen on this PC or with Google Gemini">
 </picture>
 
-**You need** Windows 11 on an x64 PC, 8 GB of memory (16 GB is better), 2.5 GB of free disk while setting up, and a microphone if you want voice. Windows 10 (22H2) should work, but nobody has tried it yet. There is no Mac version. Listening on this PC downloads the speech models once (515 MB, plus 34 MB for unclear speech and Hindi).
+**You need** Windows 11 on an x64 PC, 8 GB of memory (16 GB is better), 2.5 GB of free disk while setting up, and a microphone if you want voice. Windows 10 (22H2) should work, but nobody has tried it yet. A Mac version is being built and cannot be downloaded yet. Listening on this PC downloads the speech models once (515 MB, plus 34 MB for unclear speech and Hindi).
 
 <details>
 <summary><b>Which AI can I use, and who pays?</b></summary>
