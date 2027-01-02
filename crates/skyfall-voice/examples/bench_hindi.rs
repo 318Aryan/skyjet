@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use sherpa_onnx::{OfflineQwen3ASRModelConfig, OfflineRecognizer, OfflineRecognizerConfig};
 use skyfall_core::{VoiceConfig, VoiceEvent, Wish, metrics::summarize};
 use skyfall_voice::{UNCERTAIN, VoiceEngine, asr::*};
-use std::{path::{Path, PathBuf}, sync::{atomic::{AtomicUsize, Ordering::Relaxed}, mpsc::{Receiver, channel}}, time::{Duration, Instant}};
+use std::{path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicUsize, Ordering::Relaxed}, mpsc::{Receiver, channel}}, time::{Duration, Instant}};
 
 fn words(s: &str) -> Vec<String> {
     s.to_lowercase().replace(['\'', '’', '\u{93c}', '\u{200c}', '\u{200d}'], "").replace("\u{95c}", "ड").replace("\u{95d}", "ढ")
@@ -61,6 +61,8 @@ enum Model { Live(Streaming), Whole(Offline), Qwen(OfflineRecognizer), Engine(Vo
 
 /// With `BUSY=1` a task is running and speech has to interrupt it.
 static INTERRUPTED: AtomicUsize = AtomicUsize::new(0);
+/// Everything the engine told about one clip, for the replay in app/src/runtime_tests.rs.
+static EVENTS: Mutex<Vec<Value>> = Mutex::new(vec![]);
 /// What Gemini wanted for one clip: all quick actions, or a request for the assistant, and how long after the voice.
 type Wanted = Option<(Vec<Wish>, Option<String>, f32)>;
 /// The words, how sure, and how long after the voice they came first.
@@ -94,6 +96,7 @@ fn engine(v: &VoiceEngine, events: &Receiver<VoiceEvent>, x: &[f32], good: &dyn 
     let (mut said, mut open): (Vec<(u64, String, f32)>, _) = (vec![], false);
     let (mut wanted, mut late): (Wanted, _) = (None, 0.0);
     while let Ok(e) = events.recv_timeout(Duration::from_millis(if open { 6000 } else { 300 })) {
+        EVENTS.lock().unwrap().push(json!(e));
         match e {
             VoiceEvent::SpeechStart { .. } => open = true,
             VoiceEvent::Rejected { .. } => open = false,
@@ -138,8 +141,8 @@ fn main() -> Result<()> {
     let tail = std::env::var("TAIL").map_or(Ok(0.3), |v| v.parse::<f32>())?;
     let hear = |file: &Path| -> Result<(Said, f64, f64, Wanted)> {
         let x = [&[0.0; 4800][..], &read_wav(file)?, &vec![0.0; (tail * 16e3) as usize]].concat();
-        if cloud && let Model::Engine(v, _) = &model && v.cloud_status().dollars + TURN > most {
-            if !spent.replace(true) { println!("stopped: {most} dollars would be passed") }
+        if cloud && let Model::Engine(v, _) = &model && (v.cloud_status().dollars + TURN > most || v.cloud_status().problem.is_some()) {
+            if !spent.replace(true) { println!("stopped at {most} dollars or because of a problem: {:?}", v.cloud_status().problem) }
             return Ok(Default::default());
         }
         let (mut wanted, mut late) = (None, 0.0);
@@ -193,7 +196,7 @@ fn main() -> Result<()> {
                     n += 1; right += ok as usize; wrong += (!ok && acts) as usize; ideal += judge(text).0 as usize; took += t; length += s;
                     let saved = !ok && !acts && match &wanted { Some((_, ask, _)) => ask.as_ref().is_some_and(|a| recoverable(text, a) || recoverable(text, &heard)), None => recoverable(text, &heard) };
                     still += saved as usize; silent += heard.trim().is_empty() as usize;
-                    readings.push(json!([kind, split, v, text, heard, want, got, if ok { "right" } else if acts { "wrong" } else if saved { "recoverable" } else { "lost" }]));
+                    readings.push(json!([kind, split, v, text, heard, want, got, if ok { "right" } else if acts { "wrong" } else if saved { "recoverable" } else { "lost" }, std::mem::take(&mut *EVENTS.lock().unwrap())]));
                     let (r, h) = (words(text), words(&heard));
                     e += strsim::generic_levenshtein(&r, &h); total += r.len();
                     if show && !ok && split == "dev" { println!("  {text} | {p:.2} {heard} | want {want}, got {got}") }
