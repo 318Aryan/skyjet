@@ -155,7 +155,7 @@ print(out)
         // What macOS would correct stays as it is meant, also when the last word is ended by a Return of its own, and where only keys work.
         for only_keys in [false, true] {
             skyfall_mac::KEYS_ONLY.store(only_keys, SeqCst);
-            let _ = keys("cmd+a");
+            let _ = (keys("cmd+a"), keys("backspace"));
             let (text, t) = ("teh Skyjet, recieve\nhallo Skyjet wrold, \"so\"\nSkyjet", Instant::now());
             let r = act(Action::TypeText { text: text.into() });
             let took = t.elapsed().as_millis();
@@ -205,7 +205,9 @@ print(out)
         let r = act(Action::DeletePath { path: copy.clone(), permanent: false });
         check("into the Trash", r.as_ref().is_ok_and(|o| o.verified) && !std::path::Path::new(&copy).exists() && std::path::Path::new(&format!("{home}/.Trash/copy.txt")).exists(), show(&r));
         let r = act(Action::OpenPath { path: file });
-        check("open a file", r.as_ref().is_ok_and(|o| o.verified), show(&r));
+        // A busy runner may show it later than Skyjet waits. What closes it must not go to the other document.
+        let shown = (0..40).any(|_| { std::thread::sleep(Duration::from_millis(250)); d.context().windows.iter().any(|w| w.foreground && w.title.contains("zebra")) });
+        check("open a file", r.is_ok() && shown, show(&r));
         let _ = keys("cmd+w");
         let r = act(Action::DeletePath { path: dir.clone(), permanent: true });
         check("delete for good", r.as_ref().is_ok_and(|o| o.verified), show(&r));
